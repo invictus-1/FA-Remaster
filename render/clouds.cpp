@@ -689,13 +689,14 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
   }
   // [deepclouds] The map stays readable from high up, as with the march of before (CloudNear): a storm's bank, many times as
   // thick, clears as the eye comes up to it (from 40 under it to its underside), so there is nothing to march then ... By a
-  // power of the storm, not in step with it: half a storm's bank at half its density would still hide the map, and every
-  // storm that comes or goes would white it out on the way.
-  float stormLeft = 1;
+  // power of the storm, not in step with it: half a storm's bank at half its strength would still hide the map, and every
+  // storm that comes or goes would white it out on the way. It is the whole picture that goes, not the bank's density: a
+  // bank made thin is lit through and turns white before it is gone.
+  float stormLeft = 1, up = 0;
   if (deepNow_ && zoomedNow_) {
-    const float up = std::clamp((camera.Eye().y - (base - 40)) / 40, 0.0f, 1.0f);
-    stormLeft = std::exp(-14 * std::clamp(storm, 0.0f, 1.0f) * up * up * (3 - 2 * up));
-    if (stormLeft < 0.004f) stormLeft = 0;
+    up = std::clamp((camera.Eye().y - (base - 40)) / 40, 0.0f, 1.0f);
+    up *= up * (3 - 2 * up);
+    stormLeft = 1 - up * std::clamp((1 - std::exp(-14 * std::clamp(storm, 0.0f, 1.0f))) / 0.99f, 0.0f, 1.0f);
     if (stormLeft <= 0 && looksDown) {  // (with sky in the picture: marched, showing nothing, or the sky lays its flat clouds)
       haveLast_ = built_ = false;
       ++frame_;
@@ -711,9 +712,10 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
     f.zoomed = zoomedNow_;
     if (zoomedNow_) {
       // (... and the other clouds, dense to their edges here, are left as thin a veil from the highest as those of before)
-      f.erode = zoom.erode, f.keepDensity = zoom.keep * (1 - 0.65f * (1 - std::clamp(zoom.keep, 0.0f, 1.0f))) * stormLeft, f.partErode = zoom.partErode, f.partKeep = zoom.partKeep;
+      f.erode = zoom.erode, f.keepDensity = zoom.keep * (1 - 0.65f * (1 - std::clamp(zoom.keep, 0.0f, 1.0f))), f.partErode = zoom.partErode, f.partKeep = zoom.partKeep;
       f.partFrom = zoom.partFrom, f.partTo = zoom.partTo, f.near = zoom.near;
     }
+    f.left = stormLeft, f.up = up;
     f.storm = std::clamp(storm, 0.0f, 1.0f), f.cover01 = c.skyClouds[0];
     f.lastViewProj = lastViewProj_, f.lastEye = lastEye_, f.frame = frame_, f.restart = cut_;
     if (!deepLook.Build(view, camera, f)) return;

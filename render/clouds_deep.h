@@ -46,6 +46,7 @@ class DeepClouds {
     float keep = 0;                // how much of the frame before is kept (0: nothing)
     bool zoomed = false;           // the eye near, in or above the layer
     float erode = 0, keepDensity = 1, partErode = 0, partKeep = 1, partFrom = 1, partTo = 2, near = 1;  // (Clouds::Zoom's)
+    float left = 1, up = 0;        // the eye coming up to the layer: how much of their whole picture is left, how far up it is
     float storm = 0;
     float cover01 = 0;             // how much of the sky the clouds cover (the high thin ones go by it)
     Mat4 lastViewProj;
