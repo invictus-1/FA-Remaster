@@ -280,6 +280,8 @@ function CreateUI(...)
     -- (a notice that comes while the menu is up, as when the graphics device was lost and the background could not
     -- be restored, is shown within two seconds too, with those already there)
     if group then
+        -- (graphics built into the processor: a first start at Low; the device is known before the window shows)
+        pcall(function() import("/moho64ui/lua/firstadvice.lua").StartLow() end)
         ForkThread(function()
             while not IsDestroyed(group) do
                 WaitSeconds(2)
