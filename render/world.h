@@ -72,6 +72,7 @@
 #include "photo_look.h"  // (photolook)
 #include "post.h"
 #include "ray_scene.h"
+#include "above_map.h"  // [softbounce]
 #include "bounce.h"
 #include "screen_light.h"  // [screenlight]
 #include "ribbons.h"
@@ -903,6 +904,13 @@ class World {
   // where the device has ray tracing; off by default.
   bool bounceLight = false;
   BounceLight bounce;
+  // [softbounce] The same probes on every card: where bounceLight is off or the card has no ray tracing, their rays walk over
+  // the ground's heights and what stands on it as seen from above (bounce.cpp, above_map.h). Modern look. Off by default.
+  bool bounceSoft = false;
+  // [bouncesky] The traced probes too get the sky's light where the sky is from tables (they lacked it: world.cpp, Render). It
+  // changes the look players have with ray tracing, so off until Chris has seen it; the soft ones above always have it.
+  bool bounceSky = false;
+  AboveMap aboveMap;
   // [screenlight] Bounce light without ray tracing (screen_light.h; Chris, 2026-12-21): what is on the screen throws its light
   // onto what stands near it, on every card. The modern look; not beside the probes above (they know more). Off by default.
   bool screenLight = false;
@@ -2002,13 +2010,16 @@ class World {
   double lastFrameAt_ = -1;
   float frameSeconds_ = 1 / 60.0f;
   bool raysTried_ = false, raysGround_ = false;  // (RaysReady: its shaders tried; the open map's ground in it)
-  bool bounceTried_ = false, bounceMade_ = false, bounceNow_ = false;  // (bounce light: tried, made, on this frame)
+  bool bounceTried_ = false, bounceMade_ = false, bounceNow_ = false, bounceSoftNow_ = false;  // (bounce light: tried, made, on this frame)
   bool screenLightNow_ = false;  // [screenlight]
   // [cardlog] The looks' report (TellLooks, at the end of Begin's choices each frame): every look that depends on what the card
   // can, asked for and not drawn, why, and what is drawn in its place, said in the log once when a map's first frame is drawn
   // and again whenever it changes (`looksKey_`: what was said last; ~0: nothing yet). Why the ray scene, bounce light, FSR 3
   // and frame generation could not be made, as they said it.
   uint64_t looksKey_ = ~uint64_t{0};
+  float ceiling_ = 0;  // [softbounce] nothing its rays ask for stands higher
+  size_t ceilingOf_ = 0;
+  int ceilingAge_ = 0;
   std::string raysWhy_, bounceWhy_, fsr3Why_, framegenWhy_;
   void TellLooks();
   bool grassTried_ = false, grassMade_ = false, grassNow_ = false;  // (ground cover: its shader tried, made, on this frame)

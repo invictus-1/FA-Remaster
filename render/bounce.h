@@ -34,13 +34,21 @@ class BounceLight {
  public:
   explicit BounceLight(gfx::Device* device) : device_(device) {}
   ~BounceLight();
-  bool Init(std::string* error);
+  // `soft`: [softbounce] its rays without ray tracing, over heights (bounce.cpp, kSoftTrace). Again with the other: made anew.
+  bool Init(std::string* error, bool soft = false);
+  bool Soft() const { return soft_; }
+  // [softbounce] What the soft rays walk over: the picture from above (above_map.h) and the ground's heights.
+  struct SoftScene {
+    gfx::Texture above, heights;
+    float width = 1, height = 1;  // the map's
+    float numbers[8] = {};        // the shader's SoftScene (bounce.cpp)
+  };
   // At the frame's start: the grid round `target` at a spacing for a camera `distance` away (with `followZoom`), the
   // ground's heights under its columns (`groundHeight` at a place x, z), and the view's values that say where the
   // probes are (ViewConstants::bounce, bounceLayers).
   void Place(Vec3 target, float distance, const std::function<float(float, float)>& groundHeight, ViewConstants* constants);
   // Between passes, the ray tracing scene built: the probes' rays, then their light and sight blended in.
-  void Update(const View& view, RayScene& rays, gfx::Texture groundNormals, gfx::Texture groundColours, gfx::Texture mapSky);
+  void Update(const View& view, RayScene& rays, gfx::Texture groundNormals, gfx::Texture groundColours, gfx::Texture mapSky, const SoftScene* soft = nullptr);
   // The probes' pictures where every shader reads them (view.h: kBounceLightSlot, kBounceSightSlot, kBounceColumnsSlot).
   void Bind();
 
@@ -62,7 +70,7 @@ class BounceLight {
     std::swap(lightAtlas_, o.lightAtlas_), std::swap(sightAtlas_, o.sightAtlas_), std::swap(columns_, o.columns_);
     std::swap(identities_, o.identities_), std::swap(heights_, o.heights_), std::swap(firstX_, o.firstX_);
     std::swap(firstZ_, o.firstZ_), std::swap(level_, o.level_), std::swap(frame_, o.frame_), std::swap(placed_, o.placed_);
-    std::swap(spacing, o.spacing);
+    std::swap(spacing, o.spacing), std::swap(soft_, o.soft_);
   }
  private:
   gfx::Device* device_;
@@ -72,7 +80,7 @@ class BounceLight {
   int firstX_ = 0, firstZ_ = 0;
   int level_ = 1;  // (followZoom: the spacing's step, 0 .. 3)
   uint32_t frame_ = 0;
-  bool placed_ = false;
+  bool placed_ = false, soft_ = false;
 };
 
 }  // namespace render

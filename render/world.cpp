@@ -66,6 +66,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       air(device),
       rays(device),
       bounce(device),
+      aboveMap(device),  // [softbounce]
       screenBounce(device),  // [screenlight]
       blasts(device),
       debris(device, &textures),
@@ -372,6 +373,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     temporalBefore_ = false;  // (the temporal upscaler: nothing of the map before is used)
     raysGround_ = false;  // (the ray tracing scene's ground: made again when it is next wanted)
     shadows.Forget();     // [cardcost] (no far cascade of the map before is kept)
+    aboveMap.Forget();  // [softbounce]
     tracks.SetMap(static_cast<float>(map.width), static_cast<float>(map.height));
     trackField.SetMap(static_cast<float>(map.width), static_cast<float>(map.height));
     trackField.waterLevel = map.water.present ? map.water.elevation : -1e9f;
@@ -787,6 +789,7 @@ void World::RestartGame() {
   water.surf.Forget();
   sight.Set({}, 0);
   shadows.Forget();
+  aboveMap.Forget();  // [softbounce]
   // the interface's lists, as for a map just opened
   selected.clear();
   hover = 0xffffffffu;
@@ -2258,12 +2261,13 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.rayLights[3] = rayBeamSize;
   }
   // bounce light: its probes placed round the camera's target (their shaders made the first time it is wanted)
-  bounceNow_ = false;
-  if (bounceLight && look == Look::Modern && haveMap_ && !sidePicture && RaysReady()) {
-    if (!bounceTried_) {
+  bounceNow_ = bounceSoftNow_ = false;
+  const bool traced = bounceLight && RaysReady();
+  if ((traced || bounceSoft) && look == Look::Modern && haveMap_ && !sidePicture) {
+    if (!bounceTried_ || bounce.Soft() == traced) {
       bounceTried_ = true;
       std::string why;
-      bounceMade_ = bounce.Init(&why);
+      bounceMade_ = bounce.Init(&why, !traced);
       if (!bounceMade_) fprintf(stderr, "render: bounce light cannot be used (%s)\n", why.c_str()), bounceWhy_ = why;  // ([cardlog])
     }
     if (bounceMade_) {
@@ -2272,6 +2276,16 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const Vec3 ahead = placing.cinematic ? placing.Eye() + Vec3{-std::sin(placing.heading), 0, -std::cos(placing.heading)} * 40.0f : placing.target;
       bounce.Place(ahead, placing.cinematic ? 30.0f : placing.distance, [this](float x, float z) { return GroundHeight(x, z); }, &c);
       bounceNow_ = true;
+      if (!traced) {  // [softbounce]
+        const float half = bounce.spacing * 16 + 24;
+        if (map.heights.size() != ceilingOf_ || ++ceilingAge_ > 600) {
+          uint16_t most = 0;
+          for (uint16_t h : map.heights) most = std::max(most, h);
+          ceiling_ = static_cast<float>(most) * map.heightScale + 14;  // (the trees on the highest ground, and most buildings)
+          ceilingOf_ = map.heights.size(), ceilingAge_ = 0;
+        }
+        bounceSoftNow_ = bounceNow_ = aboveMap.Place(view, ahead.x, ahead.z, half, ceiling_);
+      }
     }
   }
   // [screenlight] what the frame before's screen throws (its shaders made the first time it is wanted)
@@ -6305,12 +6319,13 @@ void World::Render() {
       for (int i = 0; i < shadows.Count(); ++i)
         if (shadows.Draws(i)) views.push_back(&shadows.CascadeView(i));  // ([cardcost] a far cascade kept: not drawn)
     for (int i = 0; i < lampShadowsDrawn; ++i) views.push_back(&lights.ShadowView(i));
+    if (bounceSoftNow_ && aboveMap.Draws()) views.push_back(&aboveMap.Looking());  // [softbounce]
     CpuTimes::Part("bones posed");
     meshes.Prepare(views);
   }
   sight.Upload();  // (the fog of war's picture, where a new grid came since the last frame: sight.h)
   if (!extraView) PreparePlants();  // [plants] ([views] the first view's press and burns kept for the others) (plants that react: what presses and burns them; it draws and dispatches, before the scene's pass)
-  if ((rayView || bounceNow_ || reflectNow_ || lightRaysNow_) && RaysReady()) {  // the ray tracing scene, from the models just prepared
+  if ((rayView || (bounceNow_ && !bounceSoftNow_) || reflectNow_ || lightRaysNow_) && RaysReady()) {  // the ray tracing scene, from the models just prepared
     Stage("ray tracing scene");
     rays.refit = rayRefit;  // [cardcost]
     rays.Build(meshes);
@@ -6400,10 +6415,35 @@ void World::Render() {
       }
     }
   }
+  // [bouncesky] The rays that meet nothing bring the sky's light, and with the sky from tables that is read from its view: built
+  // here, before them, and bound (it was built after them, so they read an empty slot, and the probes lacked the sky's light)
+  bool skyTableEarly = false;
+  if (bounceNow_ && (bounceSoftNow_ || bounceSky) && view.constants.skyTable[0] > 0.5f && view.constants.skyZenith[3] > 0.5f) {
+    Stage("sky's view");
+    skyTableEarly = skyDraw.BuildTables(view, skyLight);
+    if (!skyTableEarly) view.constants.skyTable[0] = 0;
+    device_->SetTexture(kSkyTableSlot, skyTableEarly ? skyDraw.SkyView() : gfx::Texture{});
+  }
   if (bounceNow_) {  // bounce light: the probes' rays and their blending
     Stage("bounce light");
     lights.Bind();  // (what the rays meet takes the small lights too)
-    bounce.Update(view, rays, terrain.NormalMap(), terrain.GroundColours(), sky_);
+    if (bounceSoftNow_) {  // [softbounce]
+      if (aboveMap.Draws()) {
+        device_->BeginPass(aboveMap.Pass());
+        meshes.Draw(aboveMap.Looking(), environment_, true);
+        aboveMap.Drawn();
+        lights.Bind();
+      }
+      BounceLight::SoftScene s;
+      s.above = aboveMap.Map(), s.heights = terrain.HeightTexture();
+      s.width = static_cast<float>(map.width), s.height = static_cast<float>(map.height);
+      const float numbers[8] = {aboveMap.cornerX, aboveMap.cornerZ, 1 / aboveMap.side, aboveMap.from, aboveMap.depth, ceiling_, terrain.HeightUnit(),
+                                map.water.present ? map.water.elevation : -1e4f};
+      std::copy(numbers, numbers + 8, s.numbers);
+      bounce.Update(view, rays, terrain.NormalMap(), terrain.GroundColours(), sky_, &s);
+    } else {
+      bounce.Update(view, rays, terrain.NormalMap(), terrain.GroundColours(), sky_);
+    }
   }
   if (extraView) water.ocean.PlaceGridFor(camera, view);  // [views] (the first view's sea, its grid for this view)
   if (water.ocean.On() && !extraView) {  // [ocean] ([views] worked out once a frame, by the first view) the wind sea worked out for this frame, its foam moved on (it dispatches: before the scene's pass)
@@ -6559,7 +6599,9 @@ void World::Render() {
   }
   // the sky from tables (when on): its view from the eye this frame, before the sky's pass and the surfaces read it
   bool skyTable = false;
-  if (view.constants.skyTable[0] > 0.5f && view.constants.skyZenith[3] > 0.5f) {
+  if (skyTableEarly) {
+    skyTable = true;  // [bouncesky]
+  } else if (view.constants.skyTable[0] > 0.5f && view.constants.skyZenith[3] > 0.5f) {
     Stage("sky's view");
     skyTable = skyDraw.BuildTables(view, skyLight);
   }

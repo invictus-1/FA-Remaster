@@ -688,6 +688,9 @@
 //           clouds broken into heaps of many sizes, their shadows drifting over land and sea; --sunlight both.
 //           --sunlight-look name=value,...: their numbers (Sunlight::Set: shadow, edge, sea, drift, top, open, forward,
 //           haze, misty, under, low, lowforward, lowreach, reach, farthest, fadefrom, fadeto, steps, spacing, strength)
+// --bounce-soft  [softbounce] the bounce light's probes on a card without ray tracing (or with --bounce not given): their rays
+//           walk over the ground's heights and what stands on it seen from above (World::bounceSoft)
+// --bounce-sky  [bouncesky] with --bounce and --sky-tables: the rays that meet nothing bring the sky's light, as they should
 // --bounce  bounce light (bounce.h, World::bounceLight; modern look, where the device has ray tracing): light thrown
 //           back by the ground, the hills and what stands on them, from probes the rays update
 // --ray-view  ray tracing's check view (ray_scene.h, World::rayView; where the device can): a ray from the camera
@@ -1225,6 +1228,8 @@ struct Options {
   bool legacyCampaign = false;          // --legacy-campaign [legacycampaign]
   bool rayView = false;                 // --ray-view
   bool bounce = false;                  // --bounce
+  bool bounceSoft = false;              // --bounce-soft [softbounce]
+  bool bounceSky = false;               // --bounce-sky [bouncesky]
   bool rayReflections = false;          // --ray-reflections
   int rayLightShadows = 0;              // --ray-light-shadows (the most rays a place casts; 0: off)
   bool litRain = false;                 // --lit-rain
@@ -1751,6 +1756,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--deep-sea") o->deepSea = true;  // [deepsea]
     else if (a == "--screen-light") o->screenLight = true;  // [screenlight]
     else if (a == "--bounce") o->bounce = true;
+    else if (a == "--bounce-soft") o->bounceSoft = true;  // [softbounce]
+    else if (a == "--bounce-sky") o->bounceSky = true;  // [bouncesky]
     else if (a == "--ray-reflections") o->rayReflections = true;
     else if (a == "--ray-light-shadows") {  // [rays|all]
       o->rayLightShadows = 4;
@@ -3169,6 +3176,8 @@ int main(int argc, char** argv) {
   world.skyTables = opt.skyTables;
   world.rayView = opt.rayView;
   world.bounceLight = opt.bounce;
+  world.bounceSoft = opt.bounceSoft;  // [softbounce]
+  world.bounceSky = opt.bounceSky;  // [bouncesky]
   world.screenLight = opt.screenLight;  // [screenlight]
   if (!opt.screenLightLook.empty())
     sscanf(opt.screenLightLook.c_str(), "%f,%f,%f,%d,%d,%f", &world.screenBounce.strength, &world.screenBounce.reach, &world.screenBounce.thickness, &world.screenBounce.slices,
