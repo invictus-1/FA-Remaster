@@ -1,6 +1,7 @@
-// [glowlight] The light of fire, shots, sparks, shields and glowing smoke on what stands round them (World::glowLight; Chris,
+// [glowlight] The light of fire, shots, sparks and glowing smoke on what stands round them (World::glowLight; Chris,
 // 2026-12-21: "lumen like lighting"), on every card. The big blasts, the shots and the beams have lamps of their own
-// (lights.h); a burning wreck, a shield under fire, sparks, an engine's flame had none and glowed over ground that stayed dark.
+// (lights.h); a burning wreck, sparks, an engine's flame had none and glowed over ground that stayed dark.
+//    (Shields, build light and pings are drawn before the first look: they light nothing, as before.)
 //  - What the effects added to the picture is measured: the picture before them and after them, a quarter of the size. Only what is
 //    brighter than the sun could make any surface there counts (by day next to nothing, at night nearly all).
 //  - Each such place sends its light to all sides as a glow of its size there does (its brightness times its area in the world).

@@ -2975,6 +2975,15 @@ int main(int argc, char** argv) {
   std::unique_ptr<Window> pictureWindow;  // --picture-window (before the picture, whose device draws into it and goes first)
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
+  {  // [newlooks]
+    using Look = WorldPicture::NewLook;
+    picture.SetNewLook(Look::kDeepClouds, opt.cloudsDeep ? (opt.cloudsDeepLook == "shrink=4" ? 2 : 1) : 0);
+    picture.SetNewLook(Look::kEffectsLight, opt.glowLight);
+    picture.SetNewLook(Look::kShallowLight, opt.bedLight);
+    picture.SetNewLook(Look::kBounceSky, opt.bounceSky);
+    picture.SetNewLook(Look::kSlopeRelief, opt.slopeRelief);
+    picture.SetNewLook(Look::kRoundSmoke, opt.cardRound);
+  }
   picture.SetSmokeEdgeFade(opt.cardFade > 0);  // [cardfade] (on or off only: on is the game's share whatever is given)
   picture.SetLightGroups(opt.rayLightGroups != 0);  // [lightgroups] (on or off only, as the fade)
   picture.SetGroundLayersCut(opt.layersCut);        // [layercut]

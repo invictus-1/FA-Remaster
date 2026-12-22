@@ -163,6 +163,7 @@ struct WorldPicture::Impl {
   int shipMotion = -1;                 // [shipmotion] SetShipMotion (-1: the world's own, on)
   int clearStreams = -1;               // [clearstream] SetClearStreams (-1: the streams' own)
   int shipWaves = -1;                  // [shipwaves] SetShipWaves (-1: the ripples' own)
+  std::array<int, static_cast<size_t>(NewLook::kCount)> newLooks{};  // [newlooks] SetNewLook (0: off)
   // [bgload] the bundles' values as set now, and set on a world (also on one being opened behind on its own thread: BeginMap)
   struct Bundles {
     int atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines;
@@ -171,12 +172,14 @@ struct WorldPicture::Impl {
     int shipMotion = -1;  // [shipmotion]
     int clearStreams = -1;  // [clearstream]
     int shipWaves = -1;  // [shipwaves]
+    std::array<int, static_cast<size_t>(NewLook::kCount)> newLooks{};  // [newlooks]
   };
   Bundles BundlesNow() const {
     Bundles b{atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines, rayReflections, lightPrototype};
     b.shipMotion = shipMotion;      // [shipmotion]
     b.clearStreams = clearStreams;  // [clearstream]
     b.shipWaves = shipWaves;        // [shipwaves]
+    b.newLooks = newLooks;          // [newlooks]
     return b;
   }
   bool holdLooks = false;  // [ui 39] HoldLooks
@@ -219,6 +222,16 @@ struct WorldPicture::Impl {
     if (b.shipMotion >= 0) w.shipMotion = b.shipMotion > 0;  // [shipmotion]
     if (b.clearStreams >= 0) w.streams.clear = b.clearStreams > 0 ? 15 : 0;  // [clearstream]
     if (b.shipWaves >= 0) w.water.ripples.shipWaves = b.shipWaves > 0;  // [shipwaves]
+    {  // [newlooks]
+      const auto look = [&](NewLook which) { return b.newLooks[static_cast<size_t>(which)]; };
+      w.deepClouds = look(NewLook::kDeepClouds) > 0;
+      w.clouds.deepLook.shrink = look(NewLook::kDeepClouds) > 1 ? 4 : 2;
+      w.glowLight = look(NewLook::kEffectsLight) > 0;
+      w.water.bedLight = look(NewLook::kShallowLight) > 0;
+      w.bounceSky = look(NewLook::kBounceSky) > 0;
+      w.slopeRelief = look(NewLook::kSlopeRelief) > 0;
+      w.cardRound = look(NewLook::kRoundSmoke) > 0;
+    }
     // [lightproto] Astra's lighting prototype (cinematic.h): hers, the sky from tables (as the viewer's --cinematic) and her
     // air, which shows where the air does (the Atmosphere); ours (0), the air as made. (After the atmosphere's bundle above.)
     if (b.lightPrototype > 0) {
@@ -2414,6 +2427,12 @@ void WorldPicture::SetClearStreams(bool on) {  // [clearstream]
   impl_->ApplyBundles();
 }
 
+void WorldPicture::SetNewLook(NewLook look, int value) {  // [newlooks]
+  const size_t i = static_cast<size_t>(look);
+  if (i >= impl_->newLooks.size()) return;
+  impl_->newLooks[i] = value;
+  impl_->ApplyBundles();
+}
 void WorldPicture::SetShipWaves(bool on) {  // [shipwaves]
   impl_->shipWaves = on;
   impl_->ApplyBundles();

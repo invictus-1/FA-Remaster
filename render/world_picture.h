@@ -556,6 +556,19 @@ class WorldPicture {
   // [shipwaves] The waves and foam ships draw after them (Ripples::shipWaves), with the water's ripples. On as at first. Set
   // before or after Open.
   void SetShipWaves(bool on);
+  // [newlooks] The looks of 2026-12-22, each by itself and all off at first, until Chris has chosen. value 0: off (as every game
+  // before), 1: on; the clouds also 2: on, their step for modest cards (a coarser march). May be set at any time; one turned on in
+  // the middle of a game makes its pipelines then, once. What each needs on besides:
+  enum class NewLook {
+    kDeepClouds,     // the 3D clouds seen deeper (World::deepClouds): with the Atmosphere
+    kEffectsLight,   // fires, shots and blasts light what stands round them (World::glowLight)
+    kShallowLight,   // the light net on a shallow bed thrown by the waves (Water::bedLight): with the Weather effects' ocean
+    kBounceSky,      // the bounce light takes in the sky's light, which it lacks today (World::bounceSky): with ray tracing
+    kSlopeRelief,    // the ground's small shapes keep their form on steep slopes (World::slopeRelief)
+    kRoundSmoke,     // smoke cut off at its picture's sides fades toward a circle (World::cardRound): with SetSmokeEdgeFade
+    kCount
+  };
+  void SetNewLook(NewLook look, int value);
   // After Open (of any picture, the menu's too): whether this device has ray tracing (Direct3D 12 with DXR 1.1,
   // Vulkan with ray queries; never on the Mac), for greying SetRayTracing out where it would do nothing.
   bool RayTracingSupported() const;
