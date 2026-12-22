@@ -37,6 +37,20 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 106. To the ui: the graphics device lost again and again: stop, and say why (2026-12-22; a release matter for weak cards; not blocking)
+
+On an Intel UHD 630 one frame of a large picture takes longer than the system lets a card work on one piece (Windows 2 s, that
+Linux driver 0.64 s): the device is lost, RecoverDevice makes a new one, the same frame loses it again, without end (the Linux
+port's run). The recovery itself is right; only its caller can know that it does not help. Please, where
+GameSession counts `deviceRecoveries_`:
+
+- The device lost for the THIRD time within 60 s (time from the first of the three to the third): no fourth recovery. The
+  way you already have for "could not be made again" (deviceClosing_, closeProgram: record and preferences written in order).
+- The sentence, or yours: "FA Remastered has to close: the graphics card stopped answering three times within a minute. The
+  picture is too much for it at these settings. Start again with a lower graphics preset or a smaller resolution." If it
+  helps, offer the lowest preset at the next start; your choice.
+- Losses that were asked for (moho64ui_RecoverDevice's checks) do not count. A single loss now and then goes on as today.
+
 ## 105. To the ui: the Aeon's build look as a player's option (2026-12-22; with the merge of aeonbuild; nothing breaks without it)
 
 Chris, this morning: "blue is better" and "Have gold as a option too I like it as well"; of the new domes: "Yeah new one it is that

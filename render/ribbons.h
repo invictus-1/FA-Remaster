@@ -156,7 +156,7 @@ class Ribbons {
     float tried[4] = {0, 0, 0, 0}; // [effectspage] rgb: another colour (0 its own), w: 1 + how strong (0: as ever)
     // [beamlayers] (beams of the remaster's blueprints; the game's have none of them) how bright (what adds its light, in the
     // modern look); its breath: from pulseLow to 1 and back every pulseSeconds (0: steady); the bands laid over it, in the
-    // file's order, each what the main one is but for what it says itself; the line it burns into the ground
+    // file's order, each what the main one is but for what it says itself (its brightness is 1 unless it says so); the line it burns into the ground
     float brightness = 1, pulseSeconds = 0, pulseLow = 1;
     std::vector<std::shared_ptr<Kind>> layers;
     BeamTracks::Style track;

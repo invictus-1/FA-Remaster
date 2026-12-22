@@ -34,6 +34,7 @@ class BeamTracks {
   void Touch(uint64_t key, const Style& style, Vec3 end, double now);
   void Update(double now);  // forgets what has faded
   void Clear() { strips_.clear(); live_.clear(); }
+  void Prepare() { Ready(); }  // its pipeline made now, not when the first line is drawn (World's [prebuild])
   // Into the scene's pass, before the beams. `glow`: the modern look's brightness of what adds its light (Ribbons::glow).
   void Draw(const View& view, float glow, double now);
   bool Any() const { return !strips_.empty(); }
@@ -51,7 +52,8 @@ class BeamTracks {
   };
   struct Live {
     uint64_t strip;
-    double touched;
+    uint64_t touched;  // the last Update it was touched after, and the time then
+    double at;
   };
   struct Vertex {
     float position[3];
@@ -66,7 +68,8 @@ class BeamTracks {
   bool tried_ = false;
   std::unordered_map<uint64_t, Strip> strips_;
   std::unordered_map<uint64_t, Live> live_;  // each beam's strip while it goes on
-  uint64_t next_ = 1;
+  uint64_t next_ = 1, updates_ = 0;
+  double clock_ = 0, step_ = 0;  // the last Update's time, and how long after the one before
   std::vector<Vertex> vertices_;
 };
 

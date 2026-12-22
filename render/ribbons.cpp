@@ -330,8 +330,8 @@ const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::strin
     auto breath = [](const BpValue& of, Kind* to) {
       to->brightness = std::max(Number(of["Brightness"], to->brightness), 0.0f);
       if (const BpValue& p = of["Pulse"]; p.IsTable()) {
-        to->pulseSeconds = std::max(Number(p["Seconds"], 0), 0.0f);
-        to->pulseLow = std::clamp(Number(p["Low"], 1), 0.0f, 1.0f);
+        to->pulseSeconds = std::max(Number(p["Seconds"], to->pulseSeconds), 0.0f);
+        to->pulseLow = std::clamp(Number(p["Low"], to->pulseLow), 0.0f, 1.0f);
       }
     };
     breath(v, kind);
@@ -339,8 +339,9 @@ const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::strin
       kind->track.width = std::clamp(Number(t["Width"], 1), 0.0f, 20.0f);
       kind->track.seconds = std::clamp(Number(t["Seconds"], 5), 0.1f, 60.0f);
       kind->track.brightness = std::max(Number(t["Brightness"], 1), 0.0f);
-      if (const BpValue& c = t["Color"]; c.IsTable())
-        kind->track.color[0] = Number(c["x"], 1), kind->track.color[1] = Number(c["y"], 1), kind->track.color[2] = Number(c["z"], 1);
+      const BpValue& c = t["Color"];  // ({ x = 1, y = .55, z = .25 } or { 1, .55, .25 })
+      const char* const axis[3] = {"x", "y", "z"};
+      for (size_t k = 0; k < 3; ++k) kind->track.color[k] = Number(c[axis[k]], Number(c.Item(k), kind->track.color[k]));
     }
     const BpValue& over = v["Layers"];
     if (over.items.size() > 4) fprintf(stderr, "render: beam %s: %zu Layers, the first 4 are drawn\n", file.c_str(), over.items.size());
@@ -395,7 +396,7 @@ bool Ribbons::Beam(const std::string& blueprint, Vec3 start, Vec3 end, const std
   if (!kind->ok || kind->trail) return false;
   if (remastered && (played || !tries_.empty()) && !(kind = Asked(kind, blueprint))) return true;
   Push(kind, start, end);
-  if (key && kind->track.width > 0) tracks.Touch(key, kind->track, end, now_);
+  if (key && kind->track.width > 0) tracks.Touch(key ^ std::hash<std::string>{}(blueprint), kind->track, end, now_);  // (two beams of one thing: two lines)
   return true;
 }
 
@@ -608,7 +609,7 @@ void Ribbons::DrawMirror(const View& mirrored, const FxMirror& mirror) {
 }
 
 void Ribbons::Draw(const View& view) {
-  if (remastered) tracks.Draw(view, glow, now_);  // [beamlayers]
+  if (remastered && view.constants.look > 0.5f) tracks.Draw(view, glow, now_);  // [beamlayers]
   Lay(view);
   beams_.clear();
 

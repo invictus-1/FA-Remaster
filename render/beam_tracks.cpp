@@ -11,10 +11,11 @@ namespace render {
 namespace {
 
 constexpr float kStep = 0.35f;        // a place every so far (world units)
-constexpr float kJump = 4.0f;         // farther than this in one frame: the beam was put elsewhere, a new line
+constexpr float kJump = 4.0f;         // farther than this in one frame (or than kSpeed a second, at a fast game speed): the beam
+constexpr float kSpeed = 60.0f;       // was put elsewhere, a new line
 constexpr float kOnGround = 0.35f;    // the end this near the ground's height is on it
 constexpr size_t kMostPlaces = 1200;  // of one line
-constexpr size_t kMostStrips = 64;
+constexpr size_t kMostStrips = 400;
 constexpr float kBurnt = 2;           // it lasts so many times Seconds: hot for the first, burnt dark after
 
 const char kShader[] = R"hlsl(
@@ -37,10 +38,11 @@ struct VOut {
 VOut VS(VIn i) {
   VOut o;
   o.position = mul(viewProj, float4(i.position, 1));
-  // (tested as if it lay a hand's breadth nearer the eye: the ground's own relief does not cut it, what stands on it does)
-  float3 toEye = cameraPosition - i.position;
-  float4 nearer = mul(viewProj, float4(i.position + toEye * min(0.12 / max(length(toEye), 1e-3), 0.5), 1));
-  o.position.z = nearer.z / max(nearer.w, 1e-4) * o.position.w;
+  // (tested as if it lay a hand's breadth nearer the eye, more from afar, where the ground is drawn coarser: the ground's own
+  // relief does not cut it, what stands on it does. The projection's z is the same everywhere (linalg.h), so nearer by a share
+  // is z over what is left of it, behind the eye too)
+  float away = length(cameraPosition - i.position);
+  o.position.z /= 1 - min(max(0.12, away * 0.003) / max(away, 1e-3), 0.5);
   o.across = i.across;
   o.info = i.info;
   o.color = i.color;
@@ -125,15 +127,16 @@ void BeamTracks::Touch(uint64_t key, const Style& style, Vec3 end, double now) {
   }
   auto live = live_.find(key);
   Strip* strip = nullptr;
-  if (live != live_.end() && now >= live->second.touched && now - live->second.touched < 0.3)
+  // (the same shot: a gap of a tick or two as it starts anew, or of a frame, which at ten times the speed is a third of a second)
+  if (live != live_.end() && (updates_ - live->second.touched <= 2 || (now >= live->second.at && now - live->second.at < 0.3)))
     if (auto there = strips_.find(live->second.strip); there != strips_.end()) strip = &there->second;
   if (strip) {
     Place& last = strip->places.back();
     const float dx = end.x - last.x, dz = end.z - last.z, far = std::sqrt(dx * dx + dz * dz);
-    if (far > kJump) {
+    if (far > std::max(kJump, kSpeed * static_cast<float>(step_))) {
       strip = nullptr;
     } else {
-      live->second.touched = now;
+      live->second.touched = updates_, live->second.at = now;
       if (far < kStep) {
         last.left = now;  // (it stays: hot as long as the beam is on it)
       } else if (strip->places.size() < kMostPlaces) {
@@ -160,10 +163,13 @@ void BeamTracks::Touch(uint64_t key, const Style& style, Vec3 end, double now) {
   made.style = style;
   made.seed = static_cast<uint32_t>(id * 7919 % 997);
   made.places.push_back({end.x, end.z, now, 0});
-  live_[key] = {id, now};
+  live_[key] = {id, updates_, now};
 }
 
 void BeamTracks::Update(double now) {
+  ++updates_;
+  step_ = std::clamp(now - clock_, 0.0, 1.0);
+  clock_ = now;
   if (strips_.empty()) return;
   for (auto it = strips_.begin(); it != strips_.end();) {
     std::vector<Place>& p = it->second.places;
@@ -212,9 +218,13 @@ void BeamTracks::Draw(const View& view, float glow, double now) {
       for (int k = 0; k < 2; ++k)
         for (const Vertex& v : {a.v[k], a.v[k + 1], b.v[k + 1], a.v[k], b.v[k + 1], b.v[k]}) vertices_.push_back(v);
     };
-    // the way at each place: from the one before to the one after
+    // the way at each place: from half a width before to half a width after (so that a slow wandering end does not fold the
+    // line over itself)
     auto way = [&](size_t i, float* x, float* z) {
-      const Place &a = p[i ? i - 1 : 0], &b = p[std::min(i + 1, p.size() - 1)];
+      size_t back = i, on = i;
+      while (back > 0 && p[i].at - p[back].at < half) --back;
+      while (on + 1 < p.size() && p[on].at - p[i].at < half) ++on;
+      const Place &a = p[back], &b = p[on];
       const float dx = b.x - a.x, dz = b.z - a.z, l = std::sqrt(dx * dx + dz * dz);
       *x = l > 1e-4f ? dx / l : 1, *z = l > 1e-4f ? dz / l : 0;
     };

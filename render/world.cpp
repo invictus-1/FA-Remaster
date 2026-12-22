@@ -256,7 +256,10 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   trackField.picture = [this](const std::string& name) { return decals.Picture(name); };
   trackField.groundHeight = [this](float x, float z) { return map.Height(x, z); };
   ribbons.tracks.groundHeight = [this](float x, float z) { return map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height))); };
-  ribbons.tracks.waterHeight = [this](float, float) { return map.water.present ? map.water.elevation : -1e9f; };
+  ribbons.tracks.waterHeight = [this](float x, float z) {  // (nothing is burnt past the map's edge: as over water)
+    if (x < 0 || z < 0 || x > static_cast<float>(map.width) || z > static_cast<float>(map.height)) return 1e9f;
+    return map.water.present ? map.water.elevation : -1e9f;
+  };
   if (!options.displayTable.empty()) {
     const int levels = models.LoadDisplayTable(options.displayTable);
     if (levels) printf("render: %d model levels named by the simulation's blueprints (%s)\n", levels, options.displayTable.c_str());
@@ -6015,6 +6018,7 @@ void World::PrepareAhead() {
     if (map.water.present) wakes.Prepare(lifted);
     if (lifted) hullWash.Prepare();
     if (lifted) decals.PrepareRide();  // [seamarks] (wanted with the first click on a ship)
+    if (ribbons.remastered) ribbons.tracks.Prepare();  // [beamlayers]
     device_->EndBackgroundPipelines();
   }
   if (surf && map.water.present) water.surf.PrepareSpray();
