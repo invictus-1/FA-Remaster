@@ -59,12 +59,12 @@ class DeepClouds {
   // The look, changeable between frames.
   int shrink = 2;            // the march at the picture's size / this
   int steps = 160;           // the most steps of a ray
-  float sigma = 0.17f;       // light taken by a world unit of full cloud
+  float sigma = 0.24f;       // light taken by a world unit of full cloud
   float big = 92, small = 23;  // the two sizes the outer parts are eaten at (the noise repeats every so many units)
   float eat = 0.78f;         // how deep
   float crisp = 2.6f;        // how fast a cloud gets dense inward from its outline
-  float sun = 1.0f;          // the falling light's share
-  float sky = 1.0f;          // the sky's
+  float sun = 1.1f;          // the falling light's share
+  float sky = 0.7f;          // the sky's
   float cirrus = 0.5f;       // the high thin cloud (0 none)
   float haze = 9000;         // far clouds go over into the sky behind them: by a third of them is left in this many units
   float bend = 90;           // how far their outlines are bent, world units (the coverage's own are square)
@@ -74,7 +74,7 @@ class DeepClouds {
   void SwapView(DeepClouds& o) {  // [views] (as Clouds::SwapView)
     std::swap(raw_, o.raw_), std::swap(rawAt_, o.rawAt_), std::swap(out_, o.out_), std::swap(outAt_, o.outAt_);
     std::swap(light_, o.light_), std::swap(width_, o.width_), std::swap(height_, o.height_), std::swap(by_, o.by_), std::swap(now_, o.now_);
-    std::swap(lightFrom_, o.lightFrom_), std::swap(lightLayer_, o.lightLayer_), std::swap(lightFor_, o.lightFor_), std::swap(haveLight_, o.haveLight_), std::swap(haveLast_, o.haveLast_);
+    std::swap(lightFrom_, o.lightFrom_), std::swap(lightLayer_, o.lightLayer_), std::swap(lightFor_, o.lightFor_), std::swap(lightAt_, o.lightAt_), std::swap(haveLight_, o.haveLight_), std::swap(haveLast_, o.haveLast_);
   }
 
  private:
@@ -86,6 +86,7 @@ class DeepClouds {
   int width_ = 0, height_ = 0, by_ = 0, now_ = 0;
   int lightFrom_[2] = {};
   float lightLayer_[2] = {};
+  uint32_t lightAt_ = 0;  // the frame the volume was last kept up in
   float lightFor_[3] = {};  // the direction the light in the volume came from, as of the last frame
 };
 

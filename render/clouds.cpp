@@ -671,6 +671,16 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
     k.boltLight[2] = boltLight.z;
     k.size[3] = std::min(k.size[3], 0.3f);
   }
+  if (deepNow_ && !zoomedNow_) {
+    // [deepclouds] The game's camera looks down: no sky in the picture, so no cloud (the layer is over the eye, and only the
+    // sky draws their picture): nothing to do. The highest ray is one of the picture's upper corners, or its lower ones.
+    const float across = std::fabs(k.right[1]), upward = std::fabs(k.up[1]);
+    if (k.ahead[1] + across + upward < -0.01f) {
+      haveLast_ = built_ = false;
+      ++frame_;
+      return;
+    }
+  }
   if (deepNow_) {  // [deepclouds] seen by their own march (clouds_deep.h)
     DeepClouds::Frame f;
     f.clouds = &k, f.cloudsSize = sizeof k;

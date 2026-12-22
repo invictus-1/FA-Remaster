@@ -12,8 +12,8 @@ namespace {
 
 constexpr int kFineSize = 128;                    // the outer parts' noise, cells across
 constexpr int kLightAcross = 256, kLightUp = 24;  // the light volume's cells
-constexpr float kLightCell = 50;                  // a cell's width, world units (12,800 across)
-constexpr int kLightTurns = 8;                    // a cell's light is made anew every so many frames
+constexpr float kLightCell = 36;                  // a cell's width, world units (9,216 across)
+constexpr int kLightTurns = 16;                   // a cell's light is made anew every so many frames
 
 // The outer parts' noise, once: r, g the creases between billows (low on a puff, high between puffs) in cells an eighth to a
 // 32nd of the cube and finer, b, a the same two sizes of drawn-out wisps (a ridge noise, its places pushed about by another).
@@ -71,6 +71,13 @@ float2 Bent(float3 p) {
 // The cloud's body at a place (`aside`: Bent there): what lies thick heaps up high, its edges stay low.
 float DeepBody(float3 p, float h, float2 aside) {
   float c = Cloud(p + float3(aside.x, 0, aside.y), h, false);
+  // (a storm's underside hangs in lobes, some lower than others)
+  [branch] if (cloudLight.w > 0.01 && h < 0.4) {
+    float4 lobes = fineNoise.SampleLevel(samplerLinear, float3(p.x + skyClouds.y + aside.x * 2.5, 170, (p.z + skyClouds.z) * 0.7 + aside.y * 2.5) / 1300, 0);
+    float2 wide = shapeNoise.SampleLevel(samplerLinear, float3((p.xz + skyClouds.yz) / 5200, 0.4).xzy, 0).gb;  // (deep in some reaches, all but flat in others)
+    float base = cloudLight.w * (0.02 + (0.34 * lobes.r + 0.1 * lobes.g) * lobes.r * smoothstep(0.25, 0.75, wide.x));
+    c *= smoothstep(base * 0.75, base + 0.03, h);
+  }
   return max(c - h * sqrt(h) * deepPart.w * (1 - cloudLight.w), 0);
 }
 // The cloud without its outer parts' detail, 0..1, dense inward: for the way to the light.
@@ -126,12 +133,14 @@ float DeepCloud(float3 p, float h, float body, float wide) {
   }
   lightOut[id] = float2(toward, up);
 }
-float2 LightAt(float3 p, float bottom, float thick) {
+// (`aside`: read a little beside the place, another way each frame, so that the volume's cells do not show)
+float2 LightAt(float3 p, float bottom, float thick, float3 aside) {
+  p += aside;
   float h = saturate((p.y - bottom) / thick);
   float2 off = abs(p.xz / lightNow.x - (lightFrom.xy + kLightCells.xz * 0.5)) / (kLightCells.xz * 0.5);
   float2 kept = lightIn.SampleLevel(samplerLinear, float3(p.x / (lightNow.x * kLightCells.x), clamp(h, 0.5 / kLightCells.y, 1 - 0.5 / kLightCells.y), p.z / (lightNow.x * kLightCells.z)), 0);
   float inside = saturate((0.97 - max(off.x, off.y)) * 12);
-  return lerp((1 - h) * thick * float2(0.35, 0.3), kept, inside);  // (past its edge: some cloud over it)
+  return lerp((1 - h) * thick * float2(0.13, 0.2), kept, inside);  // (past its edge: some cloud over it)
 }
 
 // The high thin cloud: streaks along the wind some thousands of units long, 0..1 at a place of its height.
@@ -210,6 +219,7 @@ float SceneAlong(int2 pixel, float3 d) {
     float noise = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))) + deepMore.z * 0.61803399);
     float longStep = max(max(11 * (thick / 140), t0 * 0.011), least);
     float t = t0 + longStep * noise;
+    float3 beside = (frac(noise * float3(1, 7.13, 13.7) + float3(0, 0.37, 0.71)) - 0.5) * float3(lightNow.x, thick / kLightCells.y, lightNow.x);
     bool in_ = false;
     float gone = 0;  // (how far through nothing since the last of it)
     for (int k = 0; k < most && t < t1 && through > 0.015; ++k) {
@@ -247,12 +257,12 @@ float SceneAlong(int2 pixel, float3 d) {
           at += span;
         }
         float3 far = p + body * at;
-        float2 rest = far.y < top && far.y > bottom ? LightAt(far, bottom, thick) : 0;
-        float upward = LightAt(p, bottom, thick).y;
+        float2 rest = far.y < top && far.y > bottom ? LightAt(far, bottom, thick, beside) : 0;
+        float upward = LightAt(p, bottom, thick, beside).y;
         float tau = (toward * (0.6 + 0.4 * cloud) + rest.x) * deepLook.x * kept;
         float lit = 0, strong = 1, deep = 1;
         for (int m = 0; m < 4; ++m, strong *= 0.56, deep *= 0.32) lit += strong * phases[m] * exp(-tau * deep);
-        float overhead = exp(-upward * deepLook.x * kept * 0.22);
+        float overhead = exp(-upward * deepLook.x * kept * lerp(0.22, 0.08, cloudLight.w));
         float3 scattered = cloudLight.rgb * (lit * 0.62 * deepLook.z) + around * ((0.1 + 0.62 * overhead) * deepLook.w) +
                            below * ((1 - h) * (1 - h));
         if (flashing) {
@@ -476,7 +486,7 @@ bool DeepClouds::Build(const View& view, const Camera& camera, const Frame& f) {
   const float* body = view.constants.skyMoon[3] > 0.5f ? view.constants.skyMoon : view.constants.skyBody;
   const bool turned = body[0] * lightFor_[0] + body[1] * lightFor_[1] + body[2] * lightFor_[2] < 0.9995f;
   std::copy(body, body + 3, lightFor_);
-  const bool whole = !haveLight_ || f.restart || turned || std::fabs(under - lightLayer_[0]) > f.thick * 0.04f || std::fabs(f.thick - lightLayer_[1]) > f.thick * 0.04f;
+  const bool whole = !haveLight_ || f.frame - lightAt_ > 240 || f.restart || turned || std::fabs(under - lightLayer_[0]) > f.thick * 0.04f || std::fabs(f.thick - lightLayer_[1]) > f.thick * 0.04f;
   if (whole) lightFrom_[0] = from[0], lightFrom_[1] = from[1], lightLayer_[0] = under, lightLayer_[1] = f.thick;
   n.lightFrom[0] = from[0], n.lightFrom[1] = from[1], n.lightFrom[2] = lightFrom_[0], n.lightFrom[3] = lightFrom_[1];
   n.lightNow[0] = kLightCell;
@@ -485,6 +495,7 @@ bool DeepClouds::Build(const View& view, const Camera& camera, const Frame& f) {
   n.lightNow[3] = static_cast<float>(kLightTurns);
   lightFrom_[0] = from[0], lightFrom_[1] = from[1];
   haveLight_ = true;
+  lightAt_ = f.frame;
 
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, f.clouds, f.cloudsSize);
