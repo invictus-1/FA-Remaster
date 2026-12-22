@@ -178,7 +178,7 @@ if not inGame then
             check("the background has no picture of its own any more", state().pictures.backdrop, false)
             local said = false
             for _, text in (moho64ui_Notices() or {}) do
-                if string.find(text, "The menu's background could not be restored", 1, true) then said = true end
+                if type(text) == 'string' and string.find(text, "The menu's background could not be restored", 1, true) then said = true end
             end
             check("the menu's notice line says so", said, true)
             WaitSeconds(2)

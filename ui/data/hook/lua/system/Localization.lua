@@ -29,6 +29,12 @@ if rawget(_G, 'moho64ui_Translation') then
         return gameLOC(str)
     end
 
+    -- The program's own sentence or a part of one (the menu's notice lines): our translation, or the very same text. Not
+    -- through the game's LOC: a file's name or a cause may hold a { or a <LOC of its own.
+    function RemasterOwnText(str)
+        return texts and texts[str] or str
+    end
+
     -- (for the tests: other texts than the file's; nil: the file's again)
     function RemasterTextsForTests(other)
         if other then texts = other else LoadTexts() end

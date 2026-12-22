@@ -6,6 +6,7 @@
 // is marked so); a note made inside another's timing (a model's textures inside the model) is indented under it.
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <mutex>
 #include <string>
@@ -15,6 +16,8 @@
 #include <vector>
 
 namespace render {
+
+int LogPrintf(const char* format, ...);  // (log_print.h; not included here: its macros would reach the headers after this one)
 
 struct HitchLog {
   inline static bool on = false;
@@ -62,6 +65,31 @@ struct HitchLog {
     std::lock_guard<std::mutex> lock(Mutex());
     Notes().push_back({std::move(what), ms, depth, elsewhere});
   }
+  // [firstgame] A pipeline somebody waits for (made at once, not in a batch or behind, or waited for while it is being made):
+  // one that took 30 ms or more is said in the log, whether the hitch log is on or not, so that a player's log names what stood
+  // still in the first game after an update. The first 400 of a run (a game started with nothing kept waits for 80 and more while it
+  // loads: a small number would be used up before play), and a line where it stops. Not counted: a batch's own pipelines.
+  class Awaited {
+   public:
+    Awaited(const char* api, const std::string& name, const char* how) : api_(api), how_(how), name_(name), start_(std::chrono::steady_clock::now()) {}
+    ~Awaited() {
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_).count();
+      static std::atomic<int> said{0};
+      if (ms < 30) return;
+      const int before = said.fetch_add(1);
+      if (before == 400) LogPrintf("render: 400 pipelines waited for: the next ones are not named\n");
+      if (before >= 400) return;
+      LogPrintf("render: %s: the pipeline \"%s\" %s: %.0f ms\n", api_, name_.c_str(), how_, ms);
+    }
+    Awaited(const Awaited&) = delete;
+    Awaited& operator=(const Awaited&) = delete;
+
+   private:
+    const char* api_;
+    const char* how_;
+    const std::string name_;
+    const std::chrono::steady_clock::time_point start_;
+  };
   // The notes made since the last call, in the order they ended (a note's parts before it); let go of.
   static std::vector<Note> Take() {
     std::lock_guard<std::mutex> lock(Mutex());

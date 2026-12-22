@@ -1452,8 +1452,9 @@ std::string AutoCrashReport(lua_State* L, std::string* why) {
   if (std::ofstream out(marks, std::ios::binary | std::ios::app); out) out << identity << "\n";
   written = file;
   const std::string name = Name(PathOf(file));
-  AddMenuNotice(sentence + " A report for it is " + std::string(onDesktop ? "on your Desktop" : "in the game's reports folder") + ": " + name +
-                ". Nothing was sent anywhere; passing it on helps find the cause. (Options > Interface > Crash Reports turns this off.)");
+  AddMenuNotice(onDesktop ? "%s A report for it is on your Desktop: %s. Nothing was sent anywhere; passing it on helps find the cause. (Options > Interface > Crash Reports turns this off.)"
+                          : "%s A report for it is in the game's reports folder: %s. Nothing was sent anywhere; passing it on helps find the cause. (Options > Interface > Crash Reports turns this off.)",
+                {sentence, name});
   Logf(LogLevel::Info, "moho64ui: the report: written by itself for %s (%s; %s)", what.c_str(), identity.c_str(), onDesktop ? "onto the Desktop" : "into the reports folder");
   return file;
 }
