@@ -4264,7 +4264,10 @@ gfx::Pipeline Terrain::GroundPipeline(gfx::Pipeline of, bool matt, bool leanNow)
   if (beside) device_->BeginBackgroundPipelines();
   gfx::Pipeline want = leanNow ? LeanVariant(of, matt) : matt ? MattVariant(of) : of;
   if (beside) device_->EndBackgroundPipelines();
-  if (want && !device_->PipelineReady(want) && good(other)) return other;
+  // (the full shader never stands in for a lean one before anything was drawn: on the chips the lean ones are for, one full
+  // picture can take longer than the system lets the card be busy. The first picture waits for it instead.)
+  const bool first = leanNow && leanShown_ < 0;
+  if (want && !first && !device_->PipelineReady(want) && good(other)) return other;
   if (!want || (device_->PipelineReady(want) && !device_->PipelineMade(want))) return matt ? MattVariant(of) : of;
   if (leanNow && leanShown_ != 1) printf("render: the ground is drawn by its lean shaders (what the settings have off is left out of them)\n");
   leanShown_ = leanNow ? 1 : 0;
