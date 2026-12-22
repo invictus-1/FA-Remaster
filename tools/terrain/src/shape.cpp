@@ -205,42 +205,75 @@ void MakeShape(const Json& s, const Area& a, uint32_t seed, const Turn& turn, La
   land->stream = Field(a);
 }
 
-void Land::Promises(size_t* off, size_t* steep, std::string* where) const {
-  if (off) *off = 0;
-  if (steep) *steep = 0;
-  auto name = [&](const char* what, size_t q, float by) {  // (some of the places, spread over all of them)
-    if (!where || where->size() > 700) return;
-    char t[80];
-    std::snprintf(t, sizeof t, " %s %.0f,%.0f by %.2f;", what, a.X(int(q % a.nx)), a.Z(int(q / a.nx)), double(by));
-    *where += t;
-  };
-  if (holding.v.empty()) return;
+// Some of the places, spread over all of them.
+static void Tell(std::string* where, const char* what, double x, double z, double by) {
+  if (!where || where->size() > 700) return;
+  char t[80];
+  std::snprintf(t, sizeof t, " %s %.0f,%.0f by %.2f;", what, x, z, by);
+  *where += t;
+}
+
+size_t Land::Disputed(float* most_, std::string* where) const {
+  size_t n = 0;
+  float worst = 0;
+  for (size_t i = 0; i < holding.v.size(); i++)
+    if (const float by = least.v[i] - most.v[i]; holding.v[i] >= 1 && by > 0.2f && (worst = std::max(worst, by), n++ % 40 == 0)) Tell(where, "asked for at two heights", a.X(int(i % a.nx)), a.Z(int(i / a.nx)), by);
+  if (most_) *most_ = worst;
+  return n;
+}
+
+size_t Land::NotAsked(const std::vector<float>& heights, double x0, double z0, int cells, size_t* looked, Fords* fords, std::string* where) const {
+  size_t n = 0;
+  if (looked) *looked = 0;
+  if (holding.v.empty()) return n;
+  for (int z = 0; z <= cells; z++)
+    for (int x = 0; x <= cells; x++) {
+      const double u = (x0 + x - a.x0) / a.cell, v = (z0 + z - a.z0) / a.cell;
+      const int i = int(std::lround(u)), j = int(std::lround(v));
+      if (std::fabs(u - i) > 1e-6 || std::fabs(v - j) > 1e-6 || i < 0 || j < 0 || i >= a.nx || j >= a.nz) continue;  // (between the land's points)
+      const size_t q = size_t(j) * a.nx + i;
+      if (holding.v[q] < 1) continue;
+      if (looked) ++*looked;
+      const float h = heights[size_t(z) * (cells + 1) + x], by = h - Keep(q, h);
+      if (std::fabs(by) <= 0.1f) continue;
+      if (!dug.v.empty() && std::fabs(by) <= dug.v[q] + 0.02f) {
+        if (fords) fords->points++, fords->deepest = std::max(fords->deepest, std::fabs(by));
+        continue;
+      }
+      if (n++ % 40 == 0) Tell(where, "point", x0 + x, z0 + z, by);
+    }
+  return n;
+}
+
+size_t Land::TooSteep(std::string* where) const {
+  size_t n = 0;
+  if (holding.v.empty()) return n;
   const Field g = Ground();
-  for (size_t i = 0; off && i < a.size(); i++) {
-    if (holding.v[i] < 1 || (!bed.v.empty() && bed.v[i] > 0)) continue;
-    const float by = g.v[i] - Keep(i, g.v[i]);
-    if (std::fabs(by) > 0.1f && (*off)++ % 40 == 0) name("point", i, by);
-  }
   const float most_ = float(0.75 * a.cell);
-  for (int j = 0; steep && j + 1 < a.nz; j++)
+  for (int j = 0; j + 1 < a.nz; j++)
     for (int i = 0; i + 1 < a.nx; i++) {
       const size_t q = size_t(j) * a.nx + i, c[4] = {q, q + 1, q + a.nx, q + a.nx + 1};
       float lo = 1e9f, hi = -1e9f;
       bool ours = true;
       for (size_t k : c) lo = std::min(lo, g.v[k]), hi = std::max(hi, g.v[k]), ours = ours && holding.v[k] >= 1;
-      if (ours && hi - lo > most_ && (*steep)++ % 12 == 0) name("square", q, hi - lo);
+      if (ours && hi - lo > most_ && n++ % 12 == 0) Tell(where, "square", a.X(i), a.Z(j), hi - lo);
     }
+  return n;
 }
 
-void Land::KeepAll() {
+size_t Land::KeepAll() {
+  size_t moved = 0;
   for (size_t i = 0; i < rock.v.size(); i++) {
     if (sea.v[i]) continue;
     const float h = rock.v[i] + soil.v[i], by = Keep(i, h) - h;
     if (by == 0 || (h + by < water && holding.v[i] <= 0)) continue;  // (drowned land that would not come up stays as the waves left it)
+    if (holding.v[i] >= 1) { moved += std::fabs(by) > 0.1f; broughtBy = std::max(broughtBy, std::fabs(by)); }
     const float s = std::max(0.0f, soil.v[i] + by);
     rock.v[i] = h + by - s;
     soil.v[i] = s;
   }
+  brought += moved;
+  return moved;
 }
 
 Field Land::Ground() const {

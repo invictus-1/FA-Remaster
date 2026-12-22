@@ -90,8 +90,7 @@ void Slide(Gpu& gpu, const Json& g, Land* land) {
   gpu.Read(soil, &l);
   land->rock.v.swap(r.v);
   land->soil.v.swap(l.v);
-  Even(land->turn, &land->rock);
-  Even(land->turn, &land->soil);
+  land->EvenOut("gravity");
 }
 
 }  // namespace terrain

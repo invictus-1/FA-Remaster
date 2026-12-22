@@ -72,7 +72,7 @@
   "ground": {"snow_from": 105, "dry": 0.62, "arms": 0.9, "bands": 0.5},
   // Outside the map only what shows from afar: stands, cliffs, the largest blocks.
   "scenery": {"around": {"reach": 400, "woods": {"fill": 0.04, "singles": 0.004, "bushes": 0, "undergrowth": 0}, "stones": {"on": false}, "rockfall": {"smallest": 0.9, "amount": 0.05}}},
-  "game": {"name": "TX_SETONS40", "x0": 0, "z0": 0, "cells": 2048, "masks": 4096, "normals": 4096,
+  "game": {"name": "TX_SETONS40", "title": "New Seton's (40 km)", "description": "Seton's Clutch as if it existed: new mountains, rivers and islands on twice the ground. Four against four.", "x0": 0, "z0": 0, "cells": 2048, "masks": 4096, "normals": 4096,
     // (one side: the other gets the same, turned)
     "starts": [[1290, 250], [1660, 350], [1700, 830], [1400, 640]],
     "mass": [[1279, 239], [1301, 239], [1279, 261], [1301, 261], [1649, 339], [1671, 339], [1649, 361], [1671, 361], [1689, 819], [1711, 819], [1689, 841], [1711, 841], [1389, 629], [1411, 629], [1389, 651], [1411, 651], [1276, 306], [1345, 205], [1310, 345], [1590, 330], [1735, 365], [1640, 430], [1640, 790], [1765, 845], [1705, 735], [1330, 640], [1470, 625], [1420, 725], [1615, 132], [1636, 148], [1980, 872], [2001, 888], [1325, 430], [1500, 540], [1550, 762], [1715, 560], [1880, 866], [1240, 772], [1340, 832], [1200, 960], [1080, 847], [985, 946], [1110, 1036], [570, 588], [586, 572], [873, 350], [875, 366], [327, 836], [341, 828]],

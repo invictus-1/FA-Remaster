@@ -90,8 +90,12 @@ struct Turn {
     return u >= 1 ? f(px, pz) : u <= 0 ? -f(2 * x - px, 2 * z - pz) : Mix(-f(2 * x - px, 2 * z - pz), f(px, pz), u);
   }
 };
-// Makes a field that is nearly the same turned round exactly so, on the map.
-void Even(const Turn& t, Field* f);
+// Makes a field that is nearly the same turned round exactly so, on the map. Returns how far two places had differed.
+struct Apart {
+  float most = 0;
+  size_t points = 0;  // more than 1 apart
+};
+Apart Even(const Turn& t, Field* f);
 
 // Distance from every point where `in` is not 0 to the nearest one where it is 0, in world units (exact).
 Field DistanceInside(const Grid<uint8_t>& in);

@@ -31,13 +31,14 @@ def one(src):
 
 r = subprocess.run([sys.executable, os.path.join(HERE, "mapio", "build_mapio.py"), "--jobs", str(A.jobs)], creationflags=LOW)    # the engine's map files
 if r.returncode: sys.exit(1)
+RC = [os.path.join(REPO, "src", "app", "utf8.rc")] if os.path.isfile(os.path.join(REPO, "src", "app", "utf8.rc")) else []    # file names in UTF-8 whatever the PC's code page, as in the engine's programs
 ENGINE = [l for l in open(os.path.join(HERE, "build", "mapio", "objects.txt"), encoding="utf-8").read().split("\n") if l and not l.endswith("mapio_test.o")]
 srcs = glob.glob(os.path.join(HERE, "src", "*.cpp")) + [os.path.join(ZLIB, n + ".c") for n in ("adler32", "crc32", "deflate", "trees", "zutil", "inflate", "inftrees", "inffast")]
 with cf.ThreadPoolExecutor(A.jobs) as ex: res = list(ex.map(one, srcs))
 bad = [e for _, e in res if e]
 if bad: print("\n".join(bad)); sys.exit(1)
 exe = os.path.join(HERE, "build", "terrain.exe")
-r = zig(["c++", "-target", "x86_64-windows-gnu", "-O3", "-static", *[o for o, _ in res], *ENGINE, "-lshell32", "-lws2_32", "-ld3d12", "-ldxgi", "-o", exe])
+r = zig(["c++", "-target", "x86_64-windows-gnu", "-O3", "-static", *[o for o, _ in res], *ENGINE, *RC, "-lshell32", "-lws2_32", "-ld3d12", "-ldxgi", "-o", exe])
 DLL = os.path.join(REPO, "build-render", "dxcompiler.dll"); beside = os.path.join(HERE, "build", "dxcompiler.dll")
 if os.path.exists(DLL) and not os.path.exists(beside): shutil.copyfile(DLL, beside)    # (the shader compiler, found beside the program)
 print(r.stderr); sys.exit(r.returncode) if r.returncode else print("built", exe)
@@ -47,4 +48,7 @@ if A.tests:
     exe = os.path.join(HERE, "build", "test_steps.exe")
     r = zig(["c++", "-target", "x86_64-windows-gnu", "-O3", "-static", t, *[o for o, _ in res if not o.endswith("main.cpp.o")], *ENGINE, "-lshell32", "-lws2_32", "-ld3d12", "-ldxgi", "-o", exe])
     if r.returncode: print(r.stderr); sys.exit(1)
-    sys.exit(subprocess.run([exe], creationflags=LOW).returncode)
+    bad = subprocess.run([exe], creationflags=LOW).returncode
+    maps = os.path.join(HERE, "out", "test_maps"); os.makedirs(maps, exist_ok=True)
+    bad |= subprocess.run([os.path.join(HERE, "build", "mapio", "mapio_test.exe"), maps], creationflags=LOW).returncode    # (the map files' own)
+    sys.exit(bad != 0)

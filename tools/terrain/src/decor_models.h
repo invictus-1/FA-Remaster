@@ -1,4 +1,5 @@
-// Written by gen_models.py: the scenery models' measures (world units at scale 1). Do not edit.
+// The scenery models' measures (world units at scale 1), measured from the models' files by a program: numbers, not to be changed by hand. The models themselves
+// belong to other maps and are not here; SOURCES.json says where each comes from.
 #pragma once
 namespace terrain::models {
 struct P { float x, y, z; };

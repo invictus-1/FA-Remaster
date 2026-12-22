@@ -1,8 +1,9 @@
 #include "json.h"
 
+#include <cmath>
 #include <cstdio>
-
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 
 namespace terrain {
@@ -10,6 +11,7 @@ namespace {
 struct Reader {
   const std::string& s;
   size_t p = 0;
+  int deep = 0;
   [[noreturn]] void Fail(const std::string& what) {
     int line = 1;
     for (size_t i = 0; i < p && i < s.size(); i++) line += s[i] == '\n';
@@ -37,6 +39,12 @@ struct Reader {
     return r;
   }
   Json Value() {
+    if (++deep > 64) Fail("more than 64 lists or parts in each other");
+    Json j = Inner();
+    deep--;
+    return j;
+  }
+  Json Inner() {
     Json j;
     char c = Peek();
     if (c == '{') {
@@ -69,10 +77,13 @@ struct Reader {
     if (s.compare(p, 4, "true") == 0) { p += 4; j.kind = Json::kBool; j.flag = true; return j; }
     if (s.compare(p, 5, "false") == 0) { p += 5; j.kind = Json::kBool; return j; }
     if (s.compare(p, 4, "null") == 0) { p += 4; return j; }
+    size_t to = p;  // (digits, point, sign and exponent only: no nan, no inf, no 0x)
+    while (to < s.size() && s[to] && std::strchr("0123456789+-.eE", s[to])) to++;
+    const std::string digits = s.substr(p, to - p);
     char* end = nullptr;
-    j.number = std::strtod(s.c_str() + p, &end);
-    if (end == s.c_str() + p) Fail("not a value");
-    p = end - s.c_str();
+    j.number = std::strtod(digits.c_str(), &end);
+    if (digits.empty() || *end || !std::isfinite(j.number)) Fail("not a value");
+    p = to;
     j.kind = Json::kNumber;
     return j;
   }
@@ -107,6 +118,22 @@ std::string Json::Text(const char* name, const std::string& otherwise) const {
   if (!j) return otherwise;
   if (j->kind != kText) throw std::runtime_error(std::string("settings: ") + name + " must be a text");
   return j->text;
+}
+std::string Json::Name(const char* name, const std::string& otherwise) const {
+  const std::string t = Text(name, otherwise);
+  if (!IsName(t)) throw std::runtime_error(std::string("settings: ") + name + " may hold letters, digits, _ and - only, 64 at most: \"" + t + "\"");
+  return t;
+}
+std::string Json::GamePath(const char* name, const std::string& otherwise) const {
+  const std::string t = Text(name, otherwise);
+  bool good = t.size() > 1 && t.size() <= 200 && t[0] == '/' && t.find("..") == t.npos;
+  for (char c : t) good = good && (IsName(std::string(1, c)) || c == '/' || c == '.');
+  if (!good) throw std::runtime_error(std::string("settings: ") + name + " is a path of the game: / first, then letters, digits, _ - . and / only: \"" + t + "\"");
+  return t;
+}
+bool IsName(const std::string& t) {
+  for (char c : t) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+  return !t.empty() && t.size() <= 64;
 }
 std::vector<double> Json::Numbers() const {
   if (kind != kList) throw std::runtime_error("settings: a list of numbers expected");

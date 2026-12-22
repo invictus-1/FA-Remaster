@@ -67,7 +67,7 @@ void Crags(const Json& c, uint32_t seed, Land* land) {
         out.v[q] = by * bare;
       }
   });
-  Even(turn, &out);
+  land->Note(Even(turn, &out), "crags");
   for (size_t q = 0; q < a.size(); q++) {
     const float soil = std::max(0.0f, land->soil.v[q] - std::fabs(out.v[q]));
     land->rock.v[q] += out.v[q] + land->soil.v[q] - soil;

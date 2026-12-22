@@ -160,8 +160,7 @@ void RunWater(const Json& w, uint32_t seed, Land* land, WaterState* state) {
 void SettleWater(const Field& start, const Field& carried, Land* land) {
   // What is still in the water settles where it is.
   for (size_t q = 0; q < start.v.size(); q++) land->soil.v[q] += carried.v[q] * (1 - land->holding.v[q]);
-  Even(land->turn, &land->rock);
-  Even(land->turn, &land->soil);
+  land->EvenOut("water");
   for (size_t q = 0; q < start.v.size(); q++) {
     const float moved = land->rock.v[q] + land->soil.v[q] - start.v[q];
     if (moved > 0) land->drop.v[q] += moved; else land->wear.v[q] -= moved;

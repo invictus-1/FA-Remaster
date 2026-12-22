@@ -2,6 +2,7 @@
 //   terrain run settings.json --out folder [--threads 8] [--set rivers.top=200 ...]
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -47,6 +48,53 @@ static void Known(const Json& j, const std::string& path) {
   }
 }
 
+// Numbers a run would drown in are refused at once, not found out about after hours. (Steps look at their own words themselves when they read them.)
+static void Limits(const Json& root) {
+  struct { const char* name; double lowest, highest; } static const kLimits[] = {
+      {"moving_water.steps", 0, 20000}, {"moving_water.storms", 1, 50}, {"moving_water.step", 1e-4, 1}, {"moving_water.between.rounds", 0, 5000},
+      {"gravity.rounds", 0, 5000}, {"gravity_after.rounds", 0, 5000}, {"rivers.creep", 0, 50}, {"rivers.step", 0.001, 1000},
+      {"streams.from", 1, 1e9}, {"scenery.around.reach", 160, 2048}, {"pictures.plan", 16, 16384}, {"coast.round", 0, 200},
+      {"streams.widest", 0.1, 100}, {"streams.wide", 0, 10}, {"streams.narrowest", 0.01, 100}};
+  for (auto& l : kLimits) {
+    const Json* j = &root;
+    std::stringstream path(l.name);
+    for (std::string part; j && std::getline(path, part, '.');) {
+      const Json* next = nullptr;
+      for (auto& f : j->fields) if (f.first == part) next = &f.second;
+      j = next;
+    }
+    if (!j || j->kind != Json::kNumber || (j->number >= l.lowest && j->number <= l.highest)) continue;
+    char t[160];
+    std::snprintf(t, sizeof t, "settings: \"%s\" is %g; it may be %g to %g", l.name, j->number, l.lowest, l.highest);
+    throw std::runtime_error(t);
+  }
+  for (auto& p : root.fields)
+    if (p.first == "rivers")
+      for (auto& f : p.second.fields)
+        if (f.first == "steps") for (auto& s : f.second.list) if (s.number > 5000) throw std::runtime_error("settings: rivers.steps are 5000 at most");
+}
+// The views' names become files' names, and each is five numbers.
+static void Views(const Json& root) {
+  for (auto& p : root.fields)
+    if (p.first == "pictures")
+      for (auto& v : p.second.fields)
+        if (v.first == "views")
+          for (auto& f : v.second.fields) {
+            std::string low = f.first;  // (Windows does not tell them apart)
+            for (char& c : low) if (c >= 'A' && c <= 'Z') c += 32;
+            for (auto& g : v.second.fields) if (&g < &f && g.first.size() == low.size() && std::equal(low.begin(), low.end(), g.first.begin(), [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? b + 32 : b); })) throw std::runtime_error("settings: two views are called " + f.first);
+            if (!IsName(f.first)) throw std::runtime_error("settings: a view's name may hold letters, digits, _ and - only, 64 at most: \"" + f.first + "\"");
+            if (low == "plan" || low == "around" || (low.size() > 5 && low.compare(low.size() - 5, 5, "_clay") == 0)) throw std::runtime_error("settings: a view cannot be called " + f.first + ": the tool's own picture is");
+            if (f.second.Numbers().size() != 5) throw std::runtime_error("settings: a view is [x, z, distance, pitch, heading]");
+          }
+}
+// Whole numbers are read from numbers: none so large that it is not one any more.
+static void Sane(const Json& j, const std::string& name) {
+  if (j.kind == Json::kNumber && std::fabs(j.number) > (name == "seed" ? 4294967295.0 : 1e9)) throw std::runtime_error("settings: \"" + name + "\" is far too large");
+  for (auto& f : j.fields) Sane(f.second, f.first);
+  for (auto& l : j.list) Sane(l, name);
+}
+
 // A part's rectangle of land, with sound numbers.
 static Area Window(const Json& j, double from, double to, double cell) {
   Area a;
@@ -84,6 +132,9 @@ static int Run(int argc, char** argv) {
     else throw std::runtime_error("unknown: " + o);
   }
   Known(root, "");
+  Sane(root, "");
+  Limits(root);
+  Views(root);
   if (coarse) {  // a look at the plan: large cells, few steps, no rain, no map
     auto cell = [&](const char* p, double usual) { const Json* j = root.Find(p); return std::to_string(4 * (j ? j->Num("cell", usual) : usual)); };
     Set(&root, "area.cell=" + cell("area", 1));
@@ -117,6 +168,18 @@ static int Run(int argc, char** argv) {
     land.turn.on = true;
     land.turn.x = j->Num("x", land.turn.x); land.turn.z = j->Num("z", land.turn.z);
     land.turn.half = j->Num("half", land.turn.half); land.turn.let = j->In("let", 140, 11, 1e6);
+  }
+  std::string making, name;  // the map is made there, and put in its place when it is whole
+  if (const Json* g = coarse ? nullptr : root.Find("game")) {
+    const GameWindow w = CheckGame(*g, area);
+    CheckPoints(*g, w, land.turn.on);
+    for (double off : {(w.x0 - area.x0) / area.cell, (w.z0 - area.z0) / area.cell})  // (else no kept ground could be compared with what was asked)
+      if (std::fabs(off - std::lround(off)) > 1e-6) throw std::runtime_error("settings: the map's corner (game.x0, z0) must lie on a point of the land: area.x0, z0 and a whole number of area.cell");
+    part("streams").GamePath("textures", "/maps/x");  // (read at the end, by the steps that write them down)
+    part("scenery").GamePath("models", "/maps/x"); part("scenery").GamePath("tree_models", "/maps/x");
+    if (const std::string p = part("scenery").Text("planted_fault", ""); !p.empty() && p != "air" && p != "held" && p != "near" && p != "water") throw std::runtime_error("scenery: planted_fault is air, held, near or water");
+    name = g->Text("name", "TX_CORNER");
+    making = BeginMap(out, name);
   }
   land.beds.Read(root.Find("layers"), seed, land.turn);
   Area wide;
@@ -164,11 +227,10 @@ static int Run(int argc, char** argv) {
   ShapeCoast(part("coast"), seed, &land); land.KeepAll(); done("coast");
   const Json& streams = part("streams");
   const std::vector<River> rivers = FindRivers(streams, seed, outside ? beyond : land, outside ? &land : nullptr);
-  size_t off = 0, steep = 0;  // is the ground that armies were promised still as asked, and can they cross the streams on it?
-  std::string broken;
-  land.Promises(&off, nullptr, &broken);
   DigRivers(streams, rivers, &land);
-  land.Promises(nullptr, &steep, &broken);
+  std::string broken;  // can there be such ground as armies were promised, and can they cross the streams on it?
+  float disputedBy = 0;
+  const size_t disputed = land.Disputed(&disputedBy, &broken), steep = land.TooSteep(&broken);
   if (outside) {
     DigRivers(streams, rivers, &beyond);
     MakeMaps(part("ground"), seed, beyond, &beyondMaps);
@@ -188,7 +250,6 @@ static int Run(int argc, char** argv) {
       for (auto& f : l->fields) {
         f.second.used = true;
         auto n = f.second.Numbers();
-        if (n.size() != 5) throw std::runtime_error("settings: a view is [x, z, distance, pitch, heading]");
         DrawView(out + "/" + f.first + ".png", land, &maps, {n[0], n[1], n[2], n[3], n[4]}, w, h, false);
         if (v->Flag("clay", true)) DrawView(out + "/" + f.first + "_clay.png", land, &maps, {n[0], n[1], n[2], n[3], n[4]}, w, h, true);
       }
@@ -198,18 +259,25 @@ static int Run(int argc, char** argv) {
     done("pictures");
   }
   int faults = 0;
+  std::string lies;  // the map's folder
   if (const Json* j = coarse ? nullptr : root.Find("game")) {
     DecorMap made;
-    const std::string name = j->Text("name", "TX_CORNER"), folder = out + "/maps/" + name;
-    WriteGame(*j, out, seed, land, maps, &made);
+    const std::string folder = making + "/" + name;
+    WriteGame(*j, making, seed, land, maps, &made);
     faults = made.faults;
-    std::printf("kept ground: %zu points not as asked, %zu squares too steep to cross%s%s\n", off, steep, broken.empty() ? "" : ":", broken.c_str());
-    faults += off > 0;
-    try {
-      DecorateMap(scenery, seed, land, maps, made, out + "/maps", name);  // (before the rivers: they are added to its file)
-      WriteRivers(made.x0, made.z0, streams, rivers, land.water, folder, name);
-      if (outside) WriteSurround(made, folder, name, beyond, beyondMaps, land, maps, &woodsBeyond, scenery, seed);
-    } catch (...) { ForgetScenery(folder, name); throw; }
+    size_t looked = 0;
+    Land::Fords fords;
+    const size_t off = land.NotAsked(made.heights, made.x0, made.z0, made.cells, &looked, &fords, &broken);  // (what the written file holds)
+    std::printf("kept ground: %zu points asked for at two heights (by %.2f at most), %zu of %zu points of the map not as asked, %zu squares too steep to cross%s%s\n", disputed, double(disputedBy), off, looked, steep, broken.empty() ? "" : ":", broken.c_str());
+    if (fords.points) std::printf("  note  streams cross it: %zu points in their fords and banks lie lower or higher than asked, by %.2f at most\n", fords.points, double(fords.deepest));
+    if (fords.deepest > 2.5f) std::printf("  FAULT  a stream cuts %.2f deep into it (2.5 at most)\n", double(fords.deepest));
+    if (land.brought) std::printf("  note  the steps had moved %zu points of it, by %.2f at most; they were brought back\n", land.brought, double(land.broughtBy));
+    if (disputedBy > 2) std::printf("  FAULT  two places want the same ground at heights %.1f apart\n", double(disputedBy));  // (under that each gets it within 1 unit)
+    faults += (off > 0) + (disputedBy > 2) + (fords.deepest > 2.5f);
+    DecorateMap(scenery, seed, land, maps, made, making, name);  // (before the rivers: they are added to its file)
+    WriteRivers(made.x0, made.z0, streams, rivers, land.water, folder, name);
+    if (outside) WriteSurround(made, folder, name, beyond, beyondMaps, land, maps, &woodsBeyond, scenery, seed);
+    lies = PutMap(out, name, faults);
     done("game map");
   }
   Field g = land.Ground();
@@ -224,7 +292,7 @@ static int Run(int argc, char** argv) {
     std::string sets;
     for (int i = 3; i + 1 < argc; i++) if (std::string(argv[i]) == "--set") {
       sets += sets.empty() ? "\"" : ", \"";
-      for (char c : std::string(argv[i + 1])) { if (c == '"' || c == '\\') sets += '\\'; sets += c; }
+      for (char c : std::string(argv[i + 1])) { if (c == '"' || c == '\\') sets += '\\'; sets += static_cast<unsigned char>(c) < 32 ? ' ' : c; }
       sets += '"';
     }
     char line[2048];
@@ -232,7 +300,7 @@ static int Run(int argc, char** argv) {
                   seed, area.x0, area.z0, area.X(area.nx - 1), area.Z(area.nz - 1), area.cell, Threads(), by.card.c_str(), static_cast<unsigned long long>(made), Now() - began);
     char print16[20];
     std::snprintf(print16, sizeof print16, "%016llx", static_cast<unsigned long long>(given));
-    const std::string all = "{ \"settings\": \"" + fs::path(argv[2]).generic_string() + "\", \"settings_fingerprint\": \"" + print16 + "\", \"set\": [" + sets + "], " + line + "\"steps\": [" + times + "] }\n";
+    const std::string all = "{ \"settings\": \"" + fs::path(argv[2]).filename().generic_string() + "\", \"settings_fingerprint\": \"" + print16 + "\", \"set\": [" + sets + "], " + line + "\"steps\": [" + times + "] }\n";
     WriteWhole(out + "/run.json", all.data(), all.size());
   }
   std::vector<std::string> unused;
@@ -241,7 +309,7 @@ static int Run(int argc, char** argv) {
     return (!root.Find("game") && (u.rfind("scenery.", 0) == 0 || u == "streams.clear" || u == "streams.textures")) || (!outside && u.rfind("scenery.around", 0) == 0);
   });
   for (auto& u : unused) std::printf("settings: nobody knows \"%s\"\n", u.c_str());
-  if (faults) std::printf("the map is written, but its check found %d faults\n", faults);
+  if (faults) std::printf("the map is written (%s), but its check found %d faults\n", lies.c_str(), faults);
   return unused.empty() && !faults ? 0 : 1;
 }
 

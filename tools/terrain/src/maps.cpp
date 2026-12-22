@@ -70,8 +70,7 @@ void ShapeCoast(const Json& c, uint32_t seed, Land* land) {
         }
       }
   });
-  Even(land->turn, &land->rock);
-  Even(land->turn, &land->soil);
+  land->EvenOut("coast");
 }
 
 void MakeMaps(const Json& s, uint32_t seed, const Land& land, Maps* m) {

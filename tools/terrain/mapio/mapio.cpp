@@ -172,6 +172,7 @@ bool CheckGameMap(const std::string& mapsFolder, const std::string& name, MapRep
   const int w = c.width, h = c.height;
   const auto [low, high] = std::minmax_element(map.heightData(), map.heightData() + static_cast<size_t>(w + 1) * (h + 1));
   r.lowest = *low * map.heightScale(), r.highest = *high * map.heightScale();
+  r.heights.assign(map.heightData(), map.heightData() + static_cast<size_t>(w + 1) * (h + 1));
   std::vector<uint8_t> dry(c.ways.size());  // 1 dry, 2 dry and crossable
   size_t count[4] = {}, drys = 0, cross = 0, largest = 0;
   for (int z = 0; z < h; ++z)

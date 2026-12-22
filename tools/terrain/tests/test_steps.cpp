@@ -1,6 +1,7 @@
 // Checks of every step on a small land, each with a fault put in on purpose that it must find. Prints a line a check; exit 1 when one fails.
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 
 #include "../src/land.h"
 
@@ -70,7 +71,7 @@ static double SteepestLoose(const Land& l) {
     }
   return most;
 }
-// Water that rises downstream, and dry ground beside a river that lies lower than its water.
+// Points of a river where the water rises downstream, or where the ground in its middle stands over the water: no bed.
 static int RiverFaults(const std::vector<River>& rivers, const Land& l) {
   int faults = 0;
   const Field g = l.Ground();
@@ -175,6 +176,75 @@ int main() {
     }
     Say("the players' ground is as asked", held > 100 && out == 0, std::to_string(held) + " points, " + std::to_string(out) + " out");
     Say("  and streams cross it as fords only", tooDeep == 0, std::to_string(fords) + " points, " + std::to_string(tooDeep) + " too deep");
+  }
+  {
+    const size_t off = a.land.Disputed();
+    Land l;
+    MakeShape(Json::Parse(R"({"low": 10, "levels": [[64,64,20,14,12,0], [66,64,40,14,12,0]]})"), kArea, 5, Turn(), &l);
+    Say("no ground is asked for at two heights", off == 0, std::to_string(off) + " points");
+    float apart = 0;
+    Say("  (two places at 20 and 40 on the same ground are found)", l.Disputed(&apart) > 100 && apart > 15, std::to_string(l.Disputed()) + " points, by " + N(apart));
+    const int cells = 128;
+    std::vector<float> h(size_t(cells + 1) * (cells + 1));
+    const Field ground = a.land.Ground();
+    size_t held = 0;
+    for (int z = 0; z <= cells; z++) for (int x = 0; x <= cells; x++) h[size_t(z) * (cells + 1) + x] = Sample(ground, x, z);
+    size_t looked = 0;
+    const size_t before = a.land.NotAsked(h, 0, 0, cells, &looked);
+    for (size_t q = 0; q < h.size() && !held; q++) if (Sample(a.land.holding, double(q % (cells + 1)), double(q / (cells + 1))) >= 1 && Sample(a.land.bed, double(q % (cells + 1)), double(q / (cells + 1))) <= 0) held = q;
+    h[held] += 3;
+    Say("the finished map keeps the players' ground", before == 0 && looked > 100, std::to_string(before) + " of " + std::to_string(looked) + " points off");
+    Say("  (a point of it 3 higher is found)", a.land.NotAsked(h, 0, 0, cells) == 1);
+    {
+      Land dug = a.land;
+      Land::Fords fords;
+      dug.dug.v[size_t(int(held / (cells + 1)) + 32) * kArea.nx + held % (cells + 1) + 32] = 4;
+      h[held] -= 6;
+      const size_t off = dug.NotAsked(h, 0, 0, cells, nullptr, &fords);
+      Say("  (3 lower where a stream dug it is a ford 3 deep, and nowhere else)", off == 0 && fords.deepest > 2.5f && a.land.NotAsked(h, 0, 0, cells) == 1, N(fords.deepest));
+    }
+    Land moved = a.land;
+    const size_t still = moved.KeepAll();
+    moved.rock.v[size_t(int(held / (cells + 1)) + 32) * kArea.nx + held % (cells + 1) + 32] += 5;
+    moved.broughtBy = 0;
+    Say("ground that a step moved is counted when it is brought back", still == 0 && moved.KeepAll() == 1 && moved.broughtBy > 3, std::to_string(still) + " before, by " + N(moved.broughtBy));
+  }
+  {
+    // Distances against the plain way: every point to every other.
+    Grid<uint8_t> in(Area{0, 0, 0.5, 47, 31}, 1);
+    int wrong = 0;
+    for (int round = 0; round < 12; round++) {
+      for (size_t i = 0; i < in.v.size(); i++) in.v[i] = Hash01(int(i), round, 9) > (round < 4 ? 0.004f : round < 8 ? 0.06f : 0.6f);
+      const Field d = DistanceInside(in);
+      for (int j = 0; j < 31; j++) for (int i = 0; i < 47; i++) {
+        int64_t least = 1000000000000;
+        for (int v = 0; v < 31; v++) for (int u = 0; u < 47; u++) if (!in.at(u, v)) least = std::min<int64_t>(least, (u - i) * (u - i) + (v - j) * (v - j));
+        wrong += d.at(i, j) != float(std::sqrt(double(least)) * 0.5);
+      }
+    }
+    std::fill(in.v.begin(), in.v.end(), uint8_t(1));
+    const Field none = DistanceInside(in);
+    Say("distances are the exact ones", wrong == 0 && none.v[0] == 5e5f, std::to_string(wrong) + " of 17484 wrong");
+  }
+  {
+    std::string got;
+    SetThreads(4);
+    for (int k = 0; k < 20; k++) try { Parallel(1000, [](int from, int) { if (from >= 500) throw std::runtime_error("planted"); }); } catch (const std::exception& e) { got += e.what()[0]; }
+    int all = 0;
+    std::vector<int> each(1000);
+    Parallel(1000, [&](int from, int to) { for (int i = from; i < to; i++) each[i] = 1; });
+    for (int v : each) all += v;
+    Say("a fault inside shared work is said, and the work goes on after it", got == std::string(20, 'p') && all == 1000);
+  }
+  {
+    int refused = 0;
+    static const char* const wrong[] = {"{\"a\": nan}", "{\"a\": inf}", "{\"a\": -infinity}", "{\"a\": 0x10}", "{\"a\": 1e999}", "{\"a\": 1-2}", "{\"a\": }"};
+    for (const char* t : wrong) try { Json::Parse(t); } catch (const std::exception&) { refused++; }
+    try { Json::Parse(std::string(100, '[') + std::string(100, ']')); } catch (const std::exception&) { refused++; }
+    Say("numbers that are none, and a hundred lists in each other, are refused", refused == 8 && Json::Parse("[-1.5e2]").list[0].number == -150, std::to_string(refused) + " of 8");
+    refused = 0;
+    for (const char* t : {"a/b", "/a/../b", "/a'b", "/a\"b", "/a b", "/a\\b", ""}) { Json j; j.kind = Json::kObject; Json v; v.kind = Json::kText; v.text = t; j.fields.emplace_back("p", v); try { j.GamePath("p", ""); } catch (const std::exception&) { refused++; } }
+    Say("a path that could leave its place or its text is refused", refused == 7, std::to_string(refused) + " of 7");
   }
   std::printf(bad ? "%d checks FAILED\n" : "all checks ok\n", bad);
   return bad != 0;

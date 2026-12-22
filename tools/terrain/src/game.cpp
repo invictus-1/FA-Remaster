@@ -13,7 +13,8 @@ namespace terrain {
 
 GameWindow CheckGame(const Json& g, const Area& a) {
   GameWindow w;
-  w.cells = int(g.In("cells", 512, 64, 4096));
+  w.cells = int(g.In("cells", 512, 256, 2048));
+  if (w.cells & (w.cells - 1)) throw std::runtime_error("settings: game.cells is 256, 512, 1024 or 2048");
   w.x0 = g.Num("x0", a.x0), w.z0 = g.Num("z0", a.z0);
   if (w.x0 < a.x0 || w.z0 < a.z0 || w.x0 + w.cells > a.X(a.nx - 1) || w.z0 + w.cells > a.Z(a.nz - 1)) throw std::runtime_error("settings: the game's map goes past the area");
   g.In("masks", 2048, 64, 8192);
@@ -21,20 +22,36 @@ GameWindow CheckGame(const Json& g, const Area& a) {
   return w;
 }
 
-void ForgetScenery(const std::string& folder, const std::string& name) {
-  for (const char* what : {"_decor.bin", "_decor.txt", "_surround.json", "_surround_decor.bin", "_surround_heights.png", "_surround_masks.png", "_surround_masks2.png", "_surround_forest.png"})
-    std::remove((folder + "/" + name + what).c_str());
-  for (int k = 1;; k++) {  // (they are numbered from 1 without a gap)
-    const std::string river = folder + "/env/props/river_" + std::to_string(k);
-    const bool model = std::remove((river + "_lod0.scm").c_str()) == 0, prop = std::remove((river + "_prop.bp").c_str()) == 0;
-    if (!model && !prop) break;
-  }
+void CheckPoints(const Json& g, const GameWindow& w, bool fair) {
+  const std::string name = g.Name("name", "TX_CORNER");
+  if (name.size() > 40 || name.find('-') != name.npos) throw std::runtime_error("settings: game.name may hold letters, digits and _ only, 40 at most");
+  for (const char* t : {"title", "description"})
+    if (g.Text(t, "").size() > 400) throw std::runtime_error(std::string("settings: game.") + t + " is longer than 400 letters");
+  g.Name("mud", "setonsr_mud");
+  if (const std::string p = g.Text("planted_fault", ""); !p.empty() && p != "sides" && p != "file" && p != "kept") throw std::runtime_error("settings: game.planted_fault is sides, file or kept");
+  if (const Json* l = g.Find("rock_from_the_side"))
+    for (double k : l->Numbers()) if (k != std::floor(k) || k < 0 || k > 8) throw std::runtime_error("settings: game.rock_from_the_side is a list of layers, 0 to 8");
+  size_t count[3] = {};
+  const char* const lists[3] = {"starts", "mass", "hydrocarbon"};
+  for (int k = 0; k < 3; k++)
+    if (const Json* l = g.Find(lists[k]))
+      for (auto& p : l->list) {
+        const auto v = p.Numbers();
+        if (v.size() != 2) throw std::runtime_error("settings: a place is [x, z]");
+        if (!(v[0] >= w.x0 && v[1] >= w.z0 && v[0] < w.x0 + w.cells && v[1] < w.z0 + w.cells)) {
+          char t[160];
+          std::snprintf(t, sizeof t, "settings: game.%s: %g, %g lies outside the map", lists[k], v[0], v[1]);
+          throw std::runtime_error(t);
+        }
+        count[k] += fair ? 2 : 1;
+      }
+  if (count[0] < 1 || count[0] > 16) throw std::runtime_error("settings: a map has 1 to 16 starts, this one " + std::to_string(count[0]) + (fair ? " (both sides counted)" : ""));
 }
 
-void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made) {
+void WriteGame(const Json& g, const std::string& folder, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made) {
   GameMap m;
   m.name = g.Text("name", "TX_CORNER");
-  m.title = g.Text("title", m.name);
+  m.title = g.Text("title", ""); m.description = g.Text("description", "");  // for the lobby (none: the name)
   const GameWindow w = CheckGame(g, land.a);
   m.cells = w.cells;
   m.water = land.water;
@@ -48,8 +65,25 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
   });
   // A fair map: between the land's points the two sides' heights are sums in another order, and may differ in the last bit.
   const bool centred = 2 * (land.turn.x - x0) == m.cells && 2 * (land.turn.z - z0) == m.cells;
+  // (planted_fault: for the checks' own test; "sides" before this one, "file" and "kept" after it)
+  const std::string planted = g.Text("planted_fault", "");
+  const size_t last = m.heights.size() - 1;
+  size_t plantAt = 0;
+  if (const Json* l = g.Find("starts"); l && !l->list.empty())
+    if (const auto v = l->list[0].Numbers(); v.size() == 2) plantAt = size_t(std::clamp(int(v[1] - z0) + 5, 0, m.cells)) * n + std::clamp(int(v[0] - x0) + 5, 0, m.cells);
+  if (planted == "sides") m.heights[plantAt] += 1;
+  size_t apart = 0;
+  float most = 0;
+  std::string where;
   if (land.turn.on && centred)
-    for (size_t q = 0, e = m.heights.size() - 1; q < e - q; q++) m.heights[q] = m.heights[e - q] = 0.5f * (m.heights[q] + m.heights[e - q]);
+    for (size_t q = 0, e = last; q < e - q; q++) {
+      const float by = std::fabs(m.heights[q] - m.heights[e - q]);
+      most = std::max(most, by);
+      if (by > 0.002f && apart++ < 5) { char t[64]; std::snprintf(t, sizeof t, " %.0f,%.0f by %.3f;", x0 + double(q % n), z0 + double(q / n), double(by)); where += t; }
+      m.heights[q] = m.heights[e - q] = 0.5f * (m.heights[q] + m.heights[e - q]);
+    }
+  if (planted == "file") m.heights[plantAt] += 1;
+  if (planted == "kept") m.heights[plantAt] += 3, m.heights[last - plantAt] += 3;
   if (land.turn.on && !centred) std::printf("  note: the game's map does not lie around fair's middle: its two sides are not the same\n");
   // Masks: the game lays layer over layer, so each one's number is its part of itself and all below it.
   static const int order[9] = {1, 2, 3, 7, 6, 5, 4, 0, 8};  // mapio's ground, lowest first, in Maps' numbers
@@ -107,20 +141,13 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
   points("mass", &m.mass, true);
   points("hydrocarbon", &m.hydrocarbon, true);
   std::string why;
-  const std::string folder = out + "/maps";
-  std::filesystem::create_directories(folder);
   if (!WriteGameMap(folder, m, &why)) throw std::runtime_error("the map: " + why);
-  ForgetScenery(folder + "/" + m.name, m.name);  // (only now: until here the name could have been another map's)
   {  // the renderer reads these layers' pictures from the side on steep faces; from above they are drawn out downward ([] switches it off)
     const Json* l = g.Find("rock_from_the_side");
     const std::vector<double> side = l ? l->Numbers() : std::vector<double>{0, 1};
     const std::string look = folder + "/" + m.name + "/look.json";
-    std::remove(look.c_str());  // (of an earlier run)
     std::string text;
-    for (double k : side) {
-      if (k != std::floor(k) || k < 0 || k > 8) throw std::runtime_error("settings: game.rock_from_the_side is a list of layers, 0 to 8");
-      text += (text.empty() ? "" : ", ") + std::to_string(int(k));
-    }
+    for (double k : side) text += (text.empty() ? "" : ", ") + std::to_string(int(k));
     if (!text.empty()) { text = "{ \"rock_from_the_side\": [" + text + "] }\n"; WriteWhole(look, text.data(), text.size()); }
   }
   {  // which scanned material each layer is: the renderer reads it where its own list does not name the map (one entry of that list, paths in lower case)
@@ -132,23 +159,27 @@ void WriteGame(const Json& g, const std::string& out, uint32_t seed, const Land&
       std::snprintf(line, sizeof line, "  \"/maps/%s/env/layers/%s_albedo.dds\": {\"material\": \"%s\", \"scale\": %g, \"ground\": \"%s\"},\n", lower.c_str(), l.name.c_str(), l.material.c_str(), double(l.scale), l.kind.c_str());
       text += line;
     }
-    text += "  \"mud\": \"" + g.Text("mud", "setonsr_mud") + "\"\n}\n";
+    text += "  \"mud\": \"" + g.Name("mud", "setonsr_mud") + "\"\n}\n";
     WriteWhole(folder + "/" + m.name + "/ground.json", text.data(), text.size());
   }
   MapReport r;
   if (!CheckGameMap(folder, m.name, &r, &why)) throw std::runtime_error("the map's check: " + why);
   std::printf("map %s: %.1f %% dry, %.1f %% of it crossable, %.1f %% in one piece, %d faults\n", m.name.c_str(), r.dry, r.dryCrossable, r.largestPiece, r.faults);
   for (auto& f : r.findings) std::printf("  %s\n", f.c_str());
-  int uneven = 0;  // a fair map: every height is the one on the other side, as the file holds them
+  // A fair map: the land itself was the same on both sides, before it was made so to the last bit, and every height in the FILE is the one on the other side.
+  size_t uneven = 0;
+  if (r.heights.size() != m.heights.size()) throw std::runtime_error("the map's check: the file holds another number of heights");
   if (land.turn.on && centred) {
-    const auto held = [&](size_t q) { return std::lround(double(m.heights[q]) * 128); };
-    for (size_t q = 0; q < m.heights.size() / 2; q++) uneven += held(q) != held(m.heights.size() - 1 - q);
-    if (uneven) std::printf("  FAULT  %d heights differ from the other side's\n", uneven);
+    for (size_t q = 0; q < r.heights.size() / 2; q++) uneven += r.heights[q] != r.heights[last - q];
+    std::printf("both sides: at the ends of the steps, before they were made the same, %.3f apart at most (%s: %zu points by more than 1); at the end %.5f, %zu heights in the file differ\n", double(land.apart.most), land.apartIn, land.apart.points, double(most), uneven);
+    if (apart) std::printf("  FAULT  %zu heights of the land differ from the other side's:%s\n", apart, where.c_str());
+    if (uneven) std::printf("  FAULT  %zu heights in the file differ from the other side's\n", uneven);
   }
   if (made) {
-    made->faults = r.faults + (uneven > 0);
-    made->x0 = x0; made->z0 = z0; made->cells = m.cells; made->heights = m.heights;
-    for (float& h : made->heights) h = float(std::lround(double(h) * 128)) / 128;  // (as the map file holds them)
+    made->faults = r.faults + (uneven > 0) + (apart > 0);
+    made->x0 = x0; made->z0 = z0; made->cells = m.cells;
+    made->heights.resize(r.heights.size());  // (as the map file holds them)
+    for (size_t q = 0; q < r.heights.size(); q++) made->heights[q] = float(r.heights[q]) / 128;
     for (auto* l : {&m.starts, &m.mass, &m.hydrocarbon}) for (auto& p : *l) made->points.push_back({p.x, p.z});
   }
 }

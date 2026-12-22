@@ -22,7 +22,7 @@ struct Ground {  // one ground layer: its name (env/layers/<name>_albedo.dds; gr
   uint32_t rgb;  // of the stand-in picture, seen only where the viewer has no overlay
   std::string material = {}, kind = {};  // the renderer's scanned material, and what it takes the ground for (tracks, dust); into the map's own ground.json
 };
-// The nine of ground.json, in its order: [0] lies everywhere, [1] to [8] are the strata, each laid over those before it.
+// The nine that ground.json (beside this file) describes, in its order: [0] lies everywhere, [1] to [8] are the strata, each laid over those before it.
 std::vector<Ground> DefaultGround();
 
 struct GameMap {
@@ -64,6 +64,7 @@ bool WriteGameMap(const std::string& mapsFolder, const GameMap& map, std::string
 struct MapReport {
   int cells = 0;
   float lowest = 0, highest = 0;
+  std::vector<uint16_t> heights;  // (cells + 1)^2, as the file holds them: 128 a unit
   double land = 0, amphibious = 0, hover = 0, naval = 0;  // % of all cells such units can be on
   double dry = 0;           // % of all cells wholly above the water
   double dryCrossable = 0;  // % of those a tank can be on

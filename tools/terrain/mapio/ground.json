@@ -1,5 +1,5 @@
 {
- "note": "TX_SETONS's nine ground layers, lowest first, same order and names as DefaultGround() in mapio.cpp. Materials tx_* are made from the CC0 scans of SOURCES.json; the snow is the remastered Seton's own setonsr_snow. scale: world units a repeat. colour: the mean colour (sRGB of the mean in linear light). extras: mud named here, since the renderer otherwise finds it by the first word of the layers' materials (setonsr_ -> setonsr_mud).",
+ "note": "For people; no program here reads it. TX_SETONS's nine ground layers, lowest first, same order and names as DefaultGround() in mapio.cpp. Materials tx_* are made from the CC0 scans of SOURCES.json; the snow is the remastered Seton's own setonsr_snow. scale: world units a repeat. colour: the mean colour (sRGB of the mean in linear light). extras: mud named here, since the renderer otherwise finds it by the first word of the layers' materials (setonsr_ -> setonsr_mud).",
  "extras": {
   "mud": "setonsr_mud"
  },

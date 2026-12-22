@@ -787,7 +787,7 @@ bool WriteDecor(const std::string& path, const std::string& models, const std::s
 }
 
 void DecorateMap(const Json& s, uint32_t seed, const Land& land, const Maps& maps, const DecorMap& map, const std::string& mapFolder, const std::string& mapName) {
-  const std::string models = s.Text("models", "/maps/SETONS_R/env/props/"), trees = s.Text("tree_models", "/maps/TX_SCENERY/env/trees/"), fault = s.Text("planted_fault", "");
+  const std::string models = s.GamePath("models", "/maps/SETONS_R/env/props/"), trees = s.GamePath("tree_models", "/maps/TX_SCENERY/env/trees/"), fault = s.Text("planted_fault", "");
   if (!s.Flag("on", true)) return;
   Decor d;
   PlaceDecor(s, seed, land, maps, map, &d);
@@ -838,7 +838,7 @@ void DecorateAround(const Json& scenery, const Json& s, uint32_t seed, const Lan
   if (bad) throw std::runtime_error("the outside scenery's check found faults; nothing written");
   for (auto& e : d.entries) { e.pos[0] -= lo; e.pos[2] -= lo; }
   std::string why;
-  if (!WriteDecor(path, scenery.Text("models", "/maps/SETONS_R/env/props/"), scenery.Text("tree_models", "/maps/TX_SCENERY/env/trees/"), d, &why)) throw std::runtime_error("scenery: " + why);
+  if (!WriteDecor(path, scenery.GamePath("models", "/maps/SETONS_R/env/props/"), scenery.GamePath("tree_models", "/maps/TX_SCENERY/env/trees/"), d, &why)) throw std::runtime_error("scenery: " + why);
 }
 
 }  // namespace terrain

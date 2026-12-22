@@ -53,6 +53,7 @@ std::vector<River> FindRivers(const Json& s, uint32_t seed, const Land& all, con
   if (!s.Flag("on", true)) return rivers;
   const double from = s.Num("from", 9000), wide = s.Num("wide", 0.014), most = s.Num("widest", 4.6), least = s.Num("narrowest", 1);
   const double bends = s.In("bends", 30, 0, 200), wander = s.Num("wander", 1), shortest = s.Num("shortest", 50), sunk = s.Num("sunk", 0.45);
+  if (least > most) throw std::runtime_error("settings: streams.narrowest is more than streams.widest");
   const Area& a = all.a;
   const size_t n = a.size();
   if (all.way.size() != n) return rivers;
@@ -228,10 +229,9 @@ std::vector<River> FindRivers(const Json& s, uint32_t seed, const Land& all, con
 
 void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
   const float deepest = float(s.Num("deepest", 1.3)), bars = float(s.Num("bars", 1));  // bars: how much more gravel lies inside a bend than outside
+  land->EvenOut("kept ground");  // (streams or none)
   if (rivers.empty()) return;
   const Area& a = land->a;
-  Even(land->turn, &land->rock);
-  Even(land->turn, &land->soil);
   Field g = land->Ground(), near(a, 1e9f), cap(a, 1e9f), low(a, -1e9f), inner(a), grown(a, 1);  // grown: 0 at the spring, 1 where the stream has its bed
   for (auto& r : rivers) {
     size_t sea = 0;  // from here on it runs in the sea: its bed goes over into the sea's floor
@@ -297,6 +297,8 @@ void DigRivers(const Json& s, const std::vector<River>& rivers, Land* land) {
     const float patchy = Smooth(0.2f, 0.8f, grown.v[q] + 0.3f * land->turn.Even(x, z, [](double x, double z) { return Noise(x / 5, z / 5, 79); }));  // (from the spring down more and more gravel)
     land->bed.v[q] = std::max(land->bed.v[q], 2 * patchy * (1 - Smooth(std::max(0.9f, bank - 0.5f), std::max(1.15f, bank + 0.35f), near.v[q])));
   }
+  land->dug = Field(a);
+  for (size_t q = 0; q < a.size(); q++) land->dug.v[q] = std::fabs(land->Height(q) - g.v[q]);
 }
 
 void AddDecor(const std::string& path, const std::vector<DecorProp>& props) {
@@ -345,7 +347,7 @@ void AddDecor(const std::string& path, const std::vector<DecorProp>& props) {
 }
 
 void WriteRivers(double x0, double z0, const Json& s, const std::vector<River>& rivers, float water, const std::string& mapFolder, const std::string& name) {
-  const std::string textures = s.Text("textures", "/maps/SETONS_R/env/props/stream_water"), folder = mapFolder + "/env/props";
+  const std::string textures = s.GamePath("textures", "/maps/SETONS_R/env/props/stream_water"), folder = mapFolder + "/env/props";
   std::filesystem::create_directories(folder);
   const float depth = float(s.Num("clear", 0.25));  // how deep the water looks, of what its width would allow
   std::vector<DecorProp> props;

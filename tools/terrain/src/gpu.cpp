@@ -358,7 +358,7 @@ bool OnCard(Worker& by, const F& step) {
     return true;
   } catch (const std::exception& e) {
     by.why = e.what();
-    by.card = "processor";
+    by.card = "processor (begun by " + by.card + ")";
     by.gpu.reset();
     std::printf("%s; the processor does it instead\n", by.why.c_str());
     return false;

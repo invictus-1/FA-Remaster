@@ -49,6 +49,7 @@ struct Land {
   std::vector<int> way;    // where the water of each point runs to (-1: out)
   Field wear, drop;        // what running water carried off and laid down, units
   Field bed;               // how deep a river's bed was dug (empty: none)
+  Field dug;               // how much DigRivers moved the ground here, units (empty: nowhere)
   Field stream;            // how much moving water passed, for the maps
   Beds beds;
   Turn turn;
@@ -58,9 +59,23 @@ struct Land {
     const float lo = least.v[i], hi = most.v[i];
     return lo > hi ? 0.5f * (lo + hi) : h < lo ? lo : h > hi ? hi : h;
   }
-  // Kept ground that is not as asked any more, and squares of it too steep to cross (0.75 inside one).
-  void Promises(size_t* off, size_t* steep, std::string* where = nullptr) const;
-  void KeepAll();  // the ground itself (loose ground first)
+  // Kept ground that two places ask for at two heights: no land can be both.
+  // Returns how many, `most`: by how much at the worst (the land takes the middle).
+  size_t Disputed(float* most = nullptr, std::string* where = nullptr) const;
+  // Points of a finished map (one a unit, its corner at x0, z0) on kept ground that are not as asked. What a stream dug there on its way across is
+  // counted by itself (`fords`), as far as it explains the difference. `looked`: how many points there were to look at.
+  struct Fords { size_t points = 0; float deepest = 0; };
+  size_t NotAsked(const std::vector<float>& heights, double x0, double z0, int cells, size_t* looked = nullptr, Fords* fords = nullptr, std::string* where = nullptr) const;
+  size_t TooSteep(std::string* where = nullptr) const;  // squares of kept ground too steep to cross (0.75 inside one)
+  // Brings the ground itself back to what is asked (loose ground first). Returns how many points of kept ground lay more than 0.1 off.
+  size_t KeepAll();
+  // A fair map: makes both sides the same to the last bit at the end of a step, and keeps in mind how far apart they had come at the worst, and where.
+  void EvenOut(const char* step) { Note(Even(turn, &rock), step); Note(Even(turn, &soil), step); }
+  void Note(const Apart& a, const char* step) { if (a.most > apart.most) apart = a, apartIn = step; }
+  Apart apart;
+  const char* apartIn = "no step";
+  size_t brought = 0;   // all that KeepAll ever brought back, and the farthest
+  float broughtBy = 0;
 };
 
 // Step 1: from the settings' "shape", at any fineness.
@@ -103,9 +118,14 @@ struct DecorMap;  // (decor.h) the finished map as the scenery needs it
 // Which window of the land the game's map is, and whether its numbers can be: looked at before the first step.
 struct GameWindow { double x0 = 0, z0 = 0; int cells = 0; };
 GameWindow CheckGame(const Json& settings, const Area& area);
-// No scenery stays beside a map it was not made for: not an earlier run's, and not half of this one's.
-void ForgetScenery(const std::string& folder, const std::string& name);
-void WriteGame(const Json& settings, const std::string& out, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made = nullptr);
+// Its name, title, starts and points: refused before the first step, too.
+void CheckPoints(const Json& settings, const GameWindow& window, bool fair);
+// `folder`: the folder of maps it is made in, with nothing of that name there yet.
+void WriteGame(const Json& settings, const std::string& folder, uint32_t seed, const Land& land, const Maps& maps, DecorMap* made = nullptr);
+// (place.cpp) A map is made beside its place and put there in one go. BeginMap: the folder to make it in; throws when somebody else's map has the name.
+// PutMap: where it lies now. A map changed by hand is put aside, and one with faults does not replace a good one.
+std::string BeginMap(const std::string& out, const std::string& name);
+std::string PutMap(const std::string& out, const std::string& name, int faults);
 
 // The land beyond the map's edge, for the renderer: heights, ground shares and forest beside the map's file.
 void WriteSurround(const DecorMap& made, const std::string& mapFolder, const std::string& name, const Land& around, const Maps& maps, const Land& inner, const Maps& innerMaps, const Field* woods, const Json& scenery, uint32_t seed);

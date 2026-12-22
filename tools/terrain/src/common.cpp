@@ -3,10 +3,12 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace terrain {
 
@@ -46,10 +48,11 @@ Field Resample(const Field& f, const Area& to) {
   return r;
 }
 
-void Even(const Turn& t, Field* f) {
-  if (!t.on) return;
+Apart Even(const Turn& t, Field* f) {
+  if (!t.on) return {};
   const Area& a = f->a;
   Field r = *f;
+  std::vector<Apart> rows(a.nz);  // (a row each)
   Parallel(a.nz, [&](int from, int to) {
     for (int j = from; j < to; j++)
       for (int i = 0; i < a.nx; i++) {
@@ -59,10 +62,14 @@ void Even(const Turn& t, Field* f) {
         const int u = int(std::lround((2 * t.x - x - a.x0) / a.cell)), v = int(std::lround((2 * t.z - z - a.z0) / a.cell));
         if (u < 0 || v < 0 || u >= a.nx || v >= a.nz) continue;
         const float mean = 0.5f * (f->at(i, j) + f->at(u, v));
+        if (const float by = std::fabs(f->at(i, j) - f->at(u, v)); free <= 0) rows[j].most = std::max(rows[j].most, by), rows[j].points += by > 1;
         r.at(i, j) = Mix(mean, f->at(i, j), free);
       }
   });
   f->v.swap(r.v);
+  Apart all;
+  for (auto& r : rows) all.most = std::max(all.most, r.most), all.points += r.points;
+  return all;
 }
 
 namespace {
@@ -87,14 +94,21 @@ class Pool {
     Work();
     std::unique_lock<std::mutex> l(m_);
     done_.wait(l, [this] { return busy_ == 0; });
+    if (std::exception_ptr e = std::exchange(fault_, nullptr)) std::rethrow_exception(e);
   }
 
  private:
-  void Work() {
-    for (;;) {
-      int a = next_.fetch_add(piece_);
-      if (a >= count_) return;
-      (*fn_)(a, std::min(count_, a + piece_));
+  void Work() {  // (what a piece throws is thrown again in Run, when everybody has stopped)
+    try {
+      for (;;) {
+        int a = next_.fetch_add(piece_);
+        if (a >= count_) return;
+        (*fn_)(a, std::min(count_, a + piece_));
+      }
+    } catch (...) {
+      std::lock_guard<std::mutex> l(m_);
+      if (!fault_) fault_ = std::current_exception();
+      next_ = count_;
     }
   }
   void Loop(uint64_t seen) {  // (seen: the rounds before it was there are not its own)
@@ -117,6 +131,7 @@ class Pool {
   int count_ = 0, piece_ = 1, busy_ = 0;
   std::atomic<int> next_{0};
   uint64_t round_ = 0;
+  std::exception_ptr fault_;
   bool stop_ = false;
 };
 }  // namespace
@@ -172,7 +187,7 @@ float Fbm(double x, double z, uint32_t seed, int octaves, float gain) {
     sum += amp * Noise(x, z, seed + 101 * o);
     norm += amp;
     amp *= gain;
-    double a = x * 1.6 + z * 1.2, b = -x * 1.2 + z * 1.6;  // turned and doubled, so that no lattice lines up
+    double a = x * 1.6 + z * 1.2, b = -x * 1.2 + z * 1.6;  // turned (by the triangle 3, 4, 5) and doubled, so that no lattice lines up
     x = a + 17.3; z = b - 9.1;
   }
   return sum / norm;
@@ -193,55 +208,51 @@ float Ridged(double x, double z, uint32_t seed, int octaves, float gain) {
   return sum / norm;
 }
 
-// The lower envelope of parabolas, first along the columns, then along the rows (Felzenszwalb and Huttenlocher's method).
+// Exact distances between the points of a grid: down each column by counting, then along each row by the lower envelope of parabolas.
+// All in whole cells, so that nothing is rounded before the root.
 Field DistanceInside(const Grid<uint8_t>& in) {
-  const int nx = in.a.nx, nz = in.a.nz;
-  const double far = 1e12;
-  std::vector<double> g(in.v.size());
-  auto line = [](const std::vector<double>& f, std::vector<double>& d, int n, std::vector<int>& v, std::vector<double>& z) {
-    int k = 0;
-    v[0] = 0; z[0] = -1e300; z[1] = 1e300;
-    for (int q = 1; q < n; q++) {
-      double s;
-      for (;;) {
-        s = ((f[q] + double(q) * q) - (f[v[k]] + double(v[k]) * v[k])) / (2.0 * (q - v[k]));
-        if (s > z[k] || k == 0) break;
-        k--;
-      }
-      if (s <= z[k]) { v[k] = q; z[k + 1] = 1e300; continue; }
-      k++;
-      v[k] = q; z[k] = s; z[k + 1] = 1e300;
-    }
-    k = 0;
-    for (int q = 0; q < n; q++) {
-      while (z[k + 1] < q) k++;
-      d[q] = double(q - v[k]) * (q - v[k]) + f[v[k]];
-    }
-  };
-  Parallel(nx, [&](int a, int b) {
-    std::vector<double> f(nz), d(nz), z(nz + 1);
-    std::vector<int> v(nz);
-    for (int i = a; i < b; i++) {
-      for (int j = 0; j < nz; j++) f[j] = in.at(i, j) ? far : 0;
-      line(f, d, nz, v, z);
-      for (int j = 0; j < nz; j++) g[size_t(j) * nx + i] = d[j];
+  const int nx = in.a.nx, nz = in.a.nz, never = nx + nz + 1;
+  Grid<int> down(in.a);  // cells to the nearest 0 of the same column (never: it has none)
+  Parallel(nx, [&](int from, int to) {
+    for (int i = from; i < to; i++) {
+      int since = never;
+      for (int j = 0; j < nz; j++) down.at(i, j) = since = in.at(i, j) ? std::min(since + 1, never) : 0;
+      since = never;
+      for (int j = nz - 1; j >= 0; j--) down.at(i, j) = std::min(down.at(i, j), since = in.at(i, j) ? std::min(since + 1, never) : 0);
     }
   });
   Field r(in.a);
-  Parallel(nz, [&](int a, int b) {
-    std::vector<double> f(nx), d(nx), z(nx + 1);
-    std::vector<int> v(nx);
-    for (int j = a; j < b; j++) {
-      for (int i = 0; i < nx; i++) f[i] = g[size_t(j) * nx + i];
-      line(f, d, nx, v, z);
-      for (int i = 0; i < nx; i++) r.at(i, j) = float(std::sqrt(d[i]) * in.a.cell);
+  Parallel(nz, [&](int from, int to) {
+    struct Owner { int column, begins; };  // from the cell `begins` on, this column's nearest 0 is the nearest of all looked at so far
+    std::vector<Owner> owners;
+    for (int j = from; j < to; j++) {
+      const int* high = &down.v[size_t(j) * nx];
+      owners.clear();
+      for (int i = 0; i < nx; i++) {
+        if (high[i] == never) continue;
+        int begins = 0;
+        while (!owners.empty()) {  // the first cell that is nearer to this column's 0 than to the last owner's
+          const int64_t c = owners.back().column, apart = 2 * (i - c);
+          const int64_t over = (int64_t(i) * i + int64_t(high[i]) * high[i]) - (c * c + int64_t(high[c]) * high[c]);  // nearer where apart * cell > over
+          begins = over < 0 ? 0 : int(std::min<int64_t>(over / apart + 1, nx));
+          if (begins > owners.back().begins) break;
+          owners.pop_back();
+          begins = 0;
+        }
+        if (begins < nx) owners.push_back({i, begins});
+      }
+      for (size_t k = 0; k < owners.size(); k++) {
+        const int column = owners[k].column, end = k + 1 < owners.size() ? owners[k + 1].begins : nx;
+        for (int i = owners[k].begins; i < end; i++) r.at(i, j) = float(std::sqrt(double(int64_t(i - column) * (i - column) + int64_t(high[column]) * high[column])) * in.a.cell);
+      }
+      if (owners.empty()) std::fill_n(&r.at(0, j), nx, float(1e6 * in.a.cell));  // no 0 anywhere
     }
   });
   return r;
 }
 
 Field Blur(const Field& f, double radius) {
-  int r = std::max(0, int(std::lround(radius / f.a.cell / 1.7)));
+  int r = int(std::lround(std::clamp(radius / f.a.cell / 1.7, 0.0, double(std::max(f.a.nx, f.a.nz)))));
   if (r == 0) return f;
   Field a = f, b(f.a);
   const int nx = f.a.nx, nz = f.a.nz;

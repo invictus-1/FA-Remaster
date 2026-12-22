@@ -138,6 +138,7 @@ void CutRivers(const Json& root, const Area& area, const Area* around, uint32_t 
   Drainage outerWay;
   double lift = 0.06;
   bool first = true;
+  Apart apart;  // (how far the two sides of a fair map had come from each other)
   for (size_t level = 0; level < run.size(); level++) {
     const Area a = run[level];
     const bool window = around && a.nx * a.cell < around->nx * around->cell * 0.999;
@@ -263,7 +264,7 @@ void CutRivers(const Json& root, const Area& area, const Area* around, uint32_t 
           h.v.swap(n2);
         }
       }
-      Even(turn, &h);
+      apart = Even(turn, &h);  // (the last pass counts: each begins from two equal sides, and cuts anew what the one before had mixed)
       if (top > 0 && !window) {  // the lift that brings the highest summit where it was asked for
         float most = base + 1;
         for (size_t i = 0; i < n; i++) if (t.holding.v[i] == 0) most = std::max(most, h.v[i]);
@@ -350,7 +351,7 @@ void CutRivers(const Json& root, const Area& area, const Area* around, uint32_t 
             g.v[q] = t.Keep(q, now);
           }
       });
-      Even(turn, &g);
+      t.Note(Even(turn, &g), "valley floors");
     }
     if (bedDeep > 0) {  // the rivers' own beds, through the plain down to the sea
       Field cut(a);
@@ -365,7 +366,7 @@ void CutRivers(const Json& root, const Area& area, const Area* around, uint32_t 
           }
       }
       cut = Blur(cut, 1.2);
-      Even(turn, &cut);
+      t.Note(Even(turn, &cut), "river beds");
       for (size_t q = 0; q < n; q++) g.v[q] -= cut.v[q] * (1 - t.holding.v[q]);
       t.bed = cut;
     }
@@ -374,6 +375,7 @@ void CutRivers(const Json& root, const Area& area, const Area* around, uint32_t 
     for (size_t i = 0; i < n; i++) { t.soil.v[i] = std::min(3.0f, t.drop.v[i]); t.rock.v[i] -= t.soil.v[i]; }
     t.flow.v = flow;
     t.way = d.to;
+    t.Note(apart, "rivers");
     if (last) *land = std::move(t);
     else if (aroundLand) *aroundLand = std::move(t);
   }

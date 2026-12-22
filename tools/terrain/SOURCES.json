@@ -55,7 +55,15 @@
    "title": "Distance Transforms of Sampled Functions",
    "where": "Theory of Computing 8, 415-428",
    "link": "https://doi.org/10.4086/toc.2012.v008a019",
-   "used_for": "exact distances (src/common.cpp)"
+   "used_for": "exact distances: the lower envelope of parabolas (src/common.cpp)"
+  },
+  {
+   "authors": "A. Meijster, J. B. T. M. Roerdink, W. H. Hesselink",
+   "year": 2000,
+   "title": "A General Algorithm for Computing Distance Transforms in Linear Time",
+   "where": "Mathematical Morphology and its Applications to Image and Signal Processing, 331-340",
+   "link": "https://research.rug.nl/en/publications/a-general-algorithm-for-computing-distance-transforms-in-linear-t/",
+   "used_for": "exact distances: columns first, then rows, all in whole numbers (src/common.cpp)"
   },
   {
    "authors": "K. Perlin",
@@ -410,7 +418,7 @@
    "used_for": "snow (setonsr_snow)",
    "asset": "Snow014",
    "page": "https://ambientcg.com/a/Snow014",
-   "author": "see the asset's page (not noted when it was downloaded)",
+   "author": "ambientCG (Lennart Demes)",
    "licence": "CC0 1.0",
    "note": "made into the material for an earlier map of this project; the tool only names it"
   },
@@ -1057,6 +1065,27 @@
    ]
   }
  ],
+ "scenery_models_own": [
+  {
+   "models": [
+    "bush_a",
+    "bush_b",
+    "bush_c",
+    "bush_d"
+   ],
+   "what": "stems and leaves computed by a program, colours painted by it: this project's own work, from no scan",
+   "licence": "own"
+  },
+  {
+   "models": [
+    "heath_a",
+    "heath_b",
+    "heath_c"
+   ],
+   "what": "heather mounds: pictures painted by a program on crossed cards: this project's own work, from no scan",
+   "licence": "own"
+  }
+ ],
  "numbers": [
   {
    "what": "three of the odd numbers that mix the place into the hash (src/common.cpp)",
@@ -1069,6 +1098,12 @@
    "from": "hash-prospector, Christopher Wellons",
    "link": "https://github.com/skeeto/hash-prospector",
    "kind": "constants only, no code; the project is in the public domain"
+  },
+  {
+   "what": "1.6 and 1.2, which turn and double the place from one octave of noise to the next (src/common.cpp): the triangle 3, 4, 5, times two",
+   "from": "a common choice; known to us from Inigo Quilez's articles on noise",
+   "link": "https://iquilezles.org/articles/fbm",
+   "kind": "constants only, no code"
   }
  ]
 }

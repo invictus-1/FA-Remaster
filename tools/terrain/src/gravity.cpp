@@ -62,8 +62,7 @@ void Slide(const Json& g, Land* land) {
     });
     land->soil.v.swap(soil.v);
   }
-  Even(land->turn, &land->rock);
-  Even(land->turn, &land->soil);
+  land->EvenOut("gravity");
 }
 
 }  // namespace terrain
