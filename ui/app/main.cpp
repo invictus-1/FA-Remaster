@@ -758,13 +758,21 @@ int main(int argc, char** argv) {
   // the sim's state that a game's playback without this program does not make, shifting its object serials and
   // with them its pairs() order (engine, 2026-10-21).)
   const std::vector<std::string> gameHookDirs = cfg.hookDirs;
-  if (!ownFolder.empty() && vfs.Mount(ownFolder, "/moho64ui")) cfg.hookDirs.push_back("/moho64ui/hook");
+  // (FAF's game files hold /lua/version.lua, FAF's own; the original's lua.scd has none. Without FAF what our scripts
+  // take from its files is given by ours, ui/data/plain/README.md: read after the game's own hooks and before ours.)
+  const bool fafData = vfs.Exists("/lua/version.lua");
+  if (!ownFolder.empty() && vfs.Mount(ownFolder, "/moho64ui")) {
+    if (!fafData) {
+      Logf(LogLevel::Info, "moho64ui: the game's files are the plain ones, without FAF");
+      if (vfs.Mount(ownFolder + "/plain/files", "/")) cfg.hookDirs.push_back("/moho64ui/plain/hook");
+      else Logf(LogLevel::Warning, "moho64ui: %s/plain was not found: our menus will not work without FAF", hostfs::DisplayPath(ownFolder).c_str());
+    }
+    cfg.hookDirs.push_back("/moho64ui/hook");
+  }
   else Logf(LogLevel::Warning, "moho64ui: this program's own files were not found (--own <folder>): the lobby has no day and weather options");
 #ifdef MOHO64UI_WORLD_PICTURE
   for (const std::string& folder : remastersFolders)
     Logf(LogLevel::Info, "moho64ui: remastered units: %d from %s", render::MountRemasters(&vfs, folder), hostfs::DisplayPath(folder).c_str());
-  // (FAF's game files: they hold /lua/version.lua, FAF's own; the original's lua.scd has none)
-  const bool fafData = vfs.Exists("/lua/version.lua");
   for (const std::string& folder : fafRemastersFolders) {
     if (fafData)
       Logf(LogLevel::Info, "moho64ui: remastered FAF units: %d from %s", render::MountRemasters(&vfs, folder), hostfs::DisplayPath(folder).c_str());
