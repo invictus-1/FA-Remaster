@@ -241,6 +241,7 @@
 // --fog-frame-dark  [edgeframe] the world beyond the map's edge dimmed as unseen ground whatever the edge beside it, as before
 // --fog-frame-old  [fogframe] the fog of war's dimming outside the map let go from the edge on, as before (not held as far
 //           out as the farthest zoom shows)
+// --deep-sea  [deepsea] the ocean's water deeper: gusts, slicks, light through its crests (Water::deepSea)
 // --screen-light  [screenlight] bounce light without ray tracing (screen_light.h, World::screenLight);
 //           --screen-light-look strength,reach,thickness,slices,steps,keep tunes it
 // --clouds-deep  [deepclouds] the volumetric clouds seen deeper (clouds_deep.h, World::deepClouds; turns --clouds-3d on);
@@ -1442,6 +1443,7 @@ struct Options {
   bool cloudsFull = false;              // --clouds-full (the same, marched at the picture's own size)
   bool cloudZoom = false;               // --cloud-zoom (cloudzoom)
   bool cloudsDeep = false;              // --clouds-deep [deepclouds]
+  bool deepSea = false;                 // --deep-sea [deepsea]
   bool screenLight = false;             // --screen-light [screenlight]
   std::string screenLightLook;          // --screen-light-look
   std::string cloudsDeepLook;           // --clouds-deep-look
@@ -1741,6 +1743,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--legacy-campaign") o->legacyCampaign = true;  // [legacycampaign]
     else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
+    else if (a == "--deep-sea") o->deepSea = true;  // [deepsea]
     else if (a == "--screen-light") o->screenLight = true;  // [screenlight]
     else if (a == "--screen-light-look") o->screenLightLook = v;
     else if (a == "--bounce") o->bounce = true;
@@ -3132,6 +3135,7 @@ int main(int argc, char** argv) {
     world.surroundAhead = opt.surroundAhead;
     // [mirrorfine] [edgesea] (built into the water's pipelines, made as the map opens: Water::KeepVariants)
     world.water.mirrorFine = opt.mirrorFine;
+    world.water.deepSea = opt.deepSea;  // [deepsea]
     if (opt.clearWater >= 0) world.water.clearWater = opt.clearWater;  // [clearwater]
     if (opt.mirrorGrain >= 0) world.water.mirrorGrain = opt.mirrorGrain;  // [mirrorgrain]
     if (opt.mirrorFoot[0] >= 0) std::copy(opt.mirrorFoot, opt.mirrorFoot + 6, world.water.mirrorFoot);
@@ -3227,6 +3231,7 @@ int main(int argc, char** argv) {
   world.water.strongMirror = opt.seaMirrorStrong;  // [seamirror]
   world.water.soakFixed = !opt.soakOld;           // [soakfix]
   world.water.mirrorFine = opt.mirrorFine;        // [mirrorfine]
+  world.water.deepSea = opt.deepSea;              // [deepsea]
   if (opt.clearWater >= 0) world.water.clearWater = opt.clearWater;        // [clearwater]
   if (opt.mirrorGrain >= 0) world.water.mirrorGrain = opt.mirrorGrain;      // [mirrorgrain]
   if (opt.mirrorFoot[0] >= 0) std::copy(opt.mirrorFoot, opt.mirrorFoot + 6, world.water.mirrorFoot);

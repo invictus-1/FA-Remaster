@@ -651,6 +651,40 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
 #endif
 #endif
+#if DEEP_SEA
+  // [deepsea] (Water::deepSea) What the wind does to the sea besides its waves: gusts run over it, each roughening a patch
+  // some tens of units wide into small steep waves (it darkens, and glitters), between them it lies smooth and mirrors more;
+  // long slicks lie along the wind. The small waves themselves: six trains with sharp crests going roughly downwind, each
+  // bent and broken up by a slow noise, left out one by one where a pixel no longer shows them (their slopes' spread is kept
+  // for the sky's mirror image and the glint, below).
+  float seaGust = 0, seaSpread = 0;
+  {
+    float2 wind = oceanWind.xy, side = float2(-wind.y, wind.x);
+    float2 w = float2(dot(xz, wind), dot(xz, side));
+    float g = CloudNoise(float3(w.x * 0.011 - time * 0.055, w.y * 0.017, time * 0.02)) * 0.6 + CloudNoise(float3(w.x * 0.034 - time * 0.11, w.y * 0.05, time * 0.05 + 9)) * 0.4;
+    float slick = CloudNoise(float3(w.x * 0.006, w.y * 0.05 + 2 * CloudNoise(float3(w * 0.01, 5)), 3.7));
+    seaGust = saturate((g - 0.36) * 2.6) * (1 - 0.65 * smoothstep(0.62, 0.8, slick));
+    float much = (0.02 + 0.16 * seaGust) * (0.5 + 0.5 * oceanWind.z) * oceanCalm;
+    float2 slope = 0;
+    float2 q = xz + (float2(CloudNoise(float3(xz * 0.7, time * 0.2)), CloudNoise(float3(xz * 0.7 + 31.7, time * 0.2))) - 0.5) * 1.1;
+    static const float turned[6] = {0.25, -0.5, 0.8, -1.05, 0.05, 1.4};
+    float k = 3.1;  // (the longest two units from crest to crest, each next one three fifths of it)
+    [unroll] for (int i = 0; i < 6; ++i, k *= 1.63) {
+      float sn, cs;
+      sincos(turned[i], sn, cs);
+      float2 way = wind * cs + side * sn;
+      float shown = saturate(1.6 - grain * k * 0.55);
+      float each = much * (i < 2 ? 0.8 : 1);
+      [branch] if (shown > 0) {
+        float s, c;
+        sincos(dot(q, way) * k - sqrt(9.8 * k) * 0.45 * time + i * 2.1, s, c);
+        slope += way * (c * (0.62 + 0.5 * s) * each * shown);  // (steeper before the crest than behind it)
+      }
+      seaSpread += each * each * 0.5 * (1 - shown);
+    }
+    N = normalize(N + float3(-slope.x, 0, -slope.y) * lerp(0.6, 1.0, saturate(-toPixel.y * 2.5)));
+  }
+#endif
   // near the eye: fine ripples, two sizes of them crossing, which the game's wave textures are too
   // coarse to show (Chris, 2026-10-13: "if you go up close it looks very pixelated"). Each size is
   // left out where it would be finer than about two pixels.
@@ -955,6 +989,20 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     own = lerp(own, lerp(float3(0.027, 0.672, 0.604), float3(0.001, 0.019, 0.058), 0.97), standing);
   }
 #endif
+#if DEEP_SEA
+  // [deepsea] The water's own colour by the wave it is seen in: a crest is thin, and light comes through it (greener and
+  // brighter); a trough lies deep in the water round it. And under foam and round a breaking crest the water is full of air:
+  // milky turquoise, longest where it was churned most.
+  {
+    float high = clamp(ocean.height / max(oceanLook2.x * 0.5, 1e-3), -1, 1.4), sea = saturate(deep / 3) * oceanCalm;
+    float thin = saturate(high) * saturate(high) * saturate(0.35 + 4 * dot(N.xz, -toPixel.xz));
+    own = lerp(own, float3(0.012, 0.30, 0.30), 0.30 * thin * sea);
+    own *= 1 + 0.22 * high * sea;
+    float air = saturate(ocean.foam * 1.3) * sea;
+    own = lerp(own, float3(0.07, 0.42, 0.40), 0.34 * air * air * oceanLook.z / (1 + oceanLook.z));
+    hidden = lerp(hidden, 1, 0.5 * air * air);
+  }
+#endif
   own *= 1 + planetWater.rgb;  // [planet]
   float3 color = lerp(under * kept, own * (bodyLight + lamps) * 0.6, hidden);  // ([relief] bodyLight)
 
@@ -1184,7 +1232,24 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float3 R = reflect(toPixel, N);
   R.y = max(R.y, 0.02);
   R = normalize(R);
+#if DEEP_SEA
+  // [deepsea] the sky as the pixel's whole water mirrors it: off four leans spread about its own by the slopes too small for
+  // the pixel (one lean mirrored one spot of sky: flat patches with outlines)
+  float3 skyMean = 0;
+  {
+    float lean = sqrt(max(0.5 * (ocean.spread.x + ocean.spread.y) + seaSpread + 0.0016, 0)) * 1.2;
+    [unroll] for (int m = 0; m < 4; ++m) {
+      float2 way = float2(m == 0 ? 1 : m == 1 ? -1 : 0, m == 2 ? 1 : m == 3 ? -1 : 0);
+      float3 r = reflect(toPixel, normalize(N + float3(way.x, 0, way.y) * lean));
+      r.y = max(r.y, 0.02);
+      skyMean += skyZenith.w > 0.5 ? ComputedSky(normalize(r)) : 0;
+    }
+    skyMean *= 0.25;
+  }
+  float3 mirror = skyZenith.w > 0.5 ? skyMean * PlanetMirror() : ToLinear(sky.Sample(samplerLinear, R).rgb) * (lightMultiplier * modern.x * 0.5);
+#else
   float3 mirror = skyZenith.w > 0.5 ? ComputedSky(R) * PlanetMirror() : ToLinear(sky.Sample(samplerLinear, R).rgb) * (lightMultiplier * modern.x * 0.5);
+#endif
 #if RAYS
   [branch] if (rayEffects.x > 0.5) {
     // by ray tracing (ray_scene.h): what the mirrored ray meets (not the water itself: mask 1), lit as the rays light
@@ -1467,6 +1532,10 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float facing = saturate(dot(-toPixel, N));
 #endif
   float fresnel = 0.02 + 0.98 * pow(1 - facing, 5);
+#if DEEP_SEA
+  // [deepsea] (rough water mirrors less at a low angle: part of its faces turn away)
+  fresnel = 0.02 + (fresnel - 0.02) / (1 + 14 * (seaSpread + 0.5 * (ocean.spread.x + ocean.spread.y)));
+#endif
 #if MIRROR_FOOTPRINT
   // [mirrorgrain] (Water::mirrorGrain 8) by the drawn surface where a pixel is small against the waves, by the calm one of
   // their true slopes (calmN) where it takes in a wave's face or more: blended by the water one pixel covers along the line of
@@ -1514,6 +1583,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     glintSlope -= glintBack;
     glintSpread = ocean.spread / (glintTilt * glintTilt) + glintWide;
   }
+#if DEEP_SEA
+  glintSpread.xy += seaSpread + 0.004 * seaGust;  // [deepsea] (the small waves a pixel does not show)
+#endif
   float glint = OceanGlint(-toPixel, sunDirection, glintSlope, glintSpread) * oceanLook3.y;
   [flatten] if (planetWater.w > 0) glint *= planetWater.w / (planetWater.w + glint);  // [planet] (PlanetLight::glare)
   color += sunLight * (glint * shadow * (1 - foam));
@@ -1584,6 +1656,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
                        (ocean ? "#define OCEAN 1\n" : "") +           // [ocean]
                        (ocean && lift ? "#define LIFT 1\n" : "") +    // [lift]
                        (ocean && foamGridBuilt_ ? "#define FOAM_GRID 1\n" : "") +  // [foamgrid] (PrepareOcean)
+                       (ocean && deepSeaBuilt_ ? "#define DEEP_SEA 1\n" : "") +  // [deepsea] (KeepVariants)
                        "#define AIR_SMOOTH 1\n" +  // [weather] (view.h, AirAt)
                        (mirrorFineBuilt_ ? "#define MIRROR_FINE 1\n" : "") +  // [mirrorfine] (KeepVariants)
                        ((mirrorGrainBuilt_ & 1) ? "#define RAIN_FADE 1\n" : "") +       // [mirrorgrain] (trials, KeepVariants)
@@ -1705,14 +1778,14 @@ void Water::KeepClear() {
 // `start`: called at a frame's start, where what is drawn may change; in the middle of one it stays as it is.
 void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
   if (!modern_) return;
-  const bool same = mirrorFine == mirrorFineBuilt_ && ownEdgeBand == ownEdgeBandBuilt_ && mirrorGrain == mirrorGrainBuilt_ && std::equal(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
+  const bool same = deepSea == deepSeaBuilt_ && mirrorFine == mirrorFineBuilt_ && ownEdgeBand == ownEdgeBandBuilt_ && mirrorGrain == mirrorGrainBuilt_ && std::equal(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
   if (same && clearWater == clearWaterBuilt_ && !beside_.asked) return;
   if (same && shown_) {  // [lookswap]
     if (start) KeepClear();
     return;
   }
   DropBeside();
-  const bool wasFine = mirrorFineBuilt_, wasBand = ownEdgeBandBuilt_;
+  const bool wasFine = mirrorFineBuilt_, wasBand = ownEdgeBandBuilt_, wasDeep = deepSeaBuilt_;
   const int wasGrain = mirrorGrainBuilt_;  // [mirrorgrain]
   const int wasClear = clearWaterBuilt_;   // [clearwater]
   float wasFoot[6];
@@ -1720,6 +1793,7 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
   std::copy(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
   mirrorFineBuilt_ = mirrorFine;
   ownEdgeBandBuilt_ = ownEdgeBand;
+  deepSeaBuilt_ = deepSea;  // [deepsea]
   mirrorGrainBuilt_ = mirrorGrain;
   clearWaterBuilt_ = clearWater;
   std::string why;
@@ -1728,6 +1802,7 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
     fprintf(stderr, "render: the water's mirror / edge band cannot be changed (%s)\n", why.c_str());
     mirrorFine = mirrorFineBuilt_ = wasFine;  // (kept as they were made)
     ownEdgeBand = ownEdgeBandBuilt_ = wasBand;
+    deepSea = deepSeaBuilt_ = wasDeep;
     mirrorGrain = mirrorGrainBuilt_ = wasGrain;
     clearWater = clearWaterBuilt_ = wasClear;
     std::copy(wasFoot, wasFoot + 6, mirrorFoot);
@@ -1838,6 +1913,7 @@ bool Water::Load(const MapData* map, std::string* error) {
   if (!pipeline_) {
     mirrorFineBuilt_ = mirrorFine;  // [mirrorfine]
     ownEdgeBandBuilt_ = ownEdgeBand;  // [edgesea]
+    deepSeaBuilt_ = deepSea;          // [deepsea]
     mirrorGrainBuilt_ = mirrorGrain;  // [mirrorgrain]
     clearWaterBuilt_ = clearWater;    // [clearwater]
     std::copy(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
