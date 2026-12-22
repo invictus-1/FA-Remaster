@@ -1864,10 +1864,130 @@ std::string GroundPair(const double v[2]) {
   return o.str();
 }
 
+// [siderock] The layers a map's look file names under "rock_from_the_side" (map_look.h, MapLook::Ground::side), read from the side on steep
+// ground: their three pictures laid against the face, seen along x or along z (the two blended where the face turns), instead of from
+// straight above, where a wall draws them out into streaks. In the shader's text only on such a map; @@SIDE@@ the layers as bits.
+const char kSideFns[] = R"hlsl(
+// [siderock] sideShare: how much of a named layer is read from the side here; sideTurn: the reading along x's share of that
+static float sideShare = 0, sideTurn = 0;
+static float2 sideA = 0, sideAx = 0, sideAy = 0, sideB = 0, sideBx = 0, sideBy = 0;  // the places and their steps, world units
+static float4 sideLeanA = 0, sideLeanB = 0;  // a normal's x and y on each, as leans of the flat ground's (xy: of its x; zw: of its y)
+#define SIDE(n) (((@@SIDE@@u >> (n)) & 1u) != 0u)
+float4 SideColor(Texture2D t, float s) {
+  float4 a = 0;
+  [branch] if (sideTurn < 1) a = t.SampleGrad(samplerAniso, sideA * s, sideAx * s, sideAy * s);
+  [branch] if (sideTurn > 0) a = lerp(a, t.SampleGrad(samplerAniso, sideB * s, sideBx * s, sideBy * s), sideTurn);
+  return a;
+}
+float3 SideMatter(int n, float s) {
+  float3 a = 0;
+  [branch] if (sideTurn < 1) a = materialMaps.SampleGrad(samplerAniso, float3(sideA * s, n), sideAx * s, sideAy * s).rgb;
+  [branch] if (sideTurn > 0) a = lerp(a, materialMaps.SampleGrad(samplerAniso, float3(sideB * s, n), sideBx * s, sideBy * s).rgb, sideTurn);
+  return a;
+}
+float4 SideLean(float4 v, float4 lean) { return float4(v.x * lean.xy + v.y * lean.zw, v.zw); }
+float4 SideNormal(Texture2D t, float2 tile) {
+  float4 a = 0;
+  float s = tile.x;
+  [branch] if (sideTurn < 1) a = SideLean(LayerNormal(t.SampleGrad(samplerAniso, sideA * s, sideAx * s, sideAy * s), tile.y), sideLeanA);
+  [branch] if (sideTurn > 0) a = lerp(a, SideLean(LayerNormal(t.SampleGrad(samplerAniso, sideB * s, sideBx * s, sideBy * s), tile.y), sideLeanB), sideTurn);
+  return a;
+}
+float2 SideStep(float3 world, bool alongX) { return alongX ? float2(world.z, -world.y) : float2(world.x, -world.y); }
+)hlsl";
+// (after the ALBEDO / NORMAL macros, before the layers are laid)
+const char kSideHere[] = R"hlsl(
+  // [siderock] from about 38 degrees on, all of it from 52
+  [branch] if (look > 0.5) {
+    float2 lie = (normalMap.SampleLevel(samplerLinearClamp, uv, 0).ag * 2 - 1) * mirrored;
+    float up = sqrt(saturate(1 - dot(lie, lie)));
+    sideShare = 1 - smoothstep(0.62, 0.79, up);
+    [branch] if (sideShare > 0) {
+      float2 turn = pow(abs(lie), 4);
+      sideTurn = smoothstep(0.2, 0.8, turn.x / max(turn.x + turn.y, 1e-6));
+      float3 across = ddx(i.world) * exp2(temporal.x), down = ddy(i.world) * exp2(temporal.x);
+      sideA = SideStep(i.world, false), sideAx = SideStep(across, false), sideAy = SideStep(down, false);
+      sideB = SideStep(i.world, true), sideBx = SideStep(across, true), sideBy = SideStep(down, true);
+      // the pictures' right and down in the world (along x or z, and straight down), as leans in the flat ground's terms: what the turn
+      // below (axisX, SlopeUp, axisZ) lays there
+      float3 face = float3(lie.x, up, lie.y), half_ = normalize(face + float3(0, 1, 0));
+      float3 east = float3(1 - 2 * half_.x * half_.x, -face.x, -2 * half_.z * half_.x);
+      float3 south = float3(-2 * half_.x * half_.z, -face.z, 1 - 2 * half_.z * half_.z);
+      sideLeanA = float4(east.x, south.x, -east.y, -south.y);
+      sideLeanB = float4(east.z, south.z, -east.y, -south.y);
+#ifdef GROUND_PARALLAX
+      sunSeen = lerp(sunSeen, 1, sideShare);  // (the relief's own shade is read from above: streaks here)
+#endif
+    }
+  }
+)hlsl";
+// (the plain pipelines' readings: from above, from the side, or both where one goes over into the other)
+const char kSideOver[] = R"hlsl(
+float4 SideOver(Texture2D t, float s, float2 xz, float2 stepX, float2 stepY) {
+  float4 v = 0;
+  [branch] if (sideShare < 1) v = t.SampleGrad(samplerAniso, xz * s, stepX * s, stepY * s);
+  [branch] if (sideShare > 0) v = lerp(v, SideColor(t, s), sideShare);
+  return v;
+}
+float4 SideNormalOver(Texture2D t, float2 tile, float2 xz, float2 stepX, float2 stepY) {
+  float4 v = 0;
+  [branch] if (sideShare < 1) v = LayerNormal(t.SampleGrad(samplerAniso, xz * tile.x, stepX * tile.x, stepY * tile.x), tile.y);
+  [branch] if (sideShare > 0) v = lerp(v, SideNormal(t, tile), sideShare);
+  return v;
+}
+)hlsl";
+std::string ApplySideRock(unsigned layers) {
+  std::string s = kShader;
+  auto put = [&](const char* text) {
+    std::string b = text + 1;
+    for (size_t at; (at = b.find("@@SIDE@@")) != std::string::npos;) b.replace(at, 8, std::to_string(layers));
+    return b;
+  };
+  struct Edit {
+    std::string anchor, text;
+    int times;
+  };
+  const std::string flatA = "#define ALBEDO(n) albedoMaps[n].SampleGrad(samplerAniso, LXZ * albedoTile[n].x, stepX * albedoTile[n].x, stepY * albedoTile[n].x)\n";
+  const std::string flatN = "#define NORMAL(n) LayerNormal(normalMaps[n].SampleGrad(samplerAniso, LXZ * normalTile[n].x, stepX * normalTile[n].x, stepY * normalTile[n].x), normalTile[n].y)\n";
+  const std::string wetA = "#define ALBEDO(n) WetAlbedo(albedoMaps[n], n, LXZ, stepX, stepY)\n", wetN = "#define NORMAL(n) WetNormal(normalMaps[n], n, LXZ, stepX, stepY)\n";
+  // (a named layer: the side's reading over the plain one; each read only where it counts. LayerNormal here, not in kSideFns' place: it stands above)
+  auto both = [](const std::string& flat, const char* flatName, const char* name, const char* side) {
+    std::string f = flat;
+    f.replace(0, std::string("#define ").size() + std::strlen(name), std::string("#define ") + flatName);
+    return f + "  #define " + name + "(n) (SIDE(n) ? " + side + " : " + flatName + "(n))\n";
+  };
+  const std::string material = "materialMaps.SampleGrad(samplerAniso, float3(LXZ * albedoTile[n].x, n), stepX * albedoTile[n].x, stepY * albedoTile[n].x).rgb";
+  std::string base = material;
+  for (size_t at; (at = base.find("[n]")) != std::string::npos;) base.replace(at, 3, "[0]");
+  base.replace(base.find(", n)"), 4, ", 0)");
+  const Edit edits[] = {
+      {flatA, both(flatA, "FLAT_ALBEDO", "ALBEDO", "SideOver(albedoMaps[n], albedoTile[n].x, LXZ, stepX, stepY)"), 2},
+      {flatN, both(flatN, "FLAT_NORMAL", "NORMAL", "SideNormalOver(normalMaps[n], normalTile[n].xy, LXZ, stepX, stepY)"), 2},
+      {wetA, both(wetA, "FLAT_ALBEDO", "ALBEDO", "lerp(FLAT_ALBEDO(n), SideColor(albedoMaps[n], albedoTile[n].x), sideShare)"), 1},
+      {wetN, both(wetN, "FLAT_NORMAL", "NORMAL", "lerp(FLAT_NORMAL(n), SideNormal(normalMaps[n], normalTile[n].xy), sideShare)"), 1},
+      {"  // a layer laid over what is there only where it is there: a share of nothing changes nothing, and a\n",
+       put(kSideHere) + "  // a layer laid over what is there only where it is there: a share of nothing changes nothing, and a\n", 1},
+      {"    float3 m = " + base + ";\n", "    float3 m = " + base + ";\n    [branch] if (SIDE(0) && sideShare > 0) m = lerp(m, SideMatter(0, albedoTile[0].x), sideShare);\n", 1},
+      {"      float3 m = " + material + "; \\\n", "      float3 m = " + material + "; \\\n      [branch] if (SIDE(n) && sideShare > 0) m = lerp(m, SideMatter(n, albedoTile[n].x), sideShare); \\\n", 1},
+      {"#ifdef SURFACE_DEEP_TRACKS\n// [mud ruts] The map's mud material", put(kSideFns) + put(kSideOver) + "#ifdef SURFACE_DEEP_TRACKS\n// [mud ruts] The map's mud material", 1},
+  };
+  std::string copy = s;
+  for (const Edit& e : edits) {
+    int found = 0;
+    for (size_t at = 0; (at = copy.find(e.anchor, at)) != std::string::npos; at += e.text.size(), ++found) copy.replace(at, e.anchor.size(), e.text);
+    if (found != e.times) {
+      fprintf(stderr, "render: the map's look file: the ground's shader source is not as expected (rock from the side: \"%.60s\" %d times): left as it is\n", e.anchor.c_str(), found);
+      return s;
+    }
+  }
+  return copy;
+}
+
 // kShader with the ground's look put in (`ground` null or its level 0: kShader as it is). Each anchor must be in the text
 // once; the edits are made to a copy, which is taken only if every one is: else one line in the log and kShader as it is.
 std::string ApplyGroundLook(const MapLook::Ground* ground) {
   std::string s = kShader;
+  if (ground && ground->level < 1 && ground->side) return ApplySideRock(ground->side);  // [siderock]
   if (!ground || ground->level < 1 || ground->level > 8) return s;
   const int level = ground->level;
   auto put = [&](const char* text) {  // (the block with the file's numbers; its raw string's first line break left out)

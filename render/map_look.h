@@ -46,11 +46,15 @@ struct MapLook {
     double wall[2] = {0, 0}, strike[2] = {0, 0};  // (7 and up)
     double tile = 0;                         // (7 and up: more than 0)
     double gain = 0;                         // (8)
+    // [siderock] "rock_from_the_side": the ground layers, 0 to 8, whose pictures are laid against the face on steep ground instead of from
+    // above (terrain.cpp, ApplySideRock), as bits; 0 none. Not together with `level`. Such a map's ground also keeps its small shapes on
+    // slopes (World::slopeRelief), which these readings need.
+    unsigned side = 0;
   } ground;
 
   // Reads the file's text (json.h). False, with why in `why` and everything off, when it is not JSON.
   bool Read(const std::string& text, std::string* why);
-  bool Any() const { return !streets.empty() || road.level > 0 || !birds.empty() || foam > 0 || ground.level > 0; }
+  bool Any() const { return !streets.empty() || road.level > 0 || !birds.empty() || foam > 0 || ground.level > 0 || ground.side; }
   // Whether a map decal's texture is one of the streets (its path normalised as the list's).
   bool Street(const std::string& texture) const;
   // A short account of what was read, for the log line.
