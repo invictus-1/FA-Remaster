@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <vector>
 
 #include "app/exe_icon.h"
@@ -38,6 +39,7 @@ namespace moho::ui {
 namespace {
 
 SDL_Window* Sdl(void* window) { return static_cast<SDL_Window*>(window); }
+bool g_mainIcon = false;  // (the program's own window has the game's icon: for the tests' moho64ui_WindowProbe)
 
 // On a Mac, Cmd is the game's Ctrl (Chris, 2026-10-16: "that should be fine"): its key reaches the
 // game as Ctrl's, and with it held the events say Ctrl, as Mac players expect of Ctrl-A, Ctrl-click
@@ -408,6 +410,7 @@ bool Window::SetIconFromExe(const std::string& path) {
   SDL_Surface* s = SDL_CreateSurfaceFrom(icon.width, icon.height, SDL_PIXELFORMAT_RGBA32, icon.rgba.data(), icon.width * 4);
   const bool set = s && SDL_SetWindowIcon(Sdl(sdl_), s);  // (SDL keeps a copy)
   if (!set) Logf(LogLevel::Info, "moho64ui: window: no icon (SDL: %s)", SDL_GetError());
+  if (!noActivate) g_mainIcon = set;
   if (s) SDL_DestroySurface(s);
   return set;
 }
@@ -707,8 +710,8 @@ int l_SdlMods(lua_State* L) {
   return 0;
 }
 int l_SdlText(lua_State* L) {
-  static std::vector<std::string> kept;  // (the event points at its text until Pump has read it)
-  if (kept.size() > 64) kept.erase(kept.begin(), kept.begin() + 32);
+  static std::deque<std::string> kept;  // (the event points at its text until Pump has read it: a vector would move the short ones)
+  if (kept.size() > 64) kept.pop_front();
   kept.push_back(luaL_checkstring(L, 1));
   SDL_Event ev{};
   ev.type = SDL_EVENT_TEXT_INPUT;
@@ -740,6 +743,81 @@ int l_SdlMouse(lua_State* L) {
   SDL_PushEvent(&ev);
   return 0;
 }
+
+// The two of window.cpp, for the same test (ui/tests/window_live.lua). moho64ui_WindowProbe(): the live window as the system has
+// it now. x, y is the corner of its inside (SDL's place of a window; the frame lies outside it).
+std::pair<Window*, SDL_Window*> MainWindow() {
+  for (const auto& [id, w] : SdlWindows())
+    if (w && !w->noActivate) return {w, SDL_GetWindowFromID(id)};
+  return {nullptr, nullptr};
+}
+int l_WindowProbe(lua_State* L) {
+  const auto [w, sdl] = MainWindow();
+  if (!sdl) return 0;
+  int x = 0, y = 0, width = 0, height = 0;
+  SDL_GetWindowPosition(sdl, &x, &y);
+  SDL_GetWindowSizeInPixels(sdl, &width, &height);
+  lua_newtable(L);
+  for (const auto& [key, value] : {std::pair{"x", x}, {"y", y}, {"width", width}, {"height", height}, {"minWidth", w->minWidth}, {"minHeight", w->minHeight}}) {
+    lua_pushstring(L, key);
+    lua_pushnumber(L, value);
+    lua_rawset(L, -3);
+  }
+  for (const auto& [key, value] : {std::pair{"full", w->fullScreen}, {"maximized", (SDL_GetWindowFlags(sdl) & SDL_WINDOW_MAXIMIZED) != 0}, {"icon", g_mainIcon}}) {
+    lua_pushstring(L, key);
+    lua_pushboolean(L, value);
+    lua_rawset(L, -3);
+  }
+  lua_pushstring(L, "system");
+  lua_pushstring(L, SDL_GetCurrentVideoDriver());
+  lua_rawset(L, -3);
+  return 1;
+}
+// moho64ui_WindowPoke(what [, a, b]): "size", "move", "maximize", "restore", "altenter", "xbutton", "char" as there. The first four
+// ask the window system and wait for its answer (SDL's own limit of 0.1 s; a desktop may refuse: Wayland moves no window for a
+// program); the others come through Pump at the next frame.
+int l_WindowPoke(lua_State* L) {
+  const auto [w, sdl] = MainWindow();
+  if (!sdl) return 0;
+  const std::string what = luaL_checkstring(L, 1);
+  const int a = static_cast<int>(luaL_optnumber(L, 2, 0)), b = static_cast<int>(luaL_optnumber(L, 3, 0));
+  bool asked = true;
+  if (what == "size") asked = SDL_SetWindowSize(sdl, a, b);
+  else if (what == "move") asked = SDL_SetWindowPosition(sdl, a, b);
+  else if (what == "maximize") asked = SDL_MaximizeWindow(sdl);
+  else if (what == "restore") asked = SDL_RestoreWindow(sdl);
+  else if (what == "altenter") {
+    SDL_Event ev{};
+    ev.key.scancode = SDL_SCANCODE_RETURN, ev.key.key = SDLK_RETURN, ev.key.mod = SDL_KMOD_LALT;
+    ev.type = SDL_EVENT_KEY_DOWN, ev.key.down = true;
+    SDL_PushEvent(&ev);
+    ev.type = SDL_EVENT_KEY_UP, ev.key.down = false;
+    SDL_PushEvent(&ev);
+    return 0;
+  } else if (what == "xbutton") {
+    SDL_Event ev{};
+    ev.button.button = a == 2 ? SDL_BUTTON_X2 : SDL_BUTTON_X1, ev.button.clicks = 1;
+    ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN, ev.button.down = true;
+    SDL_PushEvent(&ev);
+    ev.type = SDL_EVENT_MOUSE_BUTTON_UP, ev.button.down = false;
+    SDL_PushEvent(&ev);
+    return 0;
+  } else if (what == "char") {  // (an emoji comes as Windows' two halves there: here put together, as SDL's text brings it)
+    static int half = 0;
+    if (a >= 0xD800 && a < 0xDC00) return half = a, 0;
+    const int c = half && a >= 0xDC00 && a < 0xE000 ? 0x10000 + ((half - 0xD800) << 10) + (a - 0xDC00) : a;
+    half = 0;
+    char text[8] = {};
+    SDL_UCS4ToUTF8(static_cast<Uint32>(c), text);
+    lua_pushcfunction(L, l_SdlText);
+    lua_pushstring(L, text);
+    lua_call(L, 1, 0);
+    return 0;
+  }
+  if (!asked) Logf(LogLevel::Info, "moho64ui: window: %s: the window system refuses (SDL: %s)", what.c_str(), SDL_GetError());
+  SDL_SyncWindow(sdl);
+  return 0;
+}
 }  // namespace
 
 void RegisterWindowTestBindings(lua_State* L) {
@@ -749,6 +827,8 @@ void RegisterWindowTestBindings(lua_State* L) {
   lua_setglobal(L, "moho64ui_SdlCmdIsCtrl");  // (whether this build takes Cmd as Ctrl)
   lua_register(L, "moho64ui_SdlText", l_SdlText);
   lua_register(L, "moho64ui_SdlMouse", l_SdlMouse);
+  lua_register(L, "moho64ui_WindowProbe", l_WindowProbe);
+  lua_register(L, "moho64ui_WindowPoke", l_WindowPoke);
 }
 
 }  // namespace moho::ui
