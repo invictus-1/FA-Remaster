@@ -44,7 +44,7 @@ one is nice". The same call as request 104's: `WorldPicture::SetNewLook(look, va
 
 | Row | Key | Choices -> value | Text |
 |---|---|---|---|
-| Aeon Construction | `remaster_aeon_build` | Blue 1 (default), Gold 2, Original 0 -> `kAeonBuild` | "How Aeon units and buildings take shape: liquid that climbs up from its pool and hardens plate by plate, in blue or gold, or as in the original game. Needs the remastered Battle Effects." |
+| Aeon Construction | `remaster_aeon_build` | Blue 1 (default), Gold 2, Earlier 0 -> `kAeonBuild` | "How Aeon units and buildings take shape: liquid that climbs up from its pool and hardens plate by plate, in blue or gold; Earlier: gold metal that hardens from the foot up. Needs the remastered Battle Effects (without them everything is built as in the original game)." |
 
 Greyed out where the remastered build look is off (it is part of Battle Effects). No level of the presets changes it: a matter of
 taste, not of speed. The preset Off (the original look) draws none of it, whatever the value.
