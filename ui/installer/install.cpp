@@ -2117,6 +2117,15 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         for (std::wstring d = Parent(it.dest); IsInside(d, target) && Lower(d) != Lower(target); d = Parent(d))
             if (!RemoveDirectoryW(d.c_str())) break;
     }
+    if (known.removing) {  // (and the empty folders of what the stopped uninstall had taken away)
+        std::map<std::wstring, bool> inside;
+        for (auto& [key, rel] : known.ours) {
+            const std::wstring p = Join(target, Widen(rel));
+            if (!IsDir(Parent(p)) || !PathSafe(p, target, inside)) continue;
+            for (std::wstring d = Parent(p); IsInside(d, target) && Lower(d) != Lower(target); d = Parent(d))
+                if (!RemoveDirectoryW(d.c_str())) break;
+        }
+    }
     Log("phases: planning %.2f s, writing and checking %.2f s, putting in place %.2f s, clearing %.2f s", t_write - t0, t_place - t_write,
         t_after - t_place, Now() - t_after);
     for (size_t pi = 0; pi < opt.packs.size(); ++pi) {
@@ -2326,6 +2335,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         else stuck.push_back(rel);
     }
     if (!stuck.empty()) {
+        for (auto it = dirs.rbegin(); it != dirs.rend(); ++it) RemoveDirectoryW(it->c_str());  // (the empty ones)
         r.self_delete = false;  // (uninstall.exe stays too, for the next try)
         return fail(std::to_string(stuck.size()) + " file(s) are held by another program, the first " + stuck[0] +
                     ". Close FA Remastered (or wait a moment, if a virus scanner is at work) and remove it again: the rest goes then.");

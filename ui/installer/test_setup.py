@@ -798,7 +798,7 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
     c2, _ = run(h1, "/uninstall", *std, "/dir=" + t, "/log=" + lg("remove_after"))
     names = [n.replace("\\", "/").lower() for n in left]
     check("running: an uninstall with a file held keeps the folder an install (setup.json, uninstall.exe), and the next one finishes it",
-          c1 == 8 and all(n in names for n in ("setup.json", "uninstall.exe", "manifest.json", "data/tool.bin")) and c2 == 0 and not os.path.exists(t),
+          c1 == 8 and all(n in names for n in ("setup.json", "uninstall.exe", "install.cfg", "data/tool.bin")) and c2 == 0 and not os.path.exists(t),
           f"exits {c1} {c2}, left {left}")
 
     # The same with a pack (the independent read of 12-22): an uninstall stopped by a held file has taken the pack's files
