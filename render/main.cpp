@@ -197,6 +197,7 @@
 //           lying snow keep theirs
 // --surround-shine  [surmatt] with --ground-matt: the land outside the map keeps its highlight at grazing light, as before
 //           (World::surroundMatt off)
+// --slope-relief  [sloperelief] the ground's small shapes keep their form on slopes (World::slopeRelief)
 // --ground-matt-light-only  [matteye] with --ground-matt: the fade by the light's height over the ground alone, as before
 //           (World::groundMattEye off; by default the highlight fades as the eye skims the ground's slope too)
 // --puddle-sun-mirror  [puddlesun] the sun's highlight on rain puddles as sharp as the mirror they are, as before
@@ -241,6 +242,14 @@
 // --fog-frame-dark  [edgeframe] the world beyond the map's edge dimmed as unseen ground whatever the edge beside it, as before
 // --fog-frame-old  [fogframe] the fog of war's dimming outside the map let go from the edge on, as before (not held as far
 //           out as the farthest zoom shows)
+// --bed-light  [bedlight] the light on a shallow bed thrown by the waves over it (Water::bedLight, bed_light.h); --bed-light-look bend,reach
+// --deep-sea  [deepsea] the ocean's water deeper: gusts, slicks, light through its crests (Water::deepSea)
+// --screen-light  [screenlight] bounce light without ray tracing (screen_light.h, World::screenLight);
+//           --screen-light-look strength,reach,thickness,slices,steps,keep tunes it
+// --glow-light  [glowlight] what burns and glows lights what stands round it (glow_light.h, World::glowLight);
+//           --glow-light-look strength,lift,spread,most tunes it
+// --clouds-deep  [deepclouds] the volumetric clouds seen deeper (clouds_deep.h, World::deepClouds; turns --clouds-3d on);
+//           --clouds-deep-look name=value,... tunes it (DeepClouds::Set)
 // --cloud-zoom  (cloudzoom) zooming out through the clouds (cloud_zoom.h, World::cloudZoom; with --clouds-3d): the game's
 //           camera rises through the cloud layer as it zooms out, the clouds then lie below it, thinning the higher it is;
 //           --cloud-zoom-look name=value,... tunes it (CloudZoom's numbers, cloud_zoom.h: band, erode, keep, partErode,
@@ -682,6 +691,9 @@
 //           clouds broken into heaps of many sizes, their shadows drifting over land and sea; --sunlight both.
 //           --sunlight-look name=value,...: their numbers (Sunlight::Set: shadow, edge, sea, drift, top, open, forward,
 //           haze, misty, under, low, lowforward, lowreach, reach, farthest, fadefrom, fadeto, steps, spacing, strength)
+// --bounce-soft  [softbounce] the bounce light's probes on a card without ray tracing (or with --bounce not given): their rays
+//           walk over the ground's heights and what stands on it seen from above (World::bounceSoft)
+// --bounce-sky  [bouncesky] with --bounce and --sky-tables: the rays that meet nothing bring the sky's light, as they should
 // --bounce  bounce light (bounce.h, World::bounceLight; modern look, where the device has ray tracing): light thrown
 //           back by the ground, the hills and what stands on them, from probes the rays update
 // --ray-view  ray tracing's check view (ray_scene.h, World::rayView; where the device can): a ray from the camera
@@ -713,6 +725,7 @@
 //           0.4); 0: it lasts its six-second lifetime, as the original's
 // --sharpen <0..1>  [glitches] the last pass sharpens the picture (Post::sharpen; 0 none, as before; 0.5 suggested)
 // --card-fade <share>  [cardfade] smoke cut off at its picture's sides fades out over this share of its card (0.15, as the game; 0: as drawn)
+// --card-round  [cardround] such smoke fades toward a circle, not toward its four sides (off)
 // --layers-all  [layercut] every ground layer read, as before (default, as the game: --layers-cut, a layer that is not there is not read)
 // --ray-light-groups <share>  [lightgroups] small lights within this share of their reach of each other share one shadow ray (Lights::groupShare; 0.15, as the game; 0: none)
 // --gate-seat <0|1>  [gateseat] the UEF support commander drawn in the middle of its gate's pad (1, World::padSeats) or where the game has it (0)
@@ -969,6 +982,7 @@
 // --time-of-day <hours>  the computed sky of that hour (0..24) lights the modern look instead of the map's
 //           own light; --day-length <seconds> lets the day pass, a whole one in that long. Key T: an hour on
 //           (from noon when the map's light was on), Y: the map's own light again.
+// --rain <0..1>  [deepclouds] how hard it rains, whatever --weather says (0.5 a rain spell, over 0.6 a storm comes up, 0.95 whole)
 // --weather-jump <frame>,<hours>[,<clouds>]  (airfix) at that frame the hour (and how much the clouds cover) jumps there, as
 //           the photo mode's Clear makes it (to see the weather cut, World::weatherCut); --no-weather-cut: none (as before)
 // --border <mesh blueprint>  what the map lies in, as the game's MapBorderAdd names it (may be given twice),
@@ -1219,6 +1233,8 @@ struct Options {
   bool legacyCampaign = false;          // --legacy-campaign [legacycampaign]
   bool rayView = false;                 // --ray-view
   bool bounce = false;                  // --bounce
+  bool bounceSoft = false;              // --bounce-soft [softbounce]
+  bool bounceSky = false;               // --bounce-sky [bouncesky]
   bool rayReflections = false;          // --ray-reflections
   int rayLightShadows = 0;              // --ray-light-shadows (the most rays a place casts; 0: off)
   bool litRain = false;                 // --lit-rain
@@ -1381,6 +1397,7 @@ struct Options {
   std::string dirtTest;                 // --dirt-test
   float rainStops = -1;                 // --rain-stops
   float rainStarts = -1;                // [rain ground] --rain-starts
+  float rain = -1;                      // [deepclouds] --rain
   int jumpFrame = -1;                   // (airfix) --weather-jump
   float jumpHours = 12, jumpClouds = -1;
   bool weatherCuts = true;              // (airfix) --no-weather-cut
@@ -1440,12 +1457,22 @@ struct Options {
   bool starryNight = true;              // [starry] --plain-night
   bool cloudsFull = false;              // --clouds-full (the same, marched at the picture's own size)
   bool cloudZoom = false;               // --cloud-zoom (cloudzoom)
+  bool cloudsDeep = false;              // --clouds-deep [deepclouds]
+  bool deepSea = false;                 // --deep-sea [deepsea]
+  bool bedLight = false;                // --bed-light [bedlight]
+  float bedLook[2] = {0, 0};            // --bed-light-look
+  bool screenLight = false;             // --screen-light [screenlight]
+  std::string screenLightLook;          // --screen-light-look
+  bool glowLight = false;               // --glow-light [glowlight]
+  std::string glowLightLook;            // --glow-light-look
+  std::string cloudsDeepLook;           // --clouds-deep-look
   std::string cloudZoomLook;             // --cloud-zoom-look
   std::string zoomPath;                 // --cam-zoom-path
   int motionView = 0;                   // --motion-view
   bool plantMotion = true;              // [leftover] --no-plant-motion
   bool groundMatt = false;              // [leftover] --ground-matt
   bool groundMattEye = true;            // [matteye] --ground-matt-light-only
+  bool slopeRelief = false;             // [sloperelief] --slope-relief
   bool surroundMatt = true;             // [surmatt] --surround-shine
   bool puddleSunSoft = true;            // [puddlesun] --puddle-sun-mirror
   bool layerNormalsOwn = true;          // [layernormals] --layer-normals-raw
@@ -1460,6 +1487,7 @@ struct Options {
   float sharpen = -1;                   // [glitches] --sharpen
   int gateLook = -1;                    // [glitches] --gate-look
   float cardFade = 0.15f;                // [cardfade] --card-fade
+  bool cardRound = false;                // [cardround] --card-round
   float rayLightGroups = -1;             // [lightgroups] --ray-light-groups
   int gateSeat = -1;                    // [gateseat] --gate-seat
   bool pictureWindow = false;           // --picture-window
@@ -1736,7 +1764,13 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--legacy-campaign") o->legacyCampaign = true;  // [legacycampaign]
     else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
+    else if (a == "--deep-sea") o->deepSea = true;  // [deepsea]
+    else if (a == "--bed-light") o->bedLight = true;  // [bedlight]
+    else if (a == "--screen-light") o->screenLight = true;  // [screenlight]
+    else if (a == "--glow-light") o->glowLight = true;  // [glowlight]
     else if (a == "--bounce") o->bounce = true;
+    else if (a == "--bounce-soft") o->bounceSoft = true;  // [softbounce]
+    else if (a == "--bounce-sky") o->bounceSky = true;  // [bouncesky]
     else if (a == "--ray-reflections") o->rayReflections = true;
     else if (a == "--ray-light-shadows") {  // [rays|all]
       o->rayLightShadows = 4;
@@ -1762,6 +1796,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--water-detail") o->waterDetail = true;
     else if (a == "--winter-water") o->winterWater = true;
     else if (a == "--water-ripples") o->waterRipples = true;
+    else if (a == "--card-round") o->cardRound = true;  // [cardround]
     else if (a == "--no-fx-mirror") o->fxMirror = false;  // [fxmirror]
     else if (a == "--no-fall-fade") o->fallFadeHigh = false;  // [fallhigh]
     else if (a == "--fx-mirror-view") o->fxMirrorView = true;
@@ -1793,6 +1828,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--no-plant-motion") o->plantMotion = false;  // [leftover]
     else if (a == "--ground-matt") o->groundMatt = true;        // [leftover]
     else if (a == "--ground-matt-light-only") o->groundMattEye = false;  // [matteye]
+    else if (a == "--slope-relief") o->slopeRelief = true;  // [sloperelief]
     else if (a == "--surround-shine") o->surroundMatt = false;           // [surmatt]
     else if (a == "--puddle-sun-mirror") o->puddleSunSoft = false;       // [puddlesun]
     else if (a == "--layer-normals-own") o->layerNormalsOwn = true;      // [layernormals] (the default)
@@ -1874,6 +1910,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--rain-under-shadow") o->rainUnderClouds = false;  // [rainover]
     else if (a == "--plain-night") o->starryNight = false;  // [starry]
     else if (a == "--cloud-zoom") o->cloudZoom = true;  // (cloudzoom)
+    else if (a == "--clouds-deep") o->clouds3d = o->cloudsDeep = true;  // [deepclouds]
     else if (a == "--picture-window") o->pictureWindow = true;
     else if (a == "--picture-restart") o->pictureRestart = true;  // [restart]
     else if (a == "--picture-restart-held") o->pictureRestart = o->pictureRestartHeld = true;  // [heldworld]
@@ -2026,6 +2063,10 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--timings-from") o->timingsFrom = std::max(0, atoi(v));
     else if (a == "--timings-csv") o->timingsCsv = v, o->timings = true;  // [rbench]
     else if (a == "--log-sink-test") o->logSinkTest = v;  // [logsink]
+    else if (a == "--clouds-deep-look") o->cloudsDeepLook = v;  // [deepclouds]
+    else if (a == "--bed-light-look") sscanf(v, "%f,%f", &o->bedLook[0], &o->bedLook[1]);  // [bedlight]
+    else if (a == "--screen-light-look") o->screenLightLook = v;  // [screenlight]
+    else if (a == "--glow-light-look") o->glowLightLook = v;  // [glowlight]
     else if (a == "--clouds-mix") o->cloudsMix = static_cast<float>(atof(v));  // [cloudmix]
     else if (a == "--fight-scan") o->fightScan = std::max(0, atoi(v));    // [rbench]
     else if (a == "--movement-dust-radius") o->movementDustRadius = std::max(1.0f, static_cast<float>(atof(v)));
@@ -2386,6 +2427,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     }
     else if (a == "--wrecks-once-seen-until") o->wrecksUntil = atoi(v);
     else if (a == "--weather") o->weather = v;
+    else if (a == "--rain") o->rain = static_cast<float>(atof(v));  // [deepclouds]
     else if (a == "--wet") o->wet = static_cast<float>(atof(v));
     else if (a == "--shader-cache") o->shaderCacheDir = v;
     else if (a == "--find") o->find = v;
@@ -2698,6 +2740,8 @@ int main(int argc, char** argv) {
     c.weatherEffects = opt.litRain || opt.rainSplashes || opt.waterDetail || opt.surf || opt.oceanWaves || opt.streamWater || opt.horizon;
     c.surround = opt.surround && opt.worldBeyond;
     c.readAhead = opt.readAhead;
+    c.deepClouds = opt.cloudsDeep ? (opt.cloudsDeepLook == "shrink=4" ? 2 : 1) : 0;  // [newlooks]
+    c.effectsLight = opt.glowLight;
     c.textureStreaming = opt.textureStreaming;  // [vram101]
     c.gameSize = opt.cardEstimateSize == "small"    ? WorldPicture::CardMemoryChoice::GameSize::Small
                  : opt.cardEstimateSize == "medium" ? WorldPicture::CardMemoryChoice::GameSize::Medium
@@ -2936,6 +2980,16 @@ int main(int argc, char** argv) {
   std::unique_ptr<Window> pictureWindow;  // --picture-window (before the picture, whose device draws into it and goes first)
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
+  {  // [newlooks]
+    using Look = WorldPicture::NewLook;
+    picture.SetNewLook(Look::kDeepClouds, opt.cloudsDeep ? (opt.cloudsDeepLook == "shrink=4" ? 2 : 1) : 0);
+    picture.SetNewLook(Look::kEffectsLight, opt.glowLight);
+    picture.SetNewLook(Look::kShallowLight, opt.bedLight);
+    picture.SetNewLook(Look::kBounceSky, opt.bounceSky);
+    picture.SetNewLook(Look::kSlopeRelief, opt.slopeRelief);
+    picture.SetNewLook(Look::kDeepSea, opt.deepSea);
+    picture.SetNewLook(Look::kRoundSmoke, opt.cardRound);
+  }
   picture.SetSmokeEdgeFade(opt.cardFade > 0);  // [cardfade] (on or off only: on is the game's share whatever is given)
   picture.SetLightGroups(opt.rayLightGroups != 0);  // [lightgroups] (on or off only, as the fade)
   picture.SetGroundLayersCut(opt.layersCut);        // [layercut]
@@ -3124,6 +3178,8 @@ int main(int argc, char** argv) {
     world.surroundAhead = opt.surroundAhead;
     // [mirrorfine] [edgesea] (built into the water's pipelines, made as the map opens: Water::KeepVariants)
     world.water.mirrorFine = opt.mirrorFine;
+    world.water.deepSea = opt.deepSea;  // [deepsea]
+    world.water.bedLight = opt.bedLight;  // [bedlight]
     if (opt.clearWater >= 0) world.water.clearWater = opt.clearWater;  // [clearwater]
     if (opt.mirrorGrain >= 0) world.water.mirrorGrain = opt.mirrorGrain;  // [mirrorgrain]
     if (opt.mirrorFoot[0] >= 0) std::copy(opt.mirrorFoot, opt.mirrorFoot + 6, world.water.mirrorFoot);
@@ -3150,6 +3206,15 @@ int main(int argc, char** argv) {
   world.skyTables = opt.skyTables;
   world.rayView = opt.rayView;
   world.bounceLight = opt.bounce;
+  world.bounceSoft = opt.bounceSoft;  // [softbounce]
+  world.bounceSky = opt.bounceSky;  // [bouncesky]
+  world.screenLight = opt.screenLight;  // [screenlight]
+  world.glowLight = opt.glowLight;  // [glowlight]
+  if (!opt.glowLightLook.empty())
+    sscanf(opt.glowLightLook.c_str(), "%f,%f,%f,%f", &world.glow.strength, &world.glow.lift, &world.glow.spread, &world.glow.most);
+  if (!opt.screenLightLook.empty())
+    sscanf(opt.screenLightLook.c_str(), "%f,%f,%f,%d,%d,%f", &world.screenBounce.strength, &world.screenBounce.reach, &world.screenBounce.thickness, &world.screenBounce.slices,
+           &world.screenBounce.steps, &world.screenBounce.keep);
   world.rayReflections = opt.rayReflections;
   world.rayLightShadows = opt.rayLightShadows > 0;
   if (opt.rayLightShadows > 0) world.rayLightRays = opt.rayLightShadows;
@@ -3215,6 +3280,10 @@ int main(int argc, char** argv) {
   world.water.strongMirror = opt.seaMirrorStrong;  // [seamirror]
   world.water.soakFixed = !opt.soakOld;           // [soakfix]
   world.water.mirrorFine = opt.mirrorFine;        // [mirrorfine]
+  world.water.deepSea = opt.deepSea;              // [deepsea]
+  world.water.bedLight = opt.bedLight;            // [bedlight]
+  if (opt.bedLook[0] > 0) world.water.ocean.bed.bend = opt.bedLook[0];
+  if (opt.bedLook[1] > 0) world.water.ocean.bed.reach = opt.bedLook[1];
   if (opt.clearWater >= 0) world.water.clearWater = opt.clearWater;        // [clearwater]
   if (opt.mirrorGrain >= 0) world.water.mirrorGrain = opt.mirrorGrain;      // [mirrorgrain]
   if (opt.mirrorFoot[0] >= 0) std::copy(opt.mirrorFoot, opt.mirrorFoot + 6, world.water.mirrorFoot);
@@ -3439,6 +3508,11 @@ int main(int argc, char** argv) {
     world.photoLook.compare = opt.photoLookCompare;
   }
   world.cloudZoom = opt.cloudZoom;  // (cloudzoom)
+  world.deepClouds = opt.cloudsDeep;  // [deepclouds]
+  if (std::string deepWhy; !world.clouds.deepLook.Set(opt.cloudsDeepLook, &deepWhy)) {
+    fprintf(stderr, "render: --clouds-deep-look: %s\n", deepWhy.c_str());
+    return 2;
+  }
   if (!opt.cloudZoomLook.empty()) {
     std::string why;
     if (!world.cloudZoomDraw.Set(opt.cloudZoomLook, &why)) {
@@ -3458,10 +3532,12 @@ int main(int argc, char** argv) {
   world.plantMotion = opt.plantMotion;  // [leftover]
   world.groundMatt = opt.groundMatt;    // [leftover]
   world.groundMattEye = opt.groundMattEye;      // [matteye]
+  world.slopeRelief = opt.slopeRelief;          // [sloperelief]
   world.surroundMatt = opt.surroundMatt;        // [surmatt]
   world.puddleSunSoft = opt.puddleSunSoft;      // [puddlesun]
   world.layerNormalsOwn = opt.layerNormalsOwn;  // [layernormals]
   world.cardFade = opt.cardFade;                // [cardfade]
+  world.cardRound = opt.cardRound;              // [cardround]
   world.layersCut = opt.layersCut;              // [layercut]
   if (opt.cinematic) {  // [cinematic] her air (DEPTH116), before the flags below may change it
     PutAstraAir(&world.air);
@@ -3687,6 +3763,7 @@ int main(int argc, char** argv) {
       world.wet = world.rain > 0 ? 1.0f : 0.0f;
       world.snowLying = world.snow > 0 ? 1.0f : 0.0f;
     }
+  if (opt.rain >= 0) world.rain = std::min(opt.rain, 1.0f);  // [deepclouds]
   if (opt.snowLying >= 0) world.snowLying = opt.snowLying;
   if (opt.dayLength > 0 && world.timeOfDay < 0) world.timeOfDay = 12;
   world.reflection = opt.reflection;

@@ -1365,7 +1365,16 @@ void Ocean::BobSum(float x, float z, float size, float share, Bob* out) const {
 }
 
 
+void Ocean::LightBed(const View& view, const Camera& camera, bool on) {
+  constants_.more[3] = constants_.look5[2] = constants_.look5[3] = 0;
+  if (!on || !active_) return;
+  const gfx::Texture slopes[3] = {field_[0][0], field_[1][0], field_[2][0]};
+  if (!bed.Draw(view, camera, slopes, kCascadeLength, heights_, heightUnit_, level_, static_cast<float>(map_->width), static_cast<float>(map_->height))) return;
+  constants_.look5[2] = bed.Area()[0], constants_.look5[3] = bed.Area()[1], constants_.more[3] = bed.Area()[2];
+}
+
 void Ocean::Bind() {
+  if (constants_.more[3] > 0) device_->SetTexture(kOceanBedSlot, bed.Picture());
   for (int c = 0; c < kCascades; ++c) {
     device_->SetTexture(kOceanFirstSlot + c, field_[c][0]);
     device_->SetTexture(kOceanFirstSlot + 3 + c, field_[c][1]);
@@ -1379,6 +1388,7 @@ void Ocean::Bind() {
 
 void Ocean::Unbind() {
   for (int s = 0; s < 10; ++s) device_->SetTexture(kOceanFirstSlot + s, {});
+  if (constants_.more[3] > 0) device_->SetTexture(kOceanBedSlot, {});
   device_->SetTexture(kOceanPatchSlot, {});  // [foampatch]
   device_->SetTexture(kOceanWakeSlot, {});  // [foamwake]
   device_->SetTexture(kOceanCrestSlot, {});  // [foamloop]

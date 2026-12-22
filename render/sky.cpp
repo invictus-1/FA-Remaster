@@ -37,7 +37,7 @@ cbuffer SkyPicture : register(b1) {
   float4 sunDisc;     // the sun's disc as seen through the air; w: how much of the night's own faint light there is
   float4 moonPlace;   // toward the moon
   float4 starAxis;    // what the stars turn about; w: 1 = a cinematic camera (cinecam): the cloud layer in more steps
-  float4 cloudLight;  // the falling light on the clouds; w: 1 = volumetric clouds (cloudPicture) in place of the layer
+  float4 cloudLight;  // the falling light on the clouds; w: 1 = volumetric clouds (cloudPicture) in place of the layer, 2 [mapedge] = not those under the horizon
   float4 nightLook;   // [starry] x: the starry night's share (0: the night sky as before); [planetair] y: the aurora's
 };
 Texture2D cloudPicture : register(t1);  // (clouds.h: rgb their light, a what comes through)
@@ -332,7 +332,7 @@ float4 PS(VOut i) : SV_Target {
   // step is lit by how much cloud lies between it and the light, and by the sky more the higher it is.
   [branch] if (cloudLight.w > 0.5) {  // volumetric clouds (clouds.h), marched at half the size: over the sky
     float4 marched = cloudPicture.SampleLevel(samplerLinearClamp, i.position.xy * viewport.zw, 0);
-    c = c * marched.a + marched.rgb;
+    if (cloudLight.w < 1.5 || d.y >= 0) c = c * marched.a + marched.rgb;
   } else if (skyClouds.x > 0 && d.y > 0.02) {
     float3 body = skyBody.w > 0.5 ? moon : sun;
     float2 toLight = normalize(body.xz + 1e-4) * 38;
@@ -373,7 +373,7 @@ float4 PS(VOut i) : SV_Target {
   // from above, the sea through the air in place of that haze; the clouds the zoom put before it laid over it again
   [branch] if (beyondSea.x > 0.5 && beyond.z > 0 && d.y < -1e-3) {
     c = BeyondSea(normalize(d), c);
-    [branch] if (cloudLight.w > 0.5) {
+    [branch] if (cloudLight.w > 0.5 && cloudLight.w < 1.5) {
       float4 marched = cloudPicture.SampleLevel(samplerLinearClamp, i.position.xy * viewport.zw, 0);
       c = c * marched.a + marched.rgb;
     }
@@ -1058,7 +1058,7 @@ void Sky::Draw(const View& view, const Camera& camera, const SkyLight& sky, gfx:
   four(pc.sunDisc, sky.sunDisc, sky.faint);
   four(pc.moonPlace, sky.moonPlace, sky.stormGrey);  // ([stormcells] w)
   four(pc.starAxis, axis, camera.cinematic ? 1.0f : 0.0f);  // (w: cinecam, the cloud layer seen from below: more steps)
-  four(pc.cloudLight, sky.cloudLight, clouds ? 1.0f : 0.0f);
+  four(pc.cloudLight, sky.cloudLight, !clouds ? 0.0f : cloudsBelowLater ? 2.0f : 1.0f);
   pc.nightLook[0] = std::clamp(starry, 0.0f, 1.0f);  // [starry]
   pc.nightLook[1] = std::clamp(sky.aurora, 0.0f, 1.0f);  // [planetair]
   pc.nightLook[2] = pc.nightLook[3] = 0;

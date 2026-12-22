@@ -22,6 +22,7 @@
 #include <string>
 
 #include "camera.h"
+#include "clouds_deep.h"  // [deepclouds]
 #include "gfx.h"
 #include "linalg.h"
 #include "sky.h"
@@ -31,7 +32,7 @@ namespace render {
 
 class Clouds {
  public:
-  explicit Clouds(gfx::Device* device) : device_(device) {}
+  explicit Clouds(gfx::Device* device) : deepLook(device), device_(device) {}
   ~Clouds();
   bool Init(std::string* error);
 
@@ -45,14 +46,14 @@ class Clouds {
   void Skip(View* view);
   // (airfix) A weather cut (World::weatherCut): the next Build keeps nothing of the frames before, so a sudden change of the
   // moment or the weather shows at once.
-  void Restart() { haveLast_ = false; }
+  void Restart() { haveLast_ = false, cut_ = true; }
   gfx::Texture Shadows() const { return prepared_ ? shadow_ : gfx::Texture{}; }
   // After the scene's solid surfaces and the water, before the sky: the clouds where the sky shows.
   // `depth`: the scene's depth (any number of samples). It dispatches: begin the scene's pass again after.
   // Nothing unless Prepare was on this frame; then Picture is none.
   void Build(const View& view, const Camera& camera, const SkyLight& sky, gfx::Texture depth);
   // rgb: the clouds' light (as the sky's pass counts light); a: what of the sky behind comes through.
-  gfx::Texture Picture() const { return built_ ? marched_[now_] : gfx::Texture{}; }
+  gfx::Texture Picture() const { return !built_ ? gfx::Texture{} : deepNow_ ? deepLook.Picture() : marched_[now_]; }
 
   // The look, changeable between frames.
   float base = 150;          // the layer's underside over the ground's zero (world units; at least 40 over the eye)
@@ -90,6 +91,12 @@ class Clouds {
   // volume explosions are on): the first frame with clouds after a game's start made them (the driver 55 ms at 4K).
   void PrepareRings();
 
+  // [deepclouds] The same clouds seen by a march of their own (clouds_deep.h: crisp billowed edges, their own shade, light
+  // scattered on inside them, high thin cloud), from below, within and above; their shadows on the ground as they are. Off:
+  // nothing of it is made. `deepLook`: its look. PrepareDeep makes its shaders now (as PrepareRings).
+  bool deep = false;
+  DeepClouds deepLook;
+  bool PrepareDeep();
   // (cloudzoom) Zooming out through the clouds (cloud_zoom.h, World::cloudZoom), set by the world before Build each
   // frame. While `on` and the eye is no more than 40 under the layer, the layer stays where it is (it no longer keeps
   // 40 over the eye: the eye goes into it and above it) and the view is marched through it wherever it lies before
@@ -115,17 +122,21 @@ class Clouds {
     float insideFade = 0.25f;  // ... fading by this share of their depth toward the light (as without the zoom: 0.3, 0.25)
   };
   Zoom zoom;
+  bool DeepNow() const { return built_ && deepNow_; }  // [deepclouds] drawn by deepLook this frame
   bool Zoomed() const { return built_ && zoomedNow_; }  // this frame's Picture() holds clouds over the ground too
   // The layer's underside as the march has it for an eye at that height (the lightning's flash is put in it).
-  float Underside(float eyeY) const { return zoom.on && marchZoom_ && eyeY > base - 40 ? base : std::max(base, eyeY + 40); }
+  float Underside(float eyeY) const { return zoom.on && (marchZoom_ || deepNow_) && eyeY > base - 40 ? base : std::max(base, eyeY + 40); }
 
   // [views] What it keeps for one view (its pictures at that view's size, what it keeps of the frames before) swapped
   // with another's, so each of a picture's views has its own (views.h, ViewSide); its pipelines and settings stay.
+  // [deepclouds] As Air::unjittered: the view without the temporal upscaler's jitter, for the deep clouds' history (null: no such upscaler).
+  const Mat4* unjittered = nullptr;
   void SwapView(Clouds& o) {
     std::swap(marched_, o.marched_), std::swap(width_, o.width_), std::swap(height_, o.height_), std::swap(now_, o.now_);
     std::swap(frame_, o.frame_), std::swap(haveLast_, o.haveLast_), std::swap(lastViewProj_, o.lastViewProj_);
     std::swap(lastEye_, o.lastEye_), std::swap(zoomedNow_, o.zoomedNow_), std::swap(coverAt_, o.coverAt_);
-    std::swap(prepared_, o.prepared_), std::swap(built_, o.built_);
+    std::swap(prepared_, o.prepared_), std::swap(built_, o.built_), std::swap(cut_, o.cut_);
+    std::swap(deepNow_, o.deepNow_), deepLook.SwapView(o.deepLook);  // [deepclouds]
   }
  private:
   bool Size(int width, int height);
@@ -135,8 +146,16 @@ class Clouds {
   bool ringsTried_ = false;
   bool RingNow() const { return ringStrength > 0 && ringMarch_ && ringShadowMarch_; }
   gfx::Texture shape_, detail_, cover_, shadow_, marched_[2];
+  bool cut_ = true;       // [deepclouds] a cut since the last frame drawn: the light in them worked out whole (else a part a frame)
+  bool deepFailed_ = false;
+  bool deepNow_ = false;  // [deepclouds] this frame is drawn by deepLook
   bool noiseMade_ = false, built_ = false, haveLast_ = false, prepared_ = false;
   float coverAt_[2] = {};
+
+ public:
+  float coverReach_ = 16000;  // [cloudwide] how far the coverage picture reaches across this frame (Prepare)
+
+ private:
   int width_ = 0, height_ = 0, now_ = 0;
   uint32_t frame_ = 0;
   Mat4 lastViewProj_ = Mat4::Identity();

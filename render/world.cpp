@@ -66,6 +66,9 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       air(device),
       rays(device),
       bounce(device),
+      aboveMap(device),  // [softbounce]
+      screenBounce(device),  // [screenlight]
+      glow(device),  // [glowlight]
       blasts(device),
       debris(device, &textures),
       outlines(device),
@@ -369,8 +372,9 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     haveMap_ = true;
     volumes.Clear();  // (volume explosions: none of the map before)
     temporalBefore_ = false;  // (the temporal upscaler: nothing of the map before is used)
-    raysGround_ = false;  // (the ray tracing scene's ground: made again when it is next wanted)
+    raysGround_ = false, ceilingOf_ = 0;  // (the ray tracing scene's ground: made again when it is next wanted)
     shadows.Forget();     // [cardcost] (no far cascade of the map before is kept)
+    aboveMap.Forget();  // [softbounce]
     tracks.SetMap(static_cast<float>(map.width), static_cast<float>(map.height));
     trackField.SetMap(static_cast<float>(map.width), static_cast<float>(map.height));
     trackField.waterLevel = map.water.present ? map.water.elevation : -1e9f;
@@ -674,7 +678,7 @@ void World::RestartGame() {
   levelled_.clear();
   stances_.clear();
   padSeats.Forget();  // [gateseat]
-  raysGround_ = false;
+  raysGround_ = false, ceilingOf_ = 0;
   // the props: the map's as opened, each listed in its square again (each square's group kept, filled anew); nothing made
   // in the game (wreckage), nothing taken away under a structure; the snow's raster of them made again when it is wanted
   if (snowPropsAhead_.valid()) snowPropsAhead_.get();
@@ -786,6 +790,7 @@ void World::RestartGame() {
   water.surf.Forget();
   sight.Set({}, 0);
   shadows.Forget();
+  aboveMap.Forget();  // [softbounce]
   // the interface's lists, as for a map just opened
   selected.clear();
   hover = 0xffffffffu;
@@ -910,7 +915,7 @@ void World::Give(const Kept& kept) {
   if (kept.heights.size() == map.heights.size() && kept.heights != map.heights) {
     map.heights = kept.heights;
     heightsRestored_ = true;
-    raysGround_ = false;
+    raysGround_ = false, ceilingOf_ = 0;
   }
   lift.Give(kept.lift);
   // the scenery: each prop as the simulation last had it, laid at once (not at its beat: those are long past); a wreck
@@ -2076,6 +2081,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   air.amount = sunlight.amount = distantLand.hazeAmount = hazeAmount;
   particles.remastered = ribbons.remastered = decals.remastered = effectsLook == EffectsLook::Remastered;
   particles.cardFade = look == Look::Modern ? cardFade : 0;  // [cardfade]
+  particles.cardRound = cardRound;  // [cardround]
   effects.warpInColours = warpInColours && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [warpin]
   effects.keepLastingStale = effectsKeepLasting;  // [stalelast]
   effects.unitEmitters = unitEmitters;  // [unitfx]
@@ -2117,7 +2123,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     }
     heightsSet_.clear();
     grass.SetHeights(map.heights, map.width, map.height, map.heightScale, map.water.present ? map.water.elevation : -1e9f);
-    raysGround_ = false;  // (the ray scene's ground made again)
+    raysGround_ = false, ceilingOf_ = 0;  // (the ray scene's ground made again)
   }
   if (!paintSet_.Empty()) {  // [paint]
     terrain.MasksChanged(painted_, paintSet_);
@@ -2182,7 +2188,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     lastFrameAt_ = now;
   }
   // [cloudkeep] what is kept of the frames before, by the time a frame took where it is shorter than a 60th of a second
-  clouds.frameShare = air.frameShare = bounce.frameShare =
+  clouds.frameShare = air.frameShare = bounce.frameShare = screenBounce.frameShare =
       steadyFrames || photo || photoTiled ? 1.0f : std::clamp(frameSeconds_ * 60, 0.25f, 1.0f);
   // motion: the view without its jitter kept, this frame's and the frame before's; with the temporal
   // upscaler, the view shifted by this frame's jitter
@@ -2207,6 +2213,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (temporalNow_) Fsr3::Jitter(temporalFrame_++, sceneWidth, width, &jx, &jy);
     motion.Begin(&view, jx, jy, temporalNow_ && temporalCut_);
   }
+  clouds.unjittered = screenBounce.unjittered = glow.unjittered = moving && temporalNow_ ? &motion.Now() : nullptr;  // [deepclouds] [screenlight]
   air.unjittered = moving && temporalNow_ ? &motion.Now() : nullptr;  // [airjitter] (the air's history without the jitter)
   // the light: the map's sun, in the chosen look
   ViewConstants& c = view.constants;
@@ -2256,12 +2263,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.rayLights[3] = rayBeamSize;
   }
   // bounce light: its probes placed round the camera's target (their shaders made the first time it is wanted)
-  bounceNow_ = false;
-  if (bounceLight && look == Look::Modern && haveMap_ && !sidePicture && RaysReady()) {
-    if (!bounceTried_) {
+  bounceNow_ = bounceSoftNow_ = false;
+  const bool bounceHere = (bounceLight || bounceSoft) && look == Look::Modern && haveMap_ && !sidePicture;
+  const bool traced = bounceHere && bounceLight && RaysReady();
+  if (bounceHere && (traced || bounceSoft)) {
+    if (!bounceTried_ || bounce.Soft() == traced) {
       bounceTried_ = true;
       std::string why;
-      bounceMade_ = bounce.Init(&why);
+      bounceMade_ = bounce.Init(&why, !traced);
       if (!bounceMade_) fprintf(stderr, "render: bounce light cannot be used (%s)\n", why.c_str()), bounceWhy_ = why;  // ([cardlog])
     }
     if (bounceMade_) {
@@ -2270,8 +2279,25 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const Vec3 ahead = placing.cinematic ? placing.Eye() + Vec3{-std::sin(placing.heading), 0, -std::cos(placing.heading)} * 40.0f : placing.target;
       bounce.Place(ahead, placing.cinematic ? 30.0f : placing.distance, [this](float x, float z) { return GroundHeight(x, z); }, &c);
       bounceNow_ = true;
+      if (!traced) {  // [softbounce]
+        const float half = bounce.spacing * 16 + 24;
+        if (map.heights.size() != ceilingOf_) {  // (0 where the ground was changed)
+          uint16_t most = 0;
+          for (uint16_t h : map.heights) most = std::max(most, h);
+          ceiling_ = static_cast<float>(most) * map.heightScale + 14;  // (the trees on the highest ground, and most buildings)
+          ceilingOf_ = map.heights.size();
+        }
+        bounceSoftNow_ = bounceNow_ = aboveMap.Place(view, ahead.x, ahead.z, half, ceiling_);
+        if (!bounceNow_) c.bounce[0] = 0;  // (no picture from above: no probes are read)
+      }
     }
   }
+  // [screenlight] what the frame before's screen throws (its shaders made the first time it is wanted)
+  screenLightNow_ = screenLight && look == Look::Modern && haveMap_ && !sidePicture && !bounceNow_ && screenBounce.Make();
+  screenBounce.Bind(&c, screenLightNow_, photo);
+  // [glowlight] (not in a photo drawn as tiles: a fire lights the ground further than the tiles overlap, their edges would show)
+  glowNow_ = glowLight && look == Look::Modern && haveMap_ && !sidePicture && !photoTiled && glow.Make();
+  glow.Bind(&c, glowNow_, photo);
   if (haveMap_ && !sidePicture && !extraView && !photo) TellLooks();  // [cardlog] (the looks the card decides, once they are chosen)
   if (temporalNow_)  // (the temporal upscaler: textures read for the screen's size and finer)
     c.temporal[0] = std::log2(static_cast<float>(sceneWidth) / static_cast<float>(width)) + temporalMipBias;
@@ -2354,6 +2380,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // [finemetal] (on every map and without one, the land beyond the map on or off: it is the units' own; until 12-10 it
   // was set only inside the block above, so --map-ends or no map turned it off)
   c.beyondMore[2] = look == Look::Modern ? std::clamp(unitFineMetal, 0.0f, 2.0f) : 0.0f;
+  c.beyondMore[3] = look == Look::Modern && (slopeRelief || terrain.groundLook.side) ? 1.0f : 0.0f;  // [sloperelief]
   set(c.sunDirection, sunDirection);
   set(c.sunColor, haveMap_ ? map.lighting.sunColor : Vec3{1, 1, 1});
   set(c.sunAmbience, haveMap_ ? map.lighting.sunAmbience : Vec3{0.2f, 0.2f, 0.2f});
@@ -2720,6 +2747,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (weatherCuts && (weatherCut || jumped)) {
       air.Restart();
       clouds.Restart();
+      screenBounce.Restart();  // [screenlight]
+      if (bounceSoftNow_ || bounceSky) bounce.Restart();  // [softbounce] (as it was, a cut kept the light of before some two seconds)
+      screenBounce.Bind(&c, screenLightNow_, photo);
+      glow.Bind(&c, glowNow_, photo);  // [glowlight] (the block's numbers again)
     }
     weatherCut = false;
   }
@@ -3581,6 +3612,7 @@ void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
     if (!joined) dirty.push_back({x0, z0, x1, z1});
     ++groundChanges;
   }
+  if (!dirty.empty()) ceilingOf_ = 0;  // [softbounce]
   for (const Rect& d : dirty) {
     // ([terraform] with the file's heights: the ground's stored normals follow the change, terrain.h's normalsFollow)
     terrain.HeightsChanged(d.x0, d.z0, d.x1, d.z1, FileHeights());
@@ -5884,6 +5916,8 @@ void World::PrepareAhead() {
   {
     device_->BeginBackgroundPipelines();
     if (volumetricClouds && volumeExplosions) clouds.PrepareRings();
+    if (volumetricClouds && deepClouds) clouds.PrepareDeep();  // [deepclouds]
+    if (water.bedLight && oceanWaves && map.water.present) water.ocean.bed.Prepare();  // [bedlight]
     if (horizonWeather && terrain.beyondReach > 0) horizon.PrepareAhead();
     if (lightShafts && volumetricFog) sunlight.PrepareAhead();
     // [zoomhitch] what a zoom out made the first time it reached a height: the clouds laid over the scene (the eye in them)
@@ -6296,12 +6330,13 @@ void World::Render() {
       for (int i = 0; i < shadows.Count(); ++i)
         if (shadows.Draws(i)) views.push_back(&shadows.CascadeView(i));  // ([cardcost] a far cascade kept: not drawn)
     for (int i = 0; i < lampShadowsDrawn; ++i) views.push_back(&lights.ShadowView(i));
+    if (bounceSoftNow_ && aboveMap.Draws()) views.push_back(&aboveMap.Looking());  // [softbounce]
     CpuTimes::Part("bones posed");
     meshes.Prepare(views);
   }
   sight.Upload();  // (the fog of war's picture, where a new grid came since the last frame: sight.h)
   if (!extraView) PreparePlants();  // [plants] ([views] the first view's press and burns kept for the others) (plants that react: what presses and burns them; it draws and dispatches, before the scene's pass)
-  if ((rayView || bounceNow_ || reflectNow_ || lightRaysNow_) && RaysReady()) {  // the ray tracing scene, from the models just prepared
+  if ((rayView || (bounceNow_ && !bounceSoftNow_) || reflectNow_ || lightRaysNow_) && RaysReady()) {  // the ray tracing scene, from the models just prepared
     Stage("ray tracing scene");
     rays.refit = rayRefit;  // [cardcost]
     rays.Build(meshes);
@@ -6391,15 +6426,45 @@ void World::Render() {
       }
     }
   }
+  // [bouncesky] The rays that meet nothing bring the sky's light, and with the sky from tables that is read from its view: built
+  // here, before them, and bound (it was built after them, so they read an empty slot, and the probes lacked the sky's light)
+  bool skyTableEarly = false;
+  if (bounceNow_ && (bounceSoftNow_ || bounceSky) && view.constants.skyTable[0] > 0.5f && view.constants.skyZenith[3] > 0.5f) {
+    Stage("sky's view");
+    skyTableEarly = skyDraw.BuildTables(view, skyLight);
+    if (!skyTableEarly) view.constants.skyTable[0] = 0;
+    device_->SetTexture(kSkyTableSlot, skyTableEarly ? skyDraw.SkyView() : gfx::Texture{});
+  }
   if (bounceNow_) {  // bounce light: the probes' rays and their blending
     Stage("bounce light");
     lights.Bind();  // (what the rays meet takes the small lights too)
-    bounce.Update(view, rays, terrain.NormalMap(), terrain.GroundColours(), sky_);
+    if (bounceSoftNow_) {  // [softbounce]
+      if (aboveMap.Draws()) {
+        aboveMap.Refresh(view);
+        device_->BeginPass(aboveMap.Pass());
+        meshes.Draw(aboveMap.Looking(), environment_, true);
+        aboveMap.Drawn();
+        lights.Bind();
+      }
+      BounceLight::SoftScene s;
+      s.above = aboveMap.Map(), s.heights = terrain.HeightTexture();
+      s.width = static_cast<float>(map.width), s.height = static_cast<float>(map.height);
+      const float numbers[8] = {aboveMap.cornerX, aboveMap.cornerZ, 1 / aboveMap.side, aboveMap.from, aboveMap.depth, ceiling_, terrain.HeightUnit(),
+                                map.water.present ? map.water.elevation : -1e4f};
+      std::copy(numbers, numbers + 8, s.numbers);
+      bounce.Update(view, rays, terrain.NormalMap(), terrain.GroundColours(), sky_, &s);
+    } else {
+      bounce.Update(view, rays, terrain.NormalMap(), terrain.GroundColours(), sky_);
+    }
   }
   if (extraView) water.ocean.PlaceGridFor(camera, view);  // [views] (the first view's sea, its grid for this view)
   if (water.ocean.On() && !extraView) {  // [ocean] ([views] worked out once a frame, by the first view) the wind sea worked out for this frame, its foam moved on (it dispatches: before the scene's pass)
     Stage("ocean");
     water.ocean.Update(camera, view, terrain.HeightTexture(), terrain.HeightUnit());
+  }
+  if (water.ocean.On()) {  // [bedlight] (for each view: it lies round what its camera looks at)
+    if (water.bedLight) Stage("light on the bed");
+    water.ocean.LightBed(view, Placing(), water.bedLight);  // (a photo's tiles as the whole photo)
   }
   if (water.ripples.On() && !extraView) {  // ripples on the water ([views] once a frame): their field moved on (it dispatches: before the scene's pass)
     Stage("water ripples");
@@ -6516,12 +6581,16 @@ void World::Render() {
   Stage("clouds' shadows");
   // (cloudzoom) the zoom through them (cloud_zoom.h): whether the layer stays where it is this frame, and how thin
   // (sky) and with it on, the layer lifted by the map's size (CloudZoom::Place)
-  cloudZoomDraw.Place(&clouds, cloudZoom && volumetricClouds && look == Look::Modern && haveMap_, static_cast<float>(map.width), static_cast<float>(map.height));
-  clouds.zoom = cloudZoomDraw.For(camera, clouds, cloudZoom && volumetricClouds && look == Look::Modern && haveMap_);
+  float stormNow = 0;
   {  // [stormcells] the storm the clouds show: rain over 0.6 (a rain spell's is 0.5, a storm's 1)
     const float s = std::clamp((rain - 0.6f) / 0.35f, 0.0f, 1.0f);
-    clouds.storm = stormCells ? s * s * (3 - 2 * s) : 0.0f;
+    stormNow = stormCells ? s * s * (3 - 2 * s) : 0.0f;
   }
+  if (deepClouds) clouds.storm = stormNow;  // (known before the zoom asks how thick the layer is; the march of before: below)
+  cloudZoomDraw.Place(&clouds, cloudZoom && volumetricClouds && look == Look::Modern && haveMap_, static_cast<float>(map.width), static_cast<float>(map.height));
+  clouds.zoom = cloudZoomDraw.For(camera, clouds, cloudZoom && volumetricClouds && look == Look::Modern && haveMap_);
+  clouds.storm = stormNow;
+  clouds.deep = deepClouds;  // [deepclouds]
   if (sidePicture) clouds.Skip(&view);  // (a frame for something else: the game's frames before kept)
   else clouds.Prepare(&view, camera, volumetricClouds && look == Look::Modern && haveMap_);
   // [sunlight] the drifting cloud shadows' picture (sunlight.h), in the clouds' own shadows' place from here on
@@ -6549,7 +6618,9 @@ void World::Render() {
   }
   // the sky from tables (when on): its view from the eye this frame, before the sky's pass and the surfaces read it
   bool skyTable = false;
-  if (view.constants.skyTable[0] > 0.5f && view.constants.skyZenith[3] > 0.5f) {
+  if (skyTableEarly) {
+    skyTable = true;  // [bouncesky]
+  } else if (view.constants.skyTable[0] > 0.5f && view.constants.skyZenith[3] > 0.5f) {
     Stage("sky's view");
     skyTable = skyDraw.BuildTables(view, skyLight);
   }
@@ -6579,6 +6650,8 @@ void World::Render() {
   device_->SetTexture(kCloudShadowSlot, cloudShadowsNow);  // [sunlight] (the clouds' own, or the drifting shadows' with them)
   device_->SetTexture(kSkyTableSlot, skyTable ? skyDraw.SkyView() : gfx::Texture{});
   if (bounceNow_) bounce.Bind();
+  if (screenLightNow_) device_->SetTexture(kScreenLightSlot, screenBounce.Picture());  // [screenlight]
+  if (glowNow_) glow.Rebind();  // [glowlight]
   if (reflectNow_ || lightRaysNow_) rays.Bind(terrain.NormalMap(), terrain.GroundColours());  // (for the surfaces that trace)
   lights.Bind();
   if (haveMap_) {
@@ -6715,6 +6788,12 @@ void World::Render() {
       post.ContinueScene();
       ao.Apply(view);
     }
+    if (screenLightNow_ && post.CopyBehind()) {  // [screenlight] gathered from everything solid, for the next frame's surfaces
+      Stage("bounce light from the screen");
+      screenBounce.Build(view, camera, post.Behind(), post.Depth());
+      post.ContinueScene();
+      lights.Bind();
+    }
     if (distantLand.On()) {  // (beyondland) the land far off: after the map's own (no occlusion out there), before the clouds and the sky
       Stage("land far off");
       lights.Bind();
@@ -6734,6 +6813,7 @@ void World::Render() {
     }
     Stage("sky");
     skyDraw.starry = starryNight ? 1.0f : 0.0f;  // [starry]
+    skyDraw.cloudsBelowLater = clouds.Zoomed() && clouds.DeepNow();  // [mapedge]
     skyDraw.Draw(view, camera, skyLight, haveMap_ ? sky_ : gfx::Texture{}, clouds.Picture());  // where nothing solid is
     if (streamNow_) {  // [stream] the streams as water (stream_water.h): over what is solid, under the sea, seeing through to a copy
       Stage("stream water");
@@ -6897,6 +6977,19 @@ void World::Render() {
   meshes.cloakBehind = {};
   if (!placed.empty() || placedDraw.AnyTaken())  // [pings] (and the CommandFeedback models taken: placed.h)
     placedDraw.Draw(view, placed, lights.night, PlacedMeshes::DepthPull(camera.zNear, placing.distance));
+  if (glowNow_) {  // [glowlight] the picture as it is before the fire, the shots and the sparks
+    // (after the shields: a dome under fire fills much of the picture, lit the ground round it white and hid what stood in it)
+    if ((hide.find("bands") == std::string::npos && ribbons.Any()) || (hide.find("particles") == std::string::npos && particles.Gathered() > 0) || volumesDrawn_ ||
+        exhaustsDrawn_ || (buildNow_ && build.Busy()) || wildlifeNow_) {
+      Stage("light of effects: before them");
+      const bool samples = gSceneSamples > 1;
+      if (!samples || post.CopyBehind()) glow.Before(view, samples ? post.Behind() : post.Color());
+      post.ContinueScene();
+      lights.Bind();
+    } else {
+      glow.Nothing();
+    }
+  }
   Stage("wakes, beams, trails");
   // beams and trails, then particles: over everything solid and the water, by the scene's depth
   wakes.ride = water.ocean.Lifted() ? &water.ocean : nullptr;  // [lift] (the wakes ride the lifted waves)
@@ -6981,6 +7074,13 @@ void World::Render() {
     post.ContinueScene();
     lights.Bind();
   }
+  if (glowNow_ && glow.Begun()) {  // [glowlight] what they added lights the next frame's surfaces
+    Stage("light of effects");
+    const bool samples = gSceneSamples > 1;
+    if (!samples || post.CopyBehind()) glow.After(view, camera, samples ? post.Behind() : post.Color(), post.Depth());
+    post.ContinueScene();
+    lights.Bind();
+  }
   Stage("rain, snow");
   // (cinecam) what falls is drawn in a box round what the game's camera looks at, as large as that is far off; a
   // cinematic camera's target may lie far ahead or in the air: its box is round the eye instead, a little ahead of
@@ -7021,7 +7121,7 @@ void World::Render() {
   if (clouds.Zoomed()) {  // (cloudzoom) the clouds the eye has risen into or above, over all that lies under them (cloud_zoom.h)
     Stage("clouds over the scene (cloud zoom)");
     post.BeginColorOnly();
-    cloudZoomDraw.Lay(view, clouds.Picture(), post.Depth());
+    cloudZoomDraw.Lay(view, clouds.Picture(), post.Depth(), clouds.DeepNow() ? &camera : nullptr);
   }
   Stage("fog of war");
   if (haveMap_ && sight.On() && sightShown) {  // the fog of war: what is not seen, darkened

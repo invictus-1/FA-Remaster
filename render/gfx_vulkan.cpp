@@ -275,7 +275,7 @@ constexpr VkFormat kBackFormat = VK_FORMAT_R8G8B8A8_UNORM;  // our own picture o
 constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 constexpr VkDeviceSize kConstantRing = 32u << 20;  // a frame's constants (grown when a frame needs more)
 constexpr VkDeviceSize kUniformRange = 65536;      // what one uniform buffer binding covers
-constexpr uint32_t kMarks = 64;
+constexpr uint32_t kMarks = 128;  // (a battle has more than 64 stages: those after went uncounted)
 
 VkFormat ToVk(Format f) {
   switch (f) {

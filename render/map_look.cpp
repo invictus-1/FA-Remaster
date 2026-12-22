@@ -195,6 +195,9 @@ bool MapLook::Read(const std::string& text, std::string* why) {
     if (ground.level < 1) ground.water = 0;
     if (ground.level < 7) ground.wall[0] = ground.wall[1] = ground.strike[0] = ground.strike[1] = ground.tile = 0;
     if (ground.level < 8) ground.gain = 0;
+    if (ground.level < 1)  // [siderock]
+      for (const JsonValue& n : j["rock_from_the_side"].items)
+        if (const int layer = Whole(n, 0, 8, -1); layer >= 0) ground.side |= 1u << layer;
   }
   return true;
 }
@@ -212,6 +215,11 @@ std::string MapLook::Describe() const {
   o.imbue(std::locale::classic());
   o << streets.size() << " street textures, road " << road.level << (road.drifts ? " with drifts" : "") << ", " << birds.size()
     << " gull roosts, shore foam " << foam << ", ground " << ground.level;  // [m1ground]
+  if (ground.side) {  // [siderock]
+    o << ", rock from the side: layers";
+    for (int n = 0; n < 9; ++n)
+      if (ground.side >> n & 1) o << " " << n;
+  }
   return o.str();
 }
 

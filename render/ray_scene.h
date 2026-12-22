@@ -50,6 +50,45 @@ namespace render {
 //    level's triangles in their order, from its first entry): x its colour as stored, red + 256 green + 65536 blue
 //    (0..255 each), a whole number; y its team colour's share; z, w the way it faces in the model's own space
 //    (view.h's octahedral map, BounceOct; the side its corners go round anticlockwise, as the passes draw them).
+// [softbounce] (its own piece: the rays that walk over heights take it too, bounce.cpp)
+#define RENDER_RAY_SMALL_LIGHTS R"hlsl(// The small lights (lights.h) on what a ray met, as lighting.h's SmallLights lights a surface without its highlights:
+// those of the square of ground it is over (the first `most` of them), a lamp's beam by its cone (not by the lamp's
+// shadow map), a larger light to all sides through the ground's shadow ([lightshade], lights.h; no ray of its own for
+// what stands on the ground). Times the albedo.
+float3 RaySmallLights(float3 p, float3 n, uint most) {
+  float3 small = 0;
+  [branch] if (lightGrid.w > 0.5) {
+    float2 g = (p.xz - lightGrid.xy) * lightGrid.z;
+    [branch] if (all(g >= 0) && all(g < lightGridSize.xy)) {
+      float4 square = lightData[uint(g.y) * uint(lightGridSize.x) + uint(g.x)];
+      uint first = uint(square.x), count = min(uint(square.y), most);
+      for (uint s = 0; s < count; ++s) {
+        uint at = first + s;
+        uint light = uint(lightData[at >> 2][at & 3]);
+        float4 where = lightData[uint(lightGridSize.z) + light * 4];
+        float3 toLight = where.xyz - p;
+        float far2 = dot(toLight, toLight) / (where.w * where.w);
+        if (far2 >= 1) continue;
+        float3 l = normalize(toLight);
+        float nl = saturate(dot(n, l));
+        float fade = (1 - far2) * (1 - far2) / (1 + 4 * far2);
+        float4 tint = lightData[uint(lightGridSize.z) + light * 4 + 1];
+        float4 beam = lightData[uint(lightGridSize.z) + light * 4 + 2];
+        if (beam.w > -1.5) {
+          float off = sqrt(saturate((1 - dot(-l, beam.xyz)) / max(1 - beam.w, 1e-4)));
+          float inside = 1 - smoothstep(0.7, 1.0, off);
+          fade = (1 - far2) * (1 - far2) / (1 + 1.5 * far2) * inside + fade * tint.w * saturate(1 - far2 * 25);
+          nl = saturate(dot(n, l) + 0.6 * inside);
+        } else if (nl > 0) {
+          fade *= LightShadeHulls(beam, p);  // [lightshade], [hullshade]
+        }
+        small += tint.rgb * (nl * fade);
+      }
+    }
+  }
+  return small;
+}
+)hlsl"
 inline const char kRayShaderBlock[] = R"hlsl(
 RaytracingAccelerationStructure scene : register(t33);
 Texture2D rayInstances : register(t37);
@@ -161,44 +200,7 @@ void RaySurfaceAt(RayHit hit, float3 p, float3 d, float2 map, out float3 albedo,
 }
 // The sun's light as the lit surfaces take it (lighting.h: the map's colour and multiplier, the sun's strength).
 float3 RaySunLight() { return RayLinear(sunColor) * (lightMultiplier * modern.x); }
-// The small lights (lights.h) on what a ray met, as lighting.h's SmallLights lights a surface without its highlights:
-// those of the square of ground it is over (the first `most` of them), a lamp's beam by its cone (not by the lamp's
-// shadow map), a larger light to all sides through the ground's shadow ([lightshade], lights.h; no ray of its own for
-// what stands on the ground). Times the albedo.
-float3 RaySmallLights(float3 p, float3 n, uint most) {
-  float3 small = 0;
-  [branch] if (lightGrid.w > 0.5) {
-    float2 g = (p.xz - lightGrid.xy) * lightGrid.z;
-    [branch] if (all(g >= 0) && all(g < lightGridSize.xy)) {
-      float4 square = lightData[uint(g.y) * uint(lightGridSize.x) + uint(g.x)];
-      uint first = uint(square.x), count = min(uint(square.y), most);
-      for (uint s = 0; s < count; ++s) {
-        uint at = first + s;
-        uint light = uint(lightData[at >> 2][at & 3]);
-        float4 where = lightData[uint(lightGridSize.z) + light * 4];
-        float3 toLight = where.xyz - p;
-        float far2 = dot(toLight, toLight) / (where.w * where.w);
-        if (far2 >= 1) continue;
-        float3 l = normalize(toLight);
-        float nl = saturate(dot(n, l));
-        float fade = (1 - far2) * (1 - far2) / (1 + 4 * far2);
-        float4 tint = lightData[uint(lightGridSize.z) + light * 4 + 1];
-        float4 beam = lightData[uint(lightGridSize.z) + light * 4 + 2];
-        if (beam.w > -1.5) {
-          float off = sqrt(saturate((1 - dot(-l, beam.xyz)) / max(1 - beam.w, 1e-4)));
-          float inside = 1 - smoothstep(0.7, 1.0, off);
-          fade = (1 - far2) * (1 - far2) / (1 + 1.5 * far2) * inside + fade * tint.w * saturate(1 - far2 * 25);
-          nl = saturate(dot(n, l) + 0.6 * inside);
-        } else if (nl > 0) {
-          fade *= LightShadeHulls(beam, p);  // [lightshade], [hullshade]
-        }
-        small += tint.rgb * (nl * fade);
-      }
-    }
-  }
-  return small;
-}
-// What a ray met there, lit as the surfaces light themselves (lighting.h's ModernLight, without its highlights): the sun
+)hlsl" RENDER_RAY_SMALL_LIGHTS R"hlsl(// What a ray met there, lit as the surfaces light themselves (lighting.h's ModernLight, without its highlights): the sun
 // by a ray toward it, round about by the probes (bounce.h, where they are on and reach) or else the sky's fitted light,
 // the map's fill light and the small lights (`mostLights` of a square's at most: lighting.h takes 48; reflections 8,
 // each pixel's ray loops over them: in a crowd of 16 lit units at night at 1440p, 8 cost 0.05 ms a frame, all 0.28).

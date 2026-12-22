@@ -44,6 +44,7 @@
 #include <tuple>
 #include <vector>
 
+#include "bed_light.h"
 #include "camera.h"
 #include "gfx.h"
 #include "linalg.h"
@@ -57,6 +58,7 @@ struct MapData;
 inline constexpr int kOceanFirstSlot = 10;
 inline constexpr int kOceanOutsideSlot = 22;  // [seastrip] the surround's heights (Ocean::outside), where the map's are bound at t20
 inline constexpr int kOceanPatchSlot = 41;  // [foampatch] the foam patches (41-43: the ground's mud in its own pass, free in the water's; 37-39 are the ray scene's)
+inline constexpr int kOceanBedSlot = 23;    // [bedlight] the light on the bed (the unit grime's in its own pass, free in the water's)
 inline constexpr int kOceanWakeSlot = 42;   // [foamwake] the wake sheet (likewise)
 inline constexpr int kOceanCrestSlot = 43;  // [foamloop] the crest loop (likewise)
 
@@ -559,7 +561,7 @@ float3 OceanRideRest(float3 eye, float3 dir) {
 
 class Ocean {
  public:
-  explicit Ocean(gfx::Device* device) : device_(device) {}
+  explicit Ocean(gfx::Device* device) : bed(device), device_(device) {}
   ~Ocean();
   Ocean(const Ocean&) = delete;
   Ocean& operator=(const Ocean&) = delete;
@@ -726,6 +728,11 @@ class Ocean {
   float SignificantHeight() const { return hs_; }
   float PeakLength() const { return peak_; }
   float FoamCell() const { return foamCell_; }
+
+  // [bedlight] The sun's light on the bed thrown by these waves (bed_light.h), for the view about to be drawn: after Update.
+  // Water's shader finds it at t23 and where it lies in oceanLook5.zw (its corner) and oceanMore.w (1 / its side; 0: none).
+  void LightBed(const View& view, const Camera& camera, bool on);
+  BedLight bed;
 
   static constexpr int kN = 256;  // a square's samples a side
   static constexpr int kCascades = 3;

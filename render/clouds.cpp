@@ -534,12 +534,17 @@ void Clouds::PrepareRings() {
   }
 }
 
+// [deepclouds] (clouds.h) their shaders, once; false where they cannot be made (said there): the clouds as without them
+bool Clouds::PrepareDeep() {
+  return march_ && deepLook.Make(kNoiseShader, std::string("#define RING 1\n") + (gSceneSamples > 1 ? "#define MSAA 1\n" : "") + kViewShaderBlock + kShader);
+}
+
 void Clouds::Prepare(View* view, const Camera& camera, bool on) {
   prepared_ = built_ = false;
   ViewConstants& c = view->constants;
   std::fill(std::begin(c.cloudShadow), std::end(c.cloudShadow), 0.0f);
   if (!on || c.skyZenith[3] < 0.5f || c.skyClouds[0] <= 0 || !march_) {
-    haveLast_ = false;
+    Restart();
     return;
   }
   if (!noiseMade_) {  // (once: the noise volumes, and the pictures of coverage and shadows)
@@ -575,8 +580,12 @@ void Clouds::Prepare(View* view, const Camera& camera, bool on) {
   // one) and of their shadows stay put on the ground and move on by whole texels of both as the camera goes (3 of the
   // coarse one's, 16 of the finer one's: 93.75 world units). Laid out afresh round a moving camera, a place was read
   // between other texels each frame, and the clouds' outlines and their shadows on the ground crawled as it moved.
-  if (zoom.on) {
-    constexpr float kStep = 3 * kCoverReach / kCoverSize;
+  // [cloudwide] The zoom lifts the layer by the map's size (cloud_zoom.h, lift): over a map of 2048 it hangs twice as high as
+  // over one of 1024, and the edge of the coverage, 8000 units off, stood high over the horizon, straight and hard. The deep
+  // clouds' coverage grows with the layer's height (over maps up to 1024, where it hangs at 614 at most: as it was).
+  coverReach_ = kCoverReach * (deep && !deepFailed_ ? std::clamp(base / 620.0f, 1.0f, 3.0f) : 1.0f);
+  if (zoom.on || coverReach_ > kCoverReach) {
+    const float kStep = 3 * coverReach_ / kCoverSize;
     static_assert(3 * kCoverReach / kCoverSize == 16 * kCloudZoomCoverReach / kCloudZoomCoverSize, "a step of whole texels of both pictures");
     coverAt_[0] = std::round(eye.x / kStep) * kStep;
     coverAt_[1] = std::round(eye.z / kStep) * kStep;
@@ -602,26 +611,30 @@ void Clouds::Prepare(View* view, const Camera& camera, bool on) {
   c.cloudShadow[0] = base;
   c.cloudShadow[1] = coverAt_[0];
   c.cloudShadow[2] = coverAt_[1];
-  c.cloudShadow[3] = 1 / kCoverReach;
+  c.cloudShadow[3] = 1 / coverReach_;
   prepared_ = true;
 }
 
 void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, gfx::Texture depth) {
   built_ = false;
   if (!prepared_ || !depth) return;
-  if (!Size(view.width, view.height)) return;
+  const bool deepWas = deepNow_;
+  deepNow_ = deep && PrepareDeep();  // [deepclouds]
+  deepFailed_ = deep && !deepNow_;
+  if (deepNow_ != deepWas) Restart();
+  if (!deepNow_ && !Size(view.width, view.height)) return;
   const ViewConstants& c = view.constants;
   Constants k = {};
   FillConstants(&k, view, camera, *this, base, coverAt_);
   // (cloudzoom) the zoom through them (cloud_zoom.h), once the eye is no more than 40 under the layer (lower, the
   // layer was 40 over it as without the zoom, and the march is that one); its march made the first frame it is on
-  if (zoom.on && !zoomTried_) {
+  if (zoom.on && !zoomTried_ && !deepNow_) {
     zoomTried_ = true;
     marchZoom_ = MakeCloudZoomMarch(device_, std::string(gSceneSamples > 1 ? "#define MSAA 1\n" : "") + kViewShaderBlock + kShader);
   }
-  zoomedNow_ = zoom.on && marchZoom_ && camera.Eye().y > base - 40;
+  zoomedNow_ = zoom.on && (marchZoom_ || deepNow_) && camera.Eye().y > base - 40;
   const CloudZoomMarchNumbers zoomNumbers = zoomedNow_ ? CloudZoomNumbers(zoom, base, camera, lastEye_, view.width, view.height) : CloudZoomMarchNumbers{};
-  if (zoomedNow_) {  // the finer coverage picture round the camera that its march reads first (the coverage's own pass)
+  if (zoomedNow_ && !deepNow_) {  // the finer coverage picture round the camera that its march reads first (the coverage's own pass)
     if (!coverFine_) {
       gfx::TargetDesc td;
       td.storage = true;
@@ -663,6 +676,56 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
     k.boltLight[2] = boltLight.z;
     k.size[3] = std::min(k.size[3], 0.3f);
   }
+  // (whether every ray goes below the horizon: the highest is one of the picture's upper corners, or its lower ones)
+  const bool looksDown = k.ahead[1] + std::fabs(k.right[1]) + std::fabs(k.up[1]) < -0.01f;
+  if (deepNow_ && !zoomedNow_) {
+    // [deepclouds] The game's camera looks down: no sky in the picture, so no cloud (the layer is over the eye, and only the
+    // sky draws their picture): nothing to do.
+    if (looksDown) {
+      haveLast_ = built_ = false;
+      ++frame_;
+      return;
+    }
+  }
+  // [deepclouds] The map stays readable from high up, as with the march of before (CloudNear): a storm's bank, many times as
+  // thick, clears as the eye comes up to it (from 40 under it to its underside), so there is nothing to march then ... By a
+  // power of the storm, not in step with it: half a storm's bank at half its strength would still hide the map, and every
+  // storm that comes or goes would white it out on the way. It is the whole picture that goes, not the bank's density: a
+  // bank made thin is lit through and turns white before it is gone.
+  float stormLeft = 1, up = 0;
+  if (deepNow_ && zoomedNow_) {
+    up = std::clamp((camera.Eye().y - (base - 40)) / 40, 0.0f, 1.0f);
+    up *= up * (3 - 2 * up);
+    stormLeft = 1 - up * std::clamp((1 - std::exp(-14 * std::clamp(storm, 0.0f, 1.0f))) / 0.99f, 0.0f, 1.0f);
+    if (stormLeft <= 0 && looksDown) {  // (with sky in the picture: marched, showing nothing, or the sky lays its flat clouds)
+      haveLast_ = built_ = false;
+      ++frame_;
+      return;
+    }
+  }
+  if (deepNow_) {  // [deepclouds] seen by their own march (clouds_deep.h)
+    DeepClouds::Frame f;
+    f.clouds = &k, f.cloudsSize = sizeof k;
+    f.shape = shape_, f.detail = detail_, f.cover = cover_, f.depth = depth;
+    f.base = base, f.thick = Thick(), f.at[0] = coverAt_[0], f.at[1] = coverAt_[1];
+    f.keep = k.size[3];
+    f.zoomed = zoomedNow_;
+    if (zoomedNow_) {
+      // (... and the other clouds, dense to their edges here, are left as thin a veil from the highest as those of before)
+      f.erode = zoom.erode, f.keepDensity = zoom.keep * (1 - 0.65f * (1 - std::clamp(zoom.keep, 0.0f, 1.0f))), f.partErode = zoom.partErode, f.partKeep = zoom.partKeep;
+      f.partFrom = zoom.partFrom, f.partTo = zoom.partTo, f.near = zoom.near;
+    }
+    f.left = stormLeft, f.up = up;
+    f.storm = std::clamp(storm, 0.0f, 1.0f), f.cover01 = c.skyClouds[0];
+    f.lastViewProj = lastViewProj_, f.lastEye = lastEye_, f.frame = frame_, f.restart = cut_;
+    if (!deepLook.Build(view, camera, f)) return;
+    lastViewProj_ = unjittered ? *unjittered : c.viewProj;
+    lastEye_ = camera.Eye();
+    haveLast_ = built_ = true;
+    cut_ = false;
+    ++frame_;
+    return;
+  }
   device_->SetConstants(0, &c, sizeof c);
   device_->SetConstants(1, &k, RingNow() ? sizeof k : offsetof(Constants, ring));
   const int last = now_;
@@ -700,7 +763,7 @@ static void FillConstants(void* to, const View& view, const Camera& camera, cons
   std::memcpy(k.right, r4, sizeof k.right);
   std::memcpy(k.up, u4, sizeof k.up);
   std::memcpy(k.ahead, a4, sizeof k.ahead);
-  k.size[2] = 1 / kCoverReach;
+  k.size[2] = 1 / clouds.coverReach_;
   k.look[0] = std::max(clouds.density, 0.0f) * (1 + 0.3f * std::clamp(clouds.storm, 0.0f, 1.0f));  // ([stormcells] dark bases)
   k.light[3] = std::clamp(clouds.storm, 0.0f, 1.0f);  // [stormcells]
   k.look[1] = static_cast<float>(std::clamp(clouds.steps, 4, 256));

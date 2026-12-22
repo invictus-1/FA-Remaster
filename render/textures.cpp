@@ -84,6 +84,11 @@ size_t BytesAbove(const DdsImage& image, int width, int* levels) {
 
 }  // namespace
 
+std::shared_mutex& FilesLock() {
+  static std::shared_mutex lock;
+  return lock;
+}
+
 TextureCache::TextureCache(gfx::Device* device, const moho::Vfs* vfs) : device_(device), vfs_(vfs) {
   white_ = Solid(device, 255, 255, 255, 255);
   black_ = Solid(device, 0, 0, 0, 0);
@@ -130,7 +135,11 @@ struct TextureCache::Later {
       const std::string key = reading;
       lock.unlock();
       // (the engine's file layer opens a file of its own for each read: reads may run beside the main thread's, as Fetch's)
-      std::optional<std::string> bytes = vfs->Exists(key) ? vfs->ReadFile(key) : std::nullopt;
+      std::optional<std::string> bytes;
+      {
+        const std::shared_lock<std::shared_mutex> files(FilesLock());  // [landmaker]
+        if (vfs->Exists(key)) bytes = vfs->ReadFile(key);
+      }
       lock.lock();
       if (bytes) ready.emplace(key, std::move(*bytes));
       else failed.insert(key);
@@ -200,7 +209,10 @@ struct TextureCache::Making {
       if (!file && job->fetching) file = job->fetching->Take(job->key);
       // ([texstream] a full size's key is marked; its upgradeOf is the frames' thread's alone)
       const std::string path = job->key.compare(0, 6, "\001full ") == 0 ? job->key.substr(6) : job->key;
-      if (!file) file = vfs->Exists(path) ? vfs->ReadFile(path) : std::nullopt;
+      if (!file) {
+        const std::shared_lock<std::shared_mutex> files(FilesLock());  // [landmaker]
+        if (vfs->Exists(path)) file = vfs->ReadFile(path);
+      }
       if (!file) {
         job->missing = true;
       } else {

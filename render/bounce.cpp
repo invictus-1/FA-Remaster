@@ -64,6 +64,135 @@ RWTexture2D<float4> rayResults : register(u0);
 }
 )hlsl";
 
+// [softbounce] The probes' rays without ray tracing, for every card (Chris, 2026-12-21: "lumen like lighting"): they walk over
+// the ground's heights (the terrain's own picture of them) and through what stands on it as seen from above (above_map.h).
+// What stands there takes light on the way as leaves do, the more the longer the way through it, so a wood shades softly
+// and a building nearly wholly; a ray stops in it by chance, by how much it took. What is met is lit as the traced rays
+// light it: by the sun (a short walk toward it), the small lights and the probes' own light of the frame before. The world a
+// ray sees so has no undersides and no gaps under a crown: the probes ask for no more. A quarter of the probes a frame.
+const char kSoftBlock[] = R"hlsl(
+#define TURNS 1
+StructuredBuffer<float4> lightData : register(t1, space1);  // the small lights and their grid (lights.h)
+)hlsl" RENDER_LIGHT_SHADE_BLOCK R"hlsl(
+float3 RayLinear(float3 c) { return pow(max(c, 0), 2.2); }  // (lighting.h's ToLinear)
+float3 RaySunLight() { return RayLinear(sunColor) * (lightMultiplier * modern.x); }
+uint RayHash(uint x) {
+  x ^= x >> 16;
+  x *= 0x7feb352d;
+  x ^= x >> 15;
+  x *= 0x846ca68b;
+  x ^= x >> 16;
+  return x;
+}
+)hlsl" RENDER_RAY_SMALL_LIGHTS;
+
+const char kSoftTrace[] = R"hlsl(
+cbuffer SoftScene : register(b2) {
+  float4 above;      // xy the picture from above: its corner (least x, z); z 1 / its side; w the height it looks from
+  float4 aboveMore;  // x how deep it looks; y nothing stands higher than this; z a height as stored to world units; w the water's level
+};
+TextureCube mapSkyCube : register(t29);  // (the map's own sky, where there is no computed one)
+Texture2D<uint> identitiesNow : register(t4);
+Texture2D<float> aboveDepth : register(t5);
+Texture2D<float> groundHeights : register(t6);
+Texture2D rayGroundNormals : register(t38);
+Texture2D rayGroundColours : register(t39);
+RWTexture2D<float4> rayResults : register(u0);
+static const float kTakes = 0.4;  // (how much light a unit of way through what stands there takes)
+float GroundAt(float2 xz) { return groundHeights.SampleLevel(samplerLinearClamp, (xz + 0.5) / (map.xy + 1), 0) * aboveMore.z; }
+float TopAt(float2 xz) {  // how high what stands there reaches (nothing: far down)
+  float2 at = (xz - above.xy) * above.z;
+  if (any(at < 0) || any(at > 1)) return -1e4;
+  float z = aboveDepth.SampleLevel(samplerLinearClamp, at, 0);
+  return z > 0 ? above.w - (1 - z) * aboveMore.x : -1e4;
+}
+float SunReaches(float3 p) {
+  if (sunDirection.y <= 0.01) return 0;
+  float through = 1, t = 0;
+  for (int i = 0; i < 7; ++i) {
+    float span = 0.7 * exp2(i * 0.95), at = t + span * 0.5;
+    float3 q = p + sunDirection * at;
+    if (q.y > aboveMore.y) break;
+    float g = GroundAt(q.xz);
+    if (q.y < g - 0.15) return 0;
+    if (q.y < TopAt(q.xz) - 0.3) through *= exp(-span * kTakes);
+    t += span;
+  }
+  return through;
+}
+float3 SoftLitAt(float3 p, float3 n, float3 albedo) {
+  float inside;
+  float3 around = SkyAmbient(n), gathered = BounceAt(p, n, inside);
+  around = lerp(around, gathered / max(modern.y, 1e-4), inside);
+  float3 fill = RayLinear(shadowFill) * 0.5;
+  return albedo * (RaySunLight() * (saturate(dot(n, sunDirection)) * SunReaches(p + n * 0.1)) + (around + fill) * modern.y + RaySmallLights(p, n, 24));
+}
+[numthreads(64, 1, 1)] void Trace(uint3 id : SV_DispatchThreadID) {
+  uint ray = id.x, probe = id.y;
+  int2 tile = int2(probe % 32, (probe / 32) % 32);
+  int layer = probe / 1024;
+  if (!ProbeTurn(tile, layer, identitiesNow.Load(int3(tile.x, tile.y + layer * 32, 0)))) return;
+  float3 from = BounceProbe(ColumnOfTile(tile), layer), d = RayDirection(ray);
+  uint seed = RayHash(probe * 64 + ray + uint(map.z) * 7919);
+  float chance = (seed & 0xffff) / 65536.0, start = ((seed >> 16) & 0xffff) / 65536.0;
+  float t = 0, span = 0.5 + 0.5 * start, through = 1;
+  // (a probe inside what stands there tells it by its distances, as the traced ones do: all but passed over, Blend)
+  const float side = TopAt(from.xz) > from.y + 0.5 ? -1 : 1;
+  float over = max(from.y - GroundAt(from.xz), 0);
+  int met = 0;  // 1 the ground, 2 something on it, 3 the water
+  float3 p = from;
+  for (int i = 0; i < 24 && t < map.w; ++i) {
+    float to = t + span;
+    p = from + d * to;
+    if (p.y > aboveMore.y && d.y >= 0) break;
+    float g = GroundAt(p.xz), floorHere = max(g, aboveMore.w);
+    if (p.y < floorHere) {  // (gone in somewhere on this step: by the heights over it at both ends)
+      t = lerp(t, to, saturate(over / max(over + floorHere - p.y, 1e-3)));
+      p = from + d * t;
+      met = aboveMore.w > g ? 3 : 1;
+      break;
+    }
+    if (p.y < TopAt(p.xz) && TopAt(p.xz) > g + 0.4) {
+      through *= exp(-span * kTakes);
+      if (through < chance) {
+        t = to;
+        met = 2;
+        break;
+      }
+    }
+    over = p.y - floorHere;
+    t = to;
+    span = max(0.7, t * 0.24);
+  }
+  if (met == 0 && d.y < -0.05) met = 1;  // (looking down past where it walks: the land out there)
+  float3 radiance;
+  if (met == 0) {
+    t = map.w;
+    radiance = (skyZenith.w > 0.5 ? ComputedSky(d) : RayLinear(mapSkyCube.SampleLevel(samplerLinear, d, 3).rgb)) * modern.y;
+  } else {
+    float3 n = float3(0, 1, 0), albedo = float3(0.02, 0.05, 0.08);
+    if (met == 1) {
+      float2 at = p.xz / map.xy;
+      float4 stored = rayGroundNormals.SampleLevel(samplerLinearClamp, at, 0);
+      n.xz = stored.ag * 2 - 1;
+      n.y = sqrt(saturate(1 - dot(n.xz, n.xz)));
+      albedo = RayLinear(rayGroundColours.SampleLevel(samplerLinearClamp, at, 0).rgb);
+    } else if (met == 2) {  // (what stands there has no colour in the picture from above: a wood's dark green, all but grey)
+      n = normalize(float3(0, 0.6, 0) - d);
+      albedo = float3(0.075, 0.085, 0.055);
+    }
+    radiance = SoftLitAt(p, n, albedo);
+  }
+  rayResults[uint2(ray, probe)] = float4(radiance, max(t, 0.01) * side);
+}
+)hlsl";
+// (put after kCommon: whether a probe is worked out this frame: its turn, or it has just come in)
+const char kSoftTurns[] = R"hlsl(
+bool ProbeTurn(int2 tile, int layer, uint identity) {
+  return identity != Identity(ColumnOfTile(tile)) || (uint(tile.x + tile.y * 2 + layer * 3) & 3) == uint(blend.w);
+}
+)hlsl";
+
 // A probe's light (a thread for each texel inside its 6 x 6) or sight (14 x 14): its rays toward that side, each by
 // how much it faces it (the light) or sharply (the sight: its distance and its square), blended with what it held -
 // nothing of that where the probe has just come into the grid.
@@ -80,6 +209,9 @@ static const uint kInside = 6, kTile = 8;
 [numthreads(8, 8, 1)] void Blend(uint3 id : SV_DispatchThreadID) {
   uint2 tile = id.xy / kInside, local = id.xy % kInside;
   if (tile.x >= 32 || tile.y >= 128) return;
+#ifdef TURNS
+  if (!ProbeTurn(int2(tile.x, tile.y % 32), int(tile.y / 32), identities.Load(int3(tile, 0)))) return;  // [softbounce]
+#endif
   uint probe = tile.x + tile.y * 32;
   float3 dir = BounceDir((local + 0.5) / kInside * 2 - 1);
   float3 sum = 0;
@@ -180,13 +312,22 @@ BounceLight::~BounceLight() {
   for (gfx::Texture t : {rays_, lightAtlas_, sightAtlas_, columns_, identities_}) device_->Destroy(t);
 }
 
-bool BounceLight::Init(std::string* error) {
-  if (!device_->RayTracing()) {
+bool BounceLight::Init(std::string* error, bool soft) {
+  for (gfx::Pipeline* p : {&trace_, &light_, &sight_, &lightBorder_, &sightBorder_, &keep_}) {  // ([softbounce] the other way of tracing taken)
+    if (*p) device_->Destroy(*p);
+    *p = {};
+  }
+  for (gfx::Texture* t : {&rays_, &lightAtlas_, &sightAtlas_, &columns_, &identities_}) {
+    if (*t) device_->Destroy(*t);
+    *t = {};
+  }
+  soft_ = soft;
+  if (!soft && !device_->RayTracing()) {
     if (error) *error = "no ray tracing on this device or backend";
     return false;
   }
-  const std::string common = std::string(kViewShaderBlock) + kRayShaderBlock + kCommon;
-  const std::string trace = common + kTrace, light = common + kBlend, sight = common + "#define SIGHT 1\n" + kBlend,
+  const std::string common = std::string(kViewShaderBlock) + (soft ? std::string(kSoftBlock) + kCommon + kSoftTurns : std::string(kRayShaderBlock) + kCommon);
+  const std::string trace = common + (soft ? kSoftTrace : kTrace), light = common + kBlend, sight = common + "#define SIGHT 1\n" + kBlend,
                     lightBorder = common + kBorder, sightBorder = common + "#define SIGHT 1\n" + kBorder, keep = common + kKeep;
   auto make = [&](const char* name, const std::string& source, const char* entry) {
     gfx::ComputeDesc cd;
@@ -251,8 +392,8 @@ void BounceLight::Place(Vec3 target, float distance, const std::function<float(f
   placed_ = true;
 }
 
-void BounceLight::Update(const View& view, RayScene& rays, gfx::Texture groundNormals, gfx::Texture groundColours, gfx::Texture mapSky) {
-  if (!placed_ || !keep_ || !rays.Scene()) return;
+void BounceLight::Update(const View& view, RayScene& rays, gfx::Texture groundNormals, gfx::Texture groundColours, gfx::Texture mapSky, const SoftScene* soft) {
+  if (!placed_ || !keep_ || (soft_ ? !soft : !rays.Scene())) return;
   placed_ = false;
   device_->UpdateTexture(columns_, 0, 0, kColumns, kColumns, heights_, kColumns * sizeof(float));
   struct {
@@ -260,23 +401,42 @@ void BounceLight::Update(const View& view, RayScene& rays, gfx::Texture groundNo
     float map[4], blend[4];
   } k = {};
   Turn(frame_++, k.turn);
-  k.map[0] = rays.MapWidth();
-  k.map[1] = rays.MapHeight();
+  k.map[0] = soft_ ? soft->width : rays.MapWidth();
+  k.map[1] = soft_ ? soft->height : rays.MapHeight();
   k.map[2] = static_cast<float>(frame_ & 0xffffff);
   k.map[3] = reach;
   k.blend[0] = std::pow(std::clamp(keep, 0.0f, 1.0f), frameShare);  // [cloudkeep]
   k.blend[1] = static_cast<float>(level_);
+  if (soft_) {  // [softbounce] (a quarter of the probes a frame: each keeps as little as four frames would)
+    k.blend[0] = std::pow(k.blend[0], 4.0f);
+    k.blend[3] = static_cast<float>(frame_ & 3);
+    k.map[3] = std::min(reach, 160.0f);
+  }
+  if (cut_ > 0) k.blend[0] = 0, --cut_;
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &k, sizeof k);
   // the rays, reading the probes as they were
   device_->SetPipeline(trace_);
-  rays.Bind(groundNormals, groundColours);
+  if (soft_) {
+    device_->SetConstants(2, soft->numbers, sizeof soft->numbers);
+    device_->SetTexture(4, identities_);
+    device_->SetTexture(5, soft->above);
+    device_->SetTexture(6, soft->heights);
+    device_->SetTexture(kRayGroundSlot, groundNormals);
+    device_->SetTexture(kRayGroundSlot + 1, groundColours);
+  } else {
+    rays.Bind(groundNormals, groundColours);
+  }
   device_->SetTexture(kEnvironmentSlot, mapSky);
   Bind();
   device_->SetStorage(0, rays_);
   device_->Dispatch(1, kColumns * kColumns * kLayers, 1);
   device_->SetStorage(0, {});
-  rays.Unbind();
+  if (soft_) {
+    for (int slot : {4, 5, 6, kRayGroundSlot, kRayGroundSlot + 1}) device_->SetTexture(slot, {});
+  } else {
+    rays.Unbind();
+  }
   for (int slot : {kBounceLightSlot, kBounceSightSlot}) device_->SetTexture(slot, {});
   // their light and sight blended into the probes', then the tiles' borders, then the probes' numbers kept
   device_->SetTexture(3, rays_);

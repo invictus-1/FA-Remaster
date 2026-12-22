@@ -36,9 +36,9 @@
 
 namespace render::gfx {
 
-// The texture registers a shader may read, t0 to t47, on both backends ([setonsv123] 44 before: the ground's were all taken;
-// [snowbake] 46 before 2026-12-18: the snow ground's were all taken again, its baked hollows at t46).
-inline constexpr int kTextureSlots = 48;
+// The texture registers a shader may read, t0 to t48, on both backends ([setonsv123] 44 before: the ground's were all taken;
+// [snowbake] 46 before 2026-12-18: the snow ground's were all taken again, its baked hollows at t46; [glowlight] 48 before 2026-12-22).
+inline constexpr int kTextureSlots = 49;
 // (Vulkan: the textures at bindings 16 on, the two shader buffers right after them, the six samplers after those;
 // gfx_vulkan.cpp and gfx_vulkan_dxc.cpp both by these)
 inline constexpr int kVulkanBufferBinding = 16 + kTextureSlots, kVulkanSamplerBinding = kVulkanBufferBinding + 2;

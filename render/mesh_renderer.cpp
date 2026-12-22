@@ -2531,7 +2531,7 @@ void MeshRenderer::Draw(const View& view, gfx::Texture environment, bool shadowP
   CpuTimes::Part("models: tested for each pass");
   items_.clear();
   const float focal = static_cast<float>(view.height) * view.lodPixels / (2 * std::tan(view.fovY * 0.5f));  // ([uplod]: the window's pixels)
-  const float smallest = shadowPass ? shadowMinPixels : minPixels;
+  const float smallest = view.leastPixels > 0 ? view.leastPixels : shadowPass ? shadowMinPixels : minPixels;
   const float wish = trianglesPerPixel * detail * (shadowPass ? shadowDetail : 1.0f) * 0.7854f;  // x pi / 4: a circle's area
   const uint8_t needed = glass ? kHasGlass : kHasSolid;  // (a model with no level of this pass's kind is passed over at once)
   // (the scenery's groups first, then the frame's own list: in pieces, each tested on its own)
@@ -3473,7 +3473,7 @@ bool MeshRenderer::CardPrepare(const std::vector<const View*>& views) {
     p.view = v;
     p.shadow = shadow;
     p.sway = sway;
-    p.smallest = shadow ? shadowMinPixels : minPixels;
+    p.smallest = v->leastPixels > 0 ? v->leastPixels : shadow ? shadowMinPixels : minPixels;
     p.wish = trianglesPerPixel * detail * (shadow ? shadowDetail : 1.0f) * 0.7854f;  // (as Draw's)
     p.standard = std::sqrt(detail * (shadow ? shadowDetail : 1.0f));                // (as Consider's)
     p.swayPixels = blastConstants && blastConstantsSize ? swayMotionPixelsBlasts : swayMotionPixels;

@@ -14,6 +14,7 @@ namespace {
 // the clouds' picture over it (made at half the size: read between its pixels). The picture is rgb the clouds'
 // light, a what of the scene behind comes through: laid as premultiplied light, scene x a + rgb.
 const char kShader[] = R"hlsl(
+cbuffer CloudsLaid : register(b1) { float4 rayDown; };  // [mapedge] the height of a pixel's direction: x at the middle, y and z what half a picture right and up add; w 1 = used
 Texture2D cloudPicture : register(t0);
 #ifdef MSAA
 Texture2DMS<float> sceneDepth : register(t1);
@@ -29,7 +30,10 @@ float4 VS(uint id : SV_VertexID) : SV_Position {
 }
 
 float4 PS(float4 position : SV_Position) : SV_Target {
-  if (DepthAt(int2(position.xy)) <= 0) discard;  // the sky: its pass has laid them
+  if (DepthAt(int2(position.xy)) <= 0) {  // the sky: its pass has laid them (but not those under the horizon: rayDown)
+    float2 at = position.xy * viewport.zw * float2(2, -2) + float2(-1, 1);
+    if (rayDown.w < 0.5 || rayDown.x + rayDown.y * at.x + rayDown.z * at.y >= 0) discard;
+  }
   float4 c = cloudPicture.SampleLevel(samplerLinearClamp, position.xy * viewport.zw, 0);
   return float4(c.rgb, 1 - c.a);
 }
@@ -267,12 +271,20 @@ void CloudZoom::Place(Clouds* clouds, bool on, float mapWidth, float mapHeight) 
   clouds->base = on ? std::clamp(lift * std::max(mapWidth, mapHeight), ownBase_, std::max(liftMost, ownBase_)) : ownBase_;
 }
 
-void CloudZoom::Lay(const View& view, gfx::Texture clouds, gfx::Texture sceneDepth) {
+void CloudZoom::Lay(const View& view, gfx::Texture clouds, gfx::Texture sceneDepth, const Camera* below) {
   if (!clouds || !sceneDepth) return;
   PrepareAhead();
   if (!pipeline_) return;
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
+  float down[4] = {};
+  if (below) {
+    Vec3 right, up, back;
+    below->Axes(&right, &up, &back);
+    const float t = std::tan(below->fovY * 0.5f);
+    down[0] = -back.y, down[1] = right.y * t * static_cast<float>(view.width) / static_cast<float>(std::max(view.height, 1)), down[2] = up.y * t, down[3] = 1;
+  }
+  device_->SetConstants(1, down, sizeof down);
   device_->SetTexture(0, clouds);
   device_->SetTexture(1, sceneDepth);
   device_->Draw(3);

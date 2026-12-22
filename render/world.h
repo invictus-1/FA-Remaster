@@ -72,7 +72,10 @@
 #include "photo_look.h"  // (photolook)
 #include "post.h"
 #include "ray_scene.h"
+#include "above_map.h"  // [softbounce]
 #include "bounce.h"
+#include "screen_light.h"  // [screenlight]
+#include "glow_light.h"  // [glowlight]
 #include "ribbons.h"
 #include "rock_hits.h"  // [rockhits]
 #include "scmap.h"
@@ -882,6 +885,10 @@ class World {
   // Volumetric clouds (clouds.h; the lighting upgrade): the layer of clouds under a computed sky as real
   // volumes, lit by the sun, in place of the sky pass's own. Modern look; off by default.
   bool volumetricClouds = false;
+  // [deepclouds] The volumetric clouds seen deeper (clouds_deep.h; Chris, 2026-12-21): crisp billowed edges, their own shade,
+  // light scattered on inside them, high thin cloud. Only their look: where they are and their shadows on the ground stay (over maps larger than 1024 both reach further, in coarser cells: Clouds::coverReach_).
+  // Off by default (a new look he has not seen yet).
+  bool deepClouds = false;
   // The sky from tables of the atmosphere (sky.h, Sky::BuildTables; the lighting upgrade): light scattered many
   // times over and the planet's shadow, for the sky drawn and for the light fitted to it. Modern look with a
   // time of day; off by default.
@@ -898,6 +905,21 @@ class World {
   // where the device has ray tracing; off by default.
   bool bounceLight = false;
   BounceLight bounce;
+  // [softbounce] The same probes on every card: where bounceLight is off or the card has no ray tracing, their rays walk over
+  // the ground's heights and what stands on it as seen from above (bounce.cpp, above_map.h). Modern look. Off by default.
+  bool bounceSoft = false;
+  // [bouncesky] The traced probes too get the sky's light where the sky is from tables (they lacked it: world.cpp, Render). It
+  // changes the look players have with ray tracing, so off until Chris has seen it; the soft ones above always have it.
+  bool bounceSky = false;
+  AboveMap aboveMap;
+  // [screenlight] Bounce light without ray tracing (screen_light.h; Chris, 2026-12-21): what is on the screen throws its light
+  // onto what stands near it, on every card. The modern look; not beside the probes above (they know more). Off by default.
+  bool screenLight = false;
+  ScreenLight screenBounce;
+  // [glowlight] What burns, sparks and glows lights the ground, the trees and the units round it, also what has no lamp of its own
+  // (glow_light.h). The modern look, on every card, beside any of the above. Off by default until Chris has seen it.
+  bool glowLight = false;
+  GlowLight glow;
   // Reflections by ray tracing (lighting.h under RAYS): where a surface is smooth (metal, wet ground), what its
   // mirrored ray meets in place of the sky. Needs gRayShaders (set before the world is made); modern look; off by
   // default.
@@ -913,6 +935,7 @@ class World {
   // [cardfade] (particles.h, Particles::cardFade; viewer --card-fade) Modern look; on by default (Chris, 2026-12-20: "Yes to smoke
   // edge fade on that looks good"); 0: the smoke's pictures as they were drawn.
   float cardFade = 0.15f;
+  bool cardRound = false;  // [cardround] (Particles::cardRound; viewer --card-round) off until Chris has seen it
   // [lightgroups] (Lights::groupShare while they are on; viewer --ray-light-groups) On by default since Chris saw the Summit's salvo
   // with it (2026-12-20: "enable new switch for summit"); 0: a ray for each light chosen, as before.
   float rayLightGroups = 0.15f;
@@ -1154,6 +1177,9 @@ class World {
   // like metal, most of all under the moon. On by default; false (the viewer's --ground-matt-light-only): by the light's
   // height alone, as before.
   bool groundMattEye = true;
+  // [sloperelief] The ground's small shapes keep their form on slopes (view.h, SlopeUp): off, the lean up and down a slope is lost, all of
+  // it at 45 degrees. A viewer's --slope-relief; off until Chris has seen it (every hill gains relief).
+  bool slopeRelief = false;
   // [surmatt] The same on the sculpted land outside the map (surround.cpp's detail look; view.h's groundLook.w), with
   // groundMatt: its ground had no such fade at all, and its pale scree and sand lay under the moon as white patches
   // beside the map's dark ground (the map scan of 2026-11-11, the north-east corner at night). On by default; false
@@ -1990,12 +2016,16 @@ class World {
   double lastFrameAt_ = -1;
   float frameSeconds_ = 1 / 60.0f;
   bool raysTried_ = false, raysGround_ = false;  // (RaysReady: its shaders tried; the open map's ground in it)
-  bool bounceTried_ = false, bounceMade_ = false, bounceNow_ = false;  // (bounce light: tried, made, on this frame)
+  bool bounceTried_ = false, bounceMade_ = false, bounceNow_ = false, bounceSoftNow_ = false;  // (bounce light: tried, made, on this frame)
+  bool screenLightNow_ = false;  // [screenlight]
+  bool glowNow_ = false;  // [glowlight]
   // [cardlog] The looks' report (TellLooks, at the end of Begin's choices each frame): every look that depends on what the card
   // can, asked for and not drawn, why, and what is drawn in its place, said in the log once when a map's first frame is drawn
   // and again whenever it changes (`looksKey_`: what was said last; ~0: nothing yet). Why the ray scene, bounce light, FSR 3
   // and frame generation could not be made, as they said it.
   uint64_t looksKey_ = ~uint64_t{0};
+  float ceiling_ = 0;  // [softbounce] nothing its rays ask for stands higher
+  size_t ceilingOf_ = 0;
   std::string raysWhy_, bounceWhy_, fsr3Why_, framegenWhy_;
   void TellLooks();
   bool grassTried_ = false, grassMade_ = false, grassNow_ = false;  // (ground cover: its shader tried, made, on this frame)

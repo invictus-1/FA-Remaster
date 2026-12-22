@@ -163,6 +163,8 @@ struct WorldPicture::Impl {
   int shipMotion = -1;                 // [shipmotion] SetShipMotion (-1: the world's own, on)
   int clearStreams = -1;               // [clearstream] SetClearStreams (-1: the streams' own)
   int shipWaves = -1;                  // [shipwaves] SetShipWaves (-1: the ripples' own)
+  // [newlooks] SetNewLook, in NewLook's order (0: off): all on but the deep sea
+  std::array<int, static_cast<size_t>(NewLook::kCount)> newLooks{1, 1, 1, 1, 1, 0, 1};
   // [bgload] the bundles' values as set now, and set on a world (also on one being opened behind on its own thread: BeginMap)
   struct Bundles {
     int atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines;
@@ -171,17 +173,25 @@ struct WorldPicture::Impl {
     int shipMotion = -1;  // [shipmotion]
     int clearStreams = -1;  // [clearstream]
     int shipWaves = -1;  // [shipwaves]
+    std::array<int, static_cast<size_t>(NewLook::kCount)> newLooks{};  // [newlooks]
   };
   Bundles BundlesNow() const {
     Bundles b{atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines, rayReflections, lightPrototype};
     b.shipMotion = shipMotion;      // [shipmotion]
     b.clearStreams = clearStreams;  // [clearstream]
     b.shipWaves = shipWaves;        // [shipwaves]
+    b.newLooks = newLooks;          // [newlooks]
     return b;
   }
   bool holdLooks = false;  // [ui 39] HoldLooks
   void ApplyBundles() {  // (onto the world, where there is one; [ui 39] not while they are held for the next map)
     if (world && !holdLooks) ApplyBundlesTo(*world, BundlesNow());
+  }
+  // [newlooks] The two built into the water's pipelines: given to a map only as it is begun. Changed in a game they would have every
+  // kind of water made anew within one frame (some seconds standing still).
+  static void ApplyMapLooksTo(World& w, const Bundles& b) {
+    w.water.bedLight = b.newLooks[static_cast<size_t>(NewLook::kShallowLight)] > 0;
+    w.water.deepSea = b.newLooks[static_cast<size_t>(NewLook::kDeepSea)] > 0;
   }
   static void ApplyBundlesTo(World& w, const Bundles& b) {
     if (b.atmosphere >= 0) w.volumetricFog = w.volumetricClouds = w.skyTables = w.cloudZoom = w.beyondLand = b.atmosphere > 0;
@@ -219,6 +229,15 @@ struct WorldPicture::Impl {
     if (b.shipMotion >= 0) w.shipMotion = b.shipMotion > 0;  // [shipmotion]
     if (b.clearStreams >= 0) w.streams.clear = b.clearStreams > 0 ? 15 : 0;  // [clearstream]
     if (b.shipWaves >= 0) w.water.ripples.shipWaves = b.shipWaves > 0;  // [shipwaves]
+    {  // [newlooks]
+      const auto look = [&](NewLook which) { return b.newLooks[static_cast<size_t>(which)]; };
+      w.deepClouds = look(NewLook::kDeepClouds) > 0;
+      w.clouds.deepLook.shrink = look(NewLook::kDeepClouds) > 1 ? 4 : 2;
+      w.glowLight = look(NewLook::kEffectsLight) > 0;
+      w.bounceSky = look(NewLook::kBounceSky) > 0;
+      w.slopeRelief = look(NewLook::kSlopeRelief) > 0;
+      w.cardRound = look(NewLook::kRoundSmoke) > 0;
+    }
     // [lightproto] Astra's lighting prototype (cinematic.h): hers, the sky from tables (as the viewer's --cinematic) and her
     // air, which shows where the air does (the Atmosphere); ours (0), the air as made. (After the atmosphere's bundle above.)
     if (b.lightPrototype > 0) {
@@ -739,6 +758,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   m.world->mapOverlay = m.mapOverlay;
   m.world->planetWeather = m.planetWeather;
   m.world->legacyCampaign = legacyCampaignLook;  // [legacycampaign]
+  Impl::ApplyMapLooksTo(*m.world, m.BundlesNow());  // [newlooks]
   Impl::ApplyBundlesTo(*m.world, m.BundlesNow());  // (the lighting options, as set before Open; held or not)
   if (!m.world->Open(mapPath, World::Options{}, error)) return false;
   m.frames.SetSightGrid(static_cast<float>(m.world->map.width), static_cast<float>(m.world->map.height));
@@ -771,6 +791,7 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
     w.season = season;
     w.mapOverlay = overlay;
     w.legacyCampaign = legacy;  // [legacycampaign] (as it was when the map was begun)
+    Impl::ApplyMapLooksTo(w, bundles);  // [newlooks]
     Impl::ApplyBundlesTo(w, bundles);  // (the lighting options, as set when it was begun)
     if (before) before(w);
     std::string error;
@@ -1395,6 +1416,7 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
       camera.target.y = w.GroundHeight(camera.target.x, camera.target.z);
       camera.distance = std::max(60.0f, 0.35f * static_cast<float>(std::min(w.map.width, w.map.height)));
     }
+    ApplyMapLooksTo(w, s.bundles);  // [newlooks]
     ApplyBundlesTo(w, s.bundles);
     w.focusArmy = s.focusArmy > 0 ? s.focusArmy - 1 : -1;
     w.alliedArmies = s.allies;
@@ -2414,6 +2436,12 @@ void WorldPicture::SetClearStreams(bool on) {  // [clearstream]
   impl_->ApplyBundles();
 }
 
+void WorldPicture::SetNewLook(NewLook look, int value) {  // [newlooks]
+  const size_t i = static_cast<size_t>(look);
+  if (i >= impl_->newLooks.size()) return;
+  impl_->newLooks[i] = value;
+  impl_->ApplyBundles();
+}
 void WorldPicture::SetShipWaves(bool on) {  // [shipwaves]
   impl_->shipWaves = on;
   impl_->ApplyBundles();
@@ -2513,9 +2541,11 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   // 3219 / 2978; Low near 2364 / 2359. (Before: the most WITH what is made ahead, 7800 / 5300 / 3350, which on a card of 8 GB is
   // the card's whole budget: a 4 GB card was told Low textures where the strip showed Medium fitting.)
   const bool streaming = StreamingSide(streamingSide >= 0 ? streamingSide : impl_->textureStreaming) > 0;
-  const double kFull = streaming ? 5320 : 6710, kMedium = streaming ? 2978 : 3219, kLow = streaming ? 2359 : 2364;
-  constexpr double kRaysMore = 200, kPerMegapixel = 125;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
-  const double more = (megapixels - 3.69) * kPerMegapixel;
+  // [newlooks] (measured without the looks of 2026-12-22, which take more at 1440p: the light of effects 21 MB, and the deep clouds,
+  // where the Atmosphere is on (High and Ultra), 86; at other sizes by EstimateCardMemory's: 6 and 17 a megapixel)
+  const double kFull = (streaming ? 5320 : 6710) + 107, kMedium = (streaming ? 2978 : 3219) + 107, kLow = (streaming ? 2359 : 2364) + 21;
+  constexpr double kRaysMore = 200, kPerMegapixel = 125 + 22;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
+  const double more = (megapixels - 3.69) * kPerMegapixel, moreLow = (megapixels - 3.69) * (kPerMegapixel - 16);  // (kLow: without the clouds)
   char why[480];
   if (card <= 0) {
     s.preset = 3;
@@ -2551,17 +2581,17 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
     snprintf(why, sizeof why, "%s; %.0f MB of room (%s): High with Medium textures (full ones: a late game needs about %.0f MB at %.1f megapixels, more "
              "than fits with a tenth to spare; Medium about %.0f MB)", rays ? "ray tracing, but not the room for it" : "no ray tracing", room, roomIs,
              kFull + more, megapixels, kMedium + more);
-  } else if (kLow + more <= fits) {
+  } else if (kLow + moreLow <= fits) {
     s.preset = 2;
     s.textureLevel = 2;
     snprintf(why, sizeof why, "%.0f MB of room (%s): Medium with Low textures (a late game needs about %.0f MB with them at %.1f megapixels)", room, roomIs,
-             kLow + more, megapixels);
+             kLow + moreLow, megapixels);
   } else {
     s.preset = 1;
     s.textureLevel = 2;
     s.shadowQuality = 1;
     snprintf(why, sizeof why, "%.0f MB of room (%s): Low with Low textures and the smallest shadow map (even they need about %.0f MB at %.1f megapixels)", room,
-             roomIs, kLow + more, megapixels);
+             roomIs, kLow + moreLow, megapixels);
   }
   s.reason = why;
   if (streaming) s.reason += "; with texture streaming";
@@ -2641,7 +2671,7 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   // [vram101] what texture streaming at 512 keeps of the textures and of what is made ahead, by texture detail
   static constexpr double kStreamTextures[3] = {0.599, 0.776, 0.959}, kStreamMadeAhead[3] = {0.809, 0.588, 0.892};
   CardMemoryEstimate e;
-  e.parts.reserve(14);
+  e.parts.reserve(15);
   double notCounted = 0;  // (the most the parts not measured may be)
   auto part = [&](const char* id, const char* name, double mb, bool measured, double most) {
     CardMemoryPart p;
@@ -2683,7 +2713,11 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   }
   part("soft_shadows", "Soft shadows", c.softShadows ? kSoftShadows : 0, true, 0);
   part("ray_tracing", "Ray tracing", c.rayTracing ? kRays : 0, true, 0);
-  part("atmosphere", "Atmosphere and clouds", c.atmosphere ? kAtmosphere : 0, true, 0);
+  // [newlooks] (2026-12-22, _scratch/render/t1221/time7: the most a run held with each look less without it, at 1440p / 4K: the
+  // deep clouds 86 / 163 MB, their cheaper step 79 / 148; the light of effects 20 / 49. They grow with the pixels drawn)
+  const double deep = !c.atmosphere || c.deepClouds <= 0 ? 0 : 24 + sceneMegapixels * (c.deepClouds > 1 ? 15.0 : 16.7);
+  part("atmosphere", "Atmosphere and clouds", c.atmosphere ? kAtmosphere + deep : 0, true, 0);
+  part("effects_light", "Light of fires and shots", c.effectsLight ? sceneMegapixels * 5.7 : 0, true, 0);
   part("ground_detail", "Ground detail", c.groundDetail ? kGroundOther + kGroundTextures * kTextureShare[detail] : 0, true, 0);
   part("weather_effects", "Weather effects", c.weatherEffects ? kWeatherTextures * kTextureShare[detail] : 0, true, 0);
   part("surround", "Land outside the map", c.surround ? kSurround : 0, true, 0);

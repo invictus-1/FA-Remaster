@@ -1100,6 +1100,11 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
   // (the mirrored sky is held back: the game's sky pictures have no values beyond white and no
   // occlusion of their own, and at full strength every metal turns into a pale mirror of the clouds)
   color += (diffuseColor * (skyDiffuse + fill) + skySpecular * EnvironmentBrdf(f0, roughness, nDotV) * modern.w) * (modern.y * occlusion);
+  [branch] if (screenLight.x > 0) color += diffuseColor * ScreenLightAt(world) * screenLight.x;  // [screenlight]
+  [branch] if (screenLight.w > 0) {  // [glowlight] the effects' light, less what their own lamps lit here already (bare metal gives half of it back too)
+    float3 glow = (diffuseColor + f0 * 0.5) * EffectsLightAt(world);
+    color += glow * glow / max(glow + small, 1e-5) * screenLight.w;
+  }
   // rain on what faces up: each small square of ground has a drop falling on it again and again,
   // and its ring runs outward and fades (near the camera only: from far they would only flicker)
   float toEye = length(cameraPosition - world);

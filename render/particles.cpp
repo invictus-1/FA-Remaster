@@ -48,7 +48,7 @@ cbuffer ParticleSet : register(b1) {
   float4 extra;         // x: 1 = lit through a normal map, y: how far it bends what is behind (x the
                         // original's), z: 1 = it stops on the ground (the row's last number: its height),
                         // w: [motionblend] MotionStrength (0: no motion texture; frames crossfade)
-  float4 cut;           // x: [cardfade] over which share of its card a particle fades at the card's sides (0: it does not)
+  float4 cut;           // x: [cardfade] over which share of its card a particle fades at the card's sides (0: it does not); y 1: [cardround] toward a circle, not the four sides
 #if LIT_SMOKE
   float4 lit;           // lit smoke (World::litSmoke): x 1 = this set is lit as a volume; y how dense it is to
                         // the light going through it; z how strongly the small lights light it; w (the smoke's
@@ -257,6 +257,7 @@ VOut VS(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
 float CardFade(float2 uv) {
   [branch] if (cut.x <= 0) return 1;
   float2 f = options.y > 0.5 ? frac(uv / sheet.xy) : saturate(uv);
+  [branch] if (cut.y > 0.5) return 1 - smoothstep(max(1 - 4 * cut.x, 0), 1, length(2 * f - 1));  // [cardround] (over twice the share: many on one spot fill up again)
   f = smoothstep(0, cut.x, min(f, 1 - f));
   return f.x * f.y;
 }
@@ -1839,7 +1840,7 @@ void Particles::DrawSets(const View& view, int pass, gfx::Texture behind, gfx::T
                                  static_cast<float>(bp.frameCount * bp.stripCount), bp.frameBlend ? 1.0f : 0.0f,
                                  bp.normalPath.empty() ? 0.0f : 1.0f, bp.refractionScale, bp.collideGround ? 1.0f : 0.0f,
                                  bp.motion && bp.frameBlend ? bp.motionStrength : 0.0f,  // [motionblend]
-                                 fadeOver, 0, 0, 0,                                      // [cardfade]
+                                 fadeOver, cardRound ? 1.0f : 0.0f, 0, 0,                                      // [cardfade]
                                  // (lit smoke: lit as a volume; the smoke's shadow: how much it casts)
                                  litSet && litNow ? 1.0f : 0.0f, smokeDensity, smokeSmallLights, shadow ? 1.0f : 0.0f,
                                  // (six-way frames turned upright in the smoke's shadow too, so that it has their shape)

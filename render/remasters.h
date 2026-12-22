@@ -4,6 +4,8 @@
 // A host mounts them before it opens the world, and ModelCache then uses them in place of the
 // unit's own model (the same place a single previewed unit is put: /preview/<id>).
 #pragma once
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,6 +14,8 @@ class Vfs;
 }
 
 namespace render {
+
+struct JsonValue;
 
 // Also mounts the remastered effects' folder there (_effects/export/moho64, effect_files.h) at
 // /remastered, unless it holds a file named HOLD.
@@ -25,6 +29,9 @@ namespace render {
 int MountRemasters(moho::Vfs* vfs, const std::string& root, bool effectsDespiteHold = false, bool terrainDespiteHold = false, const std::vector<std::string>* without = nullptr);
 // Where the remastered ground is mounted (Terrain reads its remap.json there).
 inline constexpr const char* kRemasteredTerrain = "/remastered-terrain";
+// [landmaker] What the remastered ground says of a map (`mapPath` its .scmap): its entry in remap.json's "maps", else the map's own
+// ground.json beside the .scmap, one such entry (its materials by name, out of remap.json's), else null. `read`: a file's bytes.
+JsonValue GroundEntry(const JsonValue& remap, const std::string& mapPath, const std::function<std::optional<std::string>(const std::string&)>& read);
 // [grime] Where the units' shared grime layers are mounted (unit_grime.h): <root>/_unitgrime/export/moho64, unless it holds a HOLD.
 inline constexpr const char* kRemasteredUnitGrime = "/remastered-unitgrime";
 // [mapprops] Where maps' drawn-only files are mounted: <root>/_maps (a map's folder below it, as under /maps). A prop's blueprint

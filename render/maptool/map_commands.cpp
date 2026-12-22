@@ -9,7 +9,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <set>
+#include <shared_mutex>
 #include <utility>
 
 #include "../bp_reader.h"
@@ -1823,6 +1825,20 @@ MapCommands::MapCommands(render::WorldPicture* picture, moho::Vfs* vfs, const st
 void MapCommands::Add(std::vector<OutsideCommand> commands) {
   for (OutsideCommand& c : commands)
     if (c.run && !Find(c.name) && !Outside(c.name)) outside_.push_back(std::move(c));
+}
+
+bool MapCommands::HasMap(const std::string& name) const {
+  const std::vector<std::string> own = OwnMaps();
+  const std::string wanted = Lower(name);
+  return std::any_of(maps_.begin(), maps_.end(), [&](const std::string& path) { return Lower(NameOf(path)) == wanted; }) ||
+         std::any_of(own.begin(), own.end(), [&](const std::string& n) { return Lower(n) == wanted; });
+}
+
+bool MapCommands::TakeMap(const std::string& path) {
+  const std::string there = moho::Vfs::Normalize(path);
+  if (HasMap(NameOf(there)) || !vfs_->Exists(there)) return false;
+  maps_.insert(std::upper_bound(maps_.begin(), maps_.end(), there), there);
+  return true;
 }
 
 const OutsideCommand* MapCommands::Outside(const std::string& name) const {
@@ -4426,7 +4442,9 @@ std::vector<std::string> MapCommands::OwnMaps() const {
 void MapCommands::ServeOwn() {
   if (!ground_.own) return;
   std::string file, why;
-  if (ground_.own->Write(&file, &why)) vfs_->SetMemoryFile(kOwnMap, std::move(file)), served_ = ground_.own;
+  const bool written = ground_.own->Write(&file, &why);
+  const std::unique_lock<std::shared_mutex> files(render::FilesLock());  // [landmaker]
+  if (written) vfs_->SetMemoryFile(kOwnMap, std::move(file)), served_ = ground_.own;
 }
 
 bool MapCommands::ReadOwn(const std::string& name, std::string* why) {

@@ -72,6 +72,10 @@ class MapCommands {
   // [outside] Adds commands; one whose name is taken is left out. --commands adds them too, with no game files and no work folder:
   // adding must open and read nothing.
   void Add(std::vector<OutsideCommand> commands);
+  // [landmaker] (land_runs.h) Whether there is a map of this name; a map whose files were mounted since the start put in the list (its
+  // virtual path; false: no such file, or one of its name is there).
+  bool HasMap(const std::string& name) const;
+  bool TakeMap(const std::string& path);
 
   // Puts a command in the queue. Its values are checked first: a wrong one is answered at once. `by`: who asks for it, "window"
   // (a key, a panel) or "channel" (another program).

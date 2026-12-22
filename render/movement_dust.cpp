@@ -412,7 +412,7 @@ void MovementDust::MakeGrid() {
       if (!ReadJson(*file, &remap, &why)) remap = JsonValue{};
     }
   }
-  const JsonValue& entries = remap["maps"][Lower(mapPath_)];
+  const JsonValue entries = GroundEntry(remap, mapPath_, readFile_);  // [landmaker]
   float layer[9] = {};
   for (int i = 0; i < 9; ++i) {
     const std::string& texture = map_->albedo[i].texture;
