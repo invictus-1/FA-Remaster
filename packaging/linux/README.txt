@@ -14,6 +14,29 @@ What it needs
 FA Remastered READS the game's and FAF's files where they are, and never writes, moves or deletes any of them.
 None of them is in this folder.
 
+The graphics driver (Vulkan)
+----------------------------
+FA Remastered draws with Vulkan 1.3. See what your PC has:
+    vulkaninfo --summary
+Your graphics card should stand there with apiVersion 1.3 or higher. If only "llvmpipe" is listed, the card's
+driver is missing. The packages, with vulkaninfo:
+
+  Ubuntu, Zorin, Mint
+    AMD, Intel   sudo apt install mesa-vulkan-drivers vulkan-tools
+    NVIDIA       sudo apt install vulkan-tools
+                 sudo ubuntu-drivers install           then restart the PC
+  Fedora
+    AMD, Intel   sudo dnf install mesa-vulkan-drivers vulkan-tools
+    NVIDIA       the driver comes from RPM Fusion, not from Fedora: follow https://rpmfusion.org/Howto/NVIDIA
+                 (GTX 900 and 1000 series on Fedora 44: the older 580xx branch)
+  Arch
+    AMD          sudo pacman -S vulkan-icd-loader vulkan-radeon vulkan-tools
+    Intel        sudo pacman -S vulkan-icd-loader vulkan-intel vulkan-tools
+    NVIDIA       sudo pacman -S vulkan-icd-loader nvidia-utils vulkan-tools   (and the kernel module for your card)
+
+With FAF: open any game or replay in FAF once, so that its files are on this PC.
+Without FAF: Supreme Commander: Forged Alliance installed is enough (./install.sh --without-faf).
+
 How to start
 ------------
   1. Unpack the whole download into a folder of yours. (Not into the game's folder.)
