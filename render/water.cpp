@@ -1711,7 +1711,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
                        "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
                        kGlintShaderBlock + (winter ? kWinterWaterShaderBlock : "") + (surf ? kSurfShaderBlock : "") + (ocean ? kOceanShaderBlock : "") +
                        kModernShader;
-  if (leanBuilt_) modern = WithCuts(WithHeldOff(modern, leanBuilt_ > 1), "MOHO64_CUT_WATER");
+  if (leanBuilt_) modern = WithHeldOff(modern, leanBuilt_ > 1);
   const std::string plain = modern;  // [splicefall] (without what the lines below lay into it)
   ApplyCinematic(&modern, CinematicPart::kWater);  // [cinematic] (nothing when off)
   ApplySetons77(&modern, CinematicPart::kWater, astraMap);   // [setons77] (nothing when off)
@@ -1832,7 +1832,7 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
   const bool wasFine = mirrorFineBuilt_, wasBand = ownEdgeBandBuilt_, wasDeep = deepSeaBuilt_, wasBed = bedLightBuilt_;
   const int wasGrain = mirrorGrainBuilt_;  // [mirrorgrain]
   const int wasClear = clearWaterBuilt_;   // [clearwater]
-  const bool wasLean = leanBuilt_;         // [lean]
+  const int wasLean = leanBuilt_;         // [lean]
   float wasFoot[6];
   std::copy(mirrorFootBuilt_, mirrorFootBuilt_ + 6, wasFoot);
   std::copy(mirrorFoot, mirrorFoot + 6, mirrorFootBuilt_);
