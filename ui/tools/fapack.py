@@ -6,7 +6,7 @@ starts it. ui/tools/package.py uses the same functions for its unpack, fetch and
 copies their behaviour (ui/installer; docs/ui-answers.md has both formats field by field).
 
     python3 fapack.py get --into <the program's folder> [--from <folder | packs.json | address>]
-                          [--full | --all | --only <name,...>] [--list] [--yes]
+                          [--full | --all | --only <name,...>] [--again] [--list] [--yes]
         Reads the list, says what it would take (each pack, its sizes, from where), asks, then gets and installs the
         packs one after the other. Started again it goes on where it stopped, and skips what is there already.
     python3 fapack.py check --into <the program's folder>
@@ -15,10 +15,11 @@ copies their behaviour (ui/installer; docs/ui-answers.md has both formats field 
 What is checked: each part of a pack against the list's size and sha256, then the whole pack's sha256, and only then
 is the pack opened; every path in it before anything is written (inside the packs' own folder, no "..", nothing
 absolute, no links, no file twice); every file's sha256 before any file gets its name.
-Exit codes: 0 done, 1 not done (the answer was no, a wrong call, or `check` found something), 2 the list is
-unreadable, 3 a part failed, 4 no space, 5 a pack failed its checks, 130 stopped.
+Exit codes: 0 done, 1 not done (the answer was no, or `check` found something), 2 the list is unreadable or the call
+wrong, 3 a part failed, 4 no space, 5 a pack failed its checks, 130 stopped.
 """
-import argparse, bisect, datetime, hashlib, http.client, json, os, re, shutil, signal, sys, time, urllib.parse, zipfile, zlib
+import argparse, bisect, contextlib, datetime, errno, hashlib, http.client, json, os, re, shlex, shutil, signal, ssl, sys, time
+import urllib.parse, zipfile
 
 PREFIX = "package: "  # (what each line begins with; `get` and `check` speak to the player, without it)
 
@@ -28,8 +29,13 @@ CHUNK = 4 * 1024 * 1024  # (the size of each read and write while copying, packi
 KINDS = {"maps": "maps", "units": "units", "units-faf": "units-faf", "units-mods": "units-mods"}
 
 
+def plain(text, most):
+    """A text for the terminal: no control characters (a list's, a server's), no longer than `most`."""
+    return "".join(c if c.isprintable() else "?" for c in str(text))[:most]
+
+
 def say(text):
-    print(PREFIX + text, flush=True)
+    print(PREFIX + plain(text, 4000), flush=True)
 
 
 def fail(text):
@@ -142,6 +148,33 @@ def safe_name(name, root):
     return parts[0] == root and len(parts) >= 2
 
 
+def other_case(into, paths):
+    """The first folder or file of these paths that would lie beside one whose name differs only by upper and lower case,
+    in the folder or in the pack itself: (new, there), or None. (Linux keeps both, and the program would find one.)"""
+    def same(x, y):  # (one and the same on Windows)
+        try:
+            return os.path.samefile(x, y)
+        except OSError:
+            return False
+    seen, names = set(), {}
+    for path in paths:
+        at = ""
+        for part in path.split("/"):
+            above, at = at, f"{at}/{part}" if at else part
+            if at in seen:
+                continue
+            seen.add(at)
+            if above not in names:
+                try:
+                    names[above] = {n.lower(): n for n in os.listdir(os.path.join(into, *above.split("/")) if above else into)}
+                except OSError:  # (not there yet)
+                    names[above] = {}
+            there = names[above].setdefault(part.lower(), part)
+            if there != part and not same(os.path.join(into, *at.split("/")), os.path.join(into, *above.split("/"), there)):
+                return at, f"{above}/{there}" if above else there
+    return None
+
+
 def cmd_unpack(a):
     """One pack or several, in the order given (a base pack and then its hd pack: the originals)."""
     into = os.path.abspath(a.into)
@@ -151,7 +184,7 @@ def cmd_unpack(a):
         t0 = time.time()
         try:
             z = zipfile.ZipFile(pack)
-        except (OSError, zipfile.BadZipFile) as e:
+        except Exception as e:
             fail(f"{pack} is not a pack: {e}")
         try:
             with z:
@@ -218,7 +251,10 @@ def cmd_verify(a):
                 problems.append(f"{name}: the hd pack's record is there, but its base {r.get('base')} is not full by it "
                                 "(the base installed again since: install the hd pack again)")
     extra = [rel for rel in walk_all(top) if rel.lower() not in listed and rel not in known]
+    if getattr(a, "own", False):  # (the player's: a download begun is known)
+        extra = [rel for rel in extra if not rel.startswith("packs/download/")]
     count = sum(len(f) for _, f in lists)
+    own = getattr(a, "own", False)  # (the player's check: files of their own, maps and mods, are no fault)
     say(f"verify {top}: {count} files listed ({', '.join(f'{s} {len(f)}' for s, f in lists)}); "
         f"missing {len(missing)}, changed {len(changed)}, not listed {len(extra)}, records disagreeing {len(problems)}")
     for t in states:
@@ -228,10 +264,19 @@ def cmd_verify(a):
     for p, s in changed[:20]:
         say(f"  changed  {p} ({s})")
     for p in extra[:20]:
-        say(f"  not listed  {p}")
+        say(f"  not listed  {p}{' (no fault: yours, or left from another version)' if own else ''}")
     for t in problems:
         say(f"  record  {t}")
-    sys.exit(1 if missing or changed or extra or problems else 0)
+    if own:
+        wrong = {s for _, s in missing + changed}
+        names = sorted(s[len("packs/"):-len(".json")] for s in wrong if s.startswith("packs/"))
+        if names:
+            say(f"To put the packs right: ./get-art.sh --again --only {shlex.quote(','.join(names))} --from <where the packs are>")
+        if "manifest.json" in wrong:
+            say("Files of the program itself: unpack its download again, into a new folder.")
+        if not (wrong or problems):
+            say("Everything is right.")
+    sys.exit(1 if missing or changed or problems or extra and not own else 0)
 
 
 LIST_NAME = "packs.json"
@@ -277,32 +322,59 @@ def is_url(text):
     return urllib.parse.urlsplit(text).scheme.lower() in ("http", "https")
 
 
-def http_open(url, start):
+def safe_address(url):
+    """Whether what comes from there may hold the sums: https, or this PC."""
+    u = urllib.parse.urlsplit(url)
+    return u.scheme.lower() == "https" or u.hostname in ("127.0.0.1", "localhost", "::1")
+
+
+def http_open(url, start, keep_safe=False):
     """GET url (with Range: bytes=<start>- when start > 0), following redirects (301, 302, 303, 307, 308) by hand
     with the SAME headers, so that the Range survives GitHub's 302 to its storage host. Returns (response,
-    connection, the address that answered)."""
+    connection, the address that answered). keep_safe: no redirect away from https (for the list)."""
     for _ in range(REDIRECTS + 1):
-        u = urllib.parse.urlsplit(url)
-        if u.scheme.lower() not in ("http", "https") or not u.hostname:
+        try:
+            u = urllib.parse.urlsplit(url)
+            port, host = u.port, u.hostname or ""
+            host = host if host.isascii() else host.encode("idna").decode()
+        except ValueError as e:
+            raise FetchError(EXIT_PART, f"not an address: {url} ({e})")
+        if u.scheme.lower() not in ("http", "https") or not host:
             raise FetchError(EXIT_PART, f"not an http or https address: {url}")
+        if keep_safe and not safe_address(url):
+            raise FetchError(EXIT_PART, f"it leads on to {url}, which is not https")
+        # (letters beyond ASCII and blanks, as a player may type them; what is quoted already stays)
+        target = "?".join(urllib.parse.quote(t, safe="/%:@!$&'()*+,;=~?[]") for t in ([u.path or "/"] + ([u.query] if u.query else [])))
         conn_type = http.client.HTTPSConnection if u.scheme.lower() == "https" else http.client.HTTPConnection
-        conn = conn_type(u.hostname, u.port, timeout=TIMEOUT)
+        conn = conn_type(host, port, timeout=TIMEOUT)
         headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
         if start > 0:
             headers["Range"] = f"bytes={start}-"
         try:
-            conn.request("GET", (u.path or "/") + ("?" + u.query if u.query else ""), headers=headers)
+            conn.request("GET", target, headers=headers)
             r = conn.getresponse()
+            moved = r.status in (301, 302, 303, 307, 308)
+            if moved:
+                loc = r.getheader("Location")
+                r.read(1 << 16)
+        except ssl.SSLCertVerificationError as e:
+            conn.close()
+            raise FetchError(EXIT_PART, f"{host}: its certificate is not trusted ({e.verify_message}); is this PC's date right?")
         except (OSError, http.client.HTTPException) as e:
             conn.close()
             raise Broken(f"{type(e).__name__}: {e}")
-        if r.status in (301, 302, 303, 307, 308):
-            loc = r.getheader("Location")
-            r.read()
+        if moved:
             conn.close()
             if not loc:
                 raise FetchError(EXIT_PART, f"{url}: a redirect ({r.status}) without a Location")
-            url = urllib.parse.urljoin(url, loc)
+            try:
+                loc = loc.encode("latin-1").decode("utf-8")  # (http.client reads headers as Latin-1)
+            except UnicodeError:
+                pass
+            try:
+                url = urllib.parse.urljoin(url, loc)
+            except ValueError as e:
+                raise FetchError(EXIT_PART, f"{url}: a redirect to no address ({e})")
             continue
         return r, conn, url
     raise FetchError(EXIT_PART, f"more than {REDIRECTS} redirects from {url}")
@@ -315,16 +387,18 @@ def fetch_list(src):
         wait, tries = retry_wait(), 0
         while True:
             try:
-                r, conn, _ = http_open(src, 0)
+                r, conn, _ = http_open(src, 0, safe_address(src))
                 try:
                     if r.status in (500, 502, 503, 504, 429):
                         raise Broken(f"the server answered {r.status} {r.reason}")
                     if r.status != 200:
-                        raise FetchError(EXIT_LIST, f"the list {src}: the server answered {r.status} {r.reason}")
+                        raise FetchError(EXIT_LIST, f"the server answered {r.status} {r.reason}")
                     body = r.read(LIST_MAX_BYTES + 1)
                 finally:
                     conn.close()
                 break
+            except FetchError as e:
+                raise FetchError(EXIT_LIST, f"the list {src}: {e}")
             except (Broken, OSError, http.client.HTTPException) as e:
                 tries += 1
                 if tries > RETRIES:
@@ -344,9 +418,16 @@ def fetch_list(src):
         raise FetchError(EXIT_LIST, f"the list {src} is larger than {LIST_MAX_BYTES} bytes")
     try:
         doc = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as e:
+    except (ValueError, RecursionError) as e:
         raise FetchError(EXIT_LIST, f"the list {src} is not JSON: {e}")
-    check_list(doc, src)
+    try:
+        check_list(doc, src)
+        for q in (q for p in doc["packs"] for q in p["parts"]):
+            at = part_source(base, q["url"])
+            if "\0" in at or is_url(base) and not (is_url(at) and urllib.parse.urlsplit(at).hostname):
+                raise ValueError(f"no address: {q['url']!r}")
+    except (TypeError, ValueError, AttributeError, OverflowError, RecursionError) as e:
+        raise FetchError(EXIT_LIST, f"the list {src} is not one this script can use: {e}")
     return doc, base
 
 
@@ -367,10 +448,10 @@ def check_list(doc, src):
         if n in seen:
             bad(f"two packs are named {n}")
         seen.add(n)
-        if p.get("kind") not in KINDS:
+        if not isinstance(p.get("kind"), str) or p["kind"] not in KINDS:
             bad(f"{n}: kind {p.get('kind')!r} is not one this script knows")
         for k in ("bytes", "installed_bytes", "file_count"):
-            if not isinstance(p.get(k), int) or isinstance(p.get(k), bool) or p[k] < 0:
+            if not isinstance(p.get(k), int) or isinstance(p.get(k), bool) or not 0 <= p[k] < 1 << 50:
                 bad(f"{n}: {k} is not a whole number")
         if not SHA256_TEXT.fullmatch(str(p.get("sha256", ""))):
             bad(f"{n}: sha256 is not 64 hex digits")
@@ -434,6 +515,8 @@ def fetch_once(src, partial, size, name, prog):
     """One request for the rest of a part: appended to <part>.partial. Returns "done" when the partial holds `size`
     bytes (or more, which the check then finds wrong), "restart" when it must start again from zero; raises Broken
     for what is tried again, FetchError for what is not."""
+    if os.path.islink(partial):
+        raise FetchError(EXIT_PART, f"{partial} is a link to another place: nothing downloaded")
     have = os.path.getsize(partial) if os.path.isfile(partial) else 0
     r, conn, where = http_open(src, have)
     try:
@@ -461,7 +544,11 @@ def fetch_once(src, partial, size, name, prog):
                 b = r.read(min(CHUNK, size - have))
                 if not b:
                     break
-                w.write(b)
+                try:
+                    w.write(b)
+                    w.flush()
+                except OSError as e:
+                    raise FetchError(EXIT_SPACE if no_room(e) else EXIT_PART, f"{name}: {e} (what is there of it stays)")
                 have += len(b)
                 prog.add(len(b), name, have, size)
         if have < size:
@@ -496,28 +583,34 @@ def fetch_bytes(src, partial, size, name, prog):
             wait *= 2
 
 
+def part_mark(st):
+    """What tells that a part is still the file that was checked."""
+    return st.st_size, st.st_mtime_ns, st.st_ino
+
+
 def hash_part(path, size, sha, whole):
     """Whether a part file has the list's size and sha256; if it has, `whole` (the pack's sha256 so far) with the part
-    fed in, else None."""
+    fed in and the mark of the file as it was read (part_mark), else None."""
     if os.path.getsize(path) != size:
         return None
     w = whole.copy()
     h = hashlib.sha256()
     with open(path, "rb") as f:
+        mark = part_mark(os.fstat(f.fileno()))
         while True:
             b = f.read(CHUNK)
             if not b:
                 break
             h.update(b)
             w.update(b)
-    return w if h.hexdigest() == sha else None
+    return (w, mark) if h.hexdigest() == sha else None
 
 
 def get_part(q, src, work, whole, prog):
     """One part, downloaded (or found already downloaded), checked, and renamed from .partial to its name. A part
     that is wrong is downloaded again ONCE from zero; wrong again, it is an error naming it, and its .partial removed
     (this command's own download). A part of a list read from disk is checked and read where it lies, not copied.
-    Returns the pack's sha256 so far with this part in, and the part's file."""
+    Returns the pack's sha256 so far with this part in, and (the part's file, its mark)."""
     if not is_url(src):
         try:
             size = os.path.getsize(src)
@@ -527,14 +620,14 @@ def get_part(q, src, work, whole, prog):
         if not w:
             raise FetchError(EXIT_PART, f"{q['name']}: {src} is not the list's (size {size}, the list's {q['bytes']}, or its "
                                         f"sha256): not installed")
-        return w, src
+        return w[0], (src, w[1])
     final = os.path.join(work, q["name"])
     partial = final + ".partial"
     if os.path.isfile(final):
         w = hash_part(final, q["bytes"], q["sha256"], whole)
         if w:
             say(f"  {q['name']}: already downloaded and right")
-            return w, final
+            return w[0], (final, w[1])
         say(f"  {q['name']}: the copy already downloaded is wrong: downloading it again")
         os.replace(final, partial)
         open(partial, "wb").close()
@@ -544,7 +637,7 @@ def get_part(q, src, work, whole, prog):
         w = hash_part(partial, q["bytes"], q["sha256"], whole)
         if w:
             os.replace(partial, final)
-            return w, final
+            return w[0], (final, w[1])
         wrong += 1
         got = os.path.getsize(partial)
         if wrong >= 2:
@@ -559,14 +652,20 @@ class PartsReader:
     """A pack's parts read as one file (read, seek, tell): zipfile.ZipFile takes it, so the pack is read across its
     parts and never joined into a second full copy."""
 
-    def __init__(self, paths):
-        self.paths = list(paths)
+    def __init__(self, paths, marks=None):
+        self.paths, self.marks = list(paths), marks
         self.sizes = [os.path.getsize(p) for p in self.paths]
         self.starts, t = [], 0
         for s in self.sizes:
             self.starts.append(t)
             t += s
         self.size, self.pos, self.f, self.fi = t, 0, None, -1
+
+    def still(self):
+        """Raises when a part is no longer the file that was checked (asked before anything is put in place)."""
+        for p, mark in zip(self.paths, self.marks or []):
+            if part_mark(os.stat(p)) != mark:
+                raise OSError(f"{p} was changed while it was read")
 
     def seekable(self):
         return True
@@ -616,16 +715,17 @@ class PartsReader:
         self.f, self.fi = None, -1
 
 
-def install_from_parts(part_paths, into, name, kind, pack_sha256):
-    """Installs a pack read across its parts (fetch): install_zip over PartsReader. Returns (files, bytes)."""
-    reader = PartsReader(part_paths)
+def install_from_parts(part_paths, into, name, kind, pack_sha256, marks=None, installed_bytes=None):
+    """Installs a pack read across its parts (fetch): install_zip over PartsReader. marks: the parts as they were checked;
+    installed_bytes: what the list said it takes. Returns (files, bytes)."""
+    reader = PartsReader(part_paths, marks)
     try:
         try:
             z = zipfile.ZipFile(reader)
-        except (zipfile.BadZipFile, OSError) as e:
+        except Exception as e:  # (zipfile raises many kinds for a file made to trouble it)
             raise FetchError(EXIT_PACK, f"{name}: not a zip across its parts ({e}): nothing installed")
         with z:
-            n, nbytes, _ = install_zip(z, into, name, name, kind, pack_sha256)
+            n, nbytes, _ = install_zip(z, into, name, name, kind, pack_sha256, reader.still, installed_bytes)
     finally:
         reader.close()
     return n, nbytes
@@ -633,6 +733,68 @@ def install_from_parts(part_paths, into, name, kind, pack_sha256):
 
 def int_ok(v):
     return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+
+def place(into, path):
+    """The full name of a file of the program's folder. Refused when it or a folder above it is a link, or lies elsewhere."""
+    at = into
+    for part in path.split("/"):
+        at = os.path.join(at, part)
+        if os.path.islink(at):
+            raise FetchError(EXIT_PACK, f"{at} is a link to another place (put a real folder there): nothing installed")
+    top, real = os.path.realpath(into), os.path.realpath(at)
+    if os.path.commonpath([top, real]) != top:
+        raise FetchError(EXIT_PACK, f"{path} would leave {into}: nothing installed")
+    return real
+
+
+def new_file(path):
+    """A file made anew, for writing: what a broken run left under this name goes first; never written through a link."""
+    if os.path.lexists(path):
+        os.remove(path)
+    return open(path, "xb")
+
+
+@contextlib.contextmanager
+def undisturbed():
+    """While the finished files get their names, a stop by hand waits for the end of it (it takes a moment)."""
+    came, old = [], {}
+    for s in ("SIGINT", "SIGTERM", "SIGHUP"):
+        if hasattr(signal, s):
+            try:
+                old[s] = signal.signal(getattr(signal, s), lambda *_: came.append(1))
+            except ValueError:  # (not the main thread: signals do not come here)
+                pass
+    try:
+        yield
+    finally:
+        for s, h in old.items():
+            signal.signal(getattr(signal, s), h if h is not None else signal.SIG_DFL)
+    if came:
+        raise KeyboardInterrupt
+
+
+def no_room(e):
+    return isinstance(e, OSError) and e.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC))
+
+
+def broken_install(label, e):
+    if no_room(e):
+        return FetchError(EXIT_SPACE, f"{label}: no room left on the drive: nothing installed (this run's unfinished files removed)")
+    return FetchError(EXIT_PACK, f"{label}: {type(e).__name__}: {e}: nothing installed (this run's .fapart files removed)")
+
+
+def put_in_place(label, temps, last):
+    """The finished files get their names, then last() writes the records: no stop by hand between them. When a rename fails
+    the pack is half there: said so, and without a record of this version the next run takes it again."""
+    with undisturbed():
+        try:
+            for t in temps:
+                os.replace(t, t[:-len(".fapart")])
+            last()
+        except OSError as e:
+            undo(temps, [])
+            raise FetchError(EXIT_PACK, f"{label}: {e}: only a part of its files is in place. Put that right and start again")
 
 
 def make_dirs(folder, made):
@@ -661,15 +823,24 @@ def undo(temps, made):
             pass
 
 
+def write_json(into, path, value):
+    """A JSON file of the program's folder, whole or not at all."""
+    p = place(into, path)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    try:
+        with new_file(p + ".new") as f:
+            f.write(json.dumps(value, indent=1).encode())
+        os.replace(p + ".new", p)
+    except BaseException:
+        undo([p + ".new"], [])
+        raise
+
+
 def write_record(into, name, record):
-    os.makedirs(os.path.join(into, "packs"), exist_ok=True)
-    p = os.path.join(into, "packs", name + ".json")
-    with open(p + ".new", "w", encoding="utf-8", newline="\n") as f:
-        json.dump(record, f, indent=1)
-    os.replace(p + ".new", p)
+    write_json(into, "packs/" + name + ".json", record)
 
 
-def install_zip(z, into, label, name_want, kind_want, pack_sha256):
+def install_zip(z, into, label, name_want, kind_want, pack_sha256, still=lambda: None, installed_bytes=None):
     """Installs one pack ("fapack 1" or "fapack 2") from an open zip: the installer's reference (unpack and fetch).
 
     First every check that needs no file's bytes: pack.json (format, kind, root, name; for fetch the list's name and
@@ -684,14 +855,16 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256):
     def bad(text):
         raise FetchError(EXIT_PACK, f"{label}: {text}: nothing installed")
     try:
+        if max(z.getinfo(n).file_size for n in ("pack.json", "pack-files.json")) > LIST_MAX_BYTES * 8:
+            raise ValueError("its own lists are too large")
         info = json.loads(z.read("pack.json"))
         listing = json.loads(z.read("pack-files.json"))
-    except (KeyError, ValueError, zipfile.BadZipFile, OSError, zlib.error, EOFError) as e:
+    except Exception as e:
         bad(f"not a pack ({e})")
     if not isinstance(info, dict) or not isinstance(listing, dict):
         bad("pack.json or pack-files.json is not an object")
     fmt = info.get("format")
-    if fmt not in FORMATS or info.get("kind") not in KINDS or info.get("root") != KINDS[info["kind"]]:
+    if fmt not in FORMATS or not isinstance(info.get("kind"), str) or info["kind"] not in KINDS or info.get("root") != KINDS[info["kind"]]:
         bad(f"pack.json is not one this script knows ({fmt}, {info.get('kind')}, {info.get('root')})")
     name = str(info.get("name", ""))
     if not pack_name_ok(name):
@@ -712,6 +885,8 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256):
         p = f["path"]
         if not safe_name(p, root) or p.endswith("/"):
             bad(f"{p!r} would leave {root}/")
+        if p.lower().endswith(".fapart"):
+            bad(f"{p}: a name this script keeps for its unfinished files")
         if p.lower() in seen:
             bad(f"{p} is listed twice (perhaps only by upper and lower case)")
         seen.add(p.lower())
@@ -728,6 +903,12 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256):
                 bad(f"{p}: filter_header {h!r} is not a DDS header's length (128 or 148) within the file")
             if "copy_of" in f:
                 bad(f"{p}: a copy with a filter")
+    for p in by:
+        up = p.lower()
+        while "/" in up:
+            up = up.rpartition("/")[0]
+            if up in seen:
+                bad(f"{p}: a folder and a file of one name")
     holders = [f for f in files if "copy_of" not in f]
     for f in files:
         if "copy_of" in f:
@@ -753,15 +934,17 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256):
     for f in holders:
         if mem[f["path"]].file_size != f["bytes"]:
             bad(f"{f['path']}: {mem[f['path']].file_size} bytes, pack-files.json says {f['bytes']}")
-    real_into = os.path.realpath(into)
 
     def dst_of(path):
-        d = os.path.realpath(os.path.join(into, *path.split("/")))
-        if os.path.commonpath([real_into, d]) != real_into:
-            bad(f"{path} would leave {into}")
+        d = place(into, path)
+        if os.path.isdir(d):
+            bad(f"{path} is a folder here")
         return d
+    place(into, "packs/" + name + ".json")
     if group == "hd":
-        return install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad)
+        return install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad, still, installed_bytes)
+    if installed_bytes is not None and sum(f["bytes"] for f in files) != installed_bytes:
+        bad(f"it holds {sum(f['bytes'] for f in files)} bytes, the list says {installed_bytes}")
     for f in files:
         if "top_of" in f:
             bad(f"{f['path']}: top_of in a pack that is not an hd pack")
@@ -770,6 +953,9 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256):
                                   and pack_name_ok(str(r.get("hd_pack", "")))):
             bad(f"{f['path']}: its reduced field is not right")
     dsts = {f["path"]: dst_of(f["path"]) for f in files}
+    clash = other_case(into, dsts)
+    if clash:
+        bad(f"{clash[0]} would come beside {clash[1]}, the same name in other upper and lower case; rename or move that one, and start again")
     temps, made, merge_mods, done = [], [], None, 0
     t0 = last = time.time()
     mods_path = "units-mods/MODS.json"
@@ -780,7 +966,7 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256):
                 body = z.read(m)
                 if hashlib.sha256(body).hexdigest() != f["sha256"]:
                     bad(f"{f['path']}: its sha256 is not the one pack-files.json lists")
-                merge_mods = json.loads(body)  # (merged with what other packs put there, below)
+                merge_mods = mods_merged(into, json.loads(body))  # (with what other packs put there; written below)
                 continue
             make_dirs(os.path.dirname(dst), made)
             tmp = dst + ".fapart"
@@ -790,11 +976,11 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256):
                 data = unfilter_entry(z.read(m), f["filter"], f["filter_header"])
                 h.update(data)
                 n = len(data)
-                with open(tmp, "wb") as w:
+                with new_file(tmp) as w:
                     w.write(data)
                 del data
             else:
-                with z.open(m) as r, open(tmp, "wb") as w:
+                with z.open(m) as r, new_file(tmp) as w:
                     while True:
                         b = r.read(CHUNK)
                         if not b:
@@ -813,23 +999,15 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256):
                 dst = dsts[f["path"]]
                 make_dirs(os.path.dirname(dst), made)
                 temps.append(dst + ".fapart")
-                shutil.copyfile(dsts[f["copy_of"]] + ".fapart", dst + ".fapart")
+                with open(dsts[f["copy_of"]] + ".fapart", "rb") as r, new_file(dst + ".fapart") as w:
+                    shutil.copyfileobj(r, w, CHUNK)
                 done += f["bytes"]
+        still()
     except BaseException as e:  # (anything, Ctrl+C too: this run's own .fapart files and folders removed, nothing installed)
         undo(temps, made)
         if isinstance(e, FetchError) or not isinstance(e, Exception):
             raise
-        raise FetchError(EXIT_PACK, f"{label}: {type(e).__name__}: {e}: nothing installed (this run's .fapart files removed)")
-    for t in temps:
-        os.replace(t, t[:-len(".fapart")])
-    if merge_mods is not None:  # (units-mods/MODS.json: one file for every mods pack, each pack's mods merged into it)
-        p = os.path.join(into, "units-mods", "MODS.json")
-        have = read_mods_json(p) or {"mods": {}}
-        have.setdefault("mods", {}).update(merge_mods.get("mods", {}))
-        have["made"] = now_text()
-        have["why"] = "the mods' remasters installed from packs (package.py)"
-        with open(p, "w", encoding="utf-8", newline="\n") as fo:
-            json.dump(have, fo, indent=1)
+        raise broken_install(label, e)
     record = dict(info)
     record["installed"] = now_text()
     if pack_sha256:
@@ -847,11 +1025,28 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256):
     record["files"] = rec_files
     if reduced:
         record["textures"] = "standard"
-    write_record(into, name, record)
+
+    def last():
+        if merge_mods is not None:
+            write_json(into, mods_path, merge_mods)
+        write_record(into, name, record)
+    put_in_place(label, temps, last)
     return len(rec_files), done, record
 
 
-def install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad):
+def mods_merged(into, new):
+    """units-mods/MODS.json: one file for every mods pack, this pack's mods merged into it."""
+    have = read_mods_json(place(into, "units-mods/MODS.json")) or {}
+    for doc in (have, new):
+        if not isinstance(doc, dict) or not isinstance(doc.get("mods", {}), dict):
+            raise ValueError("units-mods/MODS.json is not a list of mods")
+    have["mods"] = {**have.get("mods", {}), **new.get("mods", {})}
+    have["made"] = now_text()
+    have["why"] = "the mods' remasters installed from packs (package.py)"
+    return have
+
+
+def install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad, still, installed_bytes):
     """An hd pack ON TOP of its installed base: each reduced file rebuilt to the original = the blob (the original's
     header and level 0) + the reduced file without its own header, written to <file>.fapart with its sha256 checked
     against the original's, and when all are written renamed over the reduced files. Refused when the base's record is
@@ -887,6 +1082,8 @@ def install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad):
                 and f["bytes"] >= hb and f["full_bytes"] == f["bytes"] + rb - hb):
             bad(f"{t}: its blob ({f['bytes']} bytes) and its reduced file do not make the original's size")
         dst_of(t)
+    if installed_bytes is not None and sum(f["full_bytes"] for f in files) != installed_bytes:
+        bad(f"its originals hold {sum(f['full_bytes'] for f in files)} bytes, the list says {installed_bytes}")
     temps, done, rebuilt, already = [], 0, [], 0
     t0 = last = time.time()
     try:
@@ -912,7 +1109,7 @@ def install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad):
             temps.append(tmp)
             hr, hf = hashlib.sha256(), hashlib.sha256()
             hf.update(blob)
-            with open(dst, "rb") as r, open(tmp, "wb") as w:
+            with open(dst, "rb") as r, new_file(tmp) as w:
                 w.write(blob)
                 head = r.read(f["header_bytes"])
                 hr.update(head)
@@ -932,20 +1129,18 @@ def install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad):
             if time.time() - last >= 10:
                 last = time.time()
                 say(f"  {label}: {done / 1e6:.0f} MB rebuilt, {done / 1e6 / (last - t0):.0f} MB/s")
+        still()
     except BaseException as e:  # (anything, Ctrl+C too: this run's own .fapart files removed, nothing installed)
         undo(temps, [])
         if isinstance(e, FetchError) or not isinstance(e, Exception):
             raise
-        raise FetchError(EXIT_PACK, f"{label}: {type(e).__name__}: {e}: nothing installed (this run's .fapart files removed)")
-    for tmp in temps:
-        os.replace(tmp, tmp[:-len(".fapart")])
+        raise broken_install(label, e)
     for f in files:
         e = bfiles[f["top_of"]]
         e["bytes"], e["sha256"], e["state"] = f["full_bytes"], f["full_sha256"], "full"
     reduced = [e for e in brec.get("files", []) if isinstance(e, dict) and "reduced" in e]
     brec["textures"] = "full" if all(e.get("state") == "full" for e in reduced) else "standard"
     brec["hd_installed"] = name
-    write_record(into, base, brec)
     record = dict(info)
     record["installed"] = now_text()
     if pack_sha256:
@@ -953,7 +1148,7 @@ def install_hd(z, into, label, info, files, by, mem, dst_of, pack_sha256, bad):
     record["files"] = []
     record["rebuilt"] = rebuilt
     record["already_full"] = already
-    write_record(into, name, record)
+    put_in_place(label, temps, lambda: (write_record(into, base, brec), write_record(into, name, record)))
     return len(rebuilt), done, record
 
 
@@ -993,10 +1188,10 @@ def bytes_to_get(p, base, work):
     return to_get
 
 
-def fetch_pack(p, base, into, work, keep):
-    """One pack: up to date, or downloaded, checked and installed. Returns its summary line."""
+def fetch_pack(p, base, into, work, keep, again=False):
+    """One pack: up to date (again: taken all the same), or downloaded, checked and installed. Returns its summary line."""
     name = p["name"]
-    if up_to_date(p, into):
+    if not again and up_to_date(p, into):
         say(f"{name}: up to date (packs/{name}.json has its sha256)")
         return f"{name}: up to date"
     parts = p["parts"]
@@ -1011,7 +1206,7 @@ def fetch_pack(p, base, into, work, keep):
         if need > free:
             raise FetchError(EXIT_SPACE, f"{name}: needs {need / 1e6:.1f} MB on {d or at} ({to_get / 1e6:.1f} MB of parts still to "
                                          f"download, {p['installed_bytes'] / 1e6:.1f} MB installed), {free / 1e6:.1f} MB free: nothing done")
-    say(f"{name}: {len(parts)} parts, {p['bytes'] / 1e6:.1f} MB ({to_get / 1e6:.1f} MB to download), "
+    say(f"{name}: {len(parts)} parts, {p['bytes'] / 1e6:.1f} MB{f' ({to_get / 1e6:.1f} MB to download)' if is_url(base) else ''}, "
         f"{p['installed_bytes'] / 1e6:.1f} MB installed")
     prog = Progress(to_get)
     whole = hashlib.sha256()
@@ -1025,15 +1220,15 @@ def fetch_pack(p, base, into, work, keep):
         raise FetchError(EXIT_PACK, f"{name}: every part is right but the whole is not the list's sha256 (the list is wrong): "
                                     f"nothing installed; the parts are kept")
     t1 = time.time()
-    n, nbytes = install_from_parts(files, into, name, p["kind"], p["sha256"])
+    n, nbytes = install_from_parts([f for f, _ in files], into, name, p["kind"], p["sha256"], [m for _, m in files], p["installed_bytes"])
     dt_inst = time.time() - t1
     if not keep:
-        for q, at in zip(parts, files):  # (only this pack's own downloaded parts, in the work folder: never a list's on this PC)
+        for q, (at, _) in zip(parts, files):  # (only this pack's own downloaded parts, in the work folder: never a list's on this PC)
             if is_url(part_source(base, q["url"])):
                 os.remove(at)
-    line = (f"{name}: installed {n} files, {nbytes / 1e6:.1f} MB; downloaded {prog.done / 1e6:.1f} MB in {dt_get:.1f} s "
-            f"({prog.done / 1e6 / max(dt_get, 1e-3):.1f} MB/s), checked and installed in {dt_inst:.1f} s"
-            f"{'; parts kept' if keep else ''}")
+    got = f"; downloaded {prog.done / 1e6:.1f} MB in {dt_get:.1f} s ({prog.done / 1e6 / max(dt_get, 1e-3):.1f} MB/s)" if is_url(base) else ""
+    line = (f"{name}: installed {n} files, {nbytes / 1e6:.1f} MB{got}, checked and installed in {dt_inst:.1f} s"
+            f"{'; parts kept' if keep and is_url(base) else ''}")
     say(line)
     return line
 
@@ -1099,9 +1294,39 @@ def size_text(n):
     return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB"
 
 
-def plain(text, most):
-    """A text of the list for the terminal: no control characters, no longer than `most`."""
-    return "".join(c if c.isprintable() else "?" for c in str(text))[:most]
+def record_of(name, into):
+    """An installed pack's record, or {}."""
+    try:
+        with open(os.path.join(into, "packs", name + ".json"), encoding="utf-8") as f:
+            r = json.load(f)
+        return r if isinstance(r, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def whole_here(p, into):
+    """Whether a pack is up to date and its files are all there with their sizes (--check looks inside them)."""
+    try:
+        return up_to_date(p, into) and all(os.path.getsize(os.path.join(into, *e["path"].split("/"))) == e["bytes"]
+                                           for e in record_of(p["name"], into).get("files", []))
+    except (OSError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def one_at_a_time(into):
+    """Holds the folder for this run (a lock on the folder itself: no file, gone with the run)."""
+    try:
+        import fcntl
+    except ImportError:  # (Windows: its installer sees to that)
+        return None
+    fd = os.open(into, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("It is running already for this folder.")
+    except OSError:  # (a drive without locks)
+        pass
+    return fd
 
 
 def cmd_get(a):
@@ -1113,18 +1338,28 @@ def cmd_get(a):
     if not src:
         sys.exit("Say where the packs are: --from <the folder they were downloaded into, or the address of their list packs.json>")
     if is_url(src):
-        u = urllib.parse.urlsplit(src)
-        if u.scheme.lower() != "https" and u.hostname not in ("127.0.0.1", "localhost", "::1"):
-            # (the list holds the sums everything else is checked against)
+        if not safe_address(src):  # (the list holds the sums everything else is checked against)
             sys.exit(f"The list must come from an https address: {plain(src, 300)}")
     elif os.path.isdir(src):
         src = os.path.join(src, LIST_NAME)
+    if not a.list:
+        one_at_a_time(into)
     doc, base = fetch_list(src)
     by, order = chosen(doc, a.only, a.all, a.full)
+    # (a base pack comes with standard textures: where the full ones are installed they are taken again after it)
+    for n in list(order):
+        if record_of(n, into).get("textures") == "full":
+            full = [m for m, p in by.items() if p.get("group") == "hd" and p.get("base") == n]
+            order += [m for m in full if m not in order]
+            if not full and not whole_here(by[n], into):
+                say(f"Note: the list has no full textures for {n}; it goes back to the standard ones.")
     if not order:
         sys.exit("The list holds no pack to take.")
-    work = os.path.join(into, "packs", "download")
-    todo = [n for n in order if not up_to_date(by[n], into)]
+    work = place(into, "packs/download")
+    todo = []
+    for n in order:
+        if a.again or not whole_here(by[n], into) or by[n].get("group") == "hd" and by[n]["base"] in todo:
+            todo.append(n)
     get = {n: bytes_to_get(by[n], base, work) for n in todo}
     sources = {part_source(base, q["url"]) for n in todo for q in by[n]["parts"]}
     remote = sorted({plain(urllib.parse.urlsplit(s).hostname, 100) for s in sources if is_url(s)})
@@ -1152,7 +1387,7 @@ def cmd_get(a):
     if not a.yes:
         try:
             answer = input("Get them now? [y/N] ")
-        except EOFError:
+        except (EOFError, RuntimeError):  # (nobody there to ask)
             answer = ""
             say("")
         if answer.strip().lower() not in ("y", "yes"):
@@ -1162,7 +1397,7 @@ def cmd_get(a):
     try:
         for i, n in enumerate(todo, 1):
             say(f"[{i} of {len(todo)}]")
-            fetch_pack(by[n], base, into, work, False)
+            fetch_pack(by[n], base, into, work, False, True)
     finally:
         undo([], [os.path.dirname(work), work])  # (the two folders, where they are empty: a download begun stays)
     say("Done. The game finds them at its next start.")
@@ -1181,10 +1416,15 @@ def main():
     g.add_argument("--full", action="store_true", help="with the full textures (the largest textures at twice the size)")
     g.add_argument("--all", action="store_true", help="every pack of the list")
     g.add_argument("--only", metavar="NAME,...", help="only these packs, and what they need")
+    p.add_argument("--again", action="store_true", help="also the packs that are here already (to put damaged files right)")
     p.add_argument("--list", action="store_true", help="only show what there is")
     p.add_argument("--yes", action="store_true", help="do not ask")
     p = sub.add_parser("check", help="check every file against its sum")
     p.add_argument("--into", required=True, help=argparse.SUPPRESS)
+    name = os.environ.get("FAPACK_NAME")
+    if name:  # (started by get-art.sh, whose words are these)
+        for p in sub.choices.values():
+            p.usage = f"{name} --from WHERE [--full | --all | --only NAME,...] [--again] [--list] [--yes]\n       {name} --check"
     a = ap.parse_args()
     for s in ("SIGTERM", "SIGHUP"):  # (a closed terminal too: stopped as by Ctrl+C, this run's unfinished files removed)
         if hasattr(signal, s):
@@ -1195,13 +1435,13 @@ def main():
         if a.cmd == "get":
             cmd_get(a)
         else:
-            a.folder = a.into
+            a.folder, a.own = a.into, True
             cmd_verify(a)
     except FetchError as e:
         print(plain(e, 2000), file=sys.stderr)
         sys.exit(e.code)
-    except OSError as e:  # (a folder that may not be written, a full or lost drive)
-        print(f"Stopped: {plain(e, 500)}", file=sys.stderr)
+    except Exception as e:  # (a folder that may not be written, a lost drive, a record nobody can read)
+        print(f"Stopped: {'' if isinstance(e, OSError) else type(e).__name__ + ': '}{plain(e, 500)}", file=sys.stderr)
         sys.exit(1)
     except KeyboardInterrupt:
         print("\nStopped. Start it again and it goes on from here: what is downloaded stays.", file=sys.stderr)

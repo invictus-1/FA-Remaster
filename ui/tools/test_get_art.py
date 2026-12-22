@@ -10,7 +10,7 @@ file that is not its sum, a part changed after the list was written. After every
 it was. The one server is a thread of this test on 127.0.0.1. Prints "ok" / "FAIL" lines and "TEST done: N failed (M ok)";
 the exit code is the number of failures.
 """
-import argparse, hashlib, http.server, io, json, os, shutil, signal, stat, subprocess, sys, threading, time, zipfile
+import argparse, hashlib, http.server, importlib.util, io, json, os, shutil, signal, stat, subprocess, sys, threading, time, zipfile
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(TOOLS))
@@ -80,8 +80,11 @@ def publish(folder, packs, part=20000):
             with open(os.path.join(folder, n), "wb") as f:
                 f.write(b[i:i + part])
             parts.append({"name": n, "bytes": len(b[i:i + part]), "sha256": sha(b[i:i + part]), "url": n})
-        with zipfile.ZipFile(io.BytesIO(b)) as z:
-            size = sum(m.file_size for m in z.infolist())
+        try:
+            with zipfile.ZipFile(io.BytesIO(b)) as z:
+                size = sum(f["bytes"] for f in json.loads(z.read("pack-files.json"))["files"])
+        except (KeyError, zipfile.BadZipFile):
+            size = 1
         entries.append({"name": name, "kind": "units", "bytes": len(b), "installed_bytes": size, "file_count": 1, "sha256": sha(b), "parts": parts, **more})
     write_list(folder, entries)
     return entries
@@ -136,6 +139,11 @@ class Slow(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = os.path.join(self.folder, os.path.basename(self.path))
+        if p.endswith("away.json"):
+            self.send_response(302)
+            self.send_header("Location", "http://example.invalid/packs.json")
+            self.end_headers()
+            return
         if not os.path.isfile(p):
             self.send_error(404)
             return
@@ -247,8 +255,219 @@ def test_net(src, want):
             code, text = run(top, "--from", at, "--yes")
             check(code == 0 and all(tree(top).get(k) == sha(x) for k, x in want.items()) and any(n.endswith(".002") and i > 0 for n, i in Slow.asked) and
                   not any(n == "big.fapack.001" for n, _ in Slow.asked), "started again: it goes on inside that part, the first is not asked for again", text)
+    # (the list leads away from https or this PC; a letter beyond ASCII in the address)
+    top = program()
+    empty = tree(top)
+    code, text = run(top, "--from", at.replace("packs.json", "away.json"), "--yes")
+    check(code == 2 and "not https" in text and tree(top) == empty, "a list that leads on to a plain http address: refused", text)
+    code, text = run(top, "--from", at.replace("packs.json", "\u00fcber/packs.json"), "--list")
+    check(code == 0 and "Room needed" in text, "an address with a letter beyond ASCII", text)
     server.shutdown()
     server.server_close()
+
+
+def listed_wrong(name, text):
+    """A pack with one of its own lists replaced."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(pack("p", {"units/A/a.txt": b"right"}))) as z, zipfile.ZipFile(out, "w") as w:
+        for m in z.infolist():
+            w.writestr(m.filename, text if m.filename == name else z.read(m))
+    return out.getvalue()
+
+
+def test_kept():
+    """What is there already: damaged files, full textures through an update, files of the player's own, other case, links."""
+    src = os.path.join(T, "kept")
+    a = {"units/A/a.txt": b"right" * 100, "units/B/b.txt": b"b"}
+    publish(src, {"p": (pack("p", a), {})})
+    top = program()
+    run(top, "--from", src, "--yes")
+    at = os.path.join(top, "units", "A", "a.txt")
+    os.makedirs(os.path.join(top, "maps", "mine"))
+    with open(os.path.join(top, "maps", "mine", "keep"), "w") as f:
+        f.write("mine")
+    code, text = run(top, "--check")
+    check(code == 0 and "maps/mine/keep (no fault" in text and "Everything is right" in text, "--check: a map of the player's own is no fault", text)
+    with open(at, "r+b") as f:
+        f.write(b"WRONG")
+    code, text = run(top, "--check")
+    check(code == 1 and "--again --only p" in text, "--check: a damaged file, and what puts it right", text)
+    code, text = run(top, "--from", src, "--again", "--only", "p", "--yes")
+    check(code == 0 and tree(top)["units/A/a.txt"] == sha(a["units/A/a.txt"]) and run(top, "--check")[0] == 0, "--again puts it right", text)
+    os.replace(at, os.path.join(T, "gone.txt"))
+    code, text = run(top, "--from", src, "--yes")
+    check(code == 0 and os.path.isfile(at) and os.path.isfile(os.path.join(top, "maps", "mine", "keep")), "a missing file is seen without --again", text)
+    if LINUX:
+        for have, what in (("Units", "a folder"), ("units/A/A.TXT", "a file")):
+            top = program()
+            os.makedirs(os.path.dirname(os.path.join(top, have)) if what == "a file" else os.path.join(top, have))
+            if what == "a file":
+                with open(os.path.join(top, have), "w") as f:
+                    f.write("mine")
+            before = tree(top)
+            code, text = run(top, "--from", src, "--yes")
+            check(code == 5 and "other upper and lower case" in text and tree(top) == before, f"{what} in other case is there: refused, nothing written", text)
+        for link in ("packs", "packs/p.json", "packs/download", "units/A", "units/A/a.txt"):
+            top, away = program(), os.path.join(T, f"away_{COUNT[0]}")
+            os.makedirs(away)
+            with open(os.path.join(away, "mine.txt"), "w") as f:
+                f.write("mine")
+            os.makedirs(os.path.dirname(os.path.join(top, link)), exist_ok=True)
+            os.symlink(away if "." not in link else os.path.join(away, "mine.txt"), os.path.join(top, link))
+            before, outside = tree(top), tree(away)
+            code, text = run(top, "--from", src, "--yes")
+            check(code == 5 and "is a link to another place" in text and tree(away) == outside and tree(top) == before, f"{link} is a link: refused", text)
+        # (the names of unfinished files: what lies there goes, never what a link points to)
+        top, away = program(), os.path.join(T, "away_tmp")
+        os.makedirs(away)
+        for n, at in (("one", "units/A/a.txt.fapart"), ("two", "packs/p.json.new")):
+            with open(os.path.join(away, n), "w") as f:
+                f.write("mine")
+            os.makedirs(os.path.dirname(os.path.join(top, at)), exist_ok=True)
+            os.symlink(os.path.join(away, n), os.path.join(top, at))
+        outside = tree(away)
+        code, text = run(top, "--from", src, "--yes")
+        t = tree(top)
+        check(code == 0 and tree(away) == outside and t["units/A/a.txt"] == sha(a["units/A/a.txt"]) and not any(k.endswith((".fapart", ".new")) for k in t),
+              "links under the names of unfinished files: gone, what they point to untouched", text)
+        link = os.path.join(T, "link to it.sh")
+        os.symlink(os.path.join(top, "get-art.sh"), link)
+        r = subprocess.run(["sh", link, "--from", src], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        check(r.returncode == 0 and b"there already" in r.stdout, "started through a link", r.stdout.decode())
+        r = subprocess.run(["sh", "-c", 'exec sh "$0" --from "$1" --again <&-', os.path.join(top, "get-art.sh"), src], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        check(r.returncode == 1 and b"Nothing done" in r.stdout, "nobody there to answer: nothing done", r.stdout.decode())
+
+
+def test_full():
+    """Base and full textures (format 2, made by package.py's own rules here by hand): an update keeps them full."""
+    head = b"DDS " + b"h" * 124
+
+    def made(version):
+        big, small = version * 4096, version.upper() * 1000
+        full, low = head + big + small, b"DDS " + b"r" * 124 + small
+        n = "units/A/a.dds"
+
+        def z(info, files, blobs):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w") as w:
+                w.writestr("pack.json", json.dumps({"format": "fapack 2", "kind": "units", "root": "units", **info}))
+                for p, b in blobs.items():
+                    w.writestr(p, b)
+                w.writestr("pack-files.json", json.dumps({"files": files}))
+            return out.getvalue()
+        base = z({"name": "p"}, [{"path": n, "bytes": len(low), "sha256": sha(low), "reduced": {
+            "full_bytes": len(full), "full_sha256": sha(full), "hd_pack": "p-hd"}}], {n: low})
+        # (the record names the hd pack from pack.json)
+        base = z({"name": "p", "hd_pack": "p-hd"}, json.loads(zipfile.ZipFile(io.BytesIO(base)).read("pack-files.json"))["files"], {n: low})
+        blob = head + big
+        hd = z({"name": "p-hd", "group": "hd", "base": "p"}, [{"path": n + ".fatop", "top_of": n, "bytes": len(blob), "sha256": sha(blob), "header_bytes": 128,
+               "reduced_bytes": len(low), "reduced_sha256": sha(low), "full_bytes": len(full), "full_sha256": sha(full)}], {n + ".fatop": blob})
+        src = os.path.join(T, "full_" + version.decode())
+        entries = publish(src, {"p": (base, {}), "p-hd": (hd, {"group": "hd", "base": "p", "requires": ["p"], "optional": True})})
+        entries[1]["installed_bytes"] = len(full)
+        write_list(src, entries)
+        return src, sha(full), sha(low)
+    one, two = made(b"v"), made(b"w")
+    top = program()
+    got = lambda: tree(top)["units/A/a.dds"]
+    code, text = run(top, "--from", one[0], "--yes")
+    check(code == 0 and got() == one[2], "without --full: the standard texture", text)
+    code, text = run(top, "--from", one[0], "--full", "--yes")
+    check(code == 0 and got() == one[1] and run(top, "--check")[0] == 0, "--full on top: the full one", text)
+    code, text = run(top, "--from", two[0], "--yes")
+    check(code == 0 and got() == two[1] and "p-hd" in text and run(top, "--check")[0] == 0, "an update without --full keeps the full textures, and says it takes them", text)
+    code, text = run(top, "--from", two[0], "--again", "--only", "p", "--yes")
+    check(code == 0 and got() == two[1], "the base taken again: its full textures too", text)
+    entries = json.load(open(os.path.join(one[0], "packs.json"), encoding="utf-8"))["packs"]
+    write_list(one[0], entries[:1])
+    code, text = run(top, "--from", one[0], "--yes")
+    check(code == 0 and got() == one[2] and "goes back to the standard" in text, "a list without the full ones: said, and standard", text)
+
+
+def client():
+    spec = importlib.util.spec_from_file_location("fapack_under_test", os.path.join(TOOLS, "fapack.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    m.PREFIX = ""
+    return m
+
+
+def test_moments():
+    """What happens only at one moment: a stop while the files get their names, a part changed while it is read, a full drive."""
+    src = os.path.join(T, "moments")
+    a = {f"units/A/{i}.txt": bytes([65 + i]) * 3000 for i in range(6)}
+    p = publish(src, {"p": (pack("p", a), {})})[0]
+    real, listed = os.replace, os.path.join(src, "packs.json")
+
+    def attempt(m, top):
+        os.makedirs(os.path.join(top, "packs", "download"), exist_ok=True)
+        try:
+            m.fetch_pack(p, listed, top, os.path.join(top, "packs", "download"), False, True)
+            return "done"
+        except m.FetchError as e:
+            return e
+        except KeyboardInterrupt:
+            return "stopped"
+        finally:
+            os.replace = real
+    m, top, n = client(), program(), [0]
+
+    def stop(x, y):
+        n[0] += 1
+        if n[0] == 3:
+            signal.raise_signal(signal.SIGINT)
+        real(x, y)
+    os.replace = stop
+    r, t = attempt(m, top), tree(top)
+    check(r == "stopped" and all(t.get(k) == sha(b) for k, b in a.items()) and "packs/p.json" in t and not any(k.endswith((".fapart", ".new")) for k in t),
+          "Ctrl+C while the files get their names: they all get them, and the record, then it stops", str(r))
+    top, n[0] = program(), 0
+
+    def fails(x, y):
+        n[0] += 1
+        if n[0] == 3:
+            raise PermissionError(13, "Permission denied")
+        real(x, y)
+    os.replace = fails
+    r, t = attempt(m, top), tree(top)
+    check("only a part of its files" in str(r) and "packs/p.json" not in t and not any(k.endswith(".fapart") for k in t),
+          "a rename that fails: said, no record, no unfinished file left", str(r))
+    r, t = attempt(m, top), tree(top)
+    check(r == "done" and all(t.get(k) == sha(b) for k, b in a.items()), "started again: whole", str(r))
+    top, before = program(), m.install_from_parts
+    empty = art(tree(top))
+    part = p["parts"][0]["name"]
+    with open(os.path.join(src, part), "rb") as f:
+        right = f.read()
+
+    def swapped(*k, **kw):
+        with open(os.path.join(src, part + ".other"), "wb") as f:
+            f.write(pack("p", {k2: b.lower() for k2, b in a.items()}))
+        real(os.path.join(src, part + ".other"), os.path.join(src, part))
+        return before(*k, **kw)
+    m.install_from_parts = swapped
+    r = attempt(m, top)
+    m.install_from_parts = before
+    with open(os.path.join(src, part), "wb") as f:
+        f.write(right)
+    check("was changed while it was read" in str(r) and art(tree(top)) == empty, "a part changed after its check: refused, nothing installed", str(r))
+    top, plain_new = program(), m.new_file
+    empty = art(tree(top))
+
+    def full(path):
+        raise OSError(28, "No space left on device")
+    m.new_file = full
+    r = attempt(m, top)
+    m.new_file = plain_new
+    check(getattr(r, "code", 0) == 4 and "no room left" in str(r) and art(tree(top)) == empty, "a full drive while it unpacks: exit 4, said, nothing installed", str(r))
+    if LINUX:
+        import fcntl
+        top = program()
+        fd = os.open(top, os.O_RDONLY)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        code, text = run(top, "--from", src, "--yes")
+        os.close(fd)
+        check(code == 1 and "running already" in text, "a second run for the same folder: said, nothing done", text)
 
 
 def test_bad():
@@ -265,15 +484,16 @@ def test_bad():
             ("one name twice, in capitals", pack("p", {**right, "units/A/A.TXT": b"x"})),
             ("an entry its list does not name", pack("p", right, extra=[("units/A/more.txt", b"x")])),
             ("a file that is not its sum", pack("p", {**right, "units/B/b.txt": b"x"}, wrong="units/B/b.txt")),
+            ("a folder and a file of one name", pack("p", {**right, "units/A/a.txt/b.txt": b"x"})),
+            ("a name kept for unfinished files", pack("p", {**right, "units/A/b.txt.fapart": b"x", "units/A/b.txt": b"y"})),
+            ("its pack.json is a list", listed_wrong("pack.json", "[1]")),
+            ("its kind is a list", listed_wrong("pack.json", '{"format": "fapack 1", "name": "p", "kind": ["units"], "root": "units"}')),
+            ("two folders of one name in other case", pack("p", {**right, "units/a/b.txt": b"x"})),
             ("no zip at all", b"PK" + b"x" * 500),
             ("another pack's name inside", pack("q", right))]
     for i, (what, b) in enumerate(bads):
         src = os.path.join(T, f"bad{i:02d}")
-        try:
-            publish(src, {"p": (b, {})})
-        except zipfile.BadZipFile:
-            write_list(src, [{"name": "p", "kind": "units", "bytes": len(b), "installed_bytes": 1, "file_count": 1, "sha256": sha(b),
-                              "parts": [{"name": "p.fapack.001", "bytes": len(b), "sha256": sha(b), "url": "p.fapack.001"}]}])
+        publish(src, {"p": (b, {})})
         top = program()
         with open(os.path.join(top, "install.cfg"), "w", encoding="utf-8") as f:
             f.write("mine\n")
@@ -284,6 +504,8 @@ def test_bad():
     # (the list against the parts)
     for what, change, want_code in (
             ("a part changed after the list was made", "part", 3), ("a part cut short", "short", 3), ("the whole pack's sum wrong", "whole", 5),
+            ("the unpacked size wrong", "size", 5), ("a size beyond all bounds", "huge", 2), ("a kind that is a list", "kind", 2),
+            ("a part's address that is none", "url", 2), ("a part's address with a zero", "zero", 2), ("lists in lists without end", "deep", 2),
             ("a part's name that leaves the folder", "name", 2), ("a pack's name that is a path", "packname", 2), ("no list at all", "nolist", 2)):
         src = os.path.join(T, "list_" + change)
         e = publish(src, {"p": (pack("p", {"units/A/a.dds": os.urandom(50000)}), {})})
@@ -300,9 +522,18 @@ def test_bad():
             e[0]["sha256"] = sha(b"")
         elif change == "name":
             e[0]["parts"][1]["name"] = "../p.fapack.002"
+        elif change in ("size", "huge"):
+            e[0]["installed_bytes"] = 0 if change == "size" else 10 ** 400
+        elif change == "kind":
+            e[0]["kind"] = ["units"]
+        elif change in ("url", "zero"):
+            e[0]["parts"][1]["url"] = "http://[" if change == "url" else "a%00b"
         elif change == "packname":
             e[0]["name"] = "../../p"
         write_list(src, e)
+        if change == "deep":
+            with open(os.path.join(src, "packs.json"), "w", encoding="utf-8") as f:
+                f.write("[" * 200000)
         if change == "nolist":
             with open(os.path.join(src, "packs.json"), "w", encoding="utf-8") as f:
                 f.write("<html>not found</html>")
@@ -359,6 +590,9 @@ def main():
     t0 = time.time()
     src, want = test_good()
     test_net(src, want)
+    test_kept()
+    test_full()
+    test_moments()
     test_bad()
     if LINUX:
         test_python()

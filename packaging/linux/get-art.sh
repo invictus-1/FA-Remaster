@@ -6,15 +6,17 @@
 #   ./get-art.sh --list ...       only show what there is
 #   ./get-art.sh --full ...       with the full textures (bigger)
 #   ./get-art.sh --only a,b ...   only these packs, and what they need
+#   ./get-art.sh --again ...      also what is here already (when --check found damaged files)
 #   ./get-art.sh --yes ...        do not ask
 #   ./get-art.sh --check          check every file that is here
 # Stopped half way (Ctrl+C, no connection): start it again, and it goes on from there.
 set -eu
 
-here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+self=$(readlink -f -- "$0" 2>/dev/null) || self=$0  # (started through a link)
+here=$(CDPATH='' cd -- "$(dirname -- "$self")" && pwd -P)
 fail() { printf 'get-art.sh: %s\n' "$*" >&2; exit 1; }
 
-case ${1-} in -h | --help) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
+case ${1-} in -h | --help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;; esac
 [ "$(id -u)" != 0 ] || fail "run it as yourself, without sudo"
 [ -f "$here/tools/fapack.py" ] || fail "tools/fapack.py is not here: unpack the whole download first"
 python=$(command -v python3) || fail "Python 3 is needed (the package python3 of your system), and it was not found"
