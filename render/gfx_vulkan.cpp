@@ -776,6 +776,8 @@ class VulkanDevice final : public Device {
   VkImageView ViewAs(const TextureRec& t, uint32_t kind) const;  // [arrayview]
   void DestroySwapchain();  // (the chain itself is kept in retired_, for CreateSwapchain to hand over)
   void LookAtWindowSize();  // [chainold]
+  bool RemakeChain();       // [surfaceanew] (the chain anew, on a new surface where one is asked for; the card is made idle)
+  void SurfaceSaid(VkResult r);
   // frame generation (gfx.h; as Direct3D 12's, gfx_d3d12.cpp, but the frame's own commands copy the two pictures
   // into images of the swap chain, and the presenter only shows them, from its queue): the switch (to
   // wantGenerating_), each slot's window picture and the one made between, the presenter thread, its start, its
@@ -922,12 +924,19 @@ class VulkanDevice final : public Device {
   // new one's making) The chain before the one to come, let go of once that is made.
   VkSwapchainKHR retired_ = VK_NULL_HANDLE;
   int sizeLooks_ = 0;  // (LookAtWindowSize: frames since a chain did not have the size asked for)
-  int refused_ = 0;    // (frames in a row for which no chain gave an image)
+  int refused_ = 0;    // (times in a row that no chain gave an image: up to three a frame with the latency limiter on)
   // [surfaceanew] (the same laptop, 2026-12-22: 1 of 32 starts in full screen still had every image of every new chain refused,
-  // the old chain handed on) After ten such frames, and every thirty more, and at once where the surface is lost, the window's
-  // surface itself is made anew, and the chain on it without an old one.
+  // the old chain handed on) After ten such times, and every thirty more, and at once where Vulkan says the surface is lost (at
+  // most twice a second), the window's surface itself is made anew, and the chain on it without an old one. With frame generation
+  // on only a lost surface is seen: there no refusals are counted.
   bool surfaceAnew_ = false;
-  int surfacesMade_ = 0;  // (since the last picture)
+  int surfacesMade_ = 0;       // (since the last picture)
+  double surfaceMadeAt_ = -1;  // (Now())
+  // (to try it, never set in a game: MOHO64_DEBUG_REFUSED, from the 100th picture on until the surface is new: "1" every picture
+  // refused, "lost" the surface lost as well, "none" the new surface cannot be made the first time)
+  const char* const refuse_ = std::getenv("MOHO64_DEBUG_REFUSED");
+  int refuseAfter_ = 100;  // (pictures until then; -1 over)
+  bool Refusing() const { return refuse_ && refuseAfter_ == 0 && surfacesMade_ == 0; }
   Image back_, depth_;
   // frame generation (SetFrameGeneration): the presenter's queue (a second one of the drawing family, or one of
   // another family that can show in the window; none: frame generation is not offered), whether it is on (and
@@ -2002,8 +2011,14 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
       d->retired_ = VK_NULL_HANDLE;
     }
   } letGo{this};
-  VkSurfaceCapabilitiesKHR caps;
-  vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps);
+  if (!surface_) return true;  // [surfaceanew] (it could not be made anew: no chain until it can, AcquireImage)
+  VkSurfaceCapabilitiesKHR caps{};
+  const VkResult asked = Refusing() && *refuse_ == 'l' ? VK_ERROR_SURFACE_LOST_KHR : vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps);
+  if (asked != VK_SUCCESS) {
+    SurfaceSaid(asked);
+    if (error) *error = std::string("Vulkan: the window's surface: ") + Result(asked);
+    return false;
+  }
   uint32_t n = 0;
   vkGetPhysicalDeviceSurfaceFormatsKHR(physical_, surface_, &n, nullptr);
   std::vector<VkSurfaceFormatKHR> formats(n);
@@ -2060,6 +2075,7 @@ bool VulkanDevice::CreateSwapchain(std::string* error) {
     r = vkCreateSwapchainKHR(device_, &sci, nullptr, &swapchain_);
   }
   if (r != VK_SUCCESS) {
+    SurfaceSaid(r);  // [surfaceanew]
     if (error) *error = std::string("Vulkan: the swap chain: ") + Result(r);
     return false;
   }
@@ -2316,6 +2332,7 @@ bool VulkanDevice::Acquire(VkSemaphore semaphore, uint32_t* image) {
     }
     if ((r != VK_NOT_READY && r != VK_TIMEOUT) || Now() > until) {
       if (r != VK_NOT_READY && r != VK_TIMEOUT) chainStale_ = true;
+      SurfaceSaid(r);  // [surfaceanew]
       return false;
     }
     std::this_thread::yield();  // (not a sleep: Windows' sleeps last a whole timer tick, up to 15.6 ms)
@@ -2784,46 +2801,62 @@ double VulkanDevice::CardFree() const {
 // the limiter on WaitForNextFrame's, so that any wait for an image comes before the input read.
 void VulkanDevice::AcquireImage(Frame& f) {
   LookAtWindowSize();
+  bool failed = false;  // (no chain, and not because the window has no size just now)
   for (int attempt = 0; attempt < 2; ++attempt) {
-    if (chainStale_ || !swapchain_) {  // (the window changed, or had no size: a chain anew)
-      vkDeviceWaitIdle(device_);
-      DestroySwapchain();
-      if (surfaceAnew_) {  // [surfaceanew] (no chain may be left on it)
-        surfaceAnew_ = false;
-        if (retired_) vkDestroySwapchainKHR(device_, retired_, nullptr);
-        retired_ = VK_NULL_HANDLE;
-        if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
-        surface_ = VK_NULL_HANDLE;
-        ++surfacesMade_;
-        const VkResult made = MakeSurface();
-        if (made != VK_SUCCESS) {
-          surface_ = VK_NULL_HANDLE;
-          fprintf(stderr, "render: Vulkan: the window's surface could not be made anew (%s)\n", Result(made));
-        }
-      }
-      std::string error;
-      if (surface_ && !CreateSwapchain(&error)) fprintf(stderr, "render: %s\n", error.c_str());
-    }
+    if (chainStale_ || !swapchain_) failed = !RemakeChain();  // (the window changed, or had no size: a chain anew)
+    if (!swapchain_ && surfaceAnew_ && attempt == 0) continue;  // [surfaceanew] (making it said that the surface is lost)
     if (!swapchain_) break;
-    static const bool refuseAll = std::getenv("MOHO64_DEBUG_REFUSED") != nullptr;  // (to try it: refused from the 100th picture on, until the surface is new)
-    static int taken = 0;
-    const VkResult r = refuseAll && taken >= 100 && surfacesMade_ == 0 ? VK_ERROR_OUT_OF_DATE_KHR
+    const VkResult r = Refusing() ? VK_ERROR_OUT_OF_DATE_KHR
                      : Seen(vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &swapIndex_), "taking the window's next picture");
     if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {
       imageHeld_ = waitAcquired_ = true;
       chainStale_ = r == VK_SUBOPTIMAL_KHR;
-      if (surfacesMade_) fprintf(stderr, "render: Vulkan: the window gives pictures again (after %d frames, its surface made anew %d times)\n", refused_, surfacesMade_);
+      if (surfacesMade_) fprintf(stderr, "render: Vulkan: the window gives pictures again (after %d refusals, its surface made anew %d times)\n", refused_, surfacesMade_);
       refused_ = surfacesMade_ = 0;
-      if (refuseAll && taken >= 0) taken = taken < 100 ? taken + 1 : -1;
+      surfaceAnew_ = false;
+      if (refuseAfter_ >= 0) --refuseAfter_;
       return;
     }
-    if (r == VK_ERROR_SURFACE_LOST_KHR && surfacesMade_ == 0) surfaceAnew_ = true;  // [surfaceanew] (at once, the first time)
+    SurfaceSaid(r);  // [surfaceanew]
     chainStale_ = true;
   }
-  if (swapchain_ || !surface_) ++refused_;
-  if ((swapchain_ || !surface_) && refused_ % 30 == 10) surfaceAnew_ = chainStale_ = true;  // [surfaceanew]
+  if (!swapchain_ && !failed) return;  // (a minimised window: nothing refused)
+  if (++refused_ % 30 == 10) surfaceAnew_ = chainStale_ = true;  // [surfaceanew]
   if (swapchain_ && refused_ == 20)
-    fprintf(stderr, "render: Vulkan: the window gave no picture 20 frames in a row (the chain %ux%u, the window %dx%d)\n", swapExtent_.width, swapExtent_.height, width_, height_);
+    fprintf(stderr, "render: Vulkan: the window gave no picture 20 times in a row (the chain %ux%u, the window %dx%d)\n", swapExtent_.width, swapExtent_.height, width_, height_);
+}
+
+// [surfaceanew] What Vulkan said of the window's surface: lost, it is made anew before the next chain, at most twice a second.
+void VulkanDevice::SurfaceSaid(VkResult r) {
+  if (r == VK_ERROR_SURFACE_LOST_KHR && Now() - surfaceMadeAt_ > 0.5) surfaceAnew_ = true;
+}
+
+// The chain made anew, the card idle, and first the surface where that is asked for (no chain may be left on the old one).
+// False: there is none, for another reason than a window without a size.
+bool VulkanDevice::RemakeChain() {
+  vkDeviceWaitIdle(device_);
+  DestroySwapchain();
+  if (surfaceAnew_) {
+    surfaceAnew_ = false;
+    if (retired_) vkDestroySwapchainKHR(device_, retired_, nullptr);
+    retired_ = VK_NULL_HANDLE;
+    if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
+    surface_ = VK_NULL_HANDLE;
+    ++surfacesMade_;
+    surfaceMadeAt_ = Now();
+    VkResult made = refuse_ && *refuse_ == 'n' && surfacesMade_ == 1 ? VK_ERROR_INITIALIZATION_FAILED : MakeSurface();
+    VkBool32 shows = VK_FALSE;  // (Vulkan wants it asked of every surface a chain is made for)
+    if (made == VK_SUCCESS) made = vkGetPhysicalDeviceSurfaceSupportKHR(physical_, queueFamily_, surface_, &shows);
+    if (made != VK_SUCCESS || !shows) {
+      if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
+      surface_ = VK_NULL_HANDLE;
+      fprintf(stderr, "render: Vulkan: the window's surface could not be made anew (%s)\n", made != VK_SUCCESS ? Result(made) : "the card cannot show in it");
+    }
+  }
+  std::string error;
+  const bool made = CreateSwapchain(&error);
+  if (!made && refused_ % 30 == 0) fprintf(stderr, "render: %s\n", error.c_str());  // (tried again every frame: said now and then)
+  return made && surface_;
 }
 
 // [chainold] A chain of another size than the window was said to have (made while the window was still growing to full screen;
@@ -4514,10 +4547,7 @@ void VulkanDevice::BeginFrame(const float clearColor[4]) {
     LookAtWindowSize();
     if (chainStale_ || !swapchain_) {
       DrainPresenter();
-      vkDeviceWaitIdle(device_);
-      DestroySwapchain();
-      std::string error;
-      if (!CreateSwapchain(&error)) fprintf(stderr, "render: %s\n", error.c_str());
+      RemakeChain();
     }
   } else if (!imageHeld_) {  // (an image held by a frame not shown is drawn into again)
     AcquireImage(f);
@@ -5870,6 +5900,7 @@ void VulkanDevice::EndFrame(std::vector<uint8_t>* capture, bool present) {
     }
     const VkResult r = Seen(vkQueuePresentKHR(queue_, &pi), "a present", true);
     if (r != VK_SUCCESS) chainStale_ = true;  // (out of date or suboptimal: a new chain before the next frame)
+    SurfaceSaid(r);  // [surfaceanew]
     imageHeld_ = false;
     if (id) {
       lastPresentId_ = id;
