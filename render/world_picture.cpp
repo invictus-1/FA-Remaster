@@ -2509,11 +2509,11 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   // strip, EstimateCardMemory) what a late game NEEDS at 1440p (3.69 megapixels) by texture detail, without what World makes
   // ahead (a cache: it fills only room the budget leaves and never takes the card over it), with texture streaming at 512
   // and without: SETONS_R's eight armies at beat 9000, an 8 GB card imitated, the most over 300 frames, read-ahead off
-  // (_scratch/render/t1218/vram101): High near 6732 / far 6522 without, 5278 / 4185 with (the larger taken); Medium far 3107 /
-  // 2613; Low near 2306 / 2307. (Before: the most WITH what is made ahead, 7800 / 5300 / 3350, which on a card of 8 GB is
+  // (2026-12-21, _scratch/render/t1221/vram): High near 6710 / far 6497 without, 5320 / 4192 with (the larger taken); Medium near
+  // 3219 / 2978; Low near 2364 / 2359. (Before: the most WITH what is made ahead, 7800 / 5300 / 3350, which on a card of 8 GB is
   // the card's whole budget: a 4 GB card was told Low textures where the strip showed Medium fitting.)
   const bool streaming = StreamingSide(streamingSide >= 0 ? streamingSide : impl_->textureStreaming) > 0;
-  const double kFull = streaming ? 5278 : 6732, kMedium = streaming ? 2613 : 3107, kLow = streaming ? 2307 : 2306;
+  const double kFull = streaming ? 5320 : 6710, kMedium = streaming ? 2978 : 3219, kLow = streaming ? 2359 : 2364;
   constexpr double kRaysMore = 200, kPerMegapixel = 125;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
   const double more = (megapixels - 3.69) * kPerMegapixel;
   char why[480];
@@ -2586,7 +2586,7 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
 //    2311 (far 5260 - 2949), Low 1202 (near 3313 - 2111). It is a cache: it only fills room the budget leaves, so with High
 //    textures it stops at the room (2120 of the some 3900 textures made; Medium and Low make all of them), it is less on a
 //    smaller card and more on a larger one (the card's own 24 GB, no imitation: far, 12481 MB held, 8189 MB of textures made
-//    ahead, against 7771 and 3249 at 8 GB). It never pushes the card over its budget: a host may leave it out of a warning.
+//    ahead, against 7771 and 3249 at 8 GB). A host may leave it out of a warning ([vram1221] below: how far over).
 //  - window, anti_aliasing (all that grows with the pixels): 125 MB a megapixel at MSAA 4 without upscaling (1920x1080 against
 //    2560x1440, beat 3000, rays off: g_ 6234 -> 6435, 6234 -> 6437, 6234 -> 6437, 6236 -> 6437: +202 MB for 1.6128 megapixels;
 //    the same made ahead in both, 2710 MB; the smaller scene s_ 2869 -> 3068: 124), split by two runs: MSAA 1 (v_msaa1 6353,
@@ -2620,18 +2620,25 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
 //    High near 6732 (the November base 6509), far 6522.
 //  - the looks' textures by the texture detail: as the base's (the log's count): Medium 1393 / 4932 = 0.282 (far), Low 545 /
 //    5124 = 0.106 (near).
+//  - [vram1221] textures and made ahead run again on 2026-12-21, after the units' own copies of a skin went (ownskins) and with all
+//    the units added since November (the same setup, both cameras, each run alone on the card: _scratch/render/t1221/vram). The most
+//    held, near / far, without read-ahead: High 6710 / 6497, streaming 5320 / 4192; Medium 3219 / 3151, 2978 / 2668; Low 2364 /
+//    2332, 2359 / 2265. With it: High 8221 / 8204, streaming 6343 / 5774; far alone: Medium 5916, 4295; Low 3886, 3651. THE
+//    NUMBERS BELOW ARE THESE (the cameras' mean, less the other parts as they were found above); the figures of 14 November and
+//    18 December for the two parts are kept above for how they were found. High with everything made ahead and no streaming went
+//    some 290 MB (4 %) over the 8 GB card's budget: with streaming, the default, it stays 1600 under it.
 // Every m_9000 run of the morning and every run of the afternoon comes within 10 % (most within 2 %), but for the 24 GB one
 // (above). The game's size: only Large is measured; Small and Medium give the parts that grow with the game (textures, made
 // ahead, the world) 0 and measured false. The margin: 10 % of the sum, and for each part not measured the most it may be
 // (Small, Medium: the large game's figure for it at these settings; the shadow map with Shadow Fidelity Off: 16 MB, a 1024 one).
 WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemoryChoice& c) {
   // (the numbers, MB, and MB a megapixel; how each was found: above)
-  static constexpr double kTextures[3] = {4424, 1380, 648}, kMadeAhead[3] = {1330, 2311, 1202}, kTextureShare[3] = {1, 0.282, 0.106};
+  static constexpr double kTextures[3] = {4601, 1616, 886}, kMadeAhead[3] = {1609, 2765, 1554}, kTextureShare[3] = {1, 0.282, 0.106};
   constexpr double kWorld = 410, kWindowOut = 43.4, kScene = 39.2, kSample = 14.1, kFsr3 = 65.7, kFrameGen = 87.6;
   constexpr double kShadow4096 = 256, kRays = 200, kSoftShadows = 0, kAtmosphere = 68, kSurround = 33;
   constexpr double kGroundOther = 171, kGroundTextures = 279, kWeatherTextures = 325;
   // [vram101] what texture streaming at 512 keeps of the textures and of what is made ahead, by texture detail
-  static constexpr double kStreamTextures[3] = {0.571, 0.642, 1}, kStreamMadeAhead[3] = {0.957, 0.557, 1};
+  static constexpr double kStreamTextures[3] = {0.599, 0.776, 0.959}, kStreamMadeAhead[3] = {0.809, 0.588, 0.892};
   CardMemoryEstimate e;
   e.parts.reserve(14);
   double notCounted = 0;  // (the most the parts not measured may be)
