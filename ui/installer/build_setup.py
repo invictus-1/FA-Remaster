@@ -54,7 +54,7 @@ def compile_all(out, jobs, debug, test_hooks=False):
     cxx = ["-std=c++20", "-municode", "-DUNICODE", "-D_UNICODE", "-I", ZLIB, "-Wall", "-Wno-missing-field-initializers"]
     for f in sorted(glob.glob(os.path.join(HERE, "*.cpp"))):
         work.append((f, zig("c++", *common, *cxx)))
-    newest_header = max(os.path.getmtime(h) for h in glob.glob(os.path.join(HERE, "*.h")) + glob.glob(os.path.join(ZLIB, "*.h")))
+    newest_header = max(os.path.getmtime(h) for h in glob.glob(os.path.join(HERE, "*.h")) + [os.path.join(UI, "app", "install_config.h")] + glob.glob(os.path.join(ZLIB, "*.h")))
     flags_path = os.path.join(objdir, "flags.json")
     try:
         kept = json.load(open(flags_path, encoding="utf-8"))

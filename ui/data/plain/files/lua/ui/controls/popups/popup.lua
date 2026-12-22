@@ -48,11 +48,15 @@ Popup = Class(Group) {
     OnClosed = function(self)
     end,
 
+    -- (gone without Close(), its parent taken down: Escape is not its any more)
+    OnDestroy = function(self)
+        Escape.LeaveEscape(self.escape)
+    end,
+
     Close = function(self)
         if self.gone then return end
         self.gone = true
         self:OnClosed()
-        Escape.LeaveEscape(self.escape)
         self:Destroy()
     end,
 }

@@ -1913,3 +1913,12 @@ tr: ein Netzwerkspiel kann nicht neu gestartet werden
 
 en: a session is running already
 tr: es läuft bereits ein Spiel
+
+en: This was played with FAF, and you are playing without it. Choose to play with FAF, then open it again.
+tr: Das wurde mit FAF gespielt, und Sie spielen gerade ohne FAF. Wählen Sie das Spielen mit FAF und öffnen Sie es dann erneut.
+
+en: This was played without FAF, and you are playing with it. Choose to play without FAF, then open it again.
+tr: Das wurde ohne FAF gespielt, und Sie spielen gerade mit FAF. Wählen Sie das Spielen ohne FAF und öffnen Sie es dann erneut.
+
+en: This was recorded with the original game. FA Remastered cannot play it yet.
+tr: Das wurde mit dem Originalspiel aufgezeichnet. FA Remastered kann es noch nicht abspielen.

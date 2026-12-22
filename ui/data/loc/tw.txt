@@ -1909,3 +1909,12 @@ tr: 網路遊戲無法重新開始
 
 en: a session is running already
 tr: 已有一局遊戲正在進行
+
+en: This was played with FAF, and you are playing without it. Choose to play with FAF, then open it again.
+tr: 這是使用 FAF 進行的遊戲，而你目前未使用 FAF。請選擇使用 FAF 進行遊戲，然後重新開啟。
+
+en: This was played without FAF, and you are playing with it. Choose to play without FAF, then open it again.
+tr: 這是未使用 FAF 進行的遊戲，而你目前正在使用 FAF。請選擇不使用 FAF 進行遊戲，然後重新開啟。
+
+en: This was recorded with the original game. FA Remastered cannot play it yet.
+tr: 這是用原版遊戲錄製的，FA 重製版目前還無法播放。

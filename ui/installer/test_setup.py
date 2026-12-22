@@ -2741,6 +2741,18 @@ def main():
     check("without FAF: an install over it asks nothing and keeps the choice", c == 0 and config() == got, f"exit {c}; {config()}")
     c, _ = run(setup, *std, "/dir=" + t_plain, "/files=faf", "/faf=" + faf, "/packs=none", "/log=" + os.path.join(logs, "plain_to_faf.log"))
     check("and /files=faf changes it to FAF", c == 0 and config() == ["faf = " + slashed(faf), "files = faf", ""], f"exit {c}; {config()}")
+    # (an install of before the choice: a `faf` line, no `files` line; its player has FAF, and is not moved without a word)
+    def write_config(text):
+        with open(os.path.join(t_plain, "install.cfg"), "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        return text
+    old = write_config("# an older install\nfaf = " + no_faf.replace("\\", "/") + "\n")
+    c, _ = run(setup, *std, "/dir=" + t_plain, "/packs=none", "/log=" + os.path.join(logs, "plain_older.log"))
+    check("an older install whose FAF is gone: exit 2 as before, its choice not changed",
+          c == 2 and open(os.path.join(t_plain, "install.cfg"), encoding="utf-8").read() == old, f"exit {c}")
+    write_config("\ufeffFILES = \"Plain\"\r\ngame=\"" + game + "\"\r\n")
+    c, _ = run(setup, *std, "/dir=" + t_plain, "/packs=none", "/log=" + os.path.join(logs, "plain_hand.log"))
+    check("a hand-written install.cfg (a mark first, capitals, quotes, no spaces) is read", c == 0 and config()[1:] == got[1:], f"exit {c}; {config()}")
     c, _ = run(setup, *std, "/dir=" + os.path.join(game, "FA Remastered"), "/files=plain", "/faf=" + no_faf, "/game=" + game, "/log=" + os.path.join(logs, "plain_inside.log"))
     check("without FAF: a folder inside the game's folder is refused (exit 3)", c == 3 and not os.path.exists(os.path.join(game, "FA Remastered")), f"exit {c}")
     for name, d in (("game", os.path.join(game, "FA Remastered")), ("FAF", os.path.join(faf, "FA Remastered"))):
