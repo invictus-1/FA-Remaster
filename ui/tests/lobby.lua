@@ -238,6 +238,21 @@ do  -- the renderer's looks of 2026-12-22 (its request 104): Deeper Clouds, Ligh
     ConExecute("remaster_effects_light 1")
     ConExecute("remaster_shallow_light 1")
     check("and the console turns them on again", Now(), "2 true true")
+    -- a profile that chose a level before these looks were there: the level's values, not the defaults
+    local Prefs = import('/lua/user/prefs.lua')
+    local saved, old = Prefs.GetFromCurrentProfile('options') or {}, {}
+    for key, value in saved do old[key] = value end
+    local function Begins(level)
+        local o = {}
+        for key, value in old do o[key] = value end
+        o.remaster_deep_clouds, o.remaster_effects_light, o.remaster_shallow_light, o.remaster_preset = nil, nil, nil, level
+        Prefs.SetToCurrentProfile('options', o)
+        local now = import('/lua/options/optionslogic.lua').GetCurrent()
+        return tostring(now.remaster_deep_clouds) .. tostring(now.remaster_effects_light) .. tostring(now.remaster_shallow_light)
+    end
+    check("a profile with a level from before them begins with that level's values", Begins(0) .. " " .. Begins(1) .. " " .. Begins(2) .. " " ..
+        Begins(3) .. " " .. Begins(4) .. " " .. Begins(5) .. " " .. Begins(nil), "000 101 111 211 211 211 211")
+    Prefs.SetToCurrentProfile('options', old)
 end
 do  -- (Chris, 2026-11-06: it adds input delay; no preset level, Ultra included, turns it on, and its tip says so)
     local O, on = import('/lua/options/options.lua'), false

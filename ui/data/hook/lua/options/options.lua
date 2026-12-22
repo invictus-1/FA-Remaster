@@ -1269,6 +1269,23 @@ for _, item in looks do
     end
 end
 
+-- Looks added to the preset levels after players had chosen one (2026-12-22): for a profile that has a level but not yet
+-- the look, the first value is that level's, not the default (Low would otherwise begin with High's clouds and the fires'
+-- light). optionslogic.GetCurrent reads `default` once for each key the profile lacks and saves it; from then on, and
+-- without a level, it is the row's own.
+for _, item in looks do
+    if item.key == 'remaster_deep_clouds' or item.key == 'remaster_effects_light' or item.key == 'remaster_shallow_light' then
+        local key, own = item.key, item.default
+        item.default = nil
+        setmetatable(item, { __index = function(t, k)
+            if k ~= 'default' then return nil end
+            local saved = import('/lua/user/prefs.lua').GetFromCurrentProfile('options')
+            local values = saved and saved[key] == nil and RemasterPresetValues(saved.remaster_preset or 5)
+            return values and values[key] or own
+        end })
+    end
+end
+
 -- The Remastered tab (Chris, 2026-11-08: the Video tab "getting kinda big ... keep the same theme/look"; the layout:
 -- docs/ui-options-layout.md, its recommendation (a)): the looks above in sections under the game's own header rows (FAF's
 -- Gameplay and Interface tabs have them). The Preset comes first (2026-11-11, the review's 4.2 item 11: the one
