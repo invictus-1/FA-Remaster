@@ -235,7 +235,7 @@ void MudInRuts(float2 xz, float2 stepX, float2 stepY, float3 base, float kind, f
   float3 h = normalize(base + float3(0, 1, 0));
   float3 axisX = float3(1 - 2 * h.x * h.x, 2 * h.x * h.y, -2 * h.x * h.z);
   float3 axisZ = float3(-2 * h.z * h.x, 2 * h.z * h.y, 1 - 2 * h.z * h.z);
-  float3 M = float3(dot(detail, axisX), dot(detail, base), dot(detail, axisZ));
+  float3 M = float3(dot(detail, axisX), dot(detail, SlopeUp(base)), dot(detail, axisZ));
   N = normalize(lerp(N, normalize(M - float3(tilt.x, 0, tilt.y)), share));
 }
 // Deep tracks (deep_tracks.h): a level of the field read at a place (r how much is pressed down, g pushed up; [dents] b
@@ -618,7 +618,7 @@ void MudLayer(float2 xz, float2 stepX, float2 stepY, float3 base, float m, inout
   float3 h = normalize(base + float3(0, 1, 0));
   float3 axisX = float3(1 - 2 * h.x * h.x, 2 * h.x * h.y, -2 * h.x * h.z);
   float3 axisZ = float3(-2 * h.z * h.x, 2 * h.z * h.y, 1 - 2 * h.z * h.z);
-  N = normalize(lerp(N, float3(dot(detail, axisX), dot(detail, base), dot(detail, axisZ)), share));
+  N = normalize(lerp(N, float3(dot(detail, axisX), dot(detail, SlopeUp(base)), dot(detail, axisZ)), share));
   groundMud = share;
   // still water in its low places: level, darker, a mirror that lets in all the sky (laid here and kept through the weather's
   // gloss with the mud's, deepGloss in Ground: lighting.h's own puddles are taken back toward the wet ground's roughness)
@@ -779,7 +779,7 @@ float3 SnowOn(float2 n, float3 under) {
   float3 h = normalize(under + float3(0, 1, 0));
   float3 axisX = float3(1 - 2 * h.x * h.x, 2 * h.x * h.y, -2 * h.x * h.z);
   float3 axisZ = float3(-2 * h.z * h.x, 2 * h.z * h.y, 1 - 2 * h.z * h.z);
-  return normalize(float3(dot(detail, axisX), dot(detail, under), dot(detail, axisZ)));
+  return normalize(float3(dot(detail, axisX), dot(detail, SlopeUp(under)), dot(detail, axisZ)));
 }
 // The snow's own make-up here, once the layers, the mud and the deep tracks are laid (`N` the ground's normal with its small
 // shapes, `base` without): the "fresh" material's colour, creases, roughness, small shapes and height in place of the one
@@ -1251,7 +1251,7 @@ float4 Ground(VOut i) {
   float3 h = normalize(base + float3(0, 1, 0));
   float3 axisX = float3(1 - 2 * h.x * h.x, 2 * h.x * h.y, -2 * h.x * h.z);
   float3 axisZ = float3(-2 * h.z * h.x, 2 * h.z * h.y, 1 - 2 * h.z * h.z);
-  float3 N = float3(dot(detail, axisX), dot(detail, base), dot(detail, axisZ));
+  float3 N = float3(dot(detail, axisX), dot(detail, SlopeUp(base)), dot(detail, axisZ));
 
   // under water: tinted toward the ramp's colour by depth
 #ifndef GROUND_MORE

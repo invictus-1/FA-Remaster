@@ -224,7 +224,8 @@ struct ViewConstants {
   // dims over beyondLand.y: 0 as the land does
   // (as before); y [farform] how much of its form (its light and shade) the sculpted land far out keeps in the far
   // distance's tone (World::surroundFarForm; lighting.h's BeyondFar; 0: none, as before); z [finemetal] how strongly a unit's
-  // metal gains a fine tiling detail of its own close to the camera (World::unitFineMetal; 0: none, as before); w unused.
+  // metal gains a fine tiling detail of its own close to the camera (World::unitFineMetal; 0: none, as before); w [sloperelief]
+  // (World::slopeRelief): 1 = a material's small shapes keep their form on a slope (SlopeUp, below; 0: as before).
   float beyondMore[4];
   // [planet] xyz: what the planet's water colour adds to 1 (PlanetLight::water; 0: our own sea); w unused.
   float planetWater[4];
@@ -297,9 +298,14 @@ cbuffer View : register(b0) {
                           // w [surmatt] 1 = the land outside the map matt at grazing light too
   float4 beyondMore;      // [edgesea] x over how many world units past the map's edge the water dims (0: as the land, beyondLand.y);
                           // y [farform] how much of its form the sculpted land far out keeps in the far distance's tone;
-                          // z [finemetal] the fine metal detail's strength (0: none)
+                          // z [finemetal] the fine metal detail's strength (0: none); w [sloperelief] 1 = small shapes keep their form on a slope
   float4 planetWater;     // [planet] xyz: the water's own colour times 1 + this (the sky it mirrors: PlanetMirror); w: the sun's mirror image held under this (0: not)
 };
+// [sloperelief] The ground's materials are read lying flat; their normals are then turned with the ground (the turn that takes "up" to
+// the ground's normal `base`; the ground, the land outside, snow, mud, the pads). The turn's middle row was written as `base` itself, whose
+// x and z want the other sign: a shape leaning across the slope came out right, one leaning up or down it lost its lean, by half at 20
+// degrees and all of it at 45. SlopeUp is that row: right with World::slopeRelief, else as it was.
+float3 SlopeUp(float3 base) { return beyondMore.w > 0.5 ? float3(-base.x, base.y, -base.z) : base; }
 // (every texture read with Sample takes the temporal upscaler's bias: textures with levels - the art's - are
 // read as finely as the screen's size wants; pictures drawn by the renderer have one level and do not change)
 #define Sample(s, uv) SampleBias(s, uv, temporal.x)

@@ -261,7 +261,7 @@ float4 PS(VOut i) : SV_Target {
   float3 h = normalize(base + float3(0, 1, 0));
   float3 axisX = float3(1 - 2 * h.x * h.x, 2 * h.x * h.y, -2 * h.x * h.z);
   float3 axisZ = float3(-2 * h.z * h.x, 2 * h.z * h.y, 1 - 2 * h.z * h.z);
-  float3 N = normalize(float3(dot(detail, axisX), dot(detail, base), dot(detail, axisZ)));
+  float3 N = normalize(float3(dot(detail, axisX), dot(detail, SlopeUp(base)), dot(detail, axisZ)));
   float3 albedo = ToLinear(c.rgb);
   float roughness = arh.g;
   [branch] if (tracksInfo.z > 0.5) PadTracks(at, stepX, stepY, albedo, roughness);

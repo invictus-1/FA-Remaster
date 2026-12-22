@@ -169,7 +169,7 @@ float3 SurSnowOn(float2 n, float3 under) {
   float3 h = normalize(under + float3(0, 1, 0));
   float3 axisX = float3(1 - 2 * h.x * h.x, 2 * h.x * h.y, -2 * h.x * h.z);
   float3 axisZ = float3(-2 * h.z * h.x, 2 * h.z * h.y, 1 - 2 * h.z * h.z);
-  return normalize(float3(dot(detail, axisX), dot(detail, under), dot(detail, axisZ)));
+  return normalize(float3(dot(detail, axisX), dot(detail, SlopeUp(under)), dot(detail, axisZ)));
 }
 #endif
 
@@ -427,7 +427,7 @@ float4 PS(VOut i) : SV_Target {
     float3 h = normalize(base + float3(0, 1, 0));
     float3 axisX = float3(1 - 2 * h.x * h.x, 2 * h.x * h.y, -2 * h.x * h.z);
     float3 axisZ = float3(-2 * h.z * h.x, 2 * h.z * h.y, 1 - 2 * h.z * h.z);
-    N = normalize(lerp(base, float3(dot(detail, axisX), dot(detail, base), dot(detail, axisZ)), fine));
+    N = normalize(lerp(base, float3(dot(detail, axisX), dot(detail, SlopeUp(base)), dot(detail, axisZ)), fine));
   }
   // [surgrain] the small relief: the fine noise's ups and downs and the layers' own standing over one another where they
   // meet (rock and scree up, soil down: Terrain::LayerTiles), as one height whose slope tilts the normal (the slope from

@@ -2343,6 +2343,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // [finemetal] (on every map and without one, the land beyond the map on or off: it is the units' own; until 12-10 it
   // was set only inside the block above, so --map-ends or no map turned it off)
   c.beyondMore[2] = look == Look::Modern ? std::clamp(unitFineMetal, 0.0f, 2.0f) : 0.0f;
+  c.beyondMore[3] = look == Look::Modern && slopeRelief ? 1.0f : 0.0f;  // [sloperelief]
   set(c.sunDirection, sunDirection);
   set(c.sunColor, haveMap_ ? map.lighting.sunColor : Vec3{1, 1, 1});
   set(c.sunAmbience, haveMap_ ? map.lighting.sunAmbience : Vec3{0.2f, 0.2f, 0.2f});
