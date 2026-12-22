@@ -227,6 +227,22 @@ void TagTrees(const std::vector<ModelBone>& bones, std::string* bytes, ModelLod*
 // `trees`: a level of what sways: its trees of a group are told apart first (TagTrees).
 }  // namespace
 
+// [treeground] (models.h)
+static size_t TreesFolder(std::string* low) {
+  for (char& c : *low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return low->find("/trees");
+}
+bool IsTreeGroup(const std::string& blueprint) {
+  std::string low = blueprint;
+  const size_t trees = TreesFolder(&low);
+  return trees != std::string::npos && low.find("/groups/", trees) != std::string::npos;
+}
+bool IsLoneTree(const std::string& blueprint) {
+  std::string low = blueprint;
+  const size_t trees = TreesFolder(&low);
+  return trees != std::string::npos && low.find("/groups/", trees) == std::string::npos;
+}
+
 uint32_t NextLodSerial() {
   static std::atomic<uint32_t> made{0};  // [bgload] (worlds opened on threads of their own count on it too)
   return ++made;
@@ -418,7 +434,8 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
   bool same = own.size() <= skeleton.size();
   for (size_t i = 0; same && i < own.size(); ++i) same = own[i].name == skeleton[i].name;
   std::string renumbered;
-  if (!same && !skeleton.empty()) {
+  const bool byPlace = trees && lod->treeStep > 0;  // [treeground] (a group's levels name one tree differently, but it stands in one place)
+  if ((!same || byPlace) && !skeleton.empty()) {
     std::vector<uint8_t> to(256, 0);
     for (size_t i = 0; i < own.size() && i < 256; ++i)
       for (size_t k = 0; k < skeleton.size() && k < 256; ++k)
@@ -426,6 +443,18 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
           to[i] = static_cast<uint8_t>(k);
           break;
         }
+    if (byPlace)
+      for (size_t i = 0; i < own.size() && i < 256; ++i) {
+        auto off = [&](size_t k) {
+          const float dx = skeleton[k].position.x - own[i].position.x, dz = skeleton[k].position.z - own[i].position.z;
+          return dx * dx + dz * dz;
+        };
+        size_t of = to[i];  // (the bone of its name, where that stands there too)
+        if (skeleton[of].name == own[i].name && off(of) < 1e-4f) continue;
+        for (size_t k = 0; k < skeleton.size() && k < 256; ++k)
+          if (off(k) < off(of)) of = k;
+        to[i] = static_cast<uint8_t>(of);
+      }
     renumbered.assign(vertices, static_cast<size_t>(vertexCount) * sizeof(ScmVertex));
     for (int64_t i = 0; i < vertexCount; ++i) {
       char& bone = renumbered[static_cast<size_t>(i) * sizeof(ScmVertex) + offsetof(ScmVertex, bones)];
@@ -1711,7 +1740,7 @@ void ModelCache::MeshesWork(const MeshJob& job) {
     const std::string kind = DrawnKind(Lower(s.shader), &stream);
     const bool ownSway = kind.compare(0, 10, "undulating") == 0 || kind == "labpbralpha";
     if (i == 0) firstSways = ownSway;
-    const bool sways = ownSway || (i > 0 && firstSways);
+    const bool sways = ownSway || (i > 0 && firstSways) || IsTreeGroup(job.what);  // ([treeground] dead ones too)
     const bool first = i == 0;
     const bool shape = job.hitShapes && unit && !shaped;
     const int64_t most = i + 1 == plan.sources.size() ? INT64_MAX : kHitShapeTriangles;
@@ -2436,6 +2465,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
                kind == "normalmappedglow" || kind == "effect" || kind == "explosion") {
       lod.teamMask = false;  // rocks and other scenery
     }
+    m->treeGroup = IsTreeGroup(what);  // [treeground]
     HitchLog::Scope meshNote("mesh", s.mesh);  // [hitches] (its reading and making, up to its textures)
     std::string error;
     // (a unit's, for battle scars while they are on: the finest level small enough, else the coarsest; unit_wear.h)
@@ -2443,7 +2473,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
                                                   (what.size() > 8 && what.compare(what.size() - 8, 8, "_unit.bp") == 0));
     std::shared_ptr<const HitShape>* shape = hitShapes && unit && !m->hitShape ? &m->hitShape : nullptr;
     // (what sways, below: its trees of a group told apart, each to sway on its own; ModelLod::treeStep)
-    const bool sways = kind.compare(0, 10, "undulating") == 0 || kind == "labpbralpha" || (!m->lods.empty() && m->lods[0].sway > 0);
+    const bool sways = kind.compare(0, 10, "undulating") == 0 || kind == "labpbralpha" || (!m->lods.empty() && m->lods[0].sway > 0) || IsTreeGroup(what);  // ([treeground] dead ones too)
     const bool first = m->lods.empty();
     const int64_t most = i + 1 == sources.size() ? INT64_MAX : kHitShapeTriangles;
     // [spikes] made ahead with these very inputs (MakeAhead, on the meshes' thread): its buffers finished here, nothing read
