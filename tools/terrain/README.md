@@ -43,6 +43,7 @@ Every step reads its own part of the settings. The steps 2 to 7 (not `shape`), `
 | `rivers.steep_soft`, `steep_hard` | how steep soft and hard rock may stand (rise over run) |
 | `moving_water.storms` | how many times the rain comes back after the slopes have settled |
 | `streams.bars` | gravel inside the rivers' bends (0: the same on both banks) |
+| `streams.bends` | how far streams swing to and fro on level land, in units (0: straight on) |
 | `ground.snow_from` | snow from this height over the sea on; it slides off steep rock |
 | `ground.bands` | the softer beds in the second rock's colour |
 | `ground.arms` | traces of old river arms on level ground |

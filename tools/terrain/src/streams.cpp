@@ -52,7 +52,7 @@ std::vector<River> FindRivers(const Json& s, uint32_t seed, const Land& all, con
   std::vector<River> rivers;
   if (!s.Flag("on", true)) return rivers;
   const double from = s.Num("from", 9000), wide = s.Num("wide", 0.014), most = s.Num("widest", 4.6), least = s.Num("narrowest", 1);
-  const double wander = s.Num("wander", 1), shortest = s.Num("shortest", 50), sunk = s.Num("sunk", 0.45);
+  const double bends = s.In("bends", 30, 0, 200), wander = s.Num("wander", 1), shortest = s.Num("shortest", 50), sunk = s.Num("sunk", 0.45);
   const Area& a = all.a;
   const size_t n = a.size();
   if (all.way.size() != n) return rivers;
@@ -122,6 +122,45 @@ std::vector<River> FindRivers(const Json& s, uint32_t seed, const Land& all, con
     Even1(&r.points);
     if (r.points.size() < shortest) continue;
     auto at = [&](double x, double z) { return inWindow(x, z, 4) ? Sample(fine, x, z) : Sample(ground, x, z); };
+    {  // on open level land it lies in long bends: the way downhill alone runs straight there, along the points' rows
+      auto& l = r.points;
+      std::vector<double> open(l.size(), 0);
+      const std::vector<RiverPoint> was = l;
+      auto across = [&](size_t i, double* tx, double* tz) {
+        const RiverPoint &p = was[i < 4 ? 0 : i - 4], &q = was[std::min(was.size() - 1, i + 4)];
+        const double len = std::max(1e-6, std::hypot(q.x - p.x, q.z - p.z));
+        *tx = (q.x - p.x) / len; *tz = (q.z - p.z) / len;
+      };
+      for (size_t i = 0; i < l.size(); i++) {
+        double tx, tz;
+        across(i, &tx, &tz);
+        const float here = at(was[i].x, was[i].z);
+        float rise = 0;
+        for (double d : {-17.0, -9.0, 9.0, 17.0}) rise = std::max(rise, std::fabs(at(was[i].x - tz * d, was[i].z + tx * d) - here));
+        open[i] = (1 - Smooth(1.2f, 3.2f, rise)) * Smooth(0, 24, float(std::min(i, l.size() - 1 - i))) *
+                  Smooth(12, float(12 + 1.5 * bends), float(std::min(std::min(was[i].x - a.x0, was[i].z - a.z0), std::min(a.X(a.nx - 1) - was[i].x, a.Z(a.nz - 1) - was[i].z))));  // (and not out over the rim)
+      }
+      for (int round = 0; round < 60; round++) {
+        const std::vector<double> o = open;
+        for (size_t i = 1; i + 1 < o.size(); i++) open[i] = std::min(open[i], 0.5 * o[i] + 0.25 * (o[i - 1] + o[i + 1]));
+      }
+      for (int round = 0; round < 500; round++) {  // (corners first)
+        const std::vector<RiverPoint> o = l;
+        for (size_t i = 1; i + 1 < l.size(); i++) {
+          l[i].x = 0.5 * open[i] * (0.5 * (o[i - 1].x + o[i + 1].x) - o[i].x) + o[i].x;
+          l[i].z = 0.5 * open[i] * (0.5 * (o[i - 1].z + o[i + 1].z) - o[i].z) + o[i].z;
+        }
+      }
+      const std::vector<RiverPoint> round = l;
+      for (size_t i = 0; i < l.size(); i++) {
+        double tx, tz;
+        across(i, &tx, &tz);
+        const double by = wander * bends * open[i] * (Lateral(all.turn, round[i].x, round[i].z, seed + 813, 74) + 0.45 * Lateral(all.turn, round[i].x, round[i].z, seed + 814, 37));
+        l[i].x += -tz * by;
+        l[i].z += tx * by;
+      }
+      Even1(&l);
+    }
     {  // where it is flat, a river wanders
       auto& l = r.points;
       const std::vector<RiverPoint> was = l;

@@ -104,6 +104,8 @@ struct Tester {
         std::printf("  %5d | %10.2e %10.2e   | %10.2e %10.2e   | %10.2e %10.2e   | %10.2e %10.2e   || %.1e %.1e, %.1e %.1e, %.1e %.1e\n", counts[c], r.most, r.mean, s.most, s.mean, d.most, d.mean, k.most, k.mean, r1.most, r1.mean, s1.most, s1.mean, d1.most, d1.mean);
         // (twice the control's mean: rounding differs at every point and step, the control began with one nudge)
         good = good && r.mean <= 2 * r1.mean + 1e-7 && s.mean <= 2 * s1.mean + 1e-7 && d.mean <= 2 * d1.mean + 1e-7;
+        // While the two still run side by side the largest difference counts too: calm land shows a small fault there first.
+        if (c < 3) good = good && r.most <= 2 * r1.most + 1e-6 && s.most <= 2 * s1.most + 1e-6 && d.most <= 2 * d1.most + 1e-6;
       }
       return good;
     });
@@ -161,20 +163,26 @@ struct Tester {
   }
 
   void Twice(const Land& land) {
-    std::printf("\nTWICE ON THE SAME CARD\n");
-    Try("water and gravity: the same bytes, whatever the portions' size", "rock2[q] = r;\n  soil2[q] = l;", "rock2[q] = rock[q] = r;\n  soil2[q] = l;", [&] {
-      Land l[2] = {land, land};
+    std::printf("\nNINE TIMES ON THE SAME CARD\n");
+    Try("water and gravity: the same bytes, whatever the portions' size", "rock2[q] = r;\n  soil2[q] = l;", "rock2[q] = rock[q] = r;\n  soil2[q] = soil[q] = l;", [&] {
+      // Nine times, with other portions each time: a race may come out the same once or twice by luck.
+      static const double share[9] = {1, 0.31, 0.7, 0.13, 1, 0.5, 0.21, 0.85, 0.4};
+      Land first;
+      int other = 0;
+      const int runs = gpu.faultFrom.empty() ? 9 : 100;  // (with the planted race: until it shows, it is luck when)
       const double portion = gpu.portion;
-      for (int k = 0; k < 2; k++) {
-        gpu.portion = k ? portion * 0.31 : portion;
+      int k = 0;
+      for (; k < runs && !(runs > 9 && other); k++) {
+        gpu.portion = portion * share[k % 9];
         WaterState w;
-        RunWater(gpu, With(Part("moving_water"), {}), seed, &l[k], &w);
-        Slide(gpu, Part("gravity"), &l[k]);
+        Land l = land;
+        RunWater(gpu, With(Part("moving_water"), {}), seed, &l, &w);
+        Slide(gpu, Part("gravity"), &l);
+        if (k) other += !Same(first, l); else first = std::move(l);
       }
       gpu.portion = portion;
-      const bool same = Same(l[0], l[1]);
-      std::printf("  %s\n", same ? "all bytes the same" : "different");
-      return same;
+      std::printf("  %d repeats, %d of them different\n", k - 1, other);
+      return !other;
     });
   }
 

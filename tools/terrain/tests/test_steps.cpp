@@ -78,7 +78,7 @@ static int RiverFaults(const std::vector<River>& rivers, const Land& l) {
     for (size_t i = 1; i < r.points.size(); i++) {
       const RiverPoint &p = r.points[i], &q = r.points[i - 1];
       if (p.y > q.y + 1e-3f) faults++;
-      if (p.y > l.water + 0.05f && Sample(g, p.x, p.z) > p.y + 0.02f) faults++;  // no bed there
+      if (p.y > l.water + 0.05f && Sample(g, p.x, p.z) > p.y + 0.02f && faults++ % 8 == 0) std::printf("      no bed at %.1f, %.1f (point %zu of %zu): water %.2f, ground %.2f, half %.2f, kept %.2f\n", p.x, p.z, i, r.points.size(), double(p.y), double(Sample(g, p.x, p.z)), double(p.half), double(Sample(l.holding, p.x, p.z)));
     }
   return faults;
 }
