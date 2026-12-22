@@ -599,6 +599,7 @@ bool Write(const std::filesystem::path& path, const pack::Digest& key, const std
   const pack::Digest seal = pack::Hmac(key, b.data(), b.size());
   bool ok = put(b.data(), b.size()) && put(&seal, sizeof seal);
   for (size_t i = 0; ok && i < packed.size(); ++i) ok = put(packed[i].data(), packed[i].size());
+  ok = ok && hostfs::FlushToDisk(f.get());  // (before the old save goes)
   ok = std::fclose(f.release()) == 0 && ok;
   if (ok) std::filesystem::rename(part, path, ec);
   if (ok && !ec) return true;

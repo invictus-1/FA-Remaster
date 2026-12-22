@@ -1869,7 +1869,7 @@ bool RefusesGuard(Sim& sim, lua_State* L, const Unit* u, const Entity* target) {
   if (BpInCategory(sim, g->blueprint, "FERRYBEACON") && UnitFerryBeacon(sim, u) == g) return true;
   if (BpInCategory(sim, u->blueprint, "FACTORY") && !BpInCategory(sim, g->blueprint, "FACTORY")) return true;
   if (g->guardedId && g->guardedId == EntityRef(u)) return true;
-  return false;
+  return FactoryAssistRing(sim, u, g);
 }
 
 // ProcessUnitCommand, the Move case (0x6efed4: index 0 of the type switch 0x6efdc2 (table 0x6f128c), taken by Move 2,

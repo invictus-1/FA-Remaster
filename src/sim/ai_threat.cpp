@@ -369,7 +369,7 @@ bool InCat(Sim& sim, const ThreatBp& tb, const BlueprintInfo* bp, int k, const c
 // A blip's recon flags for army index a (the original's blip+0x4c4 per-army entries, +4 flags): a real blip's are
 // its unit's (Unit::recon), a jammer's fake keeps its own.
 uint8_t BlipFlags(const ReconBlip* b, int a) {
-  if (a < 0 || a >= 16) return 0;
+  if (a < 0 || a >= kReconArmies) return 0;
   if (b->fake) return b->rflags[a];
   return b->source ? b->source->recon[a] : 0;
 }

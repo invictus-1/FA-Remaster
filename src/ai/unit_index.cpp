@@ -647,8 +647,8 @@ void BuildIndex(Sim& sim, ArmyIndex& ix) {
       }
       // a jammer's fake blips: unknown contacts until known as fakes (whatever the real unit's own blip says)
       for (const ReconBlip* f : u->fakeBlips)
-        if (f && a < 16 && (f->rflags[a] & kReconInUse) && !(f->rflags[a] & 0x20)) addUnknown(kEnemy, f->position, r->move);
-      const uint8_t flags = a < 16 ? u->recon[a] : 0;
+        if (f && a < kReconArmies && (f->rflags[a] & kReconInUse) && !(f->rflags[a] & 0x20)) addUnknown(kEnemy, f->position, r->move);
+      const uint8_t flags = a < kReconArmies ? u->recon[a] : 0;
       if (!(flags & kReconInUse) || (flags & 0x20)) continue;  // no blip, or a known fake
       const Vec3 p = u->blip ? u->blip->position : u->position;
       if (!(flags & (0x10 | 0x08 | 0x04))) {  // never seen, no omni: a contact of unknown type

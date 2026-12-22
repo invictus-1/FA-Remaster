@@ -17,8 +17,13 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <io.h>
 #elif defined(__APPLE__)
+#include <fcntl.h>
 #include <mach-o/dyld.h>
+#endif
+#ifndef _WIN32
+#include <unistd.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -323,7 +328,7 @@ std::string ProgramFolder() {
   return std::string(dir.begin(), dir.end());
 }
 
-bool WriteFile(std::string_view path, std::string_view data) {
+bool WriteFile(std::string_view path, std::string_view data, bool onDisk) {
   std::string clean = CleanPath(path);
 #ifndef _WIN32
   {
@@ -334,9 +339,20 @@ bool WriteFile(std::string_view path, std::string_view data) {
   FILE* f = std::fopen(clean.c_str(), "wb");
   if (!f) return false;
   // a full disk shows as a short write or as a failed close (the last block is written there): both are a failure
-  const bool wrote = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+  const bool wrote = std::fwrite(data.data(), 1, data.size(), f) == data.size() && (!onDisk || FlushToDisk(f));
   const bool closed = std::fclose(f) == 0;
   return wrote && closed;
+}
+
+bool FlushToDisk(std::FILE* f) {
+  if (std::fflush(f) != 0) return false;
+#ifdef _WIN32
+  return _commit(_fileno(f)) == 0;
+#elif defined(__APPLE__)
+  return fcntl(fileno(f), F_FULLFSYNC) != -1 || fsync(fileno(f)) == 0;  // (fsync alone leaves it in the drive's own memory there)
+#else
+  return fsync(fileno(f)) == 0;
+#endif
 }
 
 bool RenameOver(std::string_view from, std::string_view to) {

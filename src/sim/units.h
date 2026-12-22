@@ -19,6 +19,11 @@
 
 namespace moho {
 
+// How many armies can know of a unit: an entry each in Unit::recon and ReconBlip::rflags. (The original keeps a list as
+// long as the session's armies. 16 players and a map's civilian armies are more than 16: with 16 entries what the 17th
+// army saw was written over the fields behind them, and the unit lost its weapons. Sim::CreateArmies takes no more.)
+constexpr int kReconArmies = 32;
+
 class Unit;
 class Platoon;
 class Sim;
@@ -414,7 +419,7 @@ class Unit : public Entity {
   // u+0x29c: the beats the stun still lasts (Unit:SetStunned 0x6c68e0 writes (int)(seconds * 10); Unit::MotionTick
   // 0x6a906e counts it down, before the motion). Stunned while it is not 0.
   int stunned = 0;
-  uint8_t recon[16] = {};          // per army index: Radar 1, Sonar 2, Omni 4, LOSNow 8, LOSEver 0x10
+  uint8_t recon[kReconArmies] = {};  // per army index: Radar 1, Sonar 2, Omni 4, LOSNow 8, LOSEver 0x10
   bool killCleanup = false;        // killed: weapons and commands go at the next beat
   bool combatGone = false;         // ... and they went
   bool commandQueueGone = false;   // ... and the command queue object went (Unit::KillCleanup 0x6a8790: unit+0x4b4)
@@ -587,7 +592,7 @@ class ReconBlip : public Entity {
   // index, that army's recon flags with kReconInUse. (A real blip's flags are the unit's Unit::recon.)
   bool fake = false;
   Vec3 offset;
-  uint8_t rflags[16] = {};
+  uint8_t rflags[kReconArmies] = {};
   // Its committed previous place (entity +0xc8): ReconBlip::Refresh 0x5bf810 gives the blip the unit's committed
   // transform as its current one and the unit's pending one as its pending one, so after AdvanceCoords the previous
   // place is where the unit stood when the beat began. The blip's GetVelocity (vtable slot 15 = Entity::GetVelocity
