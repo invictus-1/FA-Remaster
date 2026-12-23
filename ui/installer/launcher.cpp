@@ -26,7 +26,7 @@ std::map<std::string, Json> Records(const std::wstring& target) {
         if (!ReadSmallFile(Join(target, L"packs\\" + std::wstring(fd.cFileName)), text, 256u << 20) || !ParseJson(text, j, err) || j.type != Json::Object) continue;
         if (j.Str("format") != "fapack 1" && j.Str("format") != "fapack 2") continue;
         const std::string name = j.Str("name");
-        if (!name.empty() && !HasControl(name)) out[name] = std::move(j);
+        if (PackName(name)) out[name] = std::move(j);
     } while (FindNextFileW(f, &fd));
     FindClose(f);
     return out;

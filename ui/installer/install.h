@@ -167,21 +167,27 @@ uint64_t FreeBytes(const std::wstring& target);
 // One run per install folder: a named mutex for this PC's sessions and a lock file in the folder (opened without
 // sharing, gone with the process) for any other. A download run holds it from its start to its end.
 inline constexpr wchar_t kLockName[] = L".fa-setup-work.lock";
+bool PackName(const std::string& name);  // whether packs/<name>.json is a name for a pack's record
+
 class FolderLock {
 public:
     FolderLock() = default;
     FolderLock(const FolderLock&) = delete;
     FolderLock& operator=(const FolderLock&) = delete;
     ~FolderLock();
-    bool Take(const std::wstring& target);       // false: another setup holds this folder
+    bool Take(const std::wstring& target);       // false: another setup holds this folder, or it cannot be written (Why)
     bool TakeFile(const std::wstring& target);   // the lock file, once the folder exists
     void Release();
+    const std::string& Why() const { return why_; }                      // of the last refusal, for the player
+    int Code() const { return busy_ ? kExitBusy : kExitFailed; }
 
 private:
+    bool Refuse(bool busy, const std::string& why) { busy_ = busy; why_ = why; return false; }
+    std::string why_;
+    bool busy_ = false;
     HANDLE mutex_ = nullptr, file_ = INVALID_HANDLE_VALUE;
     bool owned_ = false;
 };
-const char* BusyText();
 
 struct InstallOptions {
     std::wstring target, faf;

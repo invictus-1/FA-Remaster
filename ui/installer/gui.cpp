@@ -214,7 +214,7 @@ bool g_removed_own = false;
 enum Id {
     kIdNone = -1, kIdClose = 1, kIdInstall, kIdWhat, kIdBack, kIdContinue, kIdChooseFaf, kIdGetFaf, kIdRecheck, kIdBrowse,
     kIdDesktop, kIdStartMenu, kIdInstallNow, kIdCancel, kIdStart, kIdDoneClose, kIdRemove, kIdKeep, kIdRemoveSettings,
-    kIdToOptions, kIdUninstallClose, kIdListRetry, kIdFull, kIdUltra,
+    kIdToOptions, kIdUninstallClose, kIdListRetry, kIdListSkip, kIdFull, kIdUltra,
     kIdWithFaf, kIdWithoutFaf, kIdChooseGame,
     kIdNavPlay = 40, kIdNavParts, kIdNavNews, kIdNavHelp, kIdPlay, kIdUpdate, kIdNewsLink, kIdCheckFiles, kIdRepair, kIdGoBack, kIdProblem, kIdProject,
     kIdOpenReplays, kIdOpenSaves, kIdOpenShots, kIdOpenSettings, kIdOpenInstall, kIdLookToggle, kIdPartFull,
@@ -268,6 +268,7 @@ struct App {
     PackList list;
     int list_state = 0;                    // 0 being read, 1 read, 2 could not be read, 3 none asked (/offline, no list)
     std::string list_error;
+    bool list_skipped = false;             // the player went on without it (list_state 3)
     std::wstring list_from;                // where it was read from: the host only, or "the file beside the setup"
     // The Options page.
     std::wstring target;
@@ -435,7 +436,8 @@ struct App {
         return false;
     }
     bool Fits() const { return free_bytes >= NeedBytes() + (16u << 20); }
-    bool CanInstall() const { return target_problem.empty() && Fits() && !faf_busy && faf.AllOk() && payload.problem.empty(); }
+    // (not while the list is read: nothing of it is ticked yet; "Go on without art" ends the wait)
+    bool CanInstall() const { return list_state != 0 && target_problem.empty() && Fits() && !faf_busy && faf.AllOk() && payload.problem.empty(); }
 };
 
 int PageIndex(Page p) {
@@ -1121,8 +1123,8 @@ void PageOptions(Draw& d) {
     } else if (n == 0 && a.list_state != 0) {
         D2D1_RECT_F p = D2D1::RectF(kL, kPackTop, kR, kPackTop + 52);
         d.Fill(p, 8, C(kPanel, 0.7f));
-        d.Text(L"No art packs to install. FA Remastered runs without them, with the game's own looks; packs can be added later by "
-               L"running the setup again.", D2D1::RectF(kL + 16, kPackTop + 8, kR - 16, kPackTop + 50), F_Small, C(kGrey));
+        d.Text(L"No art packs to install. FA Remastered runs without them, with the game's own looks; packs can be added later "
+               L"in the launcher, under Parts.", D2D1::RectF(kL + 16, kPackTop + 8, kR - 16, kPackTop + 50), F_Small, C(kGrey));
     }
     if (n > 0) {
         d.rt->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -1188,14 +1190,22 @@ void PageOptions(Draw& d) {
     const float lx = switches ? kL + 96 : kL;
     if (a.list_state == 0 && a.scanned) {
         d.Arc(lx + 7, ly + 9, 5.5f, (float)fmod(a.now * 5.0, 6.2831853), 1.7f, C(kAccent), 1.6f);
-        d.Text(L"Reading the list of art packs...", D2D1::RectF(lx + 20, ly, kR, ly + 18), F_Tiny, C(kGrey));
+        const wchar_t t[] = L"Reading the list of art packs...";
+        const float tw = d.Width(t, F_Tiny);
+        d.Text(t, D2D1::RectF(lx + 20, ly, lx + 24 + tw, ly + 18), F_Tiny, C(kGrey));
+        Button(d, kIdListSkip, D2D1::RectF(lx + tw + 32, ly - 4, lx + tw + 172, ly + 20), L"Go on without art", Btn::Ghost);
     } else if (a.list_state == 1) {
         d.Text(L"List of art packs read from " + a.list_from, D2D1::RectF(lx, ly, kR, ly + 18), F_Tiny, C(kDim));
     } else if (a.list_state == 2) {
-        std::wstring t = L"The list of art packs could not be read; packs beside the setup still install.";
+        std::wstring t = L"The list of art packs could not be read (" + Widen(a.list.brief) + L"); packs beside the setup still install.";
         float tw = d.Width(t, F_Tiny);
         d.Text(t, D2D1::RectF(lx, ly, lx + tw + 4, ly + 18), F_Tiny, C(kWarn));
         Button(d, kIdListRetry, D2D1::RectF(lx + tw + 12, ly - 4, lx + tw + 100, ly + 20), L"Try again", Btn::Ghost);
+    } else if (a.list_skipped) {
+        const wchar_t t[] = L"The list of art packs was not waited for: nothing of it is installed.";
+        const float tw = d.Width(t, F_Tiny);
+        d.Text(t, D2D1::RectF(lx, ly, lx + tw + 4, ly + 18), F_Tiny, C(kWarn));
+        Button(d, kIdListRetry, D2D1::RectF(lx + tw + 12, ly - 4, lx + tw + 112, ly + 20), L"Read the list", Btn::Ghost);
     }
     // The two switches ("fapack 2"): the full textures and the 8k ground, each with what it is and what it adds.
     if (switches && a.scanned) {
@@ -1688,8 +1698,8 @@ void StartWork(App& a) {
     Go(a, Page::Installing);
 }
 
-// The list of art packs, read on a worker (never on the window's thread): /list=, else a packs.json beside the setup,
-// else (unless /offline) the release's address. The choices are made there too, since matching a pack beside the setup
+// The list of art packs, read on a worker (never on the window's thread): /list=, else (unless /offline) the
+// release's address. The choices are made there too, since matching a pack beside the setup
 // with the list's reads that pack whole for its sha256.
 struct ListResult { PackList list; std::vector<Choice> choices; int state = 2; std::wstring from; };
 
@@ -1704,8 +1714,9 @@ std::wstring HostOf(const std::wstring& url) {
 
 void StartList(App& a) {
     if (a.list_state == 0 && a.list_thread.joinable()) return;  // (a read is under way)
-    if (a.list_thread.joinable()) a.list_thread.join();         // (the last read has answered: it ends at once)
+    if (a.list_thread.joinable()) a.list_thread.join();         // (the last read has answered or was stopped: it ends at once)
     a.list_state = 0;
+    a.list_skipped = false;
     HWND h = a.hwnd;
     std::wstring exe = ExePath(), target = a.target;
     std::vector<PackInfo> packs = a.packs;
@@ -1717,7 +1728,7 @@ void StartList(App& a) {
             try {
                 Http http;
                 const std::wstring src = args.list.empty() ? std::wstring(kDefaultListUrl) : args.list;
-                if (args.offline) r->list.error = "/offline";
+                if (args.offline) r->list.brief = r->list.error = "/offline";
                 else r->list = ReadPackList(src, http, stop.get());
                 r->state = r->list.ok ? 1 : 2;
                 r->from = HostOf(src);
@@ -1725,15 +1736,13 @@ void StartList(App& a) {
             } catch (...) {
                 r->state = 2;
                 r->list = PackList{};
-                r->list.error = "an unexpected error";
+                r->list.brief = r->list.error = "an unexpected error";
             }
             if (*stop || !PostMessageW(h, WM_APP_LIST, 0, (LPARAM)r)) delete r;
             return;
         }
         try {
-            std::wstring here = Parent(exe), src = args.list;
-            if (src.empty() && IsFile(Join(here, L"packs.json"))) src = Join(here, L"packs.json");
-            if (src.empty() && !args.offline) src = kDefaultListUrl;
+            const std::wstring here = Parent(exe), src = ListSource(args.list, args.offline, here);
             if (src.empty()) {
                 r->state = 3;
                 r->choices = BuildChoices(nullptr, packs, here, target);
@@ -1745,14 +1754,25 @@ void StartList(App& a) {
                 r->from = IsUrl(src) ? HostOf(src)
                           : Lower(FullPath(src)) == Lower(Join(here, L"packs.json")) ? L"the file beside the setup"
                                                                                      : L"the file " + LeafName(FullPath(src));
-                if (!*stop) r->choices = BuildChoices(r->list.ok ? &r->list : nullptr, packs, here, target);
+                if (!*stop) r->choices = BuildChoices(r->list.ok ? &r->list : nullptr, packs, here, target, stop.get());
             }
         } catch (...) {
             r->state = 2;
-            r->list.error = "an unexpected error";
+            r->list.brief = r->list.error = "an unexpected error";
         }
         if (*stop || !PostMessageW(h, WM_APP_LIST, 0, (LPARAM)r)) delete r;
     });
+}
+
+// "Go on without art": the read is stopped, and what it may have posted already is passed over (WM_APP_LIST).
+void SkipList(App& a) {
+    if (a.list_state != 0 || !a.scanned || a.args.launcher) return;
+    *a.list_cancel = true;
+    AbortNet(a.list_cancel.get());
+    a.list_cancel = std::make_shared<std::atomic<bool>>(false);
+    a.list_state = 3;
+    a.list_skipped = true;
+    Log("list: not waited for: the player goes on without it");
 }
 
 // The ticks a list gives by default: every listed pack that is not optional and not installed already; a pack beside
@@ -1961,7 +1981,8 @@ void ActEnded(App& a) {
 
 void OpenFolder(App& a, const std::wstring& folder) {
     if (!IsDir(folder)) { a.said = Narrow(folder) + " is not there yet: the game makes it when it first needs it."; a.said_bad = false; Go(a, Page::Home); return; }
-    ShellExecuteW(a.hwnd, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    // (the closing backslash: a folder, never a program of the same name beside it)
+    ShellExecuteW(a.hwnd, L"open", (folder.back() == L'\\' ? folder : folder + L"\\").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 // A click on one of the launcher's own buttons; false: not one of them.
@@ -2083,6 +2104,7 @@ void Command(App& a, int id) {
         a.notice.clear();
         return;
     }
+    if (id == kIdListSkip) { SkipList(a); return; }
     if (id == kIdListRetry) {
         StartList(a);
         return;
@@ -2172,7 +2194,7 @@ int PrimaryOf(const App& a) {
         case Page::Checks: return kIdContinue;
         case Page::Options: return kIdInstallNow;
         case Page::Done: return a.args.uninstall ? kIdUninstallClose : a.result.code == kExitOk ? kIdStart : kIdToOptions;
-        case Page::Uninstall: return kIdRemove;
+        // (Page::Uninstall: none; removing takes a click)
         case Page::Home: return kIdPlay;
         default: return kIdNone;
     }
@@ -2182,6 +2204,18 @@ int HitTest(const App& a, float x, float y) {
     for (auto it = a.hits.rbegin(); it != a.hits.rend(); ++it)
         if (x >= it->second.left && x < it->second.right && y >= it->second.top && y < it->second.bottom) return it->first;
     return kIdNone;
+}
+
+// The scale the window is drawn at: the monitor's, or as much of it as the work area has room for (960 x 600 at 200 %
+// is higher than a 1920 x 1080 screen without its taskbar).
+UINT FitDpi(UINT dpi, const RECT& work) {
+    const LONG w = work.right - work.left, h = work.bottom - work.top;
+    if (w <= 0 || h <= 0) return dpi;
+    return std::max<UINT>(48, std::min(dpi, (UINT)std::min(w * 96 / (LONG)kW, h * 96 / (LONG)kH)));
+}
+RECT WorkArea(HMONITOR mon) {
+    MONITORINFO mi{sizeof mi};
+    return GetMonitorInfoW(mon, &mi) ? mi.rcWork : RECT{};
 }
 
 // ---- The window --------------------------------------------------------------------------------------------------
@@ -2195,6 +2229,7 @@ struct Window {
     double last = 0;
     bool first_frame_logged = false;
     bool tracking = false;
+    bool enter_held = false;
 
     float ToDip(int px) const { return px * 96.f / dpi; }
 
@@ -2296,9 +2331,10 @@ struct Window {
                 if (rt) rt->Resize(D2D1::SizeU(LOWORD(l), HIWORD(l)));
                 return 0;
             case WM_DPICHANGED: {
-                dpi = HIWORD(w);
-                RECT* r = (RECT*)l;
-                SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+                const RECT* r = (RECT*)l;
+                dpi = FitDpi(HIWORD(w), WorkArea(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST)));
+                const int cw = MulDiv((int)kW, dpi, 96), ch = MulDiv((int)kH, dpi, 96);
+                SetWindowPos(h, nullptr, r->left + (r->right - r->left - cw) / 2, r->top, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE);
                 if (rt) rt->SetDpi((float)dpi, (float)dpi);
                 return 0;
             }
@@ -2352,8 +2388,17 @@ struct Window {
                 if (id != kIdNone && id == pressed) Command(a, id);
                 return 0;
             }
+            case WM_SETFOCUS:
+                // (the Enter that opened this window in Explorer, still held down, is not an answer to its first page)
+                enter_held = GetAsyncKeyState(VK_RETURN) < 0;
+                break;
+            case WM_KEYUP:
+                if (w == VK_RETURN) enter_held = false;
+                return 0;
             case WM_KEYDOWN:
+                if (l & (1 << 30)) return 0;  // (a key held down counts once)
                 if (w == VK_RETURN) {
+                    if (enter_held) return 0;
                     int id = PrimaryOf(a);
                     for (auto& hit : a.hits) if (hit.first == id) { Command(a, id); break; }
                 } else if (w == VK_ESCAPE) {
@@ -2379,7 +2424,7 @@ struct Window {
                     Log("shut-down: the run was cancelled for it (%s)", downloading ? "a download, its parts kept" : "before the commit");
                     return TRUE;
                 }
-                ShutdownBlockReasonCreate(h, L"FA Remastered is being installed; it finishes in a moment.");
+                ShutdownBlockReasonCreate(h, a.args.uninstall ? L"FA Remastered is being removed; it finishes in a moment." : L"FA Remastered is being installed; it finishes in a moment.");
                 return FALSE;
             }
             case WM_DESTROY: PostQuitMessage(0); return 0;
@@ -2450,6 +2495,7 @@ struct Window {
             }
             case WM_APP_LIST: {
                 std::unique_ptr<ListResult> r((ListResult*)l);
+                if (a.list_skipped) return 0;
                 a.list = std::move(r->list);
                 a.list_state = r->state;
                 a.list_error = a.list.error;
@@ -2533,9 +2579,9 @@ struct Window {
 struct Shot {
     Res& res;
     // Draws `a` at `scale` (1 = 96 dpi, 2 = 192 dpi) into a new WIC bitmap; settle: every animation at its target.
-    IWICBitmap* Render(App& a, int scale, bool settle, double step = 0) {
+    IWICBitmap* Render(App& a, float scale, bool settle, double step = 0) {
         IWICBitmap* bmp = nullptr;
-        if (FAILED(res.wic->CreateBitmap((UINT)(kW * scale), (UINT)(kH * scale), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) return nullptr;
+        if (FAILED(res.wic->CreateBitmap((UINT)(kW * scale + 0.5f), (UINT)(kH * scale + 0.5f), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) return nullptr;
         D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f * scale, 96.f * scale);
         ID2D1RenderTarget* rt = nullptr;
@@ -2610,6 +2656,7 @@ App ShotApp(const std::string& state) {
     a.on = {true, true, true};
     a.list_state = 1;
     a.list_from = L"github.com";
+    a.list.brief = "no connection?";
     a.chosen = a.choices;
     a.target = L"C:\\Users\\Player\\AppData\\Local\\Programs\\FA Remastered";
     a.free_bytes = 227000000000ull;
@@ -2637,10 +2684,11 @@ App ShotApp(const std::string& state) {
         a.target = L"D:\\Games\\FA Remastered";
         a.free_bytes = 1350000000ull;
     }
-    if (state == "options_reading_list") {
-        // (the list not read yet: only what lies beside the setup is known)
+    if (state == "options_reading_list" || state == "options_skipped") {
+        // (the list not read yet, or not waited for: only what lies beside the setup is known)
         a.page = Page::Options;
-        a.list_state = 0;
+        a.list_skipped = state == "options_skipped";
+        a.list_state = a.list_skipped ? 3 : 0;
         a.choices.clear();
         a.on.clear();
     }
@@ -3034,16 +3082,16 @@ int RunGui(const GuiArgs& args) {
     HMONITOR mon = MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY);
     UINT dx = 96, dy = 96;
     GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy);
-    w->dpi = dx;
+    const RECT area = WorkArea(mon);
+    w->dpi = dx = FitDpi(dx, area);
     if (args.launcher) w->res.LoadPhoto(Join(a.target, L"films"), MulDiv((int)kH, dx, 96));
-    MONITORINFO mi{sizeof mi};
-    GetMonitorInfoW(mon, &mi);
     int ww = MulDiv((int)kW, dx, 96), wh = MulDiv((int)kH, dx, 96);
-    int x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - ww) / 2, y = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - wh) / 2;
+    int x = area.left + (area.right - area.left - ww) / 2, y = area.top + (area.bottom - area.top - wh) / 2;
     HWND h = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, args.uninstall ? L"FA Remastered - Uninstall" : args.launcher ? L"FA Remastered" : L"FA Remastered Setup",
                              WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, x, y, ww, wh, nullptr, nullptr, wc.hInstance, w.get());
     if (!h) { Log("the window could not be made (error %lu)", GetLastError()); return kExitFailed; }
-    w->dpi = GetDpiForWindow(h);
+    w->dpi = FitDpi(GetDpiForWindow(h), area);
+    Log("window: %d x %d, scale %u of the monitor's %u", ww, wh, w->dpi, GetDpiForWindow(h));
     // Rounded corners, a dark frame, the system's shadow; cloaked until the first frame is drawn so that no empty
     // window ever shows.
     DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
@@ -3168,7 +3216,7 @@ int RunShots(const std::wstring& folder, const std::wstring& films) {
         }
     }
     static const char* states[] = {"welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "checks_plain", "checks_plain_missing", "options_two_packs",
-                                   "options_no_space", "options_six_packs", "options_six_packs_scrolled", "options_reading_list",
+                                   "options_no_space", "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_skipped",
                                    "options_list_failed", "options_from_list", "options_download_cancelled", "installing_40",
                                    "installing_downloading", "installing_checking", "done", "done_downloaded", "failed", "failed_part",
                                    "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
@@ -3191,6 +3239,19 @@ int RunShots(const std::wstring& folder, const std::wstring& films) {
             if (b) b->Release();
         }
     }
+    // The scales between: 150 %, and what 200 % becomes on a screen of 1920 x 1080 (984 high without its taskbar).
+    const UINT fit = FitDpi(192, RECT{0, 0, 1920, 984});
+    Log("fit: 1920 x 984 at 200 %%: scale %u; 3840 x 2064 at 200 %%: %u; 1366 x 728 at 125 %%: %u", fit, FitDpi(192, RECT{0, 0, 3840, 2064}), FitDpi(120, RECT{0, 0, 1366, 728}));
+    for (const char* st : {"options_textures_full", "options_skipped", "launcher_new_version"})
+        for (const UINT dpi : {144u, fit}) {
+            App a = ShotApp(st);
+            if (IWICBitmap* b0 = s.Render(a, dpi / 96.f, true)) b0->Release();
+            IWICBitmap* b = s.Render(a, dpi / 96.f, true);
+            const std::wstring file = Join(folder, Widen(st) + L"_scale" + std::to_wstring(dpi) + L".png");
+            if (!b || !s.Save(b, file)) { ++bad; Log("shot FAILED: %s", Narrow(file).c_str()); }
+            else Log("shot: %s", Narrow(file).c_str());
+            if (b) b->Release();
+        }
     // A page change: six frames over its 200 ms, side by side in one picture.
     auto strip = [&](const char* name, const char* state, Page from, Page to) {
         const int frames = 6, W = (int)kW, H = (int)kH;

@@ -63,11 +63,16 @@ struct PackList {
     bool ok = false;
     bool cancelled = false;  // the read was stopped (the window closed)
     std::string error;       // why it could not be read, in one sentence
+    std::string brief;       // the same in a few words, for the window ("no connection?")
     std::wstring source;     // what was asked for (an address or a file)
     std::string made, commit;
     std::vector<ListPack> packs;
     CoreEntry core;          // (core.ok false: the list names no program, or not one that can be read)
 };
+
+// Where the list is read: `given` (/list=), else the release's own address; empty with /offline. A packs.json that lies
+// beside the setup is not taken without being named: it may be an earlier release's.
+std::wstring ListSource(const std::wstring& given, bool offline, const std::wstring& setup_dir);
 
 // Reads and checks the list (an http(s) address, through net.h, or a file). Checks as package.py fetch does. `cancel`
 // (may be null) stops it, also in the middle of a request (net.h AbortNet) or of a wait between attempts.
@@ -98,6 +103,7 @@ struct Choice {
     bool beside_matches = false;    // that file is the listed pack (same size and sha256): used instead of the net
     std::vector<std::wstring> beside_parts;  // per listed part: a file of that name and size beside the setup, else empty
     enum State { New, Installed, Update } state = New;
+    bool newer_here = false;        // (Installed) the one installed is newer than the list's
     uint64_t download_bytes = 0;    // still to fetch (0: on disk already)
     uint64_t installed_bytes = 0;
     bool optional = false;
@@ -106,7 +112,8 @@ struct Choice {
 
 // The choices of a run: the list's packs and the packs beside the setup, matched by name. `target` is the install
 // folder (its packs/*.json say what is installed; its packs/download holds parts of an earlier run).
-std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target);
+std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target,
+                                 const std::atomic<bool>* stop = nullptr);
 // Recomputes each choice's download size and installed state for another install folder.
 void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir, const std::wstring& target);
 

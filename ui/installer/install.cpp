@@ -496,7 +496,8 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
     };
     auto runnable = [](const std::string& norm) {
         // Art packs hold art and scripts of the game, never a program: a file that Windows would run is refused.
-        static const char* ext[] = {".exe", ".dll", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk"};
+        static const char* ext[] = {".exe", ".dll", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk",
+                                    ".pif", ".hta", ".cpl", ".wsf", ".wsh", ".jse", ".vbe", ".msc", ".url", ".reg"};
         std::string low = LowerA(norm);
         for (const char* x : ext) {
             size_t n = strlen(x);
@@ -640,7 +641,7 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
             return false;
         }
     }
-    if (hd && (info.base.empty() || info.base.size() > 80 || HasControl(info.base))) { info.problem = "It is an hd pack that names no base pack."; return false; }
+    if (hd && !PackName(info.base)) { info.problem = "It is an hd pack that names no base pack."; return false; }
     info.count = count;
     info.bytes = bytes;
     if (files) {
@@ -650,6 +651,15 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
     }
     if (pack_json) *pack_json = std::move(j);
     return true;
+}
+
+// A pack's name (pack.json's), by unpack's rule: letters, digits, '.', '_', '-' and space, 1 to 80, not beginning or
+// ending with a space or a dot. It may hold spaces ("Maps SETONS_R").
+bool PackName(const std::string& n) {
+    if (n.empty() || n.size() > 80 || n.front() == ' ' || n.front() == '.' || n.back() == ' ' || n.back() == '.') return false;
+    for (char c : n) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) && c != '.' && c != '_' && c != '-' && c != ' ') return false;
+    // (packs/CON.json would be the console)
+    return !IsDeviceName(n) && !HasShortAlias(n);
 }
 
 std::wstring KindWords(const std::string& kind) {
@@ -1042,6 +1052,7 @@ void SetField(Json& o, const std::string& k, Json v) {
 
 const wchar_t kWorkName[] = L".fa-setup-work";
 const char kJournalHead[] = "FA Remastered setup journal 2";
+const char kBusy[] = "Another FA Remastered setup is working on this folder: let it finish, then run this one again.";
 
 }  // namespace
 
@@ -1060,7 +1071,7 @@ bool FolderLock::Take(const std::wstring& target) {
     }
     if (mutex_) {
         DWORD w = WaitForSingleObject(mutex_, 0);
-        if (w != WAIT_OBJECT_0 && w != WAIT_ABANDONED) { CloseHandle(mutex_); mutex_ = nullptr; return false; }
+        if (w != WAIT_OBJECT_0 && w != WAIT_ABANDONED) { CloseHandle(mutex_); mutex_ = nullptr; return Refuse(true, kBusy); }
         owned_ = true;
     }
     return TakeFile(target);
@@ -1074,13 +1085,15 @@ bool FolderLock::TakeFile(const std::wstring& target) {
     PathFacts f = LookAtPath(p);
     if (f.exists && (f.reparse || f.dir || f.links > 1)) {
         Log("lock: %s is a link, a folder or a second name of a file: not the setup's own lock file; the folder is not used", Narrow(p).c_str());
-        return false;
+        return Refuse(false, "The folder " + Narrow(target) + " cannot be used: its " + Narrow(kLockName) + " is a link or a folder, not the setup's own file.");
     }
     file_ = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    // Any failure is a refusal (another setup holds it, or the folder cannot be written): never a run without the lock.
+    // Any failure is a refusal: never a run without the lock.
     if (file_ == INVALID_HANDLE_VALUE) {
-        Log("lock: %s cannot be opened (error %lu)", Narrow(p).c_str(), GetLastError());
-        return false;
+        const DWORD e = GetLastError();
+        Log("lock: %s cannot be opened (error %lu)", Narrow(p).c_str(), e);
+        if (e == ERROR_SHARING_VIOLATION) return Refuse(true, kBusy);
+        return Refuse(false, "The folder " + Narrow(target) + " cannot be written (error " + std::to_string(e) + "): look whether the drive is full or write-protected, or a virus scanner blocks it.");
     }
     return true;
 }
@@ -1097,8 +1110,6 @@ void FolderLock::Release() {
 }
 
 namespace {
-
-const char kBusy[] = "Another FA Remastered setup is working on this folder: let it finish, then run this one again.";
 
 class Journal {
 public:
@@ -1517,7 +1528,7 @@ std::string WriteFilesChoice(const std::wstring& target, const FafCheck& faf) {
     if (!faf.AllOk()) return faf.problem;
     if (!HasMarker(target)) return "No install of FA Remastered was found in " + Narrow(target) + ".";
     FolderLock lock;
-    if (!lock.Take(target)) return kBusy;
+    if (!lock.Take(target)) return lock.Why();
     // (a new install.cfg would stand where the old one still has to go back to)
     Tidied did = Tidied::Nothing;
     if (std::string note; IsDir(Join(target, kWorkName))) RecoverWork(target, note, &did);
@@ -1541,8 +1552,6 @@ int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& 
     if (std::string p = RunningHere(target, ReadKnown(target)); !p.empty()) { note = RunningText(p); return kExitFailed; }
     return kExitOk;
 }
-
-const char* BusyText() { return kBusy; }
 
 namespace {
 
@@ -1596,7 +1605,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     if (!pay.problem.empty()) return fail(kExitFailed, "The setup's own program files are damaged: " + pay.problem);
     FolderLock own_lock;
     FolderLock& lock = opt.lock ? *opt.lock : own_lock;
-    if (!opt.lock && !lock.Take(target)) return fail(kExitBusy, kBusy);
+    if (!opt.lock && !lock.Take(target)) return fail(lock.Code(), lock.Why());
     if (IsDir(target)) {
         std::string note;
         if (!RecoverWork(target, note)) return fail(kExitFailed, "The folder cannot be used: " + note + ".");
@@ -2218,7 +2227,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         return fail(kExitFailed, "The folder " + Narrow(target) + " cannot be made or written to (error " + std::to_string(GetLastError()) + ").");
     }
     SetFileAttributesW(work.c_str(), FILE_ATTRIBUTE_HIDDEN);
-    if (!lock.TakeFile(target)) { ClearWork(work); return fail(kExitBusy, kBusy); }
+    if (!lock.TakeFile(target)) { ClearWork(work); return fail(lock.Code(), lock.Why()); }
     Journal journal;
     // The commit's steps as they were done (k from 1): which item, backup or place. A rollback undoes exactly these,
     // newest first, and writes "undone" for each one it undid; a step it cannot undo keeps its record for the next run.
@@ -2684,7 +2693,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     if (!IsDir(target)) return fail("There is no folder " + Narrow(target) + ".");
     if (!MayHoldInstall(target)) return fail("No install of FA Remastered was found in " + Narrow(target) + " (no setup.json with the setup's marker): nothing was touched.");
     FolderLock lock;
-    if (!lock.Take(target)) return fail(kBusy);
+    if (!lock.Take(target)) return fail(lock.Why());
     // (a first install that had stopped half way, while it wrote or while it put files in place: undoing it takes its files away,
     // its downloads and the rest go below)
     const std::wstring record = Join(target, L"setup.json");

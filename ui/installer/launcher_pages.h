@@ -50,7 +50,7 @@ void PageHome(Draw& d) {
     std::wstring st = a.list_state == 0 ? L"Looking for a new version..."
                       : a.list_state == 1 ? (offer && a.offer.program ? L"A new version is ready to download" : offer ? L"Newer parts are ready to download"
                                                     : a.list.core.ok ? L"This is the newest version" : L"The list names no version of the program to compare with")
-                      : a.list_state == 2 ? L"Could not look for a new version (no connection?)"
+                      : a.list_state == 2 ? L"Could not look for a new version (" + Widen(a.list.brief) + L")"
                                           : L"Not looked for a new version";
     if (a.scanned) {
         if (a.list_state == 0) d.Arc(kL + 8, sy + 10, 6, (float)fmod(a.now * 5.0, 6.2831853), 1.7f, C(kAccent), 1.8f);

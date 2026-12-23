@@ -10,8 +10,8 @@
 //   /game=<folder>          the game's folder for /files=plain (default: FAF's fa_path.lua or Steam's libraries name it)
 //   /packs=all|none|<name>,<name>   the art packs: "all" (the default) is every pack of the list that is not optional;
 //                           a pack beside the setup that the list does not name is installed only when named
-//   /list=<address or file> the list of art packs (packs.json); default: a packs.json beside the setup, else the
-//                           release's address (net.h kDefaultListUrl)
+//   /list=<address or file> the list of art packs (packs.json); default: the release's address (net.h
+//                           kDefaultListUrl); a packs.json lying beside the setup is not used unless it is named here
 //   /offline                no list is read at all (packs beside the setup only, by name)
 //   /textures=standard|full the art's textures (fapack 2): standard = the base packs alone; full = with their hd packs
 //                           (the originals rebuilt). Without it: what is installed now is kept, standard for a new one
@@ -164,8 +164,8 @@ int SilentInstall(const Args& a) {
     if (!c.AllOk()) { Log(c.plain ? "the game is missing: %s" : "FAF missing or incomplete: %s", c.problem.c_str()); return kExitChecksFailed; }
     if (std::string why = CheckTarget(o.target, c); !why.empty()) { Log("install folder %s refused: %s", Narrow(o.target).c_str(), why.c_str()); return kExitTargetRefused; }
 
-    // The packs: the ones beside the setup, and the list's. The list is /list= (an address or a file), else a
-    // packs.json lying beside the setup, else (unless /offline) the release's own address.
+    // The packs: the ones beside the setup, and the list's. The list is /list= (an address or a file), else
+    // (unless /offline) the release's own address (ListSource).
     const std::wstring here = Parent(ExePath());
     std::vector<PackInfo> found = FindPacks(here);
     for (auto& p : found)
@@ -173,9 +173,7 @@ int SilentInstall(const Args& a) {
                                                    (p.label.empty() ? "" : " [" + p.label + "]") + " (" + p.kind + "), " + std::to_string(p.count) +
                                                    " files, " + HumanBytes(p.bytes)).c_str()
                                               : ("REFUSED: " + p.problem).c_str());
-    std::wstring src = a.list;
-    if (src.empty() && IsFile(Join(here, L"packs.json"))) src = Join(here, L"packs.json");
-    if (src.empty() && !a.offline) src = kDefaultListUrl;
+    const std::wstring src = ListSource(a.list, a.offline, here);
     Progress prog;
     std::atomic<bool> list_stop{false};
     // (the test build's /cancelin=: the window's Cancel from another thread, the list's read and the run's both)

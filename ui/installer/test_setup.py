@@ -77,6 +77,11 @@ def snapshot(root, skip=()):
 
 
 def run(exe, *args, timeout=900):
+    """A run of the setup. A packs.json lying beside it is not taken without being named (the check "beside" plants
+    one): where a test put its list there, it is named here."""
+    beside = os.path.join(os.path.dirname(exe), "packs.json")
+    if os.path.isfile(beside) and "/offline" not in args and not any(x.startswith("/list=") for x in args):
+        args = (*args, "/list=" + beside)
     t0 = time.time()
     r = subprocess.run([exe, *args], capture_output=True, timeout=timeout)
     return r.returncode, time.time() - t0
@@ -503,6 +508,15 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
     c2, _ = run(setup3, *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(logs, "r6_busy_mutex.log"))
     k32.ReleaseMutex(ctypes.c_void_p(m))
     k32.CloseHandle(ctypes.c_void_p(m))
+    # (a lock file that cannot be written is not another setup)
+    write(os.path.join(t, ".fa-setup-work.lock"), b"")
+    os.chmod(os.path.join(t, ".fa-setup-work.lock"), 0o444)
+    c3, _ = run(setup3, *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(logs, "r6_denied.log"))
+    os.chmod(os.path.join(t, ".fa-setup-work.lock"), 0o666)
+    os.remove(os.path.join(t, ".fa-setup-work.lock"))
+    lt = log_text(os.path.join(logs, "r6_denied.log"))
+    check("review 6: a folder that cannot be written is said so, with Windows' number, not as another setup at work (exit 6)",
+          c3 == 6 and "cannot be written (error 5)" in lt and "Another FA Remastered setup" not in lt and snapshot(t) == snap, f"exit {c3}")
     check("review 6: a second run on the same folder (lock file held / mutex held) stops with exit 13 and changes nothing",
           c0 == 0 and c1 == 13 and c2 == 13 and snapshot(t) == snap, f"exits {c0} {c1} {c2}")
     # 6b. Killed in the middle of the commit: the next run rolls back first; the old install is whole and verifies.
@@ -572,6 +586,7 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
     shutil.copy(os.path.join(dist, "units-test.fapack"), d8b)
     hand_pack(os.path.join(d8, "extra-test.fapack"), "extra-test", "maps", {"maps/extra/a.txt": b"unlisted"})
     hand_pack(os.path.join(d8, "dll-test.fapack"), "dll-test", "maps", {"maps/x/a.txt": b"ok", "maps/x/evil.dll": b"MZ"})
+    hand_pack(os.path.join(d8, "base-test.fapack"), "base-test", "units", {"units/x/a.txt": b"ok"}, fmt="fapack 2", more={"group": "hd", "base": "..\\..\\x"})
     e8 = os.path.join(d8, "FARemasteredSetup.exe")
     t = os.path.join(inst, "r8")
     c1, _ = run(e8, *std, "/dir=" + t, "/faf=" + faf, "/packs=all", "/log=" + os.path.join(logs, "r8_all.log"))
@@ -587,6 +602,18 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
     check("review 8: the unlisted pack installs when named", c2 == 0 and os.path.isfile(os.path.join(t, "maps", "extra", "a.txt")), f"exit {c2}")
     check("review 8: with no list (/offline), /packs=all installs no pack", c3 == 0 and not os.path.isdir(os.path.join(t0, "packs")), f"exit {c3}")
     check("review 8: a pack holding a .dll is refused whole (exit 5)", c4 == 5 and why is not None, f"exit {c4}; {why.group(1).strip() if why else ''}")
+
+    c5, _ = run(e8, *std, "/dir=" + os.path.join(inst, "r8_base"), "/faf=" + faf, "/packs=base-test", "/log=" + os.path.join(logs, "r8_base.log"))
+    why = re.search(r"base-test\.fapack: REFUSED: (.*)", log_text(os.path.join(logs, "r8_base.log")))
+    check("review 8: full textures whose base is a path, not a pack's name: refused whole (exit 5)", c5 == 5 and why is not None, f"exit {c5}; {why.group(1).strip() if why else ''}")
+
+    # A packs.json beside the setup that nobody named (an earlier release's): not read, nothing of it installed.
+    tb = os.path.join(inst, "r8_beside")
+    lb = os.path.join(logs, "r8_beside.log")
+    cb = [subprocess.run([e8, *std, "/dir=" + tb, "/faf=" + faf, "/packs=" + w, "/log=" + lb]).returncode for w in ("all", "none")]
+    check("review 8: a packs.json beside the setup is not used unless it is named: the release's own list is asked for, nothing of the other one installed",
+          cb == [0, 0] and not os.path.exists(os.path.join(tb, "packs")) and "the packs.json beside the setup is not used" in log_text(lb)
+          and "REFUSED https://github.com/" in log_text(lb) and "listed pack" not in log_text(lb), f"exits {cb}")
 
     # 9. Targets: through \\?\ into the game's folder, a drive root, the profile folder itself.
     cases = [("\\\\?\\" + os.path.join(game, "FA Remastered"), "\\\\?\\ into the game's folder", os.path.join(game, "FA Remastered")),
@@ -1603,7 +1630,7 @@ def review2_tests(W, setup, setup3, dist, faf, logs, inst, rb, files):
         os.remove(os.path.join(flag5, "paused-checked"))
         os.remove(os.path.join(flag5, "go-checked"))
         p = subprocess.Popen([os.path.join(sdb, "FARemasteredSetup.exe"), *std, "/dir=" + t10, "/faf=" + faf, "/packs=units-test",
-                              "/log=" + os.path.join(rl, "swap3.log")], env=env)
+                              "/list=" + os.path.join(sdb, "packs.json"), "/log=" + os.path.join(rl, "swap3.log")], env=env)
         paused = wait_file(os.path.join(flag5, "paused-checked"))
         bp = os.path.join(sdb, "units-test.fapack")
         if paused:
@@ -1647,9 +1674,13 @@ def review2_tests(W, setup, setup3, dist, faf, logs, inst, rb, files):
         write(X, b"outside file, not the setup's\n" * 300)
         xs = sha(X)
         os.link(X, os.path.join(dd, part["name"] + ".partial"))
+        # (and one at the name a small file is written under before it takes its own)
+        X1 = os.path.join(R, "outside_small.bin")
+        write(X1, b"outside too\n")
+        os.link(X1, os.path.join(dd, "FA Remastered setup work folder.marker.fa-setup-new"))
         c, _ = run(sx, *std, "/dir=" + t13, "/faf=" + faf, "/list=" + srv.list, "/packs=units-test", "/log=" + os.path.join(rl, "hardlink.log"))
         check("r2 6: a hard link as the .partial (a second name of a file outside): its name is removed, the part fetched again; the outside file unchanged (exit 0, verifies)",
-              c == 0 and sha(X) == xs and os.path.getsize(X) == 30 * 300 and verify(t13) and "hard link" in log_text(os.path.join(rl, "hardlink.log")), f"exit {c}")
+              c == 0 and sha(X) == xs and open(X1, "rb").read() == b"outside too\n" and os.path.getsize(X) == 30 * 300 and verify(t13) and "hard link" in log_text(os.path.join(rl, "hardlink.log")), f"exit {c}")
         # (d) a symbolic link as the .partial, if this PC lets a user make one
         t14 = os.path.join(inst, "r2_symlink")
         dd = os.path.join(t14, "packs", "download")
@@ -1682,7 +1713,7 @@ def review2_tests(W, setup, setup3, dist, faf, logs, inst, rb, files):
             os.rmdir(os.path.join(t15, "packs"))
         check("r2 6: uninstall with 'packs' a junction to a folder of part files and the setup's marker: none of them deleted",
               snapshot(O6) == before_o6, f"exit {c}")
-        # (f) the lock file a second name of an outside file, or a junction: refused (exit 13), what they name untouched
+        # (f) the lock file a second name of an outside file, or a junction: refused (exit 6), what they name untouched
         t16, c0 = fresh_install("r2_lock")
         L = os.path.join(R, "outside_lock.txt")
         write(L, b"outside\n")
@@ -1695,8 +1726,8 @@ def review2_tests(W, setup, setup3, dist, faf, logs, inst, rb, files):
         _winapi.CreateJunction(O7, os.path.join(t16, ".fa-setup-work.lock"))
         c2, _ = run(setup, *std, "/dir=" + t16, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(rl, "lock_junction.log"))
         os.rmdir(os.path.join(t16, ".fa-setup-work.lock"))
-        check("r2 9: the lock file a hard link to an outside file, or a junction: the run refuses (exit 13 both), the outside file and folder unchanged",
-              c1 == 13 and c2 == 13 and open(L, "rb").read() == b"outside\n" and os.listdir(O7) == ["keep.txt"], f"exits {c1} {c2}")
+        check("r2 9: the lock file a hard link to an outside file, or a junction: the run refuses (exit 6 both), the outside file and folder unchanged",
+              c1 == 6 and c2 == 6 and open(L, "rb").read() == b"outside\n" and os.listdir(O7) == ["keep.txt"], f"exits {c1} {c2}")
         # The lock by the folder's real place: a run through a junction and a run by the folder's own name are one lock.
         t17, c0 = fresh_install("r2_lock_alias")
         alias = os.path.join(R, "alias_of_lock_alias")
@@ -2647,6 +2678,33 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     c3 = act(t, "badcore", "/update", "/list=" + os.path.join(L, "badcore", "packs.json"), "/testfree=1")
     check("launcher: no net, the same version, a list whose program cannot be read: nothing changed, each said", c == 11 and c2 == 0 and c3 != 0 and snapshot(t) == snap
           and "nothing to do" in log_text(lg("older")) and "the list's program is passed over" in log_text(lg("badcore")), f"exits {c} {c2} {c3}")
+
+    # A list whose parts are older than the ones here (an earlier release's): no update; the same list with a later day: one.
+    names = [n for n in os.listdir(os.path.join(t, "packs")) if n.endswith(".json")]
+    said = {}
+    for when in ("2000-01-01 00:00 +0000", "2100-01-01 00:00 +0000"):
+        doc = json.load(open(os.path.join(pubs[2], "packs.json"), encoding="utf-8"))
+        for p in doc["packs"]:
+            p["sha256"], p["pack_made"] = "ab" * 32, when
+        doc["core"] = json.load(open(os.path.join(pubs[1], "packs.json"), encoding="utf-8"))["core"]
+        d = os.path.join(L, "made" + when[:4])
+        os.makedirs(d)
+        json.dump(doc, open(os.path.join(d, "packs.json"), "w", encoding="utf-8"))
+        said[when[:4]] = (act(t, "made" + when[:4], "/update", "/list=" + os.path.join(d, "packs.json"), "/testfree=1"), log_text(lg("made" + when[:4])))
+    check("launcher: a list with older parts than the installed ones offers no update of them; with newer ones it does", names and said["2000"][0] == 0
+          and "nothing to do" in said["2000"][1] and said["2100"][0] == 4 and snapshot(t) == snap, f"exits {said['2000'][0]} {said['2100'][0]}")
+
+    # A list that has only a beginning of the setup checked: the launcher is copied from more than that.
+    doc = json.load(open(os.path.join(pubs[2], "packs.json"), encoding="utf-8"))
+    whole = open(setups[2], "rb").read()
+    doc["core"].update(head_bytes=4096, head_sha256=hashlib.sha256(whole[:4096]).hexdigest(), url="setup2.bin")
+    d = os.path.join(L, "shorthead")
+    os.makedirs(d)
+    write(os.path.join(d, "setup2.bin"), whole)
+    json.dump(doc, open(os.path.join(d, "packs.json"), "w", encoding="utf-8"))
+    c = act(t, "shorthead", "/update", "/list=" + os.path.join(d, "packs.json"))
+    check("launcher: a list that names too little of the setup to check: refused, nothing changed", c == 12 and "checks too little" in log_text(lg("shorthead"))
+          and {k: v for k, v in snapshot(t).items() if "download" not in k} == snap, f"exit {c}")
 
     # A server that knows no ranges; one that redirects and cuts the line; one that sends a wrong byte once, and always.
     for name, flags, good in (("noranges", ["--no-range"], True), ("cut", ["--redirect", "--drop-after", "20000:3"], True),

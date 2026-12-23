@@ -85,15 +85,6 @@ bool WaitOrCancel(double seconds, const std::atomic<bool>& cancel) {
 
 bool Alnum(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
 
-// A pack's name (pack.json's), by unpack's rule: letters, digits, '.', '_', '-' and space, 1 to 80, not beginning or
-// ending with a space or a dot. It may hold spaces ("Maps SETONS_R").
-bool PackName(const std::string& n) {
-    if (n.empty() || n.size() > 80 || n.front() == ' ' || n.front() == '.' || n.back() == ' ' || n.back() == '.') return false;
-    for (char c : n) if (!Alnum(c) && c != '.' && c != '_' && c != '-' && c != ' ') return false;
-    // (packs/CON.json would be the console)
-    return !IsDeviceName(n) && !HasShortAlias(n);
-}
-
 // A part's file name: ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.fapack\.\d{3}$ (after the pack FILE's name, not the pack's).
 // `file` receives the part before ".fapack.NNN", `num` the number.
 bool PartFileName(const std::string& n, std::string& file, int& num) {
@@ -283,6 +274,12 @@ std::vector<NewsEntry> ReadNews(const std::wstring& path) {
 
 // ---- The list ----------------------------------------------------------------------------------------------------
 
+std::wstring ListSource(const std::wstring& given, bool offline, const std::wstring& setup_dir) {
+    if (!given.empty()) return given;
+    if (IsFile(Join(setup_dir, L"packs.json"))) Log("list: the packs.json beside the setup is not used (name it with /list= to use it)");
+    return offline ? std::wstring() : std::wstring(kDefaultListUrl);
+}
+
 PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<bool>* cancel) {
     PackList L;
     L.source = IsUrl(src) ? src : FullPath(src);
@@ -302,9 +299,11 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
                                         body.append((const char*)d, n);
                                         return true;
                                     });
-            if (r.refused) { L.error = "the list " + Narrow(src) + " was not asked for: " + r.error; return L; }
+            if (r.refused) { L.brief = "its address was refused"; L.error = "the list " + Narrow(src) + " was not asked for: " + r.error; return L; }
             if (stop) { L.error = "the list was not read: cancelled"; L.cancelled = true; return L; }
-            if (too_big) { L.error = "the list " + Narrow(src) + " is larger than 16 MB"; return L; }
+            if (too_big) { L.brief = "what is there is no list"; L.error = "the list " + Narrow(src) + " is larger than 16 MB"; return L; }
+            // (an answer, or none at all: only the second may be the player's line)
+            L.brief = r.status && r.status != 200 ? "the server answered " + std::to_string(r.status) : "no connection?";
             bool retry = r.broken || r.status >= 500 || r.status == 429;
             if (!retry && r.status != 200) {
                 L.error = "the list " + Narrow(src) + ": " + (r.error.empty() ? "the server answered " + std::to_string(r.status) : r.error);
@@ -321,9 +320,11 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
             wait *= 2;
         }
     } else if (!ReadSmallFile(L.source, body, kListMax)) {
+        L.brief = "the file cannot be read";
         L.error = "the list " + Narrow(L.source) + " cannot be read";
         return L;
     }
+    L.brief = "the list there is damaged";
     Json j;
     if (!ParseJson(body, j, err) || j.type != Json::Object) { L.error = "the list is not JSON (" + err + ")"; return L; }
     // (what the list says goes into a page and the log only as printable ASCII, cut short)
@@ -407,6 +408,7 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
     }
     if (const Json* c = j.Find("core"); c && c->type == Json::Object) L.core = ReadCore(*c, IsUrl(L.source));
     L.ok = true;
+    L.brief.clear();
     Log("list %s: %zu pack(s) (made %s, commit %s)%s", Narrow(L.source).c_str(), L.packs.size(), L.made.c_str(), L.commit.c_str(),
         L.core.ok ? (", the program of " + L.core.date + " (" + L.core.commit + ")").c_str() : "");
     return L;
@@ -438,7 +440,9 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
         Json rec;
         bool have_rec = !target.empty() && !removing && ReadSmallFile(Join(target, L"packs\\" + Widen(c.name) + L".json"), text, 256u << 20) && ParseJson(text, rec, err);
         std::string rec_sha = have_rec ? rec.Str("pack_sha256") : "";
-        if (c.listed) c.state = rec_sha == c.lp.sha256 ? Choice::Installed : have_rec ? Choice::Update : Choice::New;
+        // (as CoreIsNewer: a list that names an older one, of an earlier release, does not take the newer one here back)
+        c.newer_here = have_rec && c.listed && rec_sha != c.lp.sha256 && !c.lp.pack_made.empty() && c.lp.pack_made < rec.Str("made");
+        if (c.listed) c.state = rec_sha == c.lp.sha256 || c.newer_here ? Choice::Installed : have_rec ? Choice::Update : Choice::New;
         else c.state = have_rec ? Choice::Update : Choice::New;
         c.textures = have_rec ? rec.Str("textures") : "";
         if (c.group == "hd" && c.state == Choice::Installed) {
@@ -466,7 +470,8 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
     }
 }
 
-std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target) {
+std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target,
+                                 const std::atomic<bool>* stop) {
     std::vector<Choice> out;
     for (auto& p : beside) {
         Choice c;
@@ -485,7 +490,7 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
         out.push_back(std::move(c));
     }
     if (list && list->ok) {
-        std::atomic<bool> never{false};
+        static const std::atomic<bool> never{false};
         for (auto& lp : list->packs) {
             Choice* same = nullptr;
             for (auto& c : out) if (c.beside && c.disk.ok && c.disk.name == lp.name) same = &c;
@@ -502,7 +507,7 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
             } else if (same->disk.file_size == lp.bytes) {
                 // The pack beside the setup is the listed one only if it is the same file: its sha256 decides.
                 Sha256 h;
-                same->beside_matches = HashFile(same->disk.path, lp.bytes, &h, nullptr, never) && h.Hex() == lp.sha256;
+                same->beside_matches = HashFile(same->disk.path, lp.bytes, &h, nullptr, stop ? *stop : never) && h.Hex() == lp.sha256;
                 Log("pack %s beside the setup %s the listed one", lp.name.c_str(), same->beside_matches ? "is" : "is NOT");
             } else {
                 Log("pack %s beside the setup is not the listed one (another size): the listed one is downloaded", lp.name.c_str());
@@ -630,7 +635,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
         // (an hd pack whose base is installed again in this run is installed again with it: the base's new files are
         // standard until their tops are put back)
         bool base_again = c.group == "hd" && installing.count(c.base);
-        if (c.state == Choice::Installed && !base_again) { s.lines.push_back(c.name + ": up to date (its record has the list's sha256): not fetched again"); continue; }
+        if (c.state == Choice::Installed && !base_again) { s.lines.push_back(c.name + (c.newer_here ? ": the one installed is newer than the list's: kept" : ": up to date (its record has the list's sha256): not fetched again")); continue; }
         s.order.push_back(i);
         installing.insert(c.name);
     }
@@ -1018,6 +1023,8 @@ struct CoreFetch {
             }
         Close();
         if (!ReadPayload(file, pay) || !pay.present) return Fail("the release's setup holds no program: " + pay.problem);
+        // (the setup's own program is copied from what lies before the payload: all of it has to be checked)
+        if (pay.offset > core.head_bytes) return Fail("the list checks too little of the release's setup");
         if (pay.commit != core.commit) return Fail("the release's setup holds another version than the list says");
         need.clear();
         pay.to_write = 0;
@@ -1129,7 +1136,7 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
     // The folder's lock, from here to the end of the run (the install inside it takes none of its own); what an
     // interrupted earlier run left is put right before anything else (the space check included).
     FolderLock lock;
-    if (!lock.Take(target)) return fail(kExitBusy, BusyText());
+    if (!lock.Take(target)) return fail(lock.Code(), lock.Why());
     opt.lock = &lock;
     {
         std::string note;
@@ -1153,7 +1160,7 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
         // (the marker tells a later run that this folder is the setup's own downloads, not something of the player's)
         if (!ensure(work) || !ReallyInside(work, target) || !WriteSmallFile(Join(work, L"FA Remastered setup work folder.marker"), "FA Remastered setup: the folder of its downloads\n"))
             return "The folder " + Narrow(work) + " cannot be made (error " + std::to_string(GetLastError()) + ").";
-        return lock.TakeFile(target) ? std::string() : std::string(BusyText());
+        return lock.TakeFile(target) ? std::string() : lock.Why();
     };
     const std::string kept_parts = " What was fetched so far is kept in " + Narrow(work) + " and the next run goes on from there; nothing was installed or changed.";
     Http http;
@@ -1163,7 +1170,7 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
     std::unique_ptr<CoreFetch> cf;
     if (core_of) {
         if (!core_of->core.ok) return fail(kExitListUnreachable, "The list names no version of the program.");
-        if (std::string w = work_folder(); !w.empty()) return fail(w == BusyText() ? kExitBusy : kExitFailed, w);
+        if (std::string w = work_folder(); !w.empty()) return fail(w == lock.Why() ? lock.Code() : kExitFailed, w);
         cf = std::make_unique<CoreFetch>(core_of->core, core_of->source, work, http, prog, opt.test_cancel_after);
         prog.dl_index = -2;
         prog.SetItem("FA Remastered");
@@ -1208,7 +1215,7 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
     std::vector<std::wstring> ours;  // parts in the work folder: removed once installed
     prog.dl_total = prog.dl_done + fetch;
     if (any_download && !cf)
-        if (std::string w = work_folder(); !w.empty()) return fail(w == BusyText() ? kExitBusy : kExitFailed, w);
+        if (std::string w = work_folder(); !w.empty()) return fail(w == lock.Why() ? lock.Code() : kExitFailed, w);
     const double td = Now();
     if (cf) {
         prog.dl_pack_done = 0;

@@ -264,7 +264,10 @@ bool ReadSmallFile(const std::wstring& p, std::string& out, size_t limit) {
 
 bool WriteSmallFile(const std::wstring& p, std::string_view data) {
     std::wstring tmp = p + L".fa-setup-new";
-    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // (always a new file: what a stopped run left under this name goes first, and a link or a second name of another
+    // file there goes itself, never what it names)
+    DeleteFileW(tmp.c_str());
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD put = 0;
     bool ok = data.empty() || (WriteFile(h, data.data(), (DWORD)data.size(), &put, nullptr) && put == data.size());
