@@ -1227,8 +1227,8 @@ def download_tests(W, setup, dist, faf, logs, inst, rb):
         stalls = len(re.findall(r"net: GET \S+: a stalled line: under 256 KB in 2 s", lt))
         dd = os.path.join(to, "packs", "download")
         partials = [n for n in (os.listdir(dd) if os.path.isdir(dd) else []) if n.endswith(".partial")]
-        check("dl O: a crawling line is broken by the stall rule (not the 60 s timeout), resumed with a Range, given up after 6 attempts (exit 12), the .partial kept",
-              c == 12 and stalls == 6 and "gave up after 6 attempts" in lt and bool(re.search(r"range=\d+ -> 206", lt)) and bool(partials) and secs < 60,
+        check("dl O: a crawling line is broken by the stall rule (not the 60 s timeout, which would take six minutes), resumed with a Range, given up after 6 attempts (exit 12), the .partial kept",
+              c == 12 and stalls == 6 and "gave up after 6 attempts" in lt and bool(re.search(r"range=\d+ -> 206", lt)) and bool(partials) and secs < 200,
               f"exit {c}; {stalls} stalls; {secs:.0f} s; partials {len(partials)}")
         srv.stop()
 
@@ -1976,7 +1976,7 @@ def release_tests(W, rel_exe, stage, dist, faf, logs, inst):
     lt = log_text(os.path.join(R, "install.log"))
     c, out = package("verify", "--folder", t)
     check("release: an install with every test variable set: they do nothing (no pause file, no TEST line, no shortcut folder made), exit 0, verifies",
-          p.returncode == 0 and os.listdir(flag) == [] and "TEST" not in lt and not os.path.exists(os.path.join(R, "sm")) and "missing 0, changed 0" in out and secs < 60,
+          p.returncode == 0 and os.listdir(flag) == [] and "TEST" not in lt and not os.path.exists(os.path.join(R, "sm")) and "missing 0, changed 0" in out and secs < 200,
           f"exit {p.returncode}, {secs:.1f} s")
     c, _ = run(rs, "/uninstall", *std, "/dir=" + t, "/log=" + os.path.join(R, "uninstall.log"))
     check("release: and its uninstall leaves nothing", c == 0 and not os.path.exists(t), f"exit {c}")
@@ -2753,7 +2753,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     # the program that is there then (setup.json itself may be away at that moment). With another launcher and uninstall.exe
     # in the new version the one that runs may have to undo itself.
     def gone_folder(t):
-        for _ in range(110):  # (a virus scanner may hold the exe for some seconds after it ran)
+        for _ in range(320):  # (80 s: a virus scanner may hold the exe for some seconds after it ran)
             if not os.path.exists(t):
                 return True
             time.sleep(0.25)
@@ -3604,7 +3604,7 @@ def main():
     un2 = os.path.join(t2, "uninstall.exe")
     c, _ = run(un2, "/silent", "/noregistry", "/noshortcuts", "/settings=" + settings2, "/removesettings", "/log=" + os.path.join(logs, "uninstall_two.log"))
     gone = False
-    for _ in range(110):  # (a virus scanner may hold the exe for some seconds after it ran)
+    for _ in range(320):  # (80 s: a virus scanner may hold the exe for some seconds after it ran)
         if not os.path.exists(un2):
             gone = True
             break
@@ -3619,7 +3619,7 @@ def main():
     around = snapshot(W, skip=("logs", os.path.relpath(odd, W)))
     c2, _ = run(os.path.join(odd, "uninstall.exe"), "/silent", "/noregistry", "/noshortcuts", "/settings=" + settings, "/log=" + os.path.join(logs, "odd_uninstall.log"))
     gone = False
-    for _ in range(110):  # (a virus scanner may hold the exe for some seconds after it ran)
+    for _ in range(320):  # (80 s: a virus scanner may hold the exe for some seconds after it ran)
         if not os.path.exists(odd):
             gone = True
             break

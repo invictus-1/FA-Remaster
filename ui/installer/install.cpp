@@ -2904,11 +2904,11 @@ void ScheduleSelfDelete(const std::wstring& exe, const std::wstring& folder) {
     wchar_t sys[MAX_PATH];
     GetSystemDirectoryW(sys, MAX_PATH);
     // ping waits about two seconds (so that this process has exited), then the exe goes and the folder, if empty. A virus
-    // scanner may still hold the exe right after it ran: it is tried again each second, twenty times at most.
+    // scanner may still hold the exe right after it ran: it is tried again each second, sixty times at most (a full PC, 12-23: twenty were too few).
     // The paths never appear in the command line: they travel as two environment variables of the child, read with
     // cmd's delayed expansion (/v:on, !NAME!), which takes place after the line is parsed, so that no character of a
     // path (%, &, ^, !, spaces, parentheses) can be read as cmd syntax.
-    std::wstring cmd = L"\"" + Join(sys, L"cmd.exe") + L"\" /d /v:on /c ping -n 3 127.0.0.1 >nul & for /l %i in (1,1,20) do @(if exist \"!FAR_SETUP_EXE!\" (del /f /q \"!FAR_SETUP_EXE!\" & if exist \"!FAR_SETUP_EXE!\" ping -n 2 127.0.0.1 >nul)) & del /f /q /a \"!FAR_SETUP_OLD!\" & rmdir \"!FAR_SETUP_DIR!\"";
+    std::wstring cmd = L"\"" + Join(sys, L"cmd.exe") + L"\" /d /v:on /c ping -n 3 127.0.0.1 >nul & for /l %i in (1,1,60) do @(if exist \"!FAR_SETUP_EXE!\" (del /f /q \"!FAR_SETUP_EXE!\" & if exist \"!FAR_SETUP_EXE!\" ping -n 2 127.0.0.1 >nul)) & del /f /q /a \"!FAR_SETUP_OLD!\" & rmdir \"!FAR_SETUP_DIR!\"";
     std::vector<std::wstring> vars;
     if (wchar_t* block = GetEnvironmentStringsW()) {
         for (const wchar_t* p = block; *p; p += wcslen(p) + 1)
