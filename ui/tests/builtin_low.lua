@@ -88,6 +88,9 @@ ForkThread(function()
     profile({ texture_level = 0, shadow_quality = 3, primary_adapter = 'windowed' })
     check("a profile of the original game: Low, but its own textures and shadows", tostring(Advice.StartLow()) .. " " .. three(saved()), "true 1 0 3")
     check("what it had not goes down with it", own(saved()), "0 1 1")
+    profile({ remaster_untouched = 3, remaster_preset = 4, texture_level = 0, shadow_quality = 3, antialiasing = 2, fidelity = 2, level_of_detail = 0 })
+    check("a profile marked before those three were in the mark: another value than our default is its own, and stays",
+        tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. own(saved()), "true 1 0 3 2 1 0")
     profile({ antialiasing = 2, level_of_detail = 0 })
     logic.GetCurrent()
     check("the original game's own Anti-Aliasing and Level of Detail stay, the rest goes down", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. own(saved()), "true 1 1 1 2 1 0")
@@ -187,6 +190,10 @@ ForkThread(function()
         return w and three(w) or "nil"
     end
     check("more by the measured speed: offered", offer(2, 1, 2, 15), "2 1 2")
+    check("Medium: what else went down with Low stays down", own(Advice.OfferAfterLow({ preset = 2, texture_level = 1, shadow_quality = 2, card_ms = 15 },
+        { remaster_preset = 1, texture_level = 1, shadow_quality = 1, antialiasing = 0, fidelity = 1, level_of_detail = 1 })), "nil nil nil")
+    check("High: it goes back up, but for what was changed meanwhile", own(Advice.OfferAfterLow({ preset = 3, texture_level = 0, shadow_quality = 3, card_ms = 9 },
+        { remaster_preset = 1, texture_level = 1, shadow_quality = 1, antialiasing = 2, fidelity = 1, level_of_detail = 1 })), "nil 2 2")
     check("more by memory alone: not offered", offer(3, 0, 3, -1), "nil")
     check("Low by the measured speed: nothing", offer(1, 1, 1, 40), "nil")
     check("Low with lower textures: these", offer(1, 2, 1, 40), "1 2 1")
@@ -224,6 +231,20 @@ ForkThread(function()
     if up(box) then box.use.OnClick(box.use) end
     WaitFrames(3)
     check("Use recommended: put in", three(saved()), "2 1 2")
+    s = { preset = 3, texture_level = 0, shadow_quality = 3, reason = "made up", pending = false, card_ms = 9, card_ms_now = 4 }
+    profile({})
+    Advice.Try()
+    WaitFrames(2)
+    box = Advice.Controls.box
+    if up(box) then
+        local inside = true
+        for _, t in box.texts do if t.Left() < box.content.Left() or t.Right() > box.content.Right() then inside = false end end
+        check("High: every line lies inside the box", inside, true)
+        LOG("TEST note " .. Advice.State.text)
+        box.use.OnClick(box.use)
+    end
+    WaitFrames(3)
+    check("High: put in, with what else had gone down", three(saved()) .. " " .. own(saved()), "3 0 3 4 2 2")
     profile({})
     Advice.Try()
     WaitFrames(2)

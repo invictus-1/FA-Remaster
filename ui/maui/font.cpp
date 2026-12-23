@@ -259,6 +259,7 @@ std::string FontFileFault(const std::string& file) {
     if (tables == 0 || face + 12 + tables * 16 > size) return "its list of tables is damaged";
     for (uint64_t i = 0; i < tables; ++i) {
       const uint64_t entry = face + 12 + i * 16, at = u32(entry + 8), length = u32(entry + 12);
+      if ((added += 16) > size * 4) return "its tables lie over each other";  // (the lists count as well)
       const std::string table(reinterpret_cast<const char*>(d + entry), 4);
       static const std::set<std::string> kRead{"cmap", "loca", "head", "glyf", "hhea", "hmtx", "kern", "GPOS", "CFF ", "maxp", "name", "OS/2"};  // (by stb_truetype and MakeFont)
       if (!kRead.count(table)) continue;

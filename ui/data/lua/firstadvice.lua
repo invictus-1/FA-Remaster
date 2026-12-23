@@ -43,8 +43,9 @@ local kLowKey = 'remaster_first_start_low'  -- (this profile was started at Low:
 local kUntouchedKey = 'remaster_untouched'  -- (nothing chosen yet: /lua/options/optionslogic.lua's hook)
 -- What of the game's own graphics settings goes down with Low there, in the order of the mark's bits (1, 2, 4 ...): as the
 -- original's own "Low", but for its textures and shadows. A match on the Linux laptop's UHD 630: 252 ms a picture with the last
--- three at their defaults, 141 with these.
-local kLowOwn = { { 'texture_level', 1 }, { 'shadow_quality', 1 }, { 'antialiasing', 0 }, { 'fidelity', 1 }, { 'level_of_detail', 1 } }
+-- three at their defaults, 141 with these. The third of each: our default, the only value that is ever lowered (another one is the
+-- player's own, whatever the mark says: a profile of 2026-12-22 was marked for the first two alone).
+local kLowOwn = { { 'texture_level', 1, 0 }, { 'shadow_quality', 1, 3 }, { 'antialiasing', 0, 4 }, { 'fidelity', 1, 2 }, { 'level_of_detail', 1, 2 } }
 local kCheckKey = 'remaster_first_start_check'  -- (the first match's check: the hook of /lua/ui/game/gamemain.lua)
 kSpeedKey = 'remaster_card_speed'  -- (all profiles: one result per card and driver)
 local kBudgetMs = 1000 / 60
@@ -163,7 +164,8 @@ function StartLowNow()
     end
     local want = { remaster_preset = 1 }
     for _, own in kLowOwn do
-        want[own[1]] = math.mod(had, 2) == 1 and saved[own[1]] or own[2]
+        local value = saved[own[1]]
+        want[own[1]] = value ~= nil and (math.mod(had, 2) == 1 or value ~= own[3]) and value or own[2]
         had = math.floor(had / 2)
     end
     Use(want)
@@ -182,13 +184,20 @@ function StillLow(current)
 end
 
 -- What to offer a profile started at Low: the suggestion itself, also where it is higher, but higher only when it rests on
--- the card's measured speed (its memory says little: such a chip uses the computer's). nil when nothing would change.
+-- the card's measured speed (its memory says little: such a chip uses the computer's). nil when nothing would change. With High or
+-- Ultra what else went down with Low goes back up to our defaults, where it is still as Low had it.
 function OfferAfterLow(s, current)
     if not s or not s.preset or s.preset < 0 then return nil end
     if not s.card_ms or s.card_ms <= 0 then return Offer(s, current) end
     local want = { remaster_preset = math.max(1, s.preset), texture_level = s.texture_level or 0, shadow_quality = s.shadow_quality or 3 }
     if want.remaster_preset == 1 then return Offer(s, current) end  -- (Low already: at most lower textures)
     if want.remaster_preset == current.remaster_preset and want.texture_level == current.texture_level and want.shadow_quality == current.shadow_quality then return nil end
+    if want.remaster_preset >= 3 then
+        for i = 3, table.getn(kLowOwn) do
+            local own = kLowOwn[i]
+            if current[own[1]] == own[2] then want[own[1]] = own[3] end
+        end
+    end
     return want
 end
 
@@ -302,6 +311,10 @@ function LinesAfterLow(want, current)
         local changes = {}
         for _, key in kKeys do
             if want[key] ~= current[key] then table.insert(changes, Named(key, want[key])) end
+        end
+        for i = 3, table.getn(kLowOwn) do
+            local key = kLowOwn[i][1]
+            if want[key] ~= nil then table.insert(changes, Named(key, want[key])) end
         end
         table.insert(lines, string.format(LOC("Recommended for this PC: %s."), table.concat(changes, ", ")))
     end

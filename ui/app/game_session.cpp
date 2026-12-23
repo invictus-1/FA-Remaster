@@ -4771,7 +4771,7 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
     const auto now = std::chrono::steady_clock::now();
     if (!film_) {
       std::string still;
-      const std::string video = FilmPlayer::Find(FilmFolder(), height, &still);
+      std::string video = filmStillOnly_ ? std::string() : FilmPlayer::Find(FilmFolder(), height, &still);
       film_ = std::make_unique<FilmPlayer>();
       std::string own;  // (no film: only on graphics where our own picture stands in for it, FilmThere)
       if (video.empty() && still.empty())
@@ -4803,8 +4803,19 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
       }
     }
     const FilmPlayer::Numbers n = film_->Stats();
-    if (!filmPixels && n.videoFailed && n.stillW == 0) {  // (nothing to show: a film that cannot be had falls back, FollowMenuMode)
-      filmMissing_ = n.why.empty() ? "the film cannot be played" : n.why;
+    // (no film to be had: the background falls back, FollowMenuMode; on graphics built into the processor to our own picture, FilmThere)
+    auto without = [this](const std::string& why) {
+      if (Looks().cardKind < 2 || filmStillOnly_ || !vfs_->Exists(kStockFirstFrame)) {
+        filmMissing_ = why;
+        return;
+      }
+      Logf(LogLevel::Warning, "moho64ui: the menu's film cannot be had (%s): a still picture stands behind the menu", why.c_str());
+      filmStillOnly_ = filmRestarting_ = true;
+      filmEnding_.push_back(std::move(film_));  // (as below: its pixels stay alive there)
+      filmEnding_.back()->Stop();
+    };
+    if (!filmPixels && n.videoFailed && n.stillW == 0) {
+      without(n.why.empty() ? "the film cannot be played" : n.why);
     } else if (n.videoFailed && n.decoded > 0) {
       // (failed after its first pictures: a driver reset took its device, a decode or start-again error: begun again
       // once from its start, its last picture shown until the new player has one; a second time, it falls back)
@@ -4815,7 +4826,7 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
         filmEnding_.back()->Stop();
         filmRestarting_ = true;
       } else {
-        filmMissing_ = "the film failed twice (" + n.why + ")";
+        without("the film failed twice (" + n.why + ")");
       }
     }
   } else {
