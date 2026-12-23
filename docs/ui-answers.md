@@ -12,6 +12,14 @@ the profile carries the mark `remaster_untouched` from the moment it is made to 
 says why the game began low, and offers more where the card can do more. `MOHO64UI_CARD_KIND=1|2|3` imitates a kind for the tests
 (`ui/tests/builtin_low.lua`, suite jobs `builtin_low`, `builtin_menu`).
 
+## 2026-12-23: visuals and terrain: no pack with the game's own ground in it
+
+`package.py pack` and `packset` hold every map surround that goes into a pack against the player's installed original
+(`ui/tools/game_in_maps.py`, the terrain track's), as packed and whatever its LICENCES.json says. Found, or not to be checked (no original,
+a file missing, no numpy): no pack. pack.json then says `game_ground_checked`, and `publish` takes no pack with a surround in it that does
+not. `--maps-instead <folder>` (`<map>/<file>` and a LICENCES.json for each map) puts files into the pack in place of the map's own: the
+release's set is made with the clean masks of missions 2, 3 and 4 that way. `--game <folder>` where the original is not at Steam's place.
+
 ## 2026-12-22: engine and Linux: the campaign maps' looks are a pack, and a pack set is checked for the names its maps ask for
 
 `maps-campaign` (about 100 MB) holds the looks of the campaign's maps, beside `maps-setons_r`. Both ask for the pack `shared`, since some

@@ -475,11 +475,11 @@ def test_world():
     check(code == 0 and ti.get("maps_licence_checked") is True, "_terrain fully recorded: packed and marked")
     # (side files for a stock map the player has: a map folder without its .scmap, render-only)
     sm = os.path.join(top, "visuals", "maps_side")
-    put(os.path.join(sm, "x1ca_001", "x1ca_001_surround.json"), b"{}")
+    put(os.path.join(sm, "x1ca_001", "x1ca_001_fx.json"), b"{}")
     put(os.path.join(sm, "x1ca_001", "overlay", "look.json"), b"{}")
     put(os.path.join(sm, "x1ca_001", "SHA256.txt"), b"lab note")
     put(os.path.join(sm, "x1ca_001", "LICENCES.json"), json.dumps({"files": {
-        "x1ca_001_surround.json": {"licence": "own", "source": "x", "original_derived": False},
+        "x1ca_001_fx.json": {"licence": "own", "source": "x", "original_derived": False},
         "overlay/look.json": {"licence": "own", "source": "x", "original_derived": False}}}).encode())
     code, text = pkg("pack", "--kind", "maps", "--from", sm, "--out", os.path.join(out, "side.fapack"), "--made", MADE)
     si2, sl2 = listing(os.path.join(out, "side.fapack")) if code == 0 else ({}, {"files": []})
@@ -823,6 +823,72 @@ def test_level(work):
     note(f"a made-up BC7 2048: level 6 {r[6][0]} bytes {r[6][1]:.2f} s ({r[6][2]}), level 9 {r[9][0]} bytes {r[9][1]:.2f} s ({r[9][2]})")
 
 
+def test_game_ground(top, out):
+    """No surround with the game's own ground in a pack (2026-12-23). The comparison itself is game_in_maps.py's, tested with
+    planted faults by the terrain track on the real maps; here a stand-in says what it finds, and what it was given is looked at."""
+    import types
+    maps, inst = os.path.join(top, "ground", "maps"), os.path.join(top, "ground", "instead")
+    m = os.path.join(maps, "x1ca_003")
+    rec = lambda lic, basis: {"licence": lic, "source": "x", "original_derived": False, "basis": basis}
+    put(os.path.join(m, "x1ca_003_surround.json"), b'{"masks": {"file": "x1ca_003_surround_masks.png"}}')
+    put(os.path.join(m, "x1ca_003_surround_masks.png"), b"the game's paint")
+    put(os.path.join(m, "LICENCES.json"), json.dumps({"files": {"x1ca_003_surround.json": rec("own", "live"),
+        "x1ca_003_surround_masks.png": rec("private", "live")}}).encode())
+    base = ("pack", "--kind", "maps", "--from", maps, "--only", "x1ca_003", "--made", MADE)
+    code, text = pkg(*base, "--out", os.path.join(out, "g.fapack"))
+    check(code != 0 and "surround_masks.png: licence 'private'" in text, "a mask marked private: refused by its record")
+    put(os.path.join(inst, "x1ca_003", "x1ca_003_surround_masks.png"), b"our own")
+    code, text = pkg(*base, "--maps-instead", inst, "--out", os.path.join(out, "g.fapack"))
+    check(code != 0 and "x1ca_003 has no LICENCES.JSON" in text, "--maps-instead without a record: refused")
+    put(os.path.join(inst, "x1ca_003", "LICENCES.json"), json.dumps({"files": {"x1ca_003_surround_masks.png": rec("own", "instead")}}).encode())
+    code, text = pkg(*base, "--maps-instead", inst, "--game", os.path.join(top, "no game"), "--out", os.path.join(out, "g.fapack"))
+    check(code != 0 and "could not be checked" in text and not os.path.exists(os.path.join(out, "g.fapack")), "no original to hold a surround against: refused")
+    seen = {}
+
+    def stand_in(found, missing):
+        def look(folder, game):
+            seen.update({n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)})
+            return found, missing
+        return types.SimpleNamespace(check=look, GAME="x")
+
+    def select(**kw):
+        try:
+            return package.select_files(package.pack_args(kind="maps", **{"from": maps}, only="x1ca_003", **kw)), ""
+        except SystemExit as e:
+            return None, str(e)
+    real = sys.modules.get("game_in_maps")
+    try:
+        sys.modules["game_in_maps"] = stand_in([], [])
+        r, _ = select(maps_instead=inst)
+        packed = {arc: src if isinstance(src, bytes) else open(src, "rb").read() for src, arc in r[2]}
+        listed = json.loads(packed["maps/x1ca_003/LICENCES.json"])["files"]
+        check(packed["maps/x1ca_003/x1ca_003_surround_masks.png"] == b"our own" == seen["x1ca_003_surround_masks.png"]
+              and {k: v["basis"] for k, v in listed.items()} == {"x1ca_003_surround.json": "live", "x1ca_003_surround_masks.png": "instead"}
+              and json.loads(seen["LICENCES.json"])["files"] == listed and r[3]["game_ground_checked"] == 1,
+              "--maps-instead: its file and its record line in the pack, the rest the map's own; that is what was looked at")
+        sys.modules["game_in_maps"] = stand_in(["planted"], [])
+        check(select(maps_instead=inst)[0] is None, "the game's ground found under a record that says our own: refused")
+        r, _ = select(maps_unverified=True)
+        check(r is not None and r[3].get("lab_only") is True and "game_ground_checked" not in r[3], "--maps-unverified: not looked at, for the lab only")
+    finally:
+        sys.modules.pop("game_in_maps", None)
+        if real:
+            sys.modules["game_in_maps"] = real
+    p = os.path.join(out, "nolook.fapack")
+    code, text = pkg(*base, "--maps-unverified", "--out", p)
+    q = os.path.join(out, "nolook2.fapack")
+
+    def passed(ents, lst):  # (as a pack from before the look: its licences checked, no word on the ground)
+        i = next(i for i, e in enumerate(ents) if e[0] == "pack.json")
+        info = json.loads(zipfile.ZipFile(p).read("pack.json"))
+        info.pop("lab_only")
+        b = json.dumps({**info, "maps_licence_checked": True}).encode()
+        ents[i] = ("pack.json", 0, package.zlib.crc32(b), len(b), b, ents[i][5])
+    rezip(p, q, passed)
+    code, text = pkg("publish", "--packs", q, "--out", mk("pub_nolook"), "--part-bytes", str(1 << 20))
+    check(code != 0 and "game_ground_checked" in text, "publish refuses a pack whose surround was not looked at")
+
+
 def test_packset_and_fetch(work, mods, maps):
     faf = os.path.join(mods, "faf_base")
     # (a campaign map's look: side files for the map the player has; and a candidate folder, which no pack takes)
@@ -941,6 +1007,7 @@ def main():
         test_damage(work, out)
         test_determinism(work, out)
         test_level(work)
+        test_game_ground(T, out)
         test_packset_and_fetch(work, mods, maps)
     except Exception as e:  # (the test itself broke: one failure, named)
         import traceback
