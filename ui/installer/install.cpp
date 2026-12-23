@@ -792,15 +792,24 @@ bool HasMarker(const std::wstring& target, std::string* date) {
 // by the marker file the setup writes into it.
 bool OwnWorkFolder(const std::wstring& dir) { return IsFile(Join(dir, kWorkMarker)); }
 
-static bool EmptyFolder(const std::wstring& dir) {
+// (`but`: a file of this name does not count)
+static bool EmptyFolder(const std::wstring& dir, const std::wstring& but = {}) {
     WIN32_FIND_DATAW fd;
     HANDLE f = FindFirstFileExW(Join(dir, L"*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
     if (f == INVALID_HANDLE_VALUE) return false;
     bool empty = true;
-    do { if (wcscmp(fd.cFileName, L".") != 0 && wcscmp(fd.cFileName, L"..") != 0) empty = false; } while (empty && FindNextFileW(f, &fd));
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        if (but.empty() || Lower(fd.cFileName) != Lower(but) || (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) empty = false;
+    } while (empty && FindNextFileW(f, &fd));
     FindClose(f);
     return empty;
 }
+
+// The name under which this program's own file is put aside where a recovery replaces it while it runs (RecoverWork).
+const wchar_t kOldSelf[] = L".fa-setup-old.exe";
+// The work folder's marker while it is being written (WriteSmallFile): alone in the folder, the run ended right there.
+static std::wstring MarkerBegun() { return std::wstring(kWorkMarker) + L".fa-setup-new"; }
 
 TargetState LookAtTarget(const std::wstring& target) {
     TargetState s;
@@ -820,8 +829,11 @@ TargetState LookAtTarget(const std::wstring& target) {
                 continue;
             }
             if (Lower(n) == L".fa-setup-work.lock") continue;
-            // (an empty one: the power went between its marker's end and its own; it is cleared with the run)
-            if (Lower(n) == L".fa-setup-work" && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && EmptyFolder(p)) continue;
+            // (an empty one, or one whose marker was being written: the power went there; it is cleared with the run)
+            if (Lower(n) == L".fa-setup-work" && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && EmptyFolder(p, MarkerBegun())) continue;
+            if (Lower(n) == kOldSelf && !(fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) continue;
+            // (the player's own files an earlier install put aside: they stay after its removal, and do not stand in the way)
+            if (Lower(n) + L"/" == Widen(kYours) && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
             if (Lower(n) == L"packs" && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
                 // (a packs folder that holds only the setup's own download folder)
                 bool only = true;
@@ -1219,8 +1231,15 @@ bool ClearWork(const std::wstring& work) {
 }
 const char* const kStillHeld = "a file an earlier run replaced is still held by another program: close FA Remastered (or wait a moment, if a virus scanner is at work) and try again";
 
-// The program that runs now, where a recovery had to move it out of the way (below): gone once it has ended.
-const wchar_t kOldSelf[] = L".fa-setup-old.exe";
+// Whether a journal ends before its first line does (it is on the disk before any file is moved): cut short, or the length
+// alone written and its bytes still zeros after a power cut.
+bool JournalNotBegun(const std::string& text) {
+    const std::string head = std::string(kJournalHead) + "\n";
+    return text.find_first_not_of('\0') == std::string::npos || (text.size() < head.size() && head.compare(0, text.size(), text) == 0);
+}
+
+// The program that runs now, where a recovery had to move it out of the way (kOldSelf): gone once it has ended.
+bool g_self_moved = false;
 void ClearOldSelf(const std::wstring& target) {
     const std::wstring p = Join(target, kOldSelf);
     const PathFacts f = LookAtPath(p);
@@ -1240,21 +1259,24 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         note = "a " + std::string(wf.dir ? "link or junction" : "file") + " named " + Narrow(LeafName(work)) + " is in the way (not the setup's own work folder)";
         return false;
     }
-    // (an empty one: the power went between the marker's end and the folder's)
-    if (!IsFile(Join(work, kWorkMarker)) && RemoveDirectoryW(work.c_str())) return true;
+    // (an empty one, or one whose marker was being written: the power went there, and nothing had been done)
+    if (!IsFile(Join(work, kWorkMarker)) && EmptyFolder(work, MarkerBegun())) {
+        DeleteFileW(Join(work, MarkerBegun()).c_str());
+        if (RemoveDirectoryW(work.c_str())) return true;
+    }
     if (!IsFile(Join(work, kWorkMarker))) {
         note = "a folder " + Narrow(work) + " that is not the setup's own is in the way";
         return false;
     }
     const std::wstring jpath = Join(work, L"journal");
     std::string text;
-    if (!IsFile(jpath)) {
+    PathFacts jf = LookAtPath(jpath);
+    if (!jf.exists || (!jf.dir && !jf.reparse && jf.links == 1 && ReadSmallFile(jpath, text, 256u << 20) && JournalNotBegun(text))) {
         if (!ClearWork(work)) { note = kStillHeld; return false; }
         note = "the files an earlier run left before it began to put files in place were cleared";
         Log("recovery: %s", note.c_str());
         return true;
     }
-    PathFacts jf = LookAtPath(jpath);
     std::vector<JournalStep> steps;
     bool complete = false;
     if (jf.reparse || jf.links > 1 || !ReadSmallFile(jpath, text, 256u << 20) || !ReadJournal(text, target, work, steps, complete)) {
@@ -1271,6 +1293,8 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
     Journal j;
     // (without it no step could be written down as undone, and a second try would undo what the first put back)
     if (!j.Open(jpath, true)) { note = kStillHeld; return false; }
+    // (a last line that was cut gets its end, so that the next one is not joined to it and lost)
+    if (!text.empty() && text.back() != '\n') j.Line("", true);
     int undone = 0;
     bool ok = true;
     for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
@@ -1304,7 +1328,7 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
                 if (!done && Lower(FullPath(s.b)) == Lower(FullPath(ExePath()))) {
                     const std::wstring old = Join(target, kOldSelf);
                     done = MoveFileExW(s.b.c_str(), old.c_str(), 0) != 0;
-                    if (done) SetFileAttributesW(old.c_str(), FILE_ATTRIBUTE_HIDDEN);
+                    if (done) SetFileAttributesW(old.c_str(), FILE_ATTRIBUTE_HIDDEN), g_self_moved = true;
                 }
                 if (!done) Log("recovery: step %llu: %s cannot be removed (error %lu)", (unsigned long long)s.k, Narrow(s.b).c_str(), GetLastError());
             }
@@ -1323,6 +1347,7 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         if (done) {
             j.Line("undone\t" + std::to_string(s.k), true);
             ++undone;
+            TestPause("undone-" + std::to_string(undone));
         } else {
             ok = false;
         }
@@ -1352,10 +1377,14 @@ bool IsPrevious(const std::string& key) {
     return key.rfind(at, 0) == 0;
 }
 
+bool SelfMoved() { return g_self_moved; }
+
+bool MayHoldInstall(const std::wstring& target) { return HasMarker(target) || IsFile(Join(Join(target, kWorkName), kWorkMarker)); }
+
 Tidied TidyFolder(const std::wstring& target) {
     std::string note;
     FolderLock lock;
-    if (!HasMarker(target) && !IsFile(Join(Join(target, kWorkName), kWorkMarker))) return Tidied::Nothing;
+    if (!MayHoldInstall(target)) return Tidied::Nothing;
     if (!IsDir(Join(target, kWorkName))) {
         ClearOldSelf(target);
         return Tidied::Nothing;
@@ -1544,7 +1573,11 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
                 it.rel = kPrevious + f.path;
                 it.sha256 = f.sha256;
                 it.bytes = f.bytes;
-                if (!SameFile(it.src, f.bytes, f.sha256)) { whole = false; Log("the version of %s is not kept: %s is not as it was installed", old.date.c_str(), f.path.c_str()); break; }
+                // (Windows' own limits for a path, 259 letters for a file and 247 for its folder: the update goes before the copy)
+                const std::wstring at = Join(target, Widen(it.rel));
+                if (at.size() > 259 || Parent(at).size() > 247) { whole = false; res.not_kept = "its folder lies too deep for a second copy"; }
+                else if (!SameFile(it.src, f.bytes, f.sha256)) { whole = false; res.not_kept = f.path + " was not as it was installed"; }
+                if (!whole) { Log("the version of %s is not kept: %s", old.date.c_str(), res.not_kept.c_str()); break; }
                 keep.push_back(std::move(it));
             }
             if (whole) {
@@ -2020,6 +2053,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     for (auto& it : items) {
         if (it.kind == Item::Remove) continue;
         need += it.bytes;
+        if (it.no_place) continue;  // (a source only: what is at its place is looked at for the file that goes there)
         DWORD a = GetFileAttributesW(it.dest.c_str());
         if (a == INVALID_FILE_ATTRIBUTES) continue;
         if (a & FILE_ATTRIBUTE_DIRECTORY) return fail(kExitFailed, "A folder is in the way of the file " + it.rel + ".");
@@ -2104,7 +2138,8 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         lock.Release();  // (its file goes with it, so that a folder this run made can go too)
         for (auto it = made.rbegin(); it != made.rend(); ++it) RemoveDirectoryW(it->c_str());
         Log("rollback %s: the folder is as before the run", restored ? "complete" : "INCOMPLETE");
-        res.cancelled = code == kExitCancelled;
+        res.cancelled = code == kExitCancelled && restored;
+        res.restored = restored;
         return fail(code, restored ? msg : msg + " Some files could not be put back; see the log.");
     };
 
@@ -2248,9 +2283,10 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             }
             if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
         }
-        // (the setup's own records, setup.json among them, on the disk before they take their place: an empty one after a
-        // power cut would leave a folder nobody knows as an install)
-        if (ok && it.kind == Item::Generated && !FlushFileBuffers(out)) { ok = false; write_failed = true; write_error = GetLastError(); }
+        // (on the disk before they take their place, for the backups go at the run's end: the player's files put aside, the
+        // setup's records, without which nobody knows the folder as an install, and the program. A part's file that a
+        // power cut spoils is found by the launcher's check and fetched again; there are thousands of them.)
+        if (ok && !from_pack && !FlushFileBuffers(out)) { ok = false; write_failed = true; write_error = GetLastError(); }
         CloseHandle(out);
         it.placed = false;
         if (!ok && prog.cancel && why.empty() && !write_failed) { cancelled = true; break; }
@@ -2292,7 +2328,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     prog.phase = 2;
     prog.SetItem("");
     TestPause("commit");
-    if (!journal.Open(Join(work, L"journal")) || !journal.Line(kJournalHead)) return rollback(kExitFailed, "Could not write the journal in " + Narrow(work) + ".");
+    if (!journal.Open(Join(work, L"journal")) || !journal.Line(kJournalHead, true)) return rollback(kExitFailed, "Could not write the journal in " + Narrow(work) + ".");
     // (the install folder itself, when this run made it: an interrupted first install leaves no folder behind)
     for (auto& d : made)
         if (!IsInside(d, work)) journal.Line("mkdir\t" + Narrow(d));
@@ -2524,7 +2560,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         return r;
     };
     if (!IsDir(target)) return fail("There is no folder " + Narrow(target) + ".");
-    if (!HasMarker(target)) return fail("No install of FA Remastered was found in " + Narrow(target) + " (no setup.json with the setup's marker): nothing was touched.");
+    if (!MayHoldInstall(target)) return fail("No install of FA Remastered was found in " + Narrow(target) + " (no setup.json with the setup's marker): nothing was touched.");
     FolderLock lock;
     if (!lock.Take(target)) return fail(kBusy);
     {
@@ -2681,7 +2717,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
             if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
             std::wstring p = Join(d, fd.cFileName);
             if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) count(p);
-            else if (Lower(FullPath(p)) != self && Lower(std::wstring(fd.cFileName)) != Lower(std::wstring(kLockName))) ++r.left;
+            else if (Lower(FullPath(p)) != self && Lower(std::wstring(fd.cFileName)) != Lower(std::wstring(kLockName)) && Lower(fd.cFileName) != kOldSelf) ++r.left;
         } while (FindNextFileW(f, &fd));
         FindClose(f);
     };
@@ -2728,7 +2764,7 @@ void ScheduleSelfDelete(const std::wstring& exe, const std::wstring& folder) {
     // The paths never appear in the command line: they travel as two environment variables of the child, read with
     // cmd's delayed expansion (/v:on, !NAME!), which takes place after the line is parsed, so that no character of a
     // path (%, &, ^, !, spaces, parentheses) can be read as cmd syntax.
-    std::wstring cmd = L"\"" + Join(sys, L"cmd.exe") + L"\" /d /v:on /c ping -n 3 127.0.0.1 >nul & del /f /q \"!FAR_SETUP_EXE!\" & rmdir \"!FAR_SETUP_DIR!\"";
+    std::wstring cmd = L"\"" + Join(sys, L"cmd.exe") + L"\" /d /v:on /c ping -n 3 127.0.0.1 >nul & del /f /q \"!FAR_SETUP_EXE!\" & del /f /q /a \"!FAR_SETUP_OLD!\" & rmdir \"!FAR_SETUP_DIR!\"";
     std::vector<std::wstring> vars;
     if (wchar_t* block = GetEnvironmentStringsW()) {
         for (const wchar_t* p = block; *p; p += wcslen(p) + 1)
@@ -2737,6 +2773,7 @@ void ScheduleSelfDelete(const std::wstring& exe, const std::wstring& folder) {
     }
     vars.push_back(L"FAR_SETUP_EXE=" + exe);
     vars.push_back(L"FAR_SETUP_DIR=" + folder);
+    vars.push_back(L"FAR_SETUP_OLD=" + Join(folder, kOldSelf));  // (where this program had to move aside itself)
     // (an environment block is kept sorted, case-insensitively, as Windows expects)
     std::sort(vars.begin(), vars.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
     std::wstring env;

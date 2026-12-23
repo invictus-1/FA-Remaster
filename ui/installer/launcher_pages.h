@@ -271,13 +271,13 @@ void PageHelp(Draw& d) {
     const bool newest = !a.damage.program.empty() && a.list_state == 1 && a.list.core.ok && a.list.core.commit != a.here.commit;
     if (!a.damage_known) line(kIdCheckFiles, L"Check the files", L"Something looks wrong?", L"Looks at every file of the game and its parts. It takes a few minutes and changes nothing.", can, C(kGrey));
     else if (!bad) line(kIdCheckFiles, L"Check again", L"Every file is as it was installed", Grouped(a.damage.files) + L" files, " + HumanBytesW(a.damage.bytes) + L" looked at.", can, C(kAccentHi));
-    else line(kIdRepair, a.sure == kIdRepair ? L"Really update?" : newest ? L"Update them" : L"Put them right", Grouped(bad) + (bad == 1 ? L" file is" : L" files are") + L" not as installed",
-              newest ? L"This version is not offered any more: they come with the version of " + LongDate(a.list.core.date) + L"."
-              : a.list_state == 1 ? L"They are downloaded again. Your settings and saved games are not touched." : L"Putting them right needs a connection: look for a new version first.",
+    else line(kIdRepair, a.sure == kIdRepair ? L"Really update?" : newest ? (bad == 1 ? L"Update it" : L"Update them") : bad == 1 ? L"Put it right" : L"Put them right", Grouped(bad) + (bad == 1 ? L" file is" : L" files are") + L" not as installed",
+              newest ? std::wstring(L"This version is not offered any more: ") + (bad == 1 ? L"it comes" : L"they come") + L" with the version of " + LongDate(a.list.core.date) + L"."
+              : a.list_state == 1 ? (bad == 1 ? L"It is downloaded again. Your settings and saved games are not touched." : L"They are downloaded again. Your settings and saved games are not touched.") : L"Putting that right needs a connection: look for a new version first.",
               can && a.list_state == 1, C(kWarn));
     if (a.has_kept) line(kIdGoBack, a.sure == kIdGoBack ? L"Really go back?" : L"Go back", L"The version before: " + LongDate(a.kept.date),
                          L"It was kept by the last update. You can come back to this one the same way.", can, C(kGrey));
-    else line(kIdGoBack, L"Go back", L"The version before", a.kept_why.empty() ? L"None is kept yet: each update keeps the one it replaces." : Widen(a.kept_why), false, C(kGrey));
+    else line(kIdGoBack, L"Go back", L"The version before", a.kept_why.empty() ? L"None is kept. An update keeps the one it replaces, if its files are as they were installed." : Widen(a.kept_why), false, C(kGrey));
     line(kIdProblem, L"Report a problem", L"Found a bug?", L"In the game, Ctrl + F1 makes a report file on your Desktop. Attach it on the project's page.", true, C(kGrey));
     line(kIdProject, L"Open the page", L"The project's page", L"github.com/invictus-1/FA-Remaster. FA Remastered is free; if you paid for it, someone tricked you.", true, C(kGrey));
     d.Text(L"Open your folder of", D2D1::RectF(kL, y + 14, kL + 130, y + 34), F_Small, C(kGrey));

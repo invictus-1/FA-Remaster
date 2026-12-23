@@ -250,6 +250,7 @@ struct ScanResult {
 };
 
 struct App {
+    bool unfinished = false;  // (the launcher) what a stopped run left could not be undone yet
     GuiArgs args;
     HWND hwnd = nullptr;
     bool shot = false;
@@ -1450,7 +1451,8 @@ void PageDone(Draw& d) {
         float h = d.Height(Widen(a.result.error), F_Body, kR - kL);
         d.Text(Widen(a.result.error), D2D1::RectF(kL, 160, kR, 160 + h + 4), F_Body, C(kText, k));
         float y = 168 + h;
-        d.Text(L"The folder was left as it was before the run.", D2D1::RectF(kL, y, kR, y + 22), F_Body, C(kGrey, k));
+        d.Text(a.result.restored ? L"The folder was left as it was before the run."
+                                 : L"The next start puts the rest back. Close whatever may hold the files (the game, a virus scan) before it.", D2D1::RectF(kL, y, kR, y + 22), F_Body, C(kGrey, k));
         if (!a.result.missing.empty()) {
             std::wstring miss;
             for (auto& n : a.result.missing) miss += (miss.empty() ? L"" : L", ") + Widen(n);
@@ -1772,17 +1774,23 @@ void DefaultSwitches(App& a) {
 
 // ---- The launcher's acts ------------------------------------------------------------------------------------------
 
+const wchar_t kUndoneText[] = L"The last change stopped half way. It was undone: everything is as it was before.";
+
 // The launcher's look at its install, on a worker: what an interrupted run left put right first, then the versions, the
 // parts, the notes and the player's game files.
 void StartLook(App& a) {
     if (a.scan_thread.joinable()) a.scan_thread.join();
     HWND h = a.hwnd;
     const std::wstring target = a.target;
-    const FilesAsk ask = a.args.ask;
-    a.scan_thread = std::thread([h, target, ask] {
+    a.scan_thread = std::thread([h, target, asked = a.args.ask] {
         auto* s = new ScanResult;
         try {
             s->tidied = TidyFolder(target);
+            FilesAsk ask = asked;
+            if (s->tidied == Tidied::RolledBack) {  // (install.cfg may have been away when the choice was read)
+                ask = InstalledFiles(target);
+                if (ask.faf.empty()) ask.faf = DefaultFafFolder();
+            }
             InstalledVersion(target, s->here);
             s->has_kept = KeptVersion(target, s->kept, s->kept_why);
             s->parts = InstalledParts(target);
@@ -1801,7 +1809,11 @@ void StartAct(App& a, const Act& act, const std::wstring& title, const std::wstr
     a.said.clear();
     a.sure = kIdNone;
     const Plan p = PlanAct(act, a.list_state == 1 ? &a.list : nullptr, a.choices, a.here);
-    if (!p.error.empty()) { a.said = p.error; a.said_bad = true; return; }
+    if (!p.error.empty()) {
+        a.said = a.list_state == 0 ? "The list of parts is still being read: try again in a moment." : p.error;
+        a.said_bad = a.list_state != 0;
+        return;
+    }
     a.prog = std::make_unique<Progress>();
     a.running = true;
     a.have_result = false;
@@ -1917,11 +1929,13 @@ void ActEnded(App& a) {
         a.said = a.result.parts_kept_in.empty() ? "Cancelled: nothing was changed." : "Cancelled: nothing was changed. What was downloaded is kept for the next time.";
         a.said_bad = false;
     } else if (a.result.code != kExitOk) {
+        StartLook(a);  // (it also puts back what the run could not)
         Go(a, Page::Done);
         return;
     } else {
         a.said = a.job_done;
         if (!a.result.kept_version.empty()) a.said += " The version of " + Narrow(LongDate(a.result.kept_version)) + " is kept: Help > Go back.";
+        if (!a.result.not_kept.empty()) a.said += " The version before is not kept: " + a.result.not_kept + ".";
         if (a.result.foreign_replaced) a.said += " " + std::to_string(a.result.foreign_replaced) + " of your own files are now in \"your files\".";
         a.said_bad = false;
         if (a.result.launcher_changed && !a.close_after) {
@@ -1975,6 +1989,8 @@ bool LauncherCommand(App& a, int id) {
         case kIdNavHelp: Go(a, Page::Help); return true;
         case kIdPlay: {
             PROCESS_INFORMATION pi{};
+            // (a mix of two versions is not started: once more to put it right first)
+            if (a.unfinished) { StartLook(a); return true; }
             a.said.clear();
             if (StartProgram(a, Join(a.target, L"FA Remastered.exe"), L"", pi)) {
                 a.game = pi.hProcess, a.game_pid = pi.dwProcessId, a.game_t0 = a.now;
@@ -2375,10 +2391,33 @@ struct Window {
                     a.kept_why = s->kept_why;
                     a.news = std::move(s->news);
                     if (!a.faf_busy) { a.faf = std::move(s->faf); a.faf_time = Now(); }
-                    if (first && s->tidied != Tidied::Nothing && a.said.empty()) {
-                        a.said_bad = s->tidied == Tidied::Failed;
-                        a.said = a.said_bad ? "The last change stopped half way and could not be undone yet. Close the game if it runs, then open the launcher again."
-                                            : "The last change stopped half way. It was undone: everything is as it was before.";
+                    // (what was undone took this very program with it: the one that is back takes over. None is back where a
+                    // first install had stopped at its last step)
+                    if (SelfMoved()) {
+                        PROCESS_INFORMATION pi{};
+                        std::wstring args = L" /after=" + std::to_wstring(GetCurrentProcessId()) + Quoted(std::wstring(L"/said=") + kUndoneText) + Quoted(L"/settings=" + a.args.settings);
+                        if (!a.args.list.empty()) args += Quoted(L"/list=" + a.args.list);
+                        if (StartProgram(a, Join(a.target, kLauncherName), args, pi)) {
+                            CloseHandle(pi.hProcess);
+                            DestroyWindow(h);
+                            return 0;
+                        }
+                    }
+                    if (s->tidied != Tidied::Failed && !HasMarker(a.target)) {
+                        MessageBoxW(h, L"The install had stopped half way, and what it had put here was taken away again. Run the setup once more to install FA Remastered.",
+                                    L"FA Remastered", MB_OK | MB_ICONINFORMATION);
+                        DestroyWindow(h);
+                        return 0;
+                    }
+                    if (s->tidied == Tidied::RolledBack) a.args.ask = s->faf.asked;
+                    const bool was = a.unfinished;
+                    a.unfinished = s->tidied == Tidied::Failed;
+                    if (a.unfinished) {
+                        a.said_bad = true;
+                        a.said = "The last change stopped half way and could not be undone yet. Close the game if it runs, then press Play once more.";
+                    } else if (s->tidied == Tidied::RolledBack && (was || (first && a.said.empty()))) {
+                        a.said_bad = false;
+                        a.said = Narrow(kUndoneText);
                     }
                     a.scanned = true;
                     if (first || a.list_state != 1) a.choices = std::move(s->parts);
@@ -2957,7 +2996,7 @@ int RunGui(const GuiArgs& args) {
     // (the window class names the install, so that the launcher of another one is another window)
     const std::wstring launcher_class = L"FARemasteredLauncher" + std::to_wstring(std::hash<std::wstring>{}(Lower(a.target)));
     if (args.launcher) {
-        if (!HasMarker(a.target)) {
+        if (!MayHoldInstall(a.target)) {
             Log("launcher: no install in %s", Narrow(a.target).c_str());
             MessageBoxW(nullptr, (L"There is no install of FA Remastered in " + a.target + L". The launcher works from the folder it was installed into.").c_str(),
                         L"FA Remastered", MB_OK | MB_ICONINFORMATION);
@@ -3016,6 +3055,7 @@ int RunGui(const GuiArgs& args) {
     if (args.uninstall) {
         a.page = Page::Uninstall;
         a.tstate = LookAtTarget(a.target);
+        a.tstate.ours = MayHoldInstall(a.target);
     } else if (args.launcher) {
         StartLook(a);
         a.page = Page::Home;
@@ -3079,6 +3119,9 @@ int RunGui(const GuiArgs& args) {
         if (IsIconic(h)) { WaitMessage(); w->last = 0; continue; }
         const double f0 = Now();
         w->Frame();
+        // (about 60 pictures a second are enough, also on a screen that shows 240; input is answered at once)
+        if (const double rest = 1.0 / 62 - (Now() - f0); rest > 0.001)
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, (DWORD)(rest * 1000), QS_ALLINPUT);
         // The present normally waits for the screen's next refresh. When it does not (a covered window, or a driver
         // that presents at once), wait for the compositor instead, or for input when nothing of the window shows,
         // so the loop never spins the processor.

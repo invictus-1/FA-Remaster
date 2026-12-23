@@ -141,6 +141,10 @@ struct TargetState {
     std::string old_date;
 };
 TargetState LookAtTarget(const std::wstring& target);
+// An install, or a folder where an interrupted run may have an install's setup.json in its work folder (TidyFolder tells).
+bool MayHoldInstall(const std::wstring& target);
+// Putting things right, this program had to move its own running file out of the way: the one now under its name is another.
+bool SelfMoved();
 // Before a run that downloads first (the caller holds the folder's lock): puts right what an interrupted earlier run
 // left (its journal rolled back, or its leftovers cleared). kExitOk, or kExitFailed with `note`.
 int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& note);
@@ -223,6 +227,7 @@ private:
 struct InstallResult {
     int code = kExitOk;
     bool cancelled = false;
+    bool restored = true;              // a run that failed left the folder as it was (false: a file could not be put back)
     std::string error;                 // one plain sentence when it failed
     uint64_t files = 0, bytes = 0;
     uint64_t payload_files = 0, payload_bytes = 0;
@@ -241,6 +246,7 @@ struct InstallResult {
     uint64_t stale_removed = 0;        // files of an older install the new one no longer has
     std::vector<std::string> removed;  // the packs taken away
     std::string kept_version;          // the date of the version kept in <target>\previous by this run ("": none)
+    std::string not_kept;              // why the version that was replaced is not kept ("": it is, or there was none)
     bool launcher_changed = false;     // the launcher's own file was replaced: a running one is the old one
     std::vector<std::wstring> shortcuts;
     bool registry = false;
