@@ -741,6 +741,7 @@ class VulkanDevice final : public Device {
   bool BeginParallel(int count) override;
   Recorder* Parallel(int index) override;
   void EndParallel() override;
+  bool WantsCuts() override { return props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && props_.vendorID == 0x8086; }  // [cutpass] (Intel's)
   void CutPass() override {  // [cutpass]
     if (rendering_ && !parallel_) StartRendering(renderingDepth_);
   }

@@ -490,9 +490,13 @@ class MeshRenderer {
   // (so with the picture's own size); where only the depth is drawn it is mostly its corners'.
   int cutModels_ = 0;
   static float CutWork(const Item& item, bool depthAlone) {
+    if (!(item.pixels < 1e5f)) return 1000;  // (no number, or no end to it: a piece of its own)
     const float across = item.pixels / kCutPixels;
     return depthAlone ? 0.15f : 0.1f + across * across;
   }
+  // (the passes of what moves: as the depth alone, a mesh's most in one draw, and the cut after so many)
+  size_t MostOfDepth() const;
+  void CutAfter(size_t n, size_t* drawn);
   static constexpr float kCutPixels = 28;  // (such a tank's diameter there: a piece is then about 50 ms)
   std::vector<Run> runs_;
   std::vector<std::vector<Instance>> chunkBatches_;
