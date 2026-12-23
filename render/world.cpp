@@ -7274,9 +7274,9 @@ void World::Render() {
     // (the same over the picture the temporal upscaler's reactive mask compares with: the fog of war stands still)
     if (temporalNow_ && post.BeginKept()) sight.Draw(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height));
     // [nukefog] what it took of the volumes by what lies behind them, given back
-    if (volumesDrawn_ && volumes.DrawFog(view, post.Depth(), camera.zNear, &sight, camera, static_cast<float>(map.width), static_cast<float>(map.height))) {
+    if (volumesDrawn_ && volumes.DrawFog(post.Behind(), view, post.Depth(), camera.zNear, &sight, camera, static_cast<float>(map.width), static_cast<float>(map.height))) {
       post.BeginColorOnly();
-      volumes.FogLay();
+      volumes.FogLay(post.Behind());
     }
   }
   if (haveMap_ && playable[2] > playable[0]) {  // what lies beyond the part of the map that can be played now

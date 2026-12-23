@@ -394,7 +394,6 @@ VolumeBlasts::~VolumeBlasts() {
   for (auto& [name, s] : sequences_)
     if (s.atlas) device_->Destroy(s.atlas);
   if (detail_) device_->Destroy(detail_);
-  if (fog_) device_->Destroy(fog_);
 }
 
 void VolumeBlasts::Clear() {
@@ -475,10 +474,10 @@ void VolumeBlasts::Offer(const std::string& ramp, Vec3 position, float size, dou
     // throw (UEFNukeEffectController01 and 02) and the others' do not (ramp_quantum_warhead_flash_01, ramp_red_09,
     // ramp_white_07, ramp_blue_22).)
     const bool uef = from.faction.empty() ? ramp.empty() || ramp.find("ramp_nuke_") != std::string::npos : from.faction == "uef";  // (no ramp: --volume-test)
-    if (!uef && !from.seen) return;  // [nukefog] (it draws no volume: no reason to take the seen ones round it)
     if (!uef) {
-      quiet_.erase(std::remove_if(quiet_.begin(), quiet_.end(), [&](const Vec4& q) { return std::fabs(born - q.w) > 30; }), quiet_.end());
-      if (quiet_.size() < 16) quiet_.push_back({position.x, position.z, nukeRadius, static_cast<float>(born)});
+      // ([nukefog] an unseen one draws no volume: no reason to take the seen blasts round it)
+      if (from.seen) quiet_.erase(std::remove_if(quiet_.begin(), quiet_.end(), [&](const Vec4& q) { return std::fabs(born - q.w) > 30; }), quiet_.end());
+      if (from.seen && quiet_.size() < 16) quiet_.push_back({position.x, position.z, nukeRadius, static_cast<float>(born)});
       if (VolfxLog* log = VolfxLog::Get()) log->Declined(true, size, "another faction's strategic missile");  // (MOHO64_DEBUG_VOLFX)
       return;
     }
@@ -1082,24 +1081,15 @@ void VolumeBlasts::Light(const View& view, gfx::Texture sunShadows, gfx::Texture
 
 // [nukefog] The fog of war darkens the finished picture by the place under each pixel, and what stands under a cloud's pixel is
 // the ground or the mountain BEHIND it: its outline lay over the cloud, and a cloud over unseen ground was half as bright. What
-// it takes of the volumes (their light times 1 - SightAt) is drawn into a picture of its own, each volume over the farther ones,
+// it takes of the volumes (their light times 1 - SightAt) is drawn into `into` (the scene's size, one sample a pixel), each volume over the farther ones,
 // and FogLay adds it after the fog of war's pass. What reads the picture between (the light of effects, what bends it) sees the
 // volumes as they are.
-bool VolumeBlasts::DrawFog(const View& view, gfx::Texture sceneDepth, float zNear, SightShade* sight, const Camera& camera, float mapWidth, float mapHeight) {
+bool VolumeBlasts::DrawFog(gfx::Texture into, const View& view, gfx::Texture sceneDepth, float zNear, SightShade* sight, const Camera& camera, float mapWidth, float mapHeight) {
   bool any = false;  // (volumes, and a fog of war that is drawn: On)
   for (int i = 0; i < slotCount_ && sight->On(); ++i) any = any || slots_[i].blast >= 0;
-  if (!any || !fogDraw_ || !fogLay_ || view.width <= 0 || view.height <= 0) return false;
-  if (!fog_ || fogWidth_ != view.width || fogHeight_ != view.height) {
-    if (fog_) device_->Destroy(fog_);
-    gfx::TargetDesc td;
-    td.width = fogWidth_ = view.width;
-    td.height = fogHeight_ = view.height;
-    td.format = kSceneFormat;
-    fog_ = device_->CreateTarget(td);
-    if (!fog_) return false;
-  }
+  if (!any || !into || !fogDraw_ || !fogLay_) return false;
   gfx::PassDesc pass;
-  pass.color = fog_;
+  pass.color = into;
   device_->BeginPass(pass);
   sight->Bind(view, camera, mapWidth, mapHeight, 2, 5);
   DrawBoxes(fogDraw_, view, sceneDepth, zNear);
@@ -1107,9 +1097,9 @@ bool VolumeBlasts::DrawFog(const View& view, gfx::Texture sceneDepth, float zNea
   return true;
 }
 
-void VolumeBlasts::FogLay() {
+void VolumeBlasts::FogLay(gfx::Texture from) {
   device_->SetPipeline(fogLay_);
-  device_->SetTexture(0, fog_);
+  device_->SetTexture(0, from);
   device_->Draw(3);
   device_->SetTexture(0, {});
 }

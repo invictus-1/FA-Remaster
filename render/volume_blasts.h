@@ -93,10 +93,10 @@ class VolumeBlasts {
   void Light(const View& view, gfx::Texture sunShadows, gfx::Texture cloudShadows, gfx::Texture smokeShadows, Lights* lights);
   // Into the scene's colour (a pass of colour alone, as the particles'), before the particles.
   void Draw(const View& view, gfx::Texture sceneDepth, float zNear);
-  // [nukefog] What the fog of war takes of them, into a picture of its own (a pass of its own: begin another after it); true: FogLay,
+  // [nukefog] What the fog of war takes of them, into `into` (Post::Behind; a pass of its own: begin another after it); true: FogLay,
   // in a pass of colour alone after the fog of war's, gives it back.
-  bool DrawFog(const View& view, gfx::Texture sceneDepth, float zNear, SightShade* sight, const Camera& camera, float mapWidth, float mapHeight);
-  void FogLay();
+  bool DrawFog(gfx::Texture into, const View& view, gfx::Texture sceneDepth, float zNear, SightShade* sight, const Camera& camera, float mapWidth, float mapHeight);
+  void FogLay(gfx::Texture from);
   // [fxmirror] The drawn blasts as the water mirrors them (World::waterFxMirror; fx_mirror.h): into the mirrored
   // picture's pass (FxMirror::Begin), with the view it gave, once they are filled and lit. MirrorReady: its pipeline
   // made now (false: it cannot be).
@@ -221,8 +221,6 @@ class VolumeBlasts {
   std::unordered_map<std::string, Sequence> sequences_;
   void DrawBoxes(gfx::Pipeline pipeline, const View& view, gfx::Texture sceneDepth, float zNear);
   gfx::Pipeline fogDraw_, fogLay_;  // [nukefog]
-  gfx::Texture fog_;
-  int fogWidth_ = 0, fogHeight_ = 0;
   Slot slots_[11];  // (four nukes' and seven blasts')
   int slotCount_ = 0;
   gfx::Pipeline fill_, light_, noise_, draw_, shadow_;
