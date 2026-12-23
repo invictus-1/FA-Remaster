@@ -82,7 +82,7 @@ What never goes into a package: anything of the original game's or of FAF's file
 unit named "mitsurugi", or listed under it in MODS.json); the remasters of other people's mods that MODS.json marks
 "NEVER ships"; tests, object files and debug files.
 """
-import argparse, datetime, fnmatch, hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile, time
+import argparse, datetime, fnmatch, hashlib, io, json, os, re, shutil, struct, subprocess, sys, tempfile, time
 import urllib.parse, zipfile, zlib
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
@@ -96,6 +96,7 @@ UI = os.path.dirname(TOOLS)
 ROOT = os.path.dirname(UI)
 
 PRODUCT_EXE = "FA Remastered.exe"
+SETUP_NAME = "FARemasteredSetup.exe"  # (the release's setup beside its packs: the list's "core")
 PRIVATE = "mitsurugi"    # (Chris's own faction: never in any package)
 # (bought Fab / Quixel grounds and the map made with them: never in any package; docs/engine-distribution.md 3.6, retired 2026-12-08)
 BOUGHT = re.compile(r"setonsr_fab_|setons_?q(?![a-z])", re.I)
@@ -1058,12 +1059,136 @@ def select_files(a):
         say(f"--files {files_in_ or '(all)'} --except-files {files_out or '(none)'}: {len(entries)} of {before} files")
         extra["files"] = files_in_
         extra["except_files"] = files_out
+    roots = [src] if kind == "maps" else []
+    instead = getattr(a, "maps_instead", None)
+    if instead:
+        if kind != "maps":
+            fail("--maps-instead is for kind maps")
+        maps_instead(entries, instead, src)
+        roots.append(os.path.abspath(instead))
     refuse_bought(entries)
-    entries = stock_builds(entries, extra, [src] if kind == "maps" else ())
-    maps_licences(entries, getattr(a, "maps_unverified", False), extra, [src] if kind == "maps" else ())
+    entries = stock_builds(entries, extra, roots)
+    maps_licences(entries, getattr(a, "maps_unverified", False), extra, roots)
+    game_ground_check(entries, extra, getattr(a, "game", None))
     if not entries:
         fail("no files to pack")
     return kind, arc_root, entries, extra
+
+
+def maps_instead(entries, folder, map_root):
+    """--maps-instead FOLDER (FOLDER/<map>/<file>): those files go into the pack in place of the map's own of the same name,
+    and the map's licence record gets their lines. For what lies in the working folder and may not ship: the surround masks
+    with the game's own painted ground blended in, which the player's PC makes itself (2026-12-23)."""
+    folder = os.path.abspath(folder)
+    if not os.path.isdir(folder):
+        fail(f"--maps-instead {folder}: no such folder")
+    at = {arc.lower(): i for i, (_, arc) in enumerate(entries)}
+    maps = {arc.split("/")[1].lower() for _, arc in entries if arc.startswith("maps/")}
+    n = 0
+    for name in sorted(d for d in os.listdir(folder) if os.path.isdir(os.path.join(folder, d))):
+        if name.lower() not in maps:
+            continue
+        files = walk_files(os.path.join(folder, name))
+        own = [r for r in files if r.lower() == MAPS_LICENCES]
+        if not own:
+            fail(f"--maps-instead {folder}: {name} has no {MAPS_LICENCES.upper()}")
+        rec_at = at.get(f"maps/{name}/{MAPS_LICENCES}".lower())
+        if rec_at is None:
+            fail(f"--maps-instead: maps/{name} has no {MAPS_LICENCES.upper()} in {map_root}")
+        with open(entries[rec_at][0], encoding="utf-8-sig") as f:
+            record = json.load(f)
+        with open(os.path.join(folder, name, own[0]), encoding="utf-8-sig") as f:
+            theirs = {str(k).replace("\\", "/").lower(): (k, v) for k, v in (json.load(f).get("files") or {}).items()}
+        for rel in files:
+            if rel in own:
+                continue
+            i = at.get(f"maps/{name}/{rel}".lower())
+            if i is None:
+                fail(f"--maps-instead {name}/{rel}: maps/{name} has no such file to put it in place of")
+            if rel.lower() not in theirs:
+                fail(f"--maps-instead {name}/{rel}: not in its {MAPS_LICENCES.upper()}")
+            entries[i] = (os.path.join(folder, name, rel), entries[i][1])
+            record["files"] = {k: v for k, v in record["files"].items() if k.replace("\\", "/").lower() != rel.lower()}
+            record["files"][rel] = theirs[rel.lower()][1]
+            n += 1
+        entries[rec_at] = (json.dumps(record, indent=1).encode("utf-8"), entries[rec_at][1])
+    say(f"--maps-instead: {n} file(s) of {folder} in place of the maps' own")
+
+
+OWN_MAPS = set()  # maps that stand on none of the game's (upper case): only these are not held against an original
+GROUND_PICTURES = {".png", ".jpg", ".dds"}
+
+
+def map_of(arc):
+    """The map whose folder a pack's file lies in (maps/<map>/..., or below a folder _maps at any depth), or None."""
+    p = arc.replace("\\", "/").split("/")
+    at = 0 if p[0].lower() == "maps" else next((i for i, x in enumerate(p[:-1]) if x.lower() == "_maps"), None)
+    return p[at + 1] if at is not None and at + 2 < len(p) else None
+
+
+def ground_pictures(names):
+    """The files of a pack that could hold a map's painted ground or heights: every picture in a map's folder or below it but the
+    textures of its env/ (those are the renderer's materials), every one named as a surround's, and the surrounds' descriptions."""
+    out = []
+    for n in names:
+        p = n.replace("\\", "/").lower().split("/")
+        mine = "_surround" in p[-1] or (map_of(n) and "env" not in p[:-1])
+        if mine and (os.path.splitext(p[-1])[1] in GROUND_PICTURES or p[-1].endswith("_surround.json")):
+            out.append(n)
+    return out
+
+
+def game_ground_check(entries, extra, game):
+    """No picture of a map goes into a pack with the game's own painted ground or heights in it, whatever its licence record says
+    (2026-12-23: three masks had held the painted ground for a day and a half while their records said "independent"). Looked at
+    is what is PACKED: each file is read once, here, and those bytes go into the pack. game_in_maps.py holds them against the
+    player's installed original. "Could not be checked" stops the pack too."""
+    todo = set(ground_pictures([arc for _, arc in entries]))
+    if not todo or extra.get("lab_only"):
+        return
+    try:
+        import game_in_maps
+    except ImportError as e:
+        fail(f"{len(todo)} picture(s) of maps to look at for the game's own ground, and the check cannot run: {e} (pip: numpy, Pillow)")
+    game = game or game_in_maps.GAME
+    folders, problems = {}, []
+    for i, (src, arc) in enumerate(entries):
+        d, leaf = arc.rsplit("/", 1)
+        if arc not in todo and leaf.lower() != MAPS_LICENCES:
+            continue
+        if not isinstance(src, bytes):
+            with open(src, "rb") as f:
+                src = f.read()
+        if arc in todo:
+            entries[i] = (src, arc)
+        folders.setdefault(d, {})[leaf] = src
+    with tempfile.TemporaryDirectory(prefix="fa-pack-") as tmp:
+        for k, (d, files) in enumerate(sorted(folders.items())):
+            pictures = {n for n in files if f"{d}/{n}" in todo}
+            if not pictures:
+                continue
+            stage = os.path.join(tmp, str(k))
+            os.makedirs(stage)
+            for leaf, data in files.items():
+                with open(os.path.join(stage, leaf), "wb") as f:
+                    f.write(data)
+            name = map_of(d + "/x") or d.rsplit("/", 1)[-1]
+            found, missing, looked = [], [], set()
+            try:
+                if any(n.lower().endswith("_surround.json") for n in pictures):
+                    found, missing = game_in_maps.check(stage, game, looked, OWN_MAPS)
+                for n in sorted(pictures - looked):
+                    if n.lower().endswith("_surround.json") or name.upper() in OWN_MAPS:
+                        continue
+                    f, m = game_in_maps.check_loose(os.path.join(stage, n), name, game)
+                    found, missing = found + f, missing + m
+            except Exception as e:  # (never "clean" because of a fault)
+                missing = missing + [f"{type(e).__name__}: {e}"]
+            problems += [f"{d}: the game's own: {x}" for x in found] + [f"{d}: could not be checked: {x}" for x in missing]
+    if problems:
+        fail("no pack with the game's own ground in it, nor one that could not be checked:\n  " + "\n  ".join(problems))
+    say(f"the game's own ground: none in {len(todo)} picture(s) and descriptions of maps ({', '.join(sorted(folders))})")
+    extra["game_ground_checked"] = len(todo)
 
 
 def cmd_pack(a):
@@ -1744,6 +1869,66 @@ def name_pairs(values, what):
     return out
 
 
+def news_entries(lua, most=12):
+    """The newest entries of whatsnew.lua ("What's new" of the main menu): [{"date", "lines"}]. The file is plain: a list
+    of { date = "2026-12-22", lines = { "...", } }, newest first."""
+    at = lua.find("Entries = {")
+    body = lua[at:lua.find("\n}", at)] if at >= 0 else ""
+    out = []
+    for m in re.finditer(r'--[^\n]*|"((?:[^"\\]|\\.)*)"', body):
+        if m.group(1) is None:
+            continue
+        s = re.sub(r"\\(.)", r"\1", m.group(1))
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", s):
+            out.append({"date": s, "lines": []})
+        elif out:
+            out[-1]["lines"].append(s)
+    return [e for e in out if e["lines"]][:most]
+
+
+def core_entry(path, name, base_url):
+    """The list's "core": the release's setup, so that the launcher fetches of it only what a player's install lacks
+    (ui/installer/download.h): its beginning (the setup's own program and the payload's manifest.json, the payload's first
+    entry) and its end (the payload's directory and the trailer) with their sha256, and each program file's size, sha256
+    and bytes in the payload."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        f.seek(size - 16)
+        tail = f.read(16)
+        if tail[:8] != b"FARSETUP":
+            fail(f"--setup {path}: holds no program (make it with ui/installer/build_setup.py --payload)")
+        off = int.from_bytes(tail[8:], "little")
+        f.seek(off)
+        blob = f.read(size - 16 - off)
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            infos = sorted(z.infolist(), key=lambda i: i.header_offset)
+            cd = z.start_dir
+            if not infos or infos[0].filename != "manifest.json" or infos[0].header_offset != 0:
+                fail(f"--setup {path}: manifest.json is not its payload's first entry")
+            man = json.loads(z.read("manifest.json"))
+            ends = {i.filename: n - i.header_offset for i, n in zip(infos, [i.header_offset for i in infos[1:]] + [cd])}
+            head = infos[1].header_offset if len(infos) > 1 else cd
+            lua = z.read("data/lua/whatsnew.lua").decode("utf-8") if "data/lua/whatsnew.lua" in ends else ""
+        if "-dirty" in man.get("commit", ""):
+            fail(f"--setup {path}: made from changed files ({man['commit']}); never published")
+
+        def sha(a_, b_):
+            f.seek(a_)
+            h = hashlib.sha256()
+            left = b_ - a_
+            while left:
+                d = f.read(min(CHUNK, left))
+                h.update(d)
+                left -= len(d)
+            return h.hexdigest()
+
+        return {"date": man.get("commit_date", ""), "commit": man["commit"], "made": man["made"],
+                "url": (base_url.rstrip("/") + "/" + urllib.parse.quote(name)) if base_url else name, "bytes": size, "sha256": sha(0, size),
+                "head_bytes": off + head, "head_sha256": sha(0, off + head), "tail_at": off + cd, "tail_sha256": sha(off + cd, size),
+                "files": [{"path": x["path"], "bytes": x["bytes"], "zipped": ends[x["path"]], "sha256": x["sha256"]} for x in man["files"]],
+                "news": news_entries(lua)}
+
+
 def cmd_publish(a):
     pb = a.part_bytes
     if pb >= RELEASE_MAX_BYTES:
@@ -1774,6 +1959,10 @@ def cmd_publish(a):
         if (has_maps_files(listing) or info.get("kind") == "maps") and info.get("maps_licence_checked") is not True:
             fail(f"--packs {path}: it holds map files but its pack.json does not say maps_licence_checked (a pack made "
                  "before the licence gate of 2026-12-16, or not by package.py pack): make it again; never published")
+        pictures = len(ground_pictures([str(f.get("path", "")) for f in listing.get("files", [])]))
+        if pictures and info.get("game_ground_checked") != pictures:
+            fail(f"--packs {path}: {pictures} picture(s) of maps in it, and its pack.json does not say that all were looked at for the "
+                 "game's own ground (game_ground_checked, since 2026-12-23): make it again; never published")
         if name in packs:
             fail(f"two packs are named {name}: {packs[name]['path']} and {path}")
         if stem.lower() in stems:
@@ -1815,7 +2004,10 @@ def cmd_publish(a):
                 fail(f"--requires: {n} requires itself")
             if r not in packs:
                 fail(f"--requires: {n} requires {r}, which is not one of the packs given (a list names only its own release's packs)")
-    nfiles = sum(p["nparts"] for p in packs.values()) + 1
+    setup = os.path.abspath(a.setup) if a.setup else None
+    if setup and not os.path.isfile(setup):
+        fail(f"--setup {setup}: no such file")
+    nfiles = sum(p["nparts"] for p in packs.values()) + 1 + bool(setup)
     if nfiles > RELEASE_MAX_FILES:
         fail(f"the release would hold {nfiles} files ({nfiles - 1} parts and {LIST_NAME}): GitHub takes at most "
              f"{RELEASE_MAX_FILES} a release; give a larger --part-bytes (now {pb}) or fewer packs. Nothing written.")
@@ -1865,17 +2057,25 @@ def cmd_publish(a):
         states.append((name, state, parts))
         say(f"{name}: {state} ({len(parts)} parts, {p['size'] / 1e6:.1f} MB, sha256 {whole[:16]}...)")
     doc = {"format": LIST_FORMAT, "product": "FA Remastered", "made": utc_text(), "commit": commit, "packs": entries}
+    if setup:
+        doc["core"] = core_entry(setup, SETUP_NAME, a.base_url)
+        there = os.path.join(out, SETUP_NAME)
+        if not os.path.samefile(setup, there) if os.path.isfile(there) else True:
+            shutil.copyfile(setup, there + ".new")
+            os.replace(there + ".new", there)
+        say(f"{SETUP_NAME}: the program of {doc['core']['date']} ({doc['core']['commit']}), {doc['core']['bytes'] / 1e6:.1f} MB, "
+            f"{len(doc['core']['files'])} files, news of {len(doc['core']['news'])} days")
     with open(list_path + ".new", "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
     os.replace(list_path + ".new", list_path)
-    listed = {LIST_NAME} | {q["name"] for e in entries for q in e["parts"]}
+    listed = {LIST_NAME} | {q["name"] for e in entries for q in e["parts"]} | ({SETUP_NAME} if setup else set())
     for n in sorted(os.listdir(out)):
         if n not in listed and os.path.isfile(os.path.join(out, n)):
             say(f"not in the list any more (left in place, nothing deleted): {n} ({os.path.getsize(os.path.join(out, n))} bytes)")
     upload = [q["name"] for _, s, parts in states if s != "unchanged" for q in parts]
     total = sum(e["bytes"] for e in entries)
-    say(f"published {out}: {len(entries)} packs, {len(listed) - 1} parts and {LIST_NAME}, {total / 1e6:.1f} MB, "
-        f"{time.time() - t0:.1f} s. Nothing was uploaded: the upload is a separate, manual step ({LIST_NAME} and the "
+    say(f"published {out}: {len(entries)} packs, {sum(len(p) for _, _, p in states)} parts and {LIST_NAME}, {total / 1e6:.1f} MB, "
+        f"{time.time() - t0:.1f} s. Nothing was uploaded: the upload is a separate, manual step ({LIST_NAME}{' and ' + SETUP_NAME + ', both together,' if setup else ''} and the "
         f"{len(upload)} new or changed parts{': ' + ', '.join(upload) if 0 < len(upload) <= 12 else ''})")
 
 
@@ -1885,7 +2085,7 @@ def pack_args(**kw):
     d = {"kind": "units", "from": None, "out": None, "name": None, "only": None, "except_": None, "files": None,
          "except_files": None, "faction": None, "mods_json": None, "format": 2, "workers": 1, "level": DEFLATE_LEVEL,
          "split_top": None, "hd_name": None, "group": None, "requires_pack": None, "made": None, "deflate": False,
-         "title": None, "label": None, "maps_unverified": False}
+         "title": None, "label": None, "maps_unverified": False, "maps_instead": None, "game": None}
     d.update(kw)
     return argparse.Namespace(**d)
 
@@ -1945,11 +2145,11 @@ def cmd_packset(a):
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     made = a.made or now_text()
-    common = {"made": made, "workers": a.workers, "level": a.level, "mods_json": a.mods_json, "maps_unverified": a.maps_unverified}
+    common = {"made": made, "workers": a.workers, "level": a.level, "mods_json": a.mods_json, "maps_unverified": a.maps_unverified, "game": a.game}
     units = os.path.abspath(a.units)
     t_all = time.time()
     say(f"packset {made}: units {units}, units-faf {a.units_faf}, maps {a.maps} -> {out}, {a.workers} workers")
-    _, _, _, extra = select_files(pack_args(kind="units", **{"from": units}, mods_json=a.mods_json, maps_unverified=a.maps_unverified))
+    _, _, _, extra = select_files(pack_args(kind="units", **{"from": units}, mods_json=a.mods_json, maps_unverified=a.maps_unverified, game=a.game))
     by_faction = {}
     for u in extra["units"]:
         by_faction.setdefault(faction_of(u), []).append(u)
@@ -1962,7 +2162,7 @@ def cmd_packset(a):
         # (the looks of the campaign's maps, Chris 12-22: side files for the maps the player has, never a map: select_files)
         campaign = sorted((d for d in os.listdir(a.maps) if re.fullmatch(r"x1ca_\d+", d, re.I) and os.path.isdir(os.path.join(a.maps, d))), key=str.lower)
         if campaign:
-            plan.append(("maps-campaign", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(campaign), requires_pack="shared", **common), None))
+            plan.append(("maps-campaign", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(campaign), requires_pack="shared", maps_instead=a.maps_instead, **common), None))
     # (the shared art: the effects, the ground and, once the visuals track has made it, the interface's own pictures,
     # _ui: the factions' loading screens, 2026-12-04, which the program mounts from units/_ui/export/moho64 at
     # /remaster_ui: ui/app/main.cpp. One level each, so whole in the base pack, nothing of them in shared-hd.)
@@ -2068,6 +2268,9 @@ def main():
     p.add_argument("--mods-json", help="MODS.json (default: units: <from>/../work_mods/MODS.json; units-faf: <from>/../MODS.json; units-mods: <from>/MODS.json)")
     p.add_argument("--maps-unverified", action="store_true", help="units: pack _maps without its LICENCES.json check, for the lab "
                    "only (pack.json lab_only: publish refuses it)")
+    p.add_argument("--maps-instead", help="maps: a folder of <map>/<file>: these go into the pack in place of the map's own of the "
+                   "same name (visuals/maps_pack_masks)")
+    p.add_argument("--game", help="the installed Forged Alliance whose maps the surrounds are held against (game_in_maps.py; default: Steam's own place)")
     p = sub.add_parser("packset", help="build today's whole set of packs under fixed names")
     p.add_argument("--units", required=True, help="visuals/work")
     p.add_argument("--units-faf", help="visuals/work_mods/faf_base (kind units-faf)")
@@ -2078,6 +2281,8 @@ def main():
     p.add_argument("--made", help="as pack's --made, for every pack of the set")
     p.add_argument("--mods-json", help="MODS.json for --units (default <units>/../work_mods/MODS.json)")
     p.add_argument("--mods-json-faf", help="MODS.json for --units-faf (default <units-faf>/../MODS.json)")
+    p.add_argument("--maps-instead", help="as pack's, for the campaign's maps (visuals/maps_pack_masks)")
+    p.add_argument("--game", help="as pack's")
     p.add_argument("--maps-unverified", action="store_true", help="as pack's: _maps without its licence check, for the lab only")
     p = sub.add_parser("unpack", help="install art packs into an installed folder, in the order given (a base, then its hd pack)")
     p.add_argument("--pack", required=True, nargs="+")
@@ -2091,6 +2296,8 @@ def main():
                                    "separate, manual step. Nothing in --out is deleted; an unchanged pack's parts are not written again.")
     p.add_argument("--packs", required=True, nargs="+", help="the pack files (.fapack)")
     p.add_argument("--out", required=True, help="the folder of the release's files")
+    p.add_argument("--setup", help="the release's setup (build_setup.py --payload): copied into --out as " + SETUP_NAME +
+                                   " and named in the list, so that the launcher can update the program from it")
     p.add_argument("--part-bytes", type=int, default=PART_BYTES,
                    help=f"the size of a part (default {PART_BYTES} = 1 GiB; under {RELEASE_MAX_BYTES} = 2 GiB, GitHub's limit)")
     p.add_argument("--base-url", help="the release's download address; each part's url is <base>/<part> (without: the bare "
