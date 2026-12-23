@@ -3112,6 +3112,12 @@ int main(int argc, char** argv) {
         pw->shadowSize = 1024;
         pw->bloom = false;
       }
+      // preset-low: what the interface's preset Low has off besides its bundles (the effects mirrored in water, the soaked shore),
+      // for the leanest water's shaders (held_off.h): with it and the bundles "none" the picture is that preset's
+      if (World* pw = picture.world(); pw && opt.settings.find("preset-low") != std::string::npos) {
+        pw->waterFxMirror = false;
+        pw->water.shoreSoak = false;
+      }
       if (World* pw = picture.world(); pw && opt.settings.find("photo-look") != std::string::npos) {
         pw->photoLook.on = true;  // (photofix) the interface's Photographic Look "Natural" (the eye, today's colours)
         pw->photoLook.Named("plain");

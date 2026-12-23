@@ -99,6 +99,12 @@ class VolumeBlasts {
   bool Made() const { return made_; }  // (its own pipelines are made: a volume has been drawn or is about to be)
 
   // --- a nuke, for the world's other looks ---
+  // [nukeball] The game's own ball of fire (an effect entity's mesh) under a nuke's volume: how much of its size is left at
+  // `clock`, `age` seconds after it was made: from 1 down to 0 between ballFrom and ballGone seconds after the flash. A ball comes
+  // with its own flash (an earlier nuke's volume over the same place is not its). 1 where no volume has been drawn for that nuke
+  // (no file, or no room on the card): the ball is then all there is of it.
+  float BallLeft(Vec3 at, double clock, float age) const;
+  float ballFrom = 1.5f, ballGone = 4;
   // What its flash adds to the sky's light now (linear, as the sky's colours are; 0: none). World::Begin.
   Vec3 SkyFlash(double clock) const;
   // Its flash in the clouds (the volumetric clouds lit from within over it, as by lightning): where, how far, how
@@ -170,6 +176,7 @@ class VolumeBlasts {
     bool colored = false;
     mutable const Sequence* sequence = nullptr;  // (its file, chosen the first time it is wanted)
     mutable bool chosen = false;
+    bool shown = false;   // [nukeball] (a nuke: its volume has been drawn)
   };
   // What one drawn blast is this frame, and its volumes on the card (kept from frame to frame per place).
   struct Slot {
