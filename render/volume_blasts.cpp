@@ -14,6 +14,7 @@
 #include "json.h"
 #include "lighting.h"
 #include "lights.h"
+#include "sight.h"
 #include "textures.h"
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -286,6 +287,16 @@ float4 BoxPS(BoxOut i, out uint coverage : SV_Coverage) : SV_Target {
     if (weather.z > 0) light = lerp(light, AirColor() * alpha, min(1 - exp(-length(at - cameraPosition) * weather.z), weather.w));
     if (mist.x > 0) light = lerp(light, MistColor() * alpha, MistLost(at));
   }
+#if VOLUME_SIGHT
+  // [nukefog] the fog of war darkens the finished picture by the place under each pixel, and what stands under a cloud's pixel is the
+  // ground or the mountain BEHIND it: its outline lay over the cloud. The light is given back what that takes (boundary.w: it will)
+#ifdef MSAA
+  float behind = sceneDepth.Load(int2(i.position.xy), 0);
+#else
+  float behind = d;
+#endif
+  [branch] if (boundary.w > 0.5) light /= max(SightAt(i.position, behind), 0.03);
+#endif
   return float4(light, alpha);
 }
 
@@ -438,6 +449,10 @@ void VolumeBlasts::Start(Vec3 at, float radius, double born, bool nuke, float fl
 void VolumeBlasts::Offer(const std::string& ramp, Vec3 position, float size, double born, float seconds, const FlashFrom& from) {
   (void)seconds;
   if (VolfxLog* log = VolfxLog::Get()) log->Offered(true, size, ramp, position, born);  // (MOHO64_DEBUG_VOLFX)
+  if (!from.seen && (size < nukeFlash || !nukeUnseen)) {  // [nukefog] (unseen: its flash alone, as the original; its smoke it hides)
+    if (VolfxLog* log = VolfxLog::Get()) log->Declined(true, size, "not seen");  // (MOHO64_DEBUG_VOLFX)
+    return;
+  }
   if (size >= nukeFlash) {
     // (the game's strategic missiles flash 140 to 300 large and harm 40 round; a commander's tactical nuke 100 and 25.
     // Only the UEF's draw the nuke's volume, its fireball and mushroom: each faction gets its own effects in its own pass
@@ -659,7 +674,9 @@ bool VolumeBlasts::Ready() {
   if (light_) noise_ = device_->CreateCompute(cd, &error);
   gfx::PipelineDesc pd;
   pd.name = "volume blasts";
-  pd.vertexSource = pd.pixelSource = source;
+  const std::string drawSource = "#define VOLUME_SIGHT 1\n#define SIGHT_CONSTANTS b2\n#define SIGHT_TEXTURE t5\n" + std::string(gSceneSamples > 1 ? "#define MSAA 1\n" : "") +
+                                 "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + kLightingShaderBlock + kSightShaderBlock + kShader;
+  pd.vertexSource = pd.pixelSource = drawSource;  // [nukefog]
   pd.vertexEntry = "BoxVS";
   pd.pixelEntry = "BoxPS";
   pd.cull = gfx::Cull::None;
@@ -671,6 +688,7 @@ bool VolumeBlasts::Ready() {
   pd.alphaWrite = false;  // (as the particles: the scene's alpha holds the original look's glow)
   if (noise_) draw_ = device_->CreatePipeline(pd, &error);
   pd.name = "volume blasts: the smoke's shadow";
+  pd.vertexSource = pd.pixelSource = source;
   pd.pixelEntry = "ShadowPS";
   pd.blend = gfx::Blend::Additive;
   pd.colorFormat = gfx::Format::RGBA16F;
@@ -1019,7 +1037,7 @@ void VolumeBlasts::Light(const View& view, gfx::Texture sunShadows, gfx::Texture
   device_->SetTexture(0, {});
 }
 
-void VolumeBlasts::Draw(const View& view, gfx::Texture sceneDepth, float zNear) {
+void VolumeBlasts::Draw(const View& view, gfx::Texture sceneDepth, float zNear, SightShade* sight, const Camera& camera, float mapWidth, float mapHeight) {
   // far ones first, so that the nearer cover them
   std::vector<std::pair<float, int>> order;
   for (int i = 0; i < slotCount_; ++i)
@@ -1027,6 +1045,7 @@ void VolumeBlasts::Draw(const View& view, gfx::Texture sceneDepth, float zNear) 
   std::sort(order.begin(), order.end());
   device_->SetPipeline(draw_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
+  sight->Bind(view, camera, mapWidth, mapHeight, 2, 5);  // [nukefog]
   device_->SetTexture(2, detail_);
   device_->SetTexture(3, sceneDepth);
   for (const auto& [far, i] : order) {
@@ -1039,7 +1058,7 @@ void VolumeBlasts::Draw(const View& view, gfx::Texture sceneDepth, float zNear) 
     device_->SetTexture(1, s.light);
     device_->Draw(36);
   }
-  for (int t = 0; t < 4; ++t) device_->SetTexture(t, {});
+  for (int t = 0; t < 6; ++t) device_->SetTexture(t, {});
 }
 
 // [fxmirror] The drawn blasts as the water mirrors them, into the mirrored picture's pass (fx_mirror.h): their boxes

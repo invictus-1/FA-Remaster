@@ -7149,7 +7149,10 @@ void World::Render() {
     post.BeginColorOnly();
     if (volumesDrawn_) {  // (volume explosions) the volumes, before the particles: a blast's sparks and smoke over them
       Stage("volume blasts");
-      volumes.Draw(view, post.Depth(), camera.zNear);
+      sight.shown = haveMap_ && sight.On() && sightShown;  // [nukefog] (as the fog of war is laid below)
+      sight.neverSeen = unexplored ? 0.04f : sight.darkness;
+      sight.waterLevel = map.water.present ? map.water.elevation : -1e9f;
+      volumes.Draw(view, post.Depth(), camera.zNear, &sight, camera, static_cast<float>(map.width), static_cast<float>(map.height));
     }
     if (buildNow_ && hide.find("particles") == std::string::npos) build.Draw(view, post.Depth(), camera);  // (buildfx: the sparks)
     if ((planetMist_ > 0 || planetSteam_ > 0) && planetWeather && look == Look::Modern && view.constants.skyZenith[3] > 0.5f)

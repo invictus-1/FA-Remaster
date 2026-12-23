@@ -55,6 +55,8 @@ class Lights;
 class TextureCache;
 class FxMirror;  // [fxmirror] fx_mirror.h
 
+class SightShade;
+
 class VolumeBlasts {
  public:
   VolumeBlasts(gfx::Device* device, const moho::Vfs* vfs, TextureCache* textures);
@@ -90,7 +92,7 @@ class VolumeBlasts {
   // here at their slots; the smoke's none when it is not drawn this frame) and the lights built (bound here).
   void Light(const View& view, gfx::Texture sunShadows, gfx::Texture cloudShadows, gfx::Texture smokeShadows, Lights* lights);
   // Into the scene's colour (a pass of colour alone, as the particles'), before the particles.
-  void Draw(const View& view, gfx::Texture sceneDepth, float zNear);
+  void Draw(const View& view, gfx::Texture sceneDepth, float zNear, SightShade* sight, const Camera& camera, float mapWidth, float mapHeight);  // ([nukefog] `sight`: the fog of war to be laid over the picture later)
   // [fxmirror] The drawn blasts as the water mirrors them (World::waterFxMirror; fx_mirror.h): into the mirrored
   // picture's pass (FxMirror::Begin), with the view it gave, once they are filled and lit. MirrorReady: its pipeline
   // made now (false: it cannot be).
@@ -117,6 +119,7 @@ class VolumeBlasts {
   float smallest = 5;          // a flash's size (its glow's) from which it is a blast
   float smallestArea = 3;      // the radius of harm to an area from which it is a blast
   float nukeFlash = 100;       // a flash's size from which it is a nuke
+  bool nukeUnseen = true;      // [nukefog] a nuke's cloud stands over ground the army does not see too (false: its flash alone)
   float blastPerFlash = 0.32f; // a blast's radius (the file's unit) per size of its flash
   float blastPerArea = 0.9f;   // ... per radius of its harm
   float largest = 10;          // the largest a blast is (world units; a strategic bomb's) but for a dying unit's

@@ -4,12 +4,11 @@
 #include <cmath>
 
 namespace render {
-namespace {
 
-// One triangle over the picture: the place under each pixel from the scene's depth (as decals.cpp
-// finds it), and from the grid how much of it is seen.
-const char kShader[] = R"hlsl(
-cbuffer SightCamera : register(b1) {
+// [nukefog] What another shader needs to know how much the fog of war will darken a pixel (volume_blasts.cpp): its constants and its
+// texture at the places SIGHT_CONSTANTS and SIGHT_TEXTURE name.
+const char* const kSightShaderBlock = R"hlsl(
+cbuffer SightCamera : register(SIGHT_CONSTANTS) {
   float4 cameraRight;  // w: tan(half the field of view)
   float4 cameraUp;     // w: aspect
   float4 cameraBack;   // w: near distance
@@ -18,19 +17,7 @@ cbuffer SightCamera : register(b1) {
   float4 playable;     // BoundaryPS: the part of the map that can be played now, x0, z0, x1, z1
   float4 boundary;     // BoundaryPS: x what lies outside keeps of its light (0: black); y 1: only on the map; z [closedsoft] over how many world units it dims (0: the map's edge's), without a shadow along the line close in
 };
-Texture2D sight : register(t0);
-#ifdef MSAA
-Texture2DMS<float> sceneDepth : register(t1);
-float DepthAt(int2 p) { return sceneDepth.Load(p, 0); }
-#else
-Texture2D<float> sceneDepth : register(t1);
-float DepthAt(int2 p) { return sceneDepth.Load(int3(p, 0)); }
-#endif
-
-float4 VS(uint id : SV_VertexID) : SV_Position {
-  float2 uv = float2((id << 1) & 2, id & 2);
-  return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
-}
+Texture2D sight : register(SIGHT_TEXTURE);
 
 // What a place of the map (uv: x and z as shares of the map's size) keeps of its light by what is seen there.
 float3 SightKeeps(float2 uv, float3 world) {
@@ -45,8 +32,8 @@ float3 SightKeeps(float2 uv, float3 world) {
   return lerp(float3(0.85, 0.95, 1.2) * keeps, 1, seen);
 }
 
-float4 PS(float4 position : SV_Position) : SV_Target {
-  float depth = DepthAt(int2(position.xy));
+// What the picture's pixel at `position` keeps of its light, the scene there `depth` deep (the scene's depth: 0 the sky).
+float3 SightAt(float4 position, float depth) {
   if (depth <= 0) return 1;  // the sky
   float away = cameraBack.w / depth;
   float2 ndc = float2(position.x * viewport.z * 2 - 1, 1 - position.y * viewport.w * 2);
@@ -71,10 +58,31 @@ float4 PS(float4 position : SV_Position) : SV_Target {
     // sees the edge, dark where it does not - a little dimmer (cover.w of it) so that the edge is still found, and
     // back to its full light where the frame is let go. Never a frame darker than the map beside it.
     [branch] if (cover.w > 0) far = lerp(SightKeeps(saturate(uv), world) * lerp(1, cover.w, smoothstep(0, max(beyondLand.y * 2, 8), outside)), 1, let);
-    return float4(far, 1);
+    return far;
   }
-  return float4(SightKeeps(uv, world), 1);
+  return SightKeeps(uv, world);
 }
+)hlsl";
+
+namespace {
+
+// One triangle over the picture: the place under each pixel from the scene's depth (as decals.cpp
+// finds it), and from the grid how much of it is seen.
+const char kShader[] = R"hlsl(
+#ifdef MSAA
+Texture2DMS<float> sceneDepth : register(t1);
+float DepthAt(int2 p) { return sceneDepth.Load(p, 0); }
+#else
+Texture2D<float> sceneDepth : register(t1);
+float DepthAt(int2 p) { return sceneDepth.Load(int3(p, 0)); }
+#endif
+
+float4 VS(uint id : SV_VertexID) : SV_Position {
+  float2 uv = float2((id << 1) & 2, id & 2);
+  return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+
+float4 PS(float4 position : SV_Position) : SV_Target { return float4(SightAt(position, DepthAt(int2(position.xy))), 1); }
 
 // What lies outside the part of the map that can be played now.
 float4 BoundaryPS(float4 position : SV_Position) : SV_Target {
@@ -109,7 +117,7 @@ float4 BoundaryPS(float4 position : SV_Position) : SV_Target {
 }  // namespace
 
 bool SightShade::Init(std::string* error) {
-  std::string source = std::string(gSceneSamples > 1 ? "#define MSAA 1\n" : "") + kViewShaderBlock + kShader;
+  std::string source = std::string(gSceneSamples > 1 ? "#define MSAA 1\n" : "") + "#define SIGHT_CONSTANTS b1\n#define SIGHT_TEXTURE t0\n" + kViewShaderBlock + kSightShaderBlock + kShader;
   gfx::PipelineDesc pd;
   pd.name = "sight";
   pd.vertexSource = pd.pixelSource = source;
@@ -172,8 +180,7 @@ void SightShade::Upload() {
   fresh_ = false;
 }
 
-void SightShade::Draw(const View& view, const Camera& camera, gfx::Texture sceneDepth, float mapWidth, float mapHeight) {
-  if (!texture_ || mapWidth <= 0 || mapHeight <= 0 || view.height <= 0) return;
+void SightShade::Constants(const View& view, const Camera& camera, float mapWidth, float mapHeight, float out[28]) const {
   Vec3 right, up, back;
   camera.Axes(&right, &up, &back);
   // [fogframe] how far outside the map the game's farthest zoom shows in a view of this shape (the map takes 1 / 1.4 of
@@ -190,6 +197,21 @@ void SightShade::Draw(const View& view, const Camera& camera, gfx::Texture scene
                                std::max(covered, darkness), waterLevel, held, frameByEdge ? edgeKeeps : 0.0f,
                                0, 0, 0, 0,
                                0, 0, 0, 0};
+  std::copy(constants, constants + 28, out);
+}
+
+void SightShade::Bind(const View& view, const Camera& camera, float mapWidth, float mapHeight, int constantSlot, int textureSlot) {  // [nukefog]
+  float constants[28] = {};
+  const bool on = texture_ && shown && mapWidth > 0 && mapHeight > 0 && view.height > 0;
+  if (on) Constants(view, camera, mapWidth, mapHeight, constants), constants[27] = 1;
+  device_->SetConstants(constantSlot, constants, sizeof constants);
+  device_->SetTexture(textureSlot, on ? texture_ : gfx::Texture{});
+}
+
+void SightShade::Draw(const View& view, const Camera& camera, gfx::Texture sceneDepth, float mapWidth, float mapHeight) {
+  if (!texture_ || mapWidth <= 0 || mapHeight <= 0 || view.height <= 0) return;
+  float constants[28];
+  Constants(view, camera, mapWidth, mapHeight, constants);
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, constants, sizeof constants);
