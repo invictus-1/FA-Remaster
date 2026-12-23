@@ -113,7 +113,7 @@ bool CoerceValue(lua_State* L, const BpDefault& d) {
 
 // Apply one default below the table at `t` following path segments [i..].
 void ApplyPath(lua_State* L, int t, const std::vector<std::string>& seg, size_t i, const BpDefault& d) {
-  lua_checkstack(L, 8);
+  luaL_checkstack(L, 8, "too many arguments");
   if (seg[i] == "[]") {  // every element of the list (as pairs() sees them: holes included)
     lua_pushnil(L);
     while (lua_next(L, t)) {
@@ -438,7 +438,7 @@ void CarryPath(lua_State* L, int to, int from, const std::vector<std::string>& s
 void CarryOverEngineFields(lua_State* L, int to, int from, BpKind kind) {
   if (to < 0) to = lua_gettop(L) + to + 1;
   if (from < 0) from = lua_gettop(L) + from + 1;
-  lua_checkstack(L, 20);
+  luaL_checkstack(L, 20, "too many arguments");
   const auto& paths = SplitPaths();
   for (size_t i = 0; i < sizeof kDefaults / sizeof kDefaults[0]; ++i)
     if (kDefaults[i].kind == kind) CarryPath(L, to, from, paths[i]);
@@ -456,7 +456,7 @@ void CarryOverEngineFields(lua_State* L, int to, int from, BpKind kind) {
 // Turn the copied script blueprint at `t` into the sim's view of it (see the file comment).
 void ReflectBlueprint(lua_State* L, int t, const BlueprintInfo& bp, const SimBlueprints& bps) {
   if (t < 0) t = lua_gettop(L) + t + 1;
-  lua_checkstack(L, 20);
+  luaL_checkstack(L, 20, "too many arguments");
   SetNumber(L, t, "BlueprintOrdinal", bp.ordinal);
   const auto& paths = SplitPaths();
   for (size_t i = 0; i < sizeof kDefaults / sizeof kDefaults[0]; ++i)

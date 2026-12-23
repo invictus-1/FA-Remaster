@@ -53,6 +53,7 @@ int l_ForkThread(lua_State* L) {
   ThreadScheduler* s = ThreadScheduler::From(L);
   if (!s) return luaL_error(L, "ForkThread: no thread scheduler in this state");
   luaL_checktype(L, 1, LUA_TFUNCTION);
+  if (lua_gettop(L) > 1000) return luaL_error(L, "ForkThread: too many arguments");  // (a stack holds 2,048 values: Fork's room)
   s->Fork(L, 1, lua_gettop(L) - 1);
   return 1;
 }

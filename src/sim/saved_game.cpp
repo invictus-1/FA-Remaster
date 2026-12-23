@@ -79,27 +79,32 @@ bool InstallKey(const std::filesystem::path& file, bool make, Key* out, SaveErro
     aside += ".broken";
     for (int k = 2; std::filesystem::exists(aside, ec) && k < 100; ++k) (aside = file) += ".broken" + std::to_string(k);
     std::filesystem::rename(file, aside, ec);
+    if (std::error_code gone; ec && !std::filesystem::exists(file, gone) && !gone) return InstallKey(file, true, out, why);  // (another program has just set it aside)
     if (ec) return Fail(why, SaveError::CantOpen, "this install's key (savegames.key) cannot be read");
+    if (std::filesystem::file_size(aside, ec) >= key->size() && !ec) {  // (another program made its key in between: back)
+      hostfs::MoveNew(aside, file);
+      return InstallKey(file, false, out, why);
+    }
     Logf(LogLevel::Warning, "saved game: savegames.key was cut short: set aside beside it, a new one is made");
   }
   std::error_code ec;
-  if (std::filesystem::exists(file, ec) || ec) return Fail(why, SaveError::CantOpen, "this install's key (savegames.key) cannot be read");
+  if (std::filesystem::exists(file, ec) || ec) {
+    if (make && !ec) return InstallKey(file, false, out, why);  // (another program has just made it)
+    return Fail(why, SaveError::CantOpen, "this install's key (savegames.key) cannot be read");
+  }
   if (!make) return Fail(why, SaveError::NotOurs, "this install has no key yet, so the file is another one's");
   std::random_device random;  // (the system's own source: rand_s, getrandom)
   for (size_t i = 0; i < key->size(); ++i) (*key)[i] = static_cast<uint8_t>(random());
-  // Written whole under a name of its own, then linked to the key's: a link never replaces a file, so of two programs that
-  // save their first game at once the first one's key stays, and both go on with what the file holds then.
+  // Written whole under a name of its own, then moved to the key's place only if that is free: of two programs that save
+  // their first game at once the first one's key stays, and both go on with what the file holds then. (Only a disk without
+  // such a move and without hard links leaves a moment open.)
   std::filesystem::path made = file;
   made += ".new" + std::to_string(random());
   auto f = OpenKeyFile(made, true);
   const bool wrote = f && std::fwrite(key->data(), 1, key->size(), f.get()) == key->size() && hostfs::FlushToDisk(f.get());
   const bool whole = f && std::fclose(f.release()) == 0 && wrote;
   pack::Wipe(key->data(), key->size());
-  if (whole) {
-    std::filesystem::create_hard_link(made, file, ec);
-    std::error_code none;
-    if (ec && !std::filesystem::exists(file, none)) std::filesystem::rename(made, file, ec);  // (a disk without links)
-  }
+  if (whole && !hostfs::MoveNew(made, file) && !std::filesystem::exists(file, ec) && !ec) std::filesystem::rename(made, file, ec);
   std::filesystem::remove(made, ec);
   if (!whole) return Fail(why, SaveError::CantOpen, "this install's key (savegames.key) cannot be written");
   return InstallKey(file, false, out, why);

@@ -74,7 +74,7 @@ int l_CodeOf(lua_State* L) {
 // table that is not empty at `level` >= `maxLevel` counts as not empty. (`level` is checked only for a table with an
 // entry, after that test.) Values in lua_next order; the answer is the AND over them, so the order cannot change it.
 bool TableDeepEmpty(lua_State* L, int t, bool haveLevel, lua_Number level, lua_Number maxLevel) {
-  lua_checkstack(L, 4);
+  luaL_checkstack(L, 4, "too many arguments");
   lua_pushnil(L);
   if (!lua_next(L, t)) return true;  // (lua_next popped the key and pushed nothing)
   if (haveLevel && maxLevel <= level) {  // (the VM's `level >= maxLevel` for numbers: OP_LE maxLevel <= level)
