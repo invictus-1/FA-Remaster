@@ -2405,7 +2405,7 @@ struct Window {
                         }
                     }
                     if (s->tidied != Tidied::Failed && !a.running && !HasMarker(a.target)) {
-                        MessageBoxW(h, L"The install had stopped half way, and what it had put here was taken away again. Run the setup once more to install FA Remastered.",
+                        MessageBoxW(h, L"This install had stopped half way and was taken away again.\nPlease run the setup once more.",
                                     L"FA Remastered", MB_OK | MB_ICONINFORMATION);
                         DestroyWindow(h);
                         return 0;
