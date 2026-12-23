@@ -15,6 +15,7 @@
 
 #include "download.h"
 #include "install.h"
+#include "launcher.h"
 
 #include <d2d1.h>
 #include <dwmapi.h>
@@ -71,7 +72,7 @@ float Ramp(float v, float target, double dt, float seconds) {
 // ---- Drawing resources -------------------------------------------------------------------------------------------
 
 enum Fmt { F_Title, F_Heading, F_Body, F_BodyBold, F_Small, F_SmallBold, F_SmallRight, F_Tiny, F_Button, F_Path,
-           F_PathSmall, F_Strip, F_Percent, F_TinyWrap, F_Count };
+           F_PathSmall, F_Strip, F_Percent, F_TinyWrap, F_Play, F_Count };
 
 struct Res {
     ID2D1Factory* d2d = nullptr;
@@ -80,6 +81,29 @@ struct Res {
     IDWriteTextFormat* fmt[F_Count] = {};
     ID2D1StrokeStyle* round = nullptr;
     ID2D1RoundedRectangleGeometry* window_shape = nullptr;
+    IWICBitmapSource* photo = nullptr;  // the launcher's background: the menu film's first frame
+
+    // (the one whose height is nearest above the window's, so that it is never drawn larger than it is)
+    void LoadPhoto(const std::wstring& films, int height) {
+        const int sizes[] = {1080, 1440, 2160};
+        std::wstring file;
+        for (int h : sizes)
+            if (std::wstring f = Join(films, L"menu_" + std::to_wstring(h) + L".jpg"); IsFile(f)) { file = f; if (h >= height) break; }
+        IWICBitmapDecoder* dec = nullptr;
+        IWICBitmapFrameDecode* fr = nullptr;
+        IWICFormatConverter* conv = nullptr;
+        IWICBitmap* bmp = nullptr;
+        if (file.empty() || !wic) return;
+        // (decoded once into memory: a lost drawing target is made again without reading the file)
+        if (SUCCEEDED(wic->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec)) &&
+            SUCCEEDED(dec->GetFrame(0, &fr)) && SUCCEEDED(wic->CreateFormatConverter(&conv)) &&
+            SUCCEEDED(conv->Initialize(fr, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+            SUCCEEDED(wic->CreateBitmapFromSource(conv, WICBitmapCacheOnLoad, &bmp)))
+            photo = bmp;
+        if (conv) conv->Release();
+        if (fr) fr->Release();
+        if (dec) dec->Release();
+    }
 
     IDWriteTextFormat* Make(float size, DWRITE_FONT_WEIGHT w, bool wrap, bool ellipsis, DWRITE_TEXT_ALIGNMENT al = DWRITE_TEXT_ALIGNMENT_LEADING,
                             DWRITE_PARAGRAPH_ALIGNMENT pa = DWRITE_PARAGRAPH_ALIGNMENT_NEAR) {
@@ -117,6 +141,7 @@ struct Res {
         fmt[F_Path] = Make(14, R, false, true);
         fmt[F_PathSmall] = Make(13, R, false, true);
         fmt[F_Strip] = Make(12.5f, R, false, false);
+        fmt[F_Play] = Make(23, S, false, false, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         fmt[F_Percent] = Make(40, DWRITE_FONT_WEIGHT_LIGHT, false, false, DWRITE_TEXT_ALIGNMENT_TRAILING);
         for (auto* f : fmt) if (!f) return false;
         D2D1_STROKE_STYLE_PROPERTIES sp = D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
@@ -132,8 +157,19 @@ struct TargetRes {
     ID2D1RadialGradientBrush* glow1 = nullptr;
     ID2D1RadialGradientBrush* glow2 = nullptr;
     ID2D1LinearGradientBrush* sheen = nullptr;
+    ID2D1LinearGradientBrush* shade = nullptr;  // (over the photo: dark on the left, where the words stand)
+    ID2D1Bitmap* photo = nullptr;
     ID2D1Layer* layer[3] = {};
-    bool Make(ID2D1RenderTarget* rt) {
+    bool Make(ID2D1RenderTarget* rt, IWICBitmapSource* picture = nullptr) {
+        if (picture && SUCCEEDED(rt->CreateBitmapFromWicBitmap(picture, nullptr, &photo))) {
+            D2D1_GRADIENT_STOP g[3] = {{0.f, C(kBg, 0.90f)}, {0.55f, C(kBg, 0.55f)}, {1.f, C(kBg, 0.12f)}};
+            ID2D1GradientStopCollection* gc = nullptr;
+            rt->CreateGradientStopCollection(g, 3, &gc);
+            if (gc) {
+                rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0, 0), D2D1::Point2F(kW, 0)), gc, &shade);
+                gc->Release();
+            }
+        }
         rt->CreateSolidColorBrush(C(kText), &brush);
         auto radial = [&](uint32_t rgb, float a, ID2D1RadialGradientBrush** out) {
             D2D1_GRADIENT_STOP s[3] = {{0.f, C(rgb, a)}, {0.45f, C(rgb, a * 0.35f)}, {1.f, C(rgb, 0)}};
@@ -161,6 +197,8 @@ struct TargetRes {
         if (glow1) glow1->Release();
         if (glow2) glow2->Release();
         if (sheen) sheen->Release();
+        if (shade) shade->Release();
+        if (photo) photo->Release();
         for (auto& l : layer) if (l) l->Release();
         *this = TargetRes{};
     }
@@ -168,7 +206,7 @@ struct TargetRes {
 
 // ---- The application's state -------------------------------------------------------------------------------------
 
-enum class Page { None, Welcome, Checks, Options, Installing, Done, Uninstall };
+enum class Page { None, Welcome, Checks, Options, Installing, Done, Uninstall, Home, Parts, News, Help };
 
 // Set when the window's uninstall removed an install (main then lets its uninstall.exe go).
 bool g_removed_own = false;
@@ -176,9 +214,11 @@ bool g_removed_own = false;
 enum Id {
     kIdNone = -1, kIdClose = 1, kIdInstall, kIdWhat, kIdBack, kIdContinue, kIdChooseFaf, kIdGetFaf, kIdRecheck, kIdBrowse,
     kIdDesktop, kIdStartMenu, kIdInstallNow, kIdCancel, kIdStart, kIdDoneClose, kIdRemove, kIdKeep, kIdRemoveSettings,
-    kIdToOptions, kIdUninstallClose, kIdListRetry, kIdFull, kIdUltra,
+    kIdToOptions, kIdUninstallClose, kIdListRetry, kIdListSkip, kIdFull, kIdUltra,
     kIdWithFaf, kIdWithoutFaf, kIdChooseGame,
-    kIdAnimSteps = 60, kIdAnimUnfold, kIdAnimBar, kIdAnimDone, kIdAnimShared, kIdAnimScroll, kIdPack = 100,
+    kIdNavPlay = 40, kIdNavParts, kIdNavNews, kIdNavHelp, kIdPlay, kIdUpdate, kIdNewsLink, kIdCheckFiles, kIdRepair, kIdGoBack, kIdProblem, kIdProject,
+    kIdOpenReplays, kIdOpenSaves, kIdOpenShots, kIdOpenSettings, kIdOpenInstall, kIdLookToggle, kIdPartFull,
+    kIdAnimSteps = 60, kIdAnimUnfold, kIdAnimBar, kIdAnimDone, kIdAnimShared, kIdAnimScroll, kIdPack = 100, kIdPartDo = 400,
 };
 
 struct Anim { float hover = 0, press = 0, on = 0, value = 0; bool init = false; };
@@ -196,9 +236,22 @@ struct PrimarySpec {
     float width = 172;
 };
 
-struct ScanResult { Payload payload; FafCheck faf; std::vector<PackInfo> packs; };
+struct ScanResult {
+    Payload payload;
+    FafCheck faf;
+    std::vector<PackInfo> packs;
+    // The launcher's look: the installed version, the one kept before it, the installed parts and the program's notes.
+    Payload here, kept;
+    bool has_kept = false;
+    std::string kept_why;
+    Tidied tidied = Tidied::Nothing;
+    std::vector<Choice> parts;
+    std::vector<NewsEntry> news;
+};
 
 struct App {
+    bool choice_waits = false;  // (the launcher) With or Without FAF was clicked while `unfinished`: written once it is not
+    bool unfinished = false;  // (the launcher) what a stopped run left could not be undone yet
     GuiArgs args;
     HWND hwnd = nullptr;
     bool shot = false;
@@ -215,13 +268,15 @@ struct App {
     PackList list;
     int list_state = 0;                    // 0 being read, 1 read, 2 could not be read, 3 none asked (/offline, no list)
     std::string list_error;
+    int list_run = 0;                      // the read whose answer counts (WM_APP_LIST's wParam)
+    bool list_skipped = false;             // the player went on without it (list_state 3)
     std::wstring list_from;                // where it was read from: the host only, or "the file beside the setup"
     // The Options page.
     std::wstring target;
     std::string target_problem;
     TargetState tstate;
     uint64_t free_bytes = 0;
-    bool desktop = false, start_menu = true;
+    bool desktop = true, start_menu = true;  // (the Desktop's starts the launcher: Chris, 2026-12-22)
     std::string notice;  // a one-line note on the Options page (after a Cancel)
     bool unfolded = false;
     bool remove_settings = false;  // the uninstall page's check box (off by default)
@@ -268,6 +323,28 @@ struct App {
     PrimarySpec prim_old, prim_cur;
     // Paths shortened in the middle, by text and width (measuring is the costly part).
     std::unordered_map<std::wstring, std::wstring> fit_cache;
+    // The launcher (launcher_pages.h).
+    Payload here, kept;
+    bool has_kept = false;
+    std::string kept_why;
+    std::vector<NewsEntry> news;
+    Offer offer;
+    std::string said;              // a line about what was just done, or why something was not
+    bool said_bad = false;
+    Damage damage;
+    bool damage_known = false, look_on = true;
+    int sure = kIdNone;            // the button that waits for its second click
+    float part_scroll = 0, news_scroll = 0, news_most = 0;
+    std::unordered_map<std::wstring, float> news_h;
+    HANDLE game = nullptr;         // the game just started: the launcher goes once its window shows
+    DWORD game_pid = 0;
+    double game_t0 = 0;
+    // The run under way in the launcher's words: its title, the line below it, what to say when it is done, the page to
+    // go back to; whether the program comes from the list's setup.
+    std::wstring job, job_sub;
+    std::string job_done;
+    Page job_page = Page::Home;
+    bool core_run = false, checking = false;
     // Input and animation.
     std::unordered_map<int, Anim> anims;
     int hover = kIdNone, press = kIdNone;
@@ -296,7 +373,7 @@ struct App {
             if ((i < on.size() && on[i] && !Switched(i)) || (choices[i].group == "ultra" && ultra_ground)) mark(i, (int)i);
         return nb;
     }
-    bool Usable(size_t i) const { return choices[i].listed || (choices[i].beside && choices[i].disk.ok); }
+    bool Usable(size_t i) const { return !choices[i].old_hd && (choices[i].listed || (choices[i].beside && choices[i].disk.ok)); }
     // Whether a row's pack goes into this run: ticked, or needed by a ticked one; never one installed already.
     bool ChosenRow(size_t i, const std::vector<int>& nb) const {
         return Usable(i) && ((i < on.size() && on[i]) || nb[i] >= 0) && choices[i].state != Choice::Installed;
@@ -321,7 +398,7 @@ struct App {
         for (size_t i = 0; i < choices.size(); ++i) if (!Switched(i)) r.push_back(i);
         return r;
     }
-    bool HasHd() const { for (auto& c : choices) if (c.group == "hd") return true; return false; }
+    bool HasHd() const { for (auto& c : choices) if (c.group == "hd" && !c.old_hd) return true; return false; }
     bool HasUltra() const { for (auto& c : choices) if (c.group == "ultra") return true; return false; }
     // (a listed pack whose bytes all lie beside the setup is not a download: its file, or all its parts, are there)
     bool Downloads(const Choice& c) const { return c.listed && !c.FromBeside(); }
@@ -360,11 +437,16 @@ struct App {
         return false;
     }
     bool Fits() const { return free_bytes >= NeedBytes() + (16u << 20); }
-    bool CanInstall() const { return target_problem.empty() && Fits() && !faf_busy && faf.AllOk() && payload.problem.empty(); }
+    // (not while the list is read: nothing of it is ticked yet; "Go on without art" ends the wait)
+    bool CanInstall() const { return list_state != 0 && target_problem.empty() && Fits() && !faf_busy && faf.AllOk() && payload.problem.empty(); }
 };
 
 int PageIndex(Page p) {
     switch (p) {
+        case Page::Home: return 0;
+        case Page::Parts: return 1;
+        case Page::News: return 2;
+        case Page::Help: return 3;
         case Page::Welcome: return 0;
         case Page::Checks: return 1;
         case Page::Options: return 2;
@@ -388,7 +470,7 @@ void SetTarget(App& a, const std::wstring& t) {
     a.tstate = LookAtTarget(a.target);
     a.free_bytes = FreeBytes(a.target);
     // (what is to download and what is installed already depend on the folder)
-    if (!a.shot && !a.choices.empty()) RefreshChoices(a.choices, Parent(ExePath()), a.target);
+    if (!a.shot && !a.args.launcher && !a.choices.empty()) RefreshChoices(a.choices, Parent(ExePath()), a.target);
 }
 
 // ---- The drawing context -----------------------------------------------------------------------------------------
@@ -597,8 +679,26 @@ void Status(Draw& d, float cx, float cy, int state /*0 wait, 1 ok, 2 bad*/, floa
 
 // ---- The window's frame: background, title strip, steps ----------------------------------------------------------
 
+const float kL = 64, kR = 896, kBtnY = 534, kBtnH = 42;
+
 void Background(Draw& d) {
     double t = d.app->now;
+    if (d.tr->photo) {
+        // The launcher: the menu's film as a still, filling the window and drifting slowly; darker behind the other pages.
+        const D2D1_SIZE_F s = d.tr->photo->GetSize();
+        const float k = std::max(kW / s.width, kH / s.height) * 1.05f, w = s.width * k, h = s.height * k;
+        const float x = (kW - w) / 2 * (1 + 0.8f * (float)sin(t * 0.045)), y = (kH - h) / 2 * (1 + 0.8f * (float)cos(t * 0.037));
+        Anim& dim = d.A(kIdAnimShared + 1000);
+        const float to = d.app->page == Page::Home ? 0.f : 0.80f;
+        if (!dim.init) dim.value = to, dim.init = true;
+        dim.value = Approach(dim.value, to, d.app->dt, 0.09f);
+        d.rt->DrawBitmap(d.tr->photo, D2D1::RectF(x, y, x + w, y + h), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        if (d.tr->shade) d.rt->FillRectangle(D2D1::RectF(0, 0, kW, kH), d.tr->shade);
+        d.rt->FillRectangle(D2D1::RectF(0, 0, kW, kH), d.B(C(kBg, dim.value)));
+        d.rt->FillRectangle(D2D1::RectF(0, 0, kW, 40), d.B(C(kBg, 0.55f)));
+        d.rt->FillRectangle(D2D1::RectF(0, kBtnY - 14, kW, kH), d.B(C(kBg, 0.62f)));
+        return;
+    }
     d.rt->FillRectangle(D2D1::RectF(0, 0, kW, kH), d.B(C(kBg)));
     // Two soft lights drifting slowly on long, unequal periods: alive, never busy.
     float x1 = 210 + 70 * (float)sin(t * 0.071), y1 = 110 + 50 * (float)cos(t * 0.053);
@@ -622,7 +722,7 @@ void Background(Draw& d) {
 void TitleStrip(Draw& d) {
     App& a = *d.app;
     Mark(d, 26, 21, 18);
-    d.Text(a.args.uninstall ? L"FA Remastered - Uninstall" : L"FA Remastered Setup", D2D1::RectF(44, 12, 400, 32), F_Strip, C(kGrey));
+    d.Text(a.args.uninstall ? L"FA Remastered - Uninstall" : a.args.launcher ? L"FA Remastered" : L"FA Remastered Setup", D2D1::RectF(44, 12, 400, 32), F_Strip, C(kGrey));
     D2D1_RECT_F r = D2D1::RectF(kW - 48, 0, kW, 40);
     Anim& an = d.A(kIdClose);
     bool hov = a.hover == kIdClose;
@@ -652,7 +752,6 @@ void Steps(Draw& d) {
 
 // ---- The pages ---------------------------------------------------------------------------------------------------
 
-const float kL = 64, kR = 896, kBtnY = 534, kBtnH = 42;
 const float kPackTop = 260, kPackRow = 44, kPackRows = 4;  // the pack list: four rows show, more scroll
 
 D2D1_RECT_F PrimaryRect(float w = 172) { return D2D1::RectF(kR - w, kBtnY, kR, kBtnY + kBtnH); }
@@ -747,7 +846,15 @@ std::vector<ListRow> InstallRows(App& a, bool finished) {
         // it is, and says so)
         uint64_t kept = fake ? a.fake_payload_kept : a.prog ? a.prog->payload_kept.load() : 0;
         if (finished && !fake && a.have_result) kept = a.result.payload_kept;
-        if (downloading) { r.state = 0; r.size = L"after the downloads"; }
+        if (a.core_run && !finished) r.size = HumanBytesW(a.payload.bytes) + L" to download";
+        if (a.core_run && downloading) {
+            // (the launcher's update: the program is fetched first)
+            r.state = dli == -2 ? 1 : 0;
+            r.busy_text = dli == -2;
+            r.size = dli != -2 ? L"downloaded" : dls == 2 || !pt ? L"looking at what has changed" : HumanBytesW(pd) + L" of " + HumanBytesW(pt);
+        }
+        else if (a.core_run && !finished && r.state) r.size = L"installing", r.busy_text = r.state == 1;
+        else if (downloading) { r.state = 0; r.size = L"after the downloads"; }
         else if (kept && kept >= a.payload.count) { r.state = phase >= 1 || finished ? 2 : r.state; r.size = L"kept · unchanged"; }
         else if (kept && r.state == 2) r.size = Grouped(a.payload.count - kept) + L" files written · " + Grouped(kept) + L" unchanged";
         rows.push_back(r);
@@ -1017,8 +1124,8 @@ void PageOptions(Draw& d) {
     } else if (n == 0 && a.list_state != 0) {
         D2D1_RECT_F p = D2D1::RectF(kL, kPackTop, kR, kPackTop + 52);
         d.Fill(p, 8, C(kPanel, 0.7f));
-        d.Text(L"No art packs to install. FA Remastered runs without them, with the game's own looks; packs can be added later by "
-               L"running the setup again.", D2D1::RectF(kL + 16, kPackTop + 8, kR - 16, kPackTop + 50), F_Small, C(kGrey));
+        d.Text(L"No art packs to install. FA Remastered runs without them, with the game's own looks; packs can be added later "
+               L"in the launcher, under Parts.", D2D1::RectF(kL + 16, kPackTop + 8, kR - 16, kPackTop + 50), F_Small, C(kGrey));
     }
     if (n > 0) {
         d.rt->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -1084,14 +1191,22 @@ void PageOptions(Draw& d) {
     const float lx = switches ? kL + 96 : kL;
     if (a.list_state == 0 && a.scanned) {
         d.Arc(lx + 7, ly + 9, 5.5f, (float)fmod(a.now * 5.0, 6.2831853), 1.7f, C(kAccent), 1.6f);
-        d.Text(L"Reading the list of art packs...", D2D1::RectF(lx + 20, ly, kR, ly + 18), F_Tiny, C(kGrey));
+        const wchar_t t[] = L"Reading the list of art packs...";
+        const float tw = d.Width(t, F_Tiny);
+        d.Text(t, D2D1::RectF(lx + 20, ly, lx + 24 + tw, ly + 18), F_Tiny, C(kGrey));
+        Button(d, kIdListSkip, D2D1::RectF(lx + tw + 32, ly - 4, lx + tw + 172, ly + 20), L"Go on without art", Btn::Ghost);
     } else if (a.list_state == 1) {
         d.Text(L"List of art packs read from " + a.list_from, D2D1::RectF(lx, ly, kR, ly + 18), F_Tiny, C(kDim));
     } else if (a.list_state == 2) {
-        std::wstring t = L"The list of art packs could not be read; packs beside the setup still install.";
+        std::wstring t = L"The list of art packs could not be read (" + Widen(a.list.brief) + L"); packs beside the setup still install.";
         float tw = d.Width(t, F_Tiny);
         d.Text(t, D2D1::RectF(lx, ly, lx + tw + 4, ly + 18), F_Tiny, C(kWarn));
         Button(d, kIdListRetry, D2D1::RectF(lx + tw + 12, ly - 4, lx + tw + 100, ly + 20), L"Try again", Btn::Ghost);
+    } else if (a.list_skipped) {
+        const wchar_t t[] = L"The list of art packs was not waited for: nothing of it is installed.";
+        const float tw = d.Width(t, F_Tiny);
+        d.Text(t, D2D1::RectF(lx, ly, lx + tw + 4, ly + 18), F_Tiny, C(kWarn));
+        Button(d, kIdListRetry, D2D1::RectF(lx + tw + 12, ly - 4, lx + tw + 112, ly + 20), L"Read the list", Btn::Ghost);
     }
     // The two switches ("fapack 2"): the full textures and the 8k ground, each with what it is and what it adds.
     if (switches && a.scanned) {
@@ -1173,16 +1288,18 @@ void PageInstalling(Draw& d) {
     bool cancelling = phase == 4 || (a.prog && a.prog->cancel && !fake);
     float frac = total ? (float)std::min(1.0, (double)done / (double)total) : 0.f;
     if (phase >= 3 && !cancelling && !downloading) frac = 1;
-    d.Text(un ? L"Removing FA Remastered" : L"Installing FA Remastered", D2D1::RectF(kL, 84, kR - 200, 122), F_Heading, C(kText));
-    PathLine(d, un ? L"from " : L"into ", a.target, L"", D2D1::RectF(kL, 128, kR - 200, 150), F_Path, C(kGrey));
+    d.Text(!a.job.empty() ? a.job : un ? L"Removing FA Remastered" : L"Installing FA Remastered", D2D1::RectF(kL, 84, kR - 200, 122), F_Heading, C(kText));
+    if (!a.job.empty()) d.Text(a.job_sub, D2D1::RectF(kL, 128, kR - 200, 150), F_Path, C(kGrey));
+    else PathLine(d, un ? L"from " : L"into ", a.target, L"", D2D1::RectF(kL, 128, kR - 200, 150), F_Path, C(kGrey));
     Anim& bar = d.A(downloading ? kIdAnimBar + 2000 : kIdAnimBar);
     bar.value = Approach(bar.value, frac, a.dt, 0.12f);
     wchar_t pct[16];
     swprintf(pct, 16, L"%d%%", (int)floorf(bar.value * 100 + 0.5f));
     d.Text(pct, D2D1::RectF(kR - 200, 196, kR, 252), F_Percent, cancelling ? C(kGrey) : C(kText));
     const bool rebuilding = !un && (fake ? a.fake_rebuilding : a.prog && a.prog->rebuilding.load());
-    const wchar_t* ph = cancelling ? (downloading ? L"Cancelling: the parts fetched so far are kept" : L"Cancelling: removing what this run wrote")
-                      : downloading ? (dls == 2 ? L"Checking the parts already here" : L"Downloading the art packs")
+    const wchar_t* ph = a.checking ? (cancelling ? L"Cancelling" : L"Looking at the files")
+                      : cancelling ? (downloading ? L"Cancelling: the parts fetched so far are kept" : L"Cancelling: removing what this run wrote")
+                      : downloading ? (dls == 2 ? L"Checking the parts already here" : a.args.launcher ? L"Downloading" : L"Downloading the art packs")
                       : phase == 0 ? L"Preparing"
                       : phase == 1 ? (un ? L"Removing files" : rebuilding ? L"Rebuilding the full textures" : L"Copying and checking files")
                       : phase == 2 ? L"Putting the files in place"
@@ -1224,9 +1341,11 @@ void PageInstalling(Draw& d) {
         }
         d.Text(stats, D2D1::RectF(kL, by + 44, kR, by + 64), F_Small, C(kDim));
         // What is being installed: the program, then each chosen pack; a tick draws itself as each one is done.
-        d.Line(kL, 354, kR, 354, C(kLine, 0.6f), 1);
-        d.Text(L"WHAT IS INSTALLED", D2D1::RectF(kL, 366, kR, 382), F_SmallBold, C(kDim));
-        DrawRows(d, InstallRows(a, false), 390, 5, 200);
+        if (const std::vector<ListRow> rows = InstallRows(a, false); !rows.empty()) {
+            d.Line(kL, 354, kR, 354, C(kLine, 0.6f), 1);
+            d.Text(L"WHAT IS INSTALLED", D2D1::RectF(kL, 366, kR, 382), F_SmallBold, C(kDim));
+            DrawRows(d, rows, 390, 5, 200);
+        }
     }
     Primary(d, kIdCancel, cancelling ? L"Cancelling..." : L"Cancel", Btn::Secondary, !un && !cancelling && (phase <= 2 || downloading), 140);
 }
@@ -1251,7 +1370,7 @@ void PageDone(Draw& d) {
     float t = (float)((a.now - a.trans_t0 - 0.08) / 0.5);
     Status(d, kL + 22, 108, ok ? 1 : 2, Clamp01(t));
     d.Text(un ? (ok ? L"FA Remastered was removed" : L"The removal did not finish")
-              : (ok ? L"FA Remastered is installed" : L"The install did not finish"),
+              : (ok ? L"FA Remastered is installed" : a.args.launcher ? L"That could not be finished" : L"The install did not finish"),
            D2D1::RectF(kL + 56, 88, kR, 128), F_Heading, C(kText));
     double t0 = a.trans_t0 + 0.15;
     if (un) {
@@ -1274,7 +1393,10 @@ void PageDone(Draw& d) {
     }
     if (ok) {
         std::wstring sc;
-        for (auto& s : a.result.shortcuts) sc += (sc.empty() ? L"" : L" and ") + std::wstring(Lower(s).find(L"desktop") != std::wstring::npos ? L"Desktop" : L"Start menu");
+        for (auto& s : a.result.shortcuts) {  // (the Start menu has two: said once)
+            const std::wstring where = Lower(s).find(L"desktop") != std::wstring::npos ? L"Desktop" : L"Start menu";
+            if (sc.find(where) == std::wstring::npos) sc += (sc.empty() ? L"" : L" and ") + where;
+        }
         std::vector<Fact> facts = {{L"Folder", a.target, true}, {L"Shortcuts", sc.empty() ? L"none" : sc, false}};
         // Where the packs' bytes came from: beside the setup, and downloaded (only when something was: never "0 bytes").
         // (one line: "5 packs from beside the setup", "2 packs downloaded, 1.2 GB in 40 s (30 MB/s)", or both)
@@ -1331,7 +1453,7 @@ void PageDone(Draw& d) {
         help(L"To remove:", L"Windows Settings > Apps, or uninstall.exe in the folder.", L"", L"");
         help(L"FA Remastered is free.", L"If you paid for it, someone tricked you. Official page: github.com/invictus-1/FA-Remaster", L"", L"");
         if (a.result.foreign_replaced)
-            d.Text(Grouped(a.result.foreign_replaced) + L" files that were already in the folder were replaced; the log lists them.",
+            d.Text(Grouped(a.result.foreign_replaced) + L" files of yours were at places the game needs: they are kept in the folder \"your files\".",
                    D2D1::RectF(kL, 496, kR, 514), F_Small, C(kWarn));
         if (!a.start_problem.empty()) d.Text(Widen(a.start_problem), D2D1::RectF(kL, 496, kR, 514), F_Small, C(kBad));
         Button(d, kIdDoneClose, SecondaryRect(200), L"Close", Btn::Secondary);
@@ -1341,7 +1463,9 @@ void PageDone(Draw& d) {
         float h = d.Height(Widen(a.result.error), F_Body, kR - kL);
         d.Text(Widen(a.result.error), D2D1::RectF(kL, 160, kR, 160 + h + 4), F_Body, C(kText, k));
         float y = 168 + h;
-        d.Text(L"The folder was left as it was before the run.", D2D1::RectF(kL, y, kR, y + 22), F_Body, C(kGrey, k));
+        d.Text(a.result.restored ? L"The folder was left as it was before the run."
+                                 : a.args.launcher ? L"The next start puts the rest back. Close whatever may hold the files (the game, a virus scan) before it."
+                                 : L"Run the setup again and press Install: it puts the rest back first. Close whatever may hold the files before it.", D2D1::RectF(kL, y, kR, y + 22), F_Body, C(kGrey, k));
         if (!a.result.missing.empty()) {
             std::wstring miss;
             for (auto& n : a.result.missing) miss += (miss.empty() ? L"" : L", ") + Widen(n);
@@ -1351,7 +1475,7 @@ void PageDone(Draw& d) {
         d.Text(L"LOG", D2D1::RectF(kL, y + 40, kR, y + 56), F_SmallBold, C(kDim, k));
         PathLine(d, L"", a.log_path, L"", D2D1::RectF(kL, y + 58, kR, y + 78), F_Path, C(kGrey, k));
         Button(d, kIdDoneClose, SecondaryRect(180), L"Close", Btn::Secondary);
-        Primary(d, kIdToOptions, L"Back to options", Btn::Primary, true, 180);
+        Primary(d, kIdToOptions, a.args.launcher ? L"Back" : L"Back to options", Btn::Primary, true, 180);
     }
 }
 
@@ -1372,8 +1496,14 @@ void PageUninstall(Draw& d) {
     Primary(d, kIdRemove, L"Remove", Btn::Primary, ours, 150);
 }
 
+#include "launcher_pages.h"
+
 void DrawPage(Draw& d, Page p) {
     switch (p) {
+        case Page::Home: PageHome(d); break;
+        case Page::Parts: PageParts(d); break;
+        case Page::News: PageNews(d); break;
+        case Page::Help: PageHelp(d); break;
         case Page::Welcome: PageWelcome(d); break;
         case Page::Checks: PageChecks(d); break;
         case Page::Options: PageOptions(d); break;
@@ -1443,7 +1573,8 @@ void DrawApp(ID2D1RenderTarget* rt, TargetRes& tr, Res& res, App& a, bool rounde
     d.record = true;
     SharedPrimary(d, p < 1 ? e : 1.f);
     TitleStrip(d);
-    if (!a.args.uninstall && a.page != Page::None) Steps(d);
+    if (a.args.launcher) { if (a.page != Page::Installing && a.page != Page::Done) LauncherNav(d); }
+    else if (!a.args.uninstall && a.page != Page::None) Steps(d);
     rt->PopLayer();
     d.Stroke(D2D1::RectF(0.5f, 0.5f, kW - 0.5f, kH - 0.5f), 8, C(0x2A3A58, 0.9f), 1);
 }
@@ -1545,6 +1676,7 @@ void StartWork(App& a) {
         o.start_menu = a.args.shortcuts && a.start_menu;
         o.desktop = a.args.shortcuts && a.desktop;
         o.registry = a.args.registry;
+        o.keep_previous = true;
         Payload pay = a.payload;
         std::vector<Choice> choices = a.choices;
         std::vector<size_t> order = sel.order;
@@ -1553,11 +1685,11 @@ void StartWork(App& a) {
             try {
                 *r = RunWithDownloads(pay, o, choices, order, false, *pr);
             } catch (const std::exception& e) {
-                r->code = kExitFailed;
+                r->code = kExitFailed, r->restored = false;
                 r->error = std::string("An unexpected error stopped the install (") + e.what() + "); see the log.";
                 Log("install FAILED: %s", e.what());
             } catch (...) {
-                r->code = kExitFailed;
+                r->code = kExitFailed, r->restored = false;
                 r->error = "An unexpected error stopped the install; see the log.";
                 Log("install FAILED: an unexpected error");
             }
@@ -1567,8 +1699,8 @@ void StartWork(App& a) {
     Go(a, Page::Installing);
 }
 
-// The list of art packs, read on a worker (never on the window's thread): /list=, else a packs.json beside the setup,
-// else (unless /offline) the release's address. The choices are made there too, since matching a pack beside the setup
+// The list of art packs, read on a worker (never on the window's thread): /list=, else (unless /offline) the
+// release's address. The choices are made there too, since matching a pack beside the setup
 // with the list's reads that pack whole for its sha256.
 struct ListResult { PackList list; std::vector<Choice> choices; int state = 2; std::wstring from; };
 
@@ -1583,19 +1715,36 @@ std::wstring HostOf(const std::wstring& url) {
 
 void StartList(App& a) {
     if (a.list_state == 0 && a.list_thread.joinable()) return;  // (a read is under way)
-    if (a.list_thread.joinable()) a.list_thread.join();         // (the last read has answered: it ends at once)
+    if (a.list_thread.joinable()) a.list_thread.join();         // (the last read has answered or was stopped: it ends at once)
     a.list_state = 0;
+    a.list_skipped = false;
+    const int run = ++a.list_run;
     HWND h = a.hwnd;
     std::wstring exe = ExePath(), target = a.target;
     std::vector<PackInfo> packs = a.packs;
     GuiArgs args = a.args;
     std::shared_ptr<std::atomic<bool>> stop = a.list_cancel;
-    a.list_thread = std::thread([h, exe, target, packs, args, stop] {
+    a.list_thread = std::thread([h, exe, target, packs, args, stop, run] {
         auto* r = new ListResult;
+        if (args.launcher) {
+            try {
+                Http http;
+                const std::wstring src = args.list.empty() ? std::wstring(kDefaultListUrl) : args.list;
+                if (args.offline) r->list.brief = r->list.error = "/offline";
+                else r->list = ReadPackList(src, http, stop.get());
+                r->state = r->list.ok ? 1 : 2;
+                r->from = HostOf(src);
+                if (!*stop) r->choices = LauncherChoices(r->list.ok ? &r->list : nullptr, target);
+            } catch (...) {
+                r->state = 2;
+                r->list = PackList{};
+                r->list.brief = r->list.error = "an unexpected error";
+            }
+            if (*stop || !PostMessageW(h, WM_APP_LIST, (WPARAM)run, (LPARAM)r)) delete r;
+            return;
+        }
         try {
-            std::wstring here = Parent(exe), src = args.list;
-            if (src.empty() && IsFile(Join(here, L"packs.json"))) src = Join(here, L"packs.json");
-            if (src.empty() && !args.offline) src = kDefaultListUrl;
+            const std::wstring here = Parent(exe), src = ListSource(args.list, args.offline, here);
             if (src.empty()) {
                 r->state = 3;
                 r->choices = BuildChoices(nullptr, packs, here, target);
@@ -1607,14 +1756,26 @@ void StartList(App& a) {
                 r->from = IsUrl(src) ? HostOf(src)
                           : Lower(FullPath(src)) == Lower(Join(here, L"packs.json")) ? L"the file beside the setup"
                                                                                      : L"the file " + LeafName(FullPath(src));
-                if (!*stop) r->choices = BuildChoices(r->list.ok ? &r->list : nullptr, packs, here, target);
+                if (!*stop) r->choices = BuildChoices(r->list.ok ? &r->list : nullptr, packs, here, target, stop.get());
             }
         } catch (...) {
             r->state = 2;
-            r->list.error = "an unexpected error";
+            r->list.brief = r->list.error = "an unexpected error";
         }
-        if (*stop || !PostMessageW(h, WM_APP_LIST, 0, (LPARAM)r)) delete r;
+        if (*stop || !PostMessageW(h, WM_APP_LIST, (WPARAM)run, (LPARAM)r)) delete r;
     });
+}
+
+// "Go on without art": the read is stopped, and what it may have posted already is passed over (WM_APP_LIST).
+void SkipList(App& a) {
+    if (a.list_state != 0 || !a.scanned || a.args.launcher) return;
+    *a.list_cancel = true;
+    AbortNet(a.list_cancel.get());
+    a.list_cancel = std::make_shared<std::atomic<bool>>(false);
+    ++a.list_run;
+    a.list_state = 3;
+    a.list_skipped = true;
+    Log("list: not waited for: the player goes on without it");
 }
 
 // The ticks a list gives by default: every listed pack that is not optional and not installed already; a pack beside
@@ -1633,6 +1794,287 @@ void DefaultSwitches(App& a) {
     for (auto& c : a.choices) {
         if (c.group.empty() && c.textures == "full") a.full_textures = true;
         if (c.group == "ultra" && c.state != Choice::New) a.ultra_ground = true;
+    }
+}
+
+// ---- The launcher's acts ------------------------------------------------------------------------------------------
+
+const wchar_t kUndoneText[] = L"The last change stopped half way. It was undone: everything is as it was before.";
+
+// The launcher's look at its install, on a worker: what an interrupted run left put right first, then the versions, the
+// parts, the notes and the player's game files.
+void StartLook(App& a) {
+    if (a.scan_thread.joinable()) a.scan_thread.join();
+    HWND h = a.hwnd;
+    const std::wstring target = a.target;
+    a.scan_thread = std::thread([h, target, asked = a.args.ask] {
+        auto* s = new ScanResult;
+        try {
+            s->tidied = TidyFolder(target);
+            FilesAsk ask = asked;
+            if (s->tidied == Tidied::RolledBack) {  // (install.cfg may have been away when the choice was read)
+                ask = InstalledFiles(target);
+                if (ask.faf.empty()) ask.faf = DefaultFafFolder();
+            }
+            InstalledVersion(target, s->here);
+            s->has_kept = KeptVersion(target, s->kept, s->kept_why);
+            s->parts = InstalledParts(target);
+            s->news = ReadNews(Join(target, L"data\\lua\\whatsnew.lua"));
+            s->faf = CheckFiles(ask);
+        } catch (...) {
+            Log("launcher: an exception while looking at the install");
+        }
+        if (!PostMessageW(h, WM_APP_SCANNED, 0, (LPARAM)s)) delete s;
+    });
+}
+
+// What the run's page lists, and the run itself on its worker.
+void StartAct(App& a, const Act& act, const std::wstring& title, const std::wstring& sub, const std::string& done) {
+    if (a.running) return;
+    a.said.clear();
+    a.sure = kIdNone;
+    const Plan p = PlanAct(act, a.list_state == 1 ? &a.list : nullptr, a.choices, a.here);
+    if (!p.error.empty()) {
+        a.said = a.list_state == 0 ? "The list of parts is still being read: try again in a moment." : p.error;
+        a.said_bad = a.list_state != 0;
+        return;
+    }
+    a.prog = std::make_unique<Progress>();
+    a.running = true;
+    a.have_result = false;
+    a.speed = 0, a.speed_t = a.now, a.speed_bytes = 0;
+    a.job = title, a.job_sub = sub, a.job_done = done, a.job_page = a.page;
+    a.checking = false;
+    a.core_run = p.program;
+    a.payload = act.kind == Act::GoBack ? a.kept : Payload{};
+    if (p.program) {
+        a.payload.present = true;
+        a.payload.bytes = CoreDownload(a.list.core, a.here);
+        a.payload.count = a.list.core.files.size();
+    }
+    a.chosen.clear();
+    for (size_t i : p.order) a.chosen.push_back(a.choices[i]);
+    HWND h = a.hwnd;
+    Progress* pr = a.prog.get();
+    a.worker = std::thread([h, pr, act, target = a.target, list = a.list, choices = a.choices] {
+        InstallResult* r = new InstallResult;
+        try {
+            *r = RunAct(act, target, &list, choices, InstallOptions{}, *pr);
+        } catch (const std::exception& e) {
+            r->code = kExitFailed, r->restored = false;
+            r->error = std::string("An unexpected error stopped it (") + e.what() + "); see the log.";
+        } catch (...) {
+            r->code = kExitFailed, r->restored = false;
+            r->error = "An unexpected error stopped it; see the log.";
+        }
+        PostMessageW(h, WM_APP_FINISHED, 0, (LPARAM)r);
+    });
+    Go(a, Page::Installing);
+}
+
+void StartCheck(App& a) {
+    if (a.running) return;
+    a.said.clear();
+    a.sure = kIdNone;
+    a.prog = std::make_unique<Progress>();
+    a.running = a.checking = true;
+    a.core_run = false;
+    a.payload = Payload{};
+    a.chosen.clear();
+    a.speed = 0, a.speed_t = a.now, a.speed_bytes = 0;
+    a.job = L"Checking the files", a.job_sub = L"nothing is changed", a.job_page = Page::Help;
+    HWND h = a.hwnd;
+    Progress* pr = a.prog.get();
+    a.worker = std::thread([h, pr, target = a.target] {
+        Damage* r = new Damage;
+        try { *r = CheckInstall(target, *pr); } catch (...) { r->cancelled = true; Log("check: an unexpected error"); }
+        PostMessageW(h, WM_APP_FINISHED, 2, (LPARAM)r);
+    });
+    Go(a, Page::Installing);
+}
+
+// Starts a program of the install; its process and number when it runs.
+bool StartProgram(App& a, const std::wstring& exe, const std::wstring& args, PROCESS_INFORMATION& pi) {
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    std::wstring cmd = L"\"" + exe + L"\"" + args;
+    if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, a.target.c_str(), &si, &pi)) return false;
+    AllowSetForegroundWindow(pi.dwProcessId);
+    CloseHandle(pi.hThread);
+    return true;
+}
+
+// The game just started: the launcher closes once the game's window shows; a game that ends before that is said.
+void WatchGame(App& a) {
+    if (!a.game) return;
+    struct Look { DWORD pid; bool shows; } look{a.game_pid, false};
+    EnumWindows([](HWND w, LPARAM l) -> BOOL {
+        auto* k = (Look*)l;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(w, &pid);
+        if (pid == k->pid && IsWindowVisible(w)) k->shows = true;
+        return !k->shows;
+    }, (LPARAM)&look);
+    if (WaitForSingleObject(a.game, 0) == WAIT_OBJECT_0) {
+        DWORD code = 0;
+        GetExitCodeProcess(a.game, &code);
+        CloseHandle(a.game);
+        a.game = nullptr;
+        if (code == 0) { DestroyWindow(a.hwnd); return; }
+        char b[160];
+        snprintf(b, sizeof b, "The game ended before it opened (0x%lx). Help > Check the files may find why.", (unsigned long)code);
+        a.said = b;
+        a.said_bad = true;
+        Log("launcher: %s", b);
+    } else if (look.shows || a.now - a.game_t0 > 60) {
+        CloseHandle(a.game);
+        a.game = nullptr;
+        DestroyWindow(a.hwnd);
+    }
+}
+
+// One argument of a command line, as Windows' own rules take it apart again (quotes, and backslashes before one).
+std::wstring Quoted(const std::wstring& arg) {
+    std::wstring r = L" \"";
+    size_t slashes = 0;
+    for (wchar_t c : arg) {
+        if (c == L'"') r.append(slashes + 1, L'\\');
+        slashes = c == L'\\' ? slashes + 1 : 0;
+        r += c;
+    }
+    r.append(slashes, L'\\');
+    return r + L"\"";
+}
+
+// What the launcher does once a run has ended. After its own file was replaced, the new one takes over.
+void ActEnded(App& a) {
+    a.job.clear();
+    a.damage_known = false;
+    if (a.result.cancelled) {
+        a.said = a.result.parts_kept_in.empty() ? "Cancelled: nothing was changed." : "Cancelled: nothing was changed. What was downloaded is kept for the next time.";
+        a.said_bad = false;
+    } else if (a.result.code != kExitOk) {
+        StartLook(a);  // (it also puts back what the run could not)
+        Go(a, Page::Done);
+        return;
+    } else {
+        a.said = a.job_done;
+        if (!a.result.kept_version.empty()) a.said += " The version of " + Narrow(LongDate(a.result.kept_version)) + " is kept: Help > Go back.";
+        if (!a.result.not_kept.empty()) a.said += " The version before is not kept: " + a.result.not_kept + ".";
+        if (!a.result.left_out.empty()) a.said += " " + a.result.left_out;
+        if (a.result.foreign_replaced) a.said += " " + std::to_string(a.result.foreign_replaced) + " of your own files are now in \"your files\".";
+        a.said_bad = false;
+        if (a.result.launcher_changed && !a.close_after) {
+            std::wstring args = L" /after=" + std::to_wstring(GetCurrentProcessId()) + Quoted(L"/said=" + Widen(a.said)) + Quoted(L"/settings=" + a.args.settings);
+            if (!a.args.list.empty()) args += Quoted(L"/list=" + a.args.list);
+            PROCESS_INFORMATION pi{};
+            if (StartProgram(a, Join(a.target, kLauncherName), args, pi)) {
+                CloseHandle(pi.hProcess);
+                DestroyWindow(a.hwnd);
+                return;
+            }
+            Log("launcher: the new launcher could not be started (error %lu)", GetLastError());
+        }
+    }
+    a.args.ask = InstalledFiles(a.target);
+    if (a.args.ask.faf.empty()) a.args.ask.faf = DefaultFafFolder();
+    a.offer = Offer{};  // (what is installed has changed: the list is asked again)
+    StartLook(a);
+    Go(a, a.job_page);
+}
+
+void OpenFolder(App& a, const std::wstring& folder) {
+    if (!IsDir(folder)) { a.said = Narrow(folder) + " is not there yet: the game makes it when it first needs it."; a.said_bad = false; Go(a, Page::Home); return; }
+    // (the closing backslash: a folder, never a program of the same name beside it)
+    ShellExecuteW(a.hwnd, L"open", (folder.back() == L'\\' ? folder : folder + L"\\").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+// A click on one of the launcher's own buttons; false: not one of them.
+bool LauncherCommand(App& a, int id) {
+    const int was_sure = a.sure;
+    a.sure = kIdNone;
+    if (id >= kIdPartDo && id < kIdPartDo + (int)a.choices.size()) {
+        const Choice& c = a.choices[id - kIdPartDo];
+        const std::string name = Narrow(c.title);
+        Act act;
+        act.names = {c.name};
+        if (c.state == Choice::Installed || !c.listed) {
+            // (a second click: a part is a download of up to gigabytes to have again)
+            if (was_sure != id) { a.sure = id; return true; }
+            act.kind = Act::Remove;
+            StartAct(a, act, L"Taking away " + c.title, L"The game's own look comes back in its place.", name + " was taken away.");
+        } else {
+            act.kind = Act::Add;
+            StartAct(a, act, (c.state == Choice::New ? L"Adding " : L"Updating ") + c.title, L"", name + (c.state == Choice::New ? " was added." : " was updated."));
+        }
+        return true;
+    }
+    switch (id) {
+        case kIdNavPlay: Go(a, Page::Home); return true;
+        case kIdNavParts: Go(a, Page::Parts); return true;
+        case kIdNavNews: case kIdNewsLink: Go(a, Page::News); return true;
+        case kIdNavHelp: Go(a, Page::Help); return true;
+        case kIdPlay: {
+            PROCESS_INFORMATION pi{};
+            // (a mix of two versions is not started: once more to put it right first)
+            if (a.unfinished) { StartLook(a); return true; }
+            a.said.clear();
+            if (StartProgram(a, Join(a.target, L"FA Remastered.exe"), L"", pi)) {
+                a.game = pi.hProcess, a.game_pid = pi.dwProcessId, a.game_t0 = a.now;
+            } else {
+                a.said = "The game could not be started (error " + std::to_string(GetLastError()) + "). Help > Check the files may find why.";
+                a.said_bad = true;
+            }
+            return true;
+        }
+        case kIdUpdate: {
+            Act act;
+            StartAct(a, act, a.offer.program ? L"Updating FA Remastered" : L"Updating the parts",
+                     a.offer.program ? L"to the version of " + LongDate(a.list.core.date) : L"",
+                     a.offer.program ? "Updated to the version of " + Narrow(LongDate(a.list.core.date)) + "." : "The parts are up to date.");
+            return true;
+        }
+        case kIdPartFull: {
+            Act act;
+            uint64_t dl = 0;
+            act.kind = Act::Add;
+            act.names = FullTexturesLeft(a, dl);
+            StartAct(a, act, L"Adding the full textures", L"", "The full textures were added.");
+            return true;
+        }
+        case kIdCheckFiles: StartCheck(a); return true;
+        case kIdRepair: {
+            Act act;
+            act.kind = Act::Repair;
+            act.damage = a.damage;
+            // (they come with a newer version than the one here: that is an update, and asked for a second time)
+            if (!a.damage.program.empty() && a.list.core.commit != a.here.commit) {
+                if (was_sure != id) { a.sure = id; return true; }
+                StartAct(a, act, L"Updating FA Remastered", L"to the version of " + LongDate(a.list.core.date), "Updated to the version of " + Narrow(LongDate(a.list.core.date)) + ".");
+                return true;
+            }
+            StartAct(a, act, L"Putting the files right", L"", "The files were put right.");
+            return true;
+        }
+        case kIdGoBack: {
+            if (was_sure != id) { a.sure = id; return true; }
+            Act act;
+            act.kind = Act::GoBack;
+            StartAct(a, act, L"Going back", L"to the version of " + LongDate(a.kept.date), "This is the version of " + Narrow(LongDate(a.kept.date)) + " again.");
+            return true;
+        }
+        case kIdProblem: ShellExecuteW(a.hwnd, L"open", kProblemPage, nullptr, nullptr, SW_SHOWNORMAL); return true;
+        case kIdProject: ShellExecuteW(a.hwnd, L"open", kProjectPage, nullptr, nullptr, SW_SHOWNORMAL); return true;
+        case kIdOpenReplays: OpenFolder(a, Join(a.args.settings, L"replays")); return true;
+        case kIdOpenSaves: OpenFolder(a, Join(a.args.settings, L"savegames")); return true;
+        case kIdOpenShots: OpenFolder(a, Join(a.args.settings, L"screenshots")); return true;
+        case kIdOpenSettings: OpenFolder(a, a.args.settings); return true;
+        case kIdOpenInstall: OpenFolder(a, a.target); return true;
+        case kIdLookToggle:
+            if (SetLooksForUpdates(a.args.settings, !a.look_on)) a.look_on = !a.look_on;
+            return true;
+        case kIdToOptions: Go(a, a.job_page); return true;
+        default: return false;
     }
 }
 
@@ -1658,6 +2100,7 @@ void CloseApp(App& a) {
 }
 
 void Command(App& a, int id) {
+    if (a.args.launcher && LauncherCommand(a, id)) return;
     if (id >= kIdPack && id < kIdPack + (int)a.choices.size()) {
         size_t i = id - kIdPack;
         a.on.resize(a.choices.size(), false);
@@ -1665,6 +2108,7 @@ void Command(App& a, int id) {
         a.notice.clear();
         return;
     }
+    if (id == kIdListSkip) { SkipList(a); return; }
     if (id == kIdListRetry) {
         StartList(a);
         return;
@@ -1754,7 +2198,8 @@ int PrimaryOf(const App& a) {
         case Page::Checks: return kIdContinue;
         case Page::Options: return kIdInstallNow;
         case Page::Done: return a.args.uninstall ? kIdUninstallClose : a.result.code == kExitOk ? kIdStart : kIdToOptions;
-        case Page::Uninstall: return kIdRemove;
+        // (Page::Uninstall: none; removing takes a click)
+        case Page::Home: return kIdPlay;
         default: return kIdNone;
     }
 }
@@ -1763,6 +2208,18 @@ int HitTest(const App& a, float x, float y) {
     for (auto it = a.hits.rbegin(); it != a.hits.rend(); ++it)
         if (x >= it->second.left && x < it->second.right && y >= it->second.top && y < it->second.bottom) return it->first;
     return kIdNone;
+}
+
+// The scale the window is drawn at: the monitor's, or as much of it as the work area has room for (960 x 600 at 200 %
+// is higher than a 1920 x 1080 screen without its taskbar).
+UINT FitDpi(UINT dpi, const RECT& work) {
+    const LONG w = work.right - work.left, h = work.bottom - work.top;
+    if (w <= 0 || h <= 0) return dpi;
+    return std::max<UINT>(48, std::min(dpi, (UINT)std::min(w * 96 / (LONG)kW, h * 96 / (LONG)kH)));
+}
+RECT WorkArea(HMONITOR mon) {
+    MONITORINFO mi{sizeof mi};
+    return GetMonitorInfoW(mon, &mi) ? mi.rcWork : RECT{};
 }
 
 // ---- The window --------------------------------------------------------------------------------------------------
@@ -1776,6 +2233,29 @@ struct Window {
     double last = 0;
     bool first_frame_logged = false;
     bool tracking = false;
+    bool enter_held = false;
+    bool moving = false;  // the player drags the window
+
+    bool refit = false;   // the screen changed while the window was minimised
+
+    // The window's size for the monitor it is on, now, all of it on the screen when it changes; `look`: also when the
+    // title strip is out of reach (a window the player put partly off the screen stays there otherwise).
+    void Fit(bool look) {
+        const HWND h = app.hwnd;
+        const RECT area = WorkArea(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST));
+        RECT r;
+        if (!h || area.right <= area.left || !GetWindowRect(h, &r)) return;
+        if (IsIconic(h)) { refit = true; return; }
+        const UINT d = FitDpi(GetDpiForWindow(h), area);
+        const bool reach = r.top >= area.top - 8 && r.top + 40 <= area.bottom && r.right - 100 > area.left && r.left + 100 < area.right;
+        if (d == dpi && (!look || reach)) return;
+        dpi = d;
+        const int cw = MulDiv((int)kW, dpi, 96), ch = MulDiv((int)kH, dpi, 96);
+        const int x = std::max<int>(area.left, std::min<int>(area.right - cw, r.left + (r.right - r.left - cw) / 2));
+        const int y = std::max<int>(area.top, std::min<int>(area.bottom - ch, r.top));
+        SetWindowPos(h, nullptr, x, y, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (rt) rt->SetDpi((float)dpi, (float)dpi);
+    }
 
     float ToDip(int px) const { return px * 96.f / dpi; }
 
@@ -1786,7 +2266,7 @@ struct Window {
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), (float)dpi, (float)dpi);
         if (FAILED(res.d2d->CreateHwndRenderTarget(p, D2D1::HwndRenderTargetProperties(app.hwnd, D2D1::SizeU(rc.right, rc.bottom)), &rt))) return false;
         rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        return tr.Make(rt);
+        return tr.Make(rt, res.photo);
     }
     void DropTarget() {
         tr.Release();
@@ -1801,6 +2281,11 @@ struct Window {
         last = t;
         app.now = t;
         UpdateSpeed();
+        if (app.game) {
+            WatchGame(app);
+            if (!IsWindow(app.hwnd)) return;
+        }
+        if (!rt) return;
         rt->BeginDraw();
         DrawApp(rt, tr, res, app, false);
         HRESULT hr = rt->EndDraw();
@@ -1870,11 +2355,20 @@ struct Window {
             }
             case WM_SIZE:
                 if (rt) rt->Resize(D2D1::SizeU(LOWORD(l), HIWORD(l)));
+                if (w == SIZE_RESTORED && refit) { refit = false; Fit(true); }
                 return 0;
+            case WM_ENTERSIZEMOVE: moving = true; break;
+            case WM_EXITSIZEMOVE: moving = false; Fit(false); break;  // (another monitor of the same scale may have less room)
+            case WM_DISPLAYCHANGE: Fit(true); break;
+            case WM_SETTINGCHANGE:
+                if (w == SPI_SETWORKAREA) Fit(true);
+                break;
             case WM_DPICHANGED: {
-                dpi = HIWORD(w);
-                RECT* r = (RECT*)l;
-                SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+                if (!moving) { Fit(true); return 0; }
+                const RECT* r = (RECT*)l;
+                dpi = FitDpi(HIWORD(w), WorkArea(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST)));
+                const int cw = MulDiv((int)kW, dpi, 96), ch = MulDiv((int)kH, dpi, 96);
+                SetWindowPos(h, nullptr, r->left + (r->right - r->left - cw) / 2, r->top, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE);
                 if (rt) rt->SetDpi((float)dpi, (float)dpi);
                 return 0;
             }
@@ -1899,6 +2393,8 @@ struct Window {
                 }
                 // (the done page's list of what was installed: a notch, one row; clamped when drawn)
                 const D2D1_RECT_F& dv = a.done_view;
+                if (a.page == Page::Parts) a.part_scroll -= (short)HIWORD(w) / 120.f * kPartRow;  // (clamped when drawn)
+                if (a.page == Page::News) a.news_scroll = std::min(std::max(0.f, a.news_scroll - (short)HIWORD(w) / 120.f * 60), a.news_most);
                 if (a.page == Page::Done && x >= dv.left && x < dv.right + 20 && y >= dv.top && y < dv.bottom)
                     a.done_first = std::max(0, a.done_first - (short)HIWORD(w) / 120);
                 return 0;
@@ -1926,13 +2422,23 @@ struct Window {
                 if (id != kIdNone && id == pressed) Command(a, id);
                 return 0;
             }
+            case WM_SETFOCUS:
+                // (the Enter that opened this window in Explorer, still held down, is not an answer to its first page)
+                enter_held = GetAsyncKeyState(VK_RETURN) < 0;
+                break;
+            case WM_KEYUP:
+                if (w == VK_RETURN) enter_held = false;
+                return 0;
             case WM_KEYDOWN:
+                if (l & (1 << 30)) return 0;  // (a key held down counts once)
                 if (w == VK_RETURN) {
+                    if (enter_held) return 0;
                     int id = PrimaryOf(a);
                     for (auto& hit : a.hits) if (hit.first == id) { Command(a, id); break; }
                 } else if (w == VK_ESCAPE) {
                     if (a.running && a.prog) CancelRun(a);
                     else if (a.page == Page::Checks || a.page == Page::Options) Command(a, kIdBack);
+                    else if (a.args.launcher && a.page != Page::Home) Go(a, Page::Home);
                     else CloseApp(a);
                 }
                 return 0;
@@ -1952,12 +2458,59 @@ struct Window {
                     Log("shut-down: the run was cancelled for it (%s)", downloading ? "a download, its parts kept" : "before the commit");
                     return TRUE;
                 }
-                ShutdownBlockReasonCreate(h, L"FA Remastered is being installed; it finishes in a moment.");
+                ShutdownBlockReasonCreate(h, a.args.uninstall ? L"FA Remastered is being removed; it finishes in a moment." : L"FA Remastered is being installed; it finishes in a moment.");
                 return FALSE;
             }
             case WM_DESTROY: PostQuitMessage(0); return 0;
             case WM_APP_SCANNED: {
                 std::unique_ptr<ScanResult> s((ScanResult*)l);
+                if (a.args.launcher) {
+                    const bool first = !a.scanned;
+                    a.here = std::move(s->here);
+                    a.kept = std::move(s->kept);
+                    a.has_kept = s->has_kept;
+                    a.kept_why = s->kept_why;
+                    a.news = std::move(s->news);
+                    if (!a.faf_busy) { a.faf = std::move(s->faf); a.faf_time = Now(); }
+                    // (what was undone took this very program with it: the one that is back takes over. None is back where a
+                    // first install had stopped at its last step)
+                    // (not while a run goes on that was begun meanwhile: the look after it comes here again)
+                    if (SelfMoved() && !a.running) {
+                        PROCESS_INFORMATION pi{};
+                        std::wstring args = L" /after=" + std::to_wstring(GetCurrentProcessId()) + Quoted(std::wstring(L"/said=") + (s->tidied == Tidied::Failed ? L"" : kUndoneText)) + Quoted(L"/settings=" + a.args.settings);
+                        if (!a.args.list.empty()) args += Quoted(L"/list=" + a.args.list);
+                        if (StartProgram(a, Join(a.target, kLauncherName), args, pi)) {
+                            CloseHandle(pi.hProcess);
+                            DestroyWindow(h);
+                            return 0;
+                        }
+                    }
+                    if (s->tidied == Tidied::RolledBack && !a.running && !LookAtPath(Join(a.target, L"setup.json")).exists) {
+                        MessageBoxW(h, L"This install had stopped half way and was taken away again.\nPlease run the setup once more.",
+                                    L"FA Remastered", MB_OK | MB_ICONINFORMATION);
+                        DestroyWindow(h);
+                        return 0;
+                    }
+                    if (s->tidied == Tidied::RolledBack) a.args.ask = s->faf.asked;
+                    const bool was = a.unfinished;
+                    a.unfinished = s->tidied == Tidied::Failed;
+                    if (a.choice_waits && !a.unfinished) a.choice_waits = false, StartFafCheck(a);
+                    if (a.unfinished) {
+                        a.said_bad = true;
+                        a.said = "The last change stopped half way and could not be undone yet. Close the game if it runs, then press Play once more.";
+                    } else if (s->tidied == Tidied::RolledBack && (was || (first && a.said.empty()))) {
+                        a.said_bad = false;
+                        a.said = Narrow(kUndoneText);
+                    }
+                    a.scanned = true;
+                    if (first || a.list_state != 1) a.choices = std::move(s->parts);
+                    Log("launcher: the version of %s (%s), %zu part(s)%s", a.here.date.c_str(), a.here.commit.c_str(), a.choices.size(),
+                        a.has_kept ? ("; kept: " + a.kept.date).c_str() : "");
+                    // (after a run the list is asked again: what is installed has changed)
+                    if (a.look_on || a.list_state == 1) StartList(a);
+                    else a.list_state = 3;
+                    return 0;
+                }
                 a.payload = std::move(s->payload);
                 // (a choice made on the checks page before the scan's own look ended counts, not the older look)
                 if (!a.faf_busy && s->faf.asked == a.args.ask) { a.faf = std::move(s->faf); a.faf_time = Now(); }
@@ -1976,11 +2529,19 @@ struct Window {
             }
             case WM_APP_LIST: {
                 std::unique_ptr<ListResult> r((ListResult*)l);
+                if ((int)w != a.list_run) return 0;
                 a.list = std::move(r->list);
                 a.list_state = r->state;
                 a.list_error = a.list.error;
                 a.list_from = r->from;
                 a.choices = std::move(r->choices);
+                if (a.args.launcher) {
+                    a.offer = LookForUpdate(a.list, a.choices, a.here);
+                    a.sure = kIdNone;
+                    Log("launcher: list %s; %s", a.list_state == 1 ? "read" : a.list_error.c_str(),
+                        !a.offer.Any() ? "nothing newer" : ("newer: " + std::string(a.offer.program ? "the program, " : "") + std::to_string(a.offer.parts.size()) + " part(s), about " + HumanBytes(a.offer.download)).c_str());
+                    return 0;
+                }
                 RefreshChoices(a.choices, Parent(ExePath()), a.target);
                 a.on = DefaultOn(a.choices);
                 DefaultSwitches(a);
@@ -1996,6 +2557,13 @@ struct Window {
                 a.faf_time = Now();
                 // (a folder or a kind of files chosen while this check ran is checked now)
                 if (f->asked != a.args.ask) StartFafCheck(a);
+                // (the launcher's switch: written into the install once the files it asks for are found; until then the
+                // install plays as before)
+                else if (a.args.launcher) {
+                    if (a.unfinished) a.choice_waits = true, StartLook(a);  // (the files have to be in order first: the look tries that again)
+                    else if (a.faf.AllOk() && !a.running)
+                        if (std::string why = WriteFilesChoice(a.target, a.faf); !why.empty()) a.said = why, a.said_bad = true;
+                }
                 // (the files of an install found by Browse are not there: the checks page says so and offers the other)
                 else if (a.page == Page::Options && !a.faf.AllOk()) Go(a, Page::Checks);
                 return 0;
@@ -2003,7 +2571,14 @@ struct Window {
             case WM_APP_FINISHED: {
                 if (a.worker.joinable()) a.worker.join();
                 a.running = false;
-                if (w == 1) {
+                if (w == 2) {
+                    std::unique_ptr<Damage> r((Damage*)l);
+                    a.damage = *r;
+                    a.damage_known = !a.damage.cancelled;
+                    a.job.clear();
+                    a.checking = false;
+                    Go(a, Page::Help);
+                } else if (w == 1) {
                     std::unique_ptr<UninstallResult> r((UninstallResult*)l);
                     a.uresult = *r;
                     a.uninstall_done = true;
@@ -2013,7 +2588,9 @@ struct Window {
                     std::unique_ptr<InstallResult> r((InstallResult*)l);
                     a.result = *r;
                     a.have_result = true;
-                    if (a.result.cancelled) {
+                    if (a.args.launcher) {
+                        ActEnded(a);
+                    } else if (a.result.cancelled) {
                         a.notice = a.result.parts_kept_in.empty() ? "The install was cancelled; nothing of it was left in the folder."
                                    : "The download was cancelled; the parts fetched so far are kept in packs\\download, and the next run goes on from there.";
                         SetTarget(a, a.target);
@@ -2023,7 +2600,7 @@ struct Window {
                     }
                 }
                 ShutdownBlockReasonDestroy(h);
-                if (a.close_after) DestroyWindow(h);
+                if (a.close_after && IsWindow(h)) DestroyWindow(h);
                 return 0;
             }
         }
@@ -2036,16 +2613,16 @@ struct Window {
 struct Shot {
     Res& res;
     // Draws `a` at `scale` (1 = 96 dpi, 2 = 192 dpi) into a new WIC bitmap; settle: every animation at its target.
-    IWICBitmap* Render(App& a, int scale, bool settle, double step = 0) {
+    IWICBitmap* Render(App& a, float scale, bool settle, double step = 0) {
         IWICBitmap* bmp = nullptr;
-        if (FAILED(res.wic->CreateBitmap((UINT)(kW * scale), (UINT)(kH * scale), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) return nullptr;
+        if (FAILED(res.wic->CreateBitmap((UINT)(kW * scale + 0.5f), (UINT)(kH * scale + 0.5f), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp))) return nullptr;
         D2D1_RENDER_TARGET_PROPERTIES p = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f * scale, 96.f * scale);
         ID2D1RenderTarget* rt = nullptr;
         if (FAILED(res.d2d->CreateWicBitmapRenderTarget(bmp, p, &rt))) { bmp->Release(); return nullptr; }
         rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         TargetRes tr;
-        tr.Make(rt);
+        tr.Make(rt, a.args.launcher ? res.photo : nullptr);
         a.dt = settle ? 1000.0 : step;
         rt->BeginDraw();
         DrawApp(rt, tr, res, a, true);
@@ -2113,6 +2690,7 @@ App ShotApp(const std::string& state) {
     a.on = {true, true, true};
     a.list_state = 1;
     a.list_from = L"github.com";
+    a.list.brief = "no connection?";
     a.chosen = a.choices;
     a.target = L"C:\\Users\\Player\\AppData\\Local\\Programs\\FA Remastered";
     a.free_bytes = 227000000000ull;
@@ -2140,10 +2718,11 @@ App ShotApp(const std::string& state) {
         a.target = L"D:\\Games\\FA Remastered";
         a.free_bytes = 1350000000ull;
     }
-    if (state == "options_reading_list") {
-        // (the list not read yet: only what lies beside the setup is known)
+    if (state == "options_reading_list" || state == "options_skipped") {
+        // (the list not read yet, or not waited for: only what lies beside the setup is known)
         a.page = Page::Options;
-        a.list_state = 0;
+        a.list_skipped = state == "options_skipped";
+        a.list_state = a.list_skipped ? 3 : 0;
         a.choices.clear();
         a.on.clear();
     }
@@ -2389,6 +2968,85 @@ App ShotApp(const std::string& state) {
             a.result.download_seconds = 4;
         }
     }
+    if (state.rfind("launcher", 0) == 0) {
+        a.args.launcher = true;
+        a.page = Page::Home;
+        a.here.date = "2027-01-01";
+        a.here.commit = "3b9aaf9b";
+        a.has_kept = true;
+        a.kept.date = "2026-12-28";
+        a.news = {{"2027-01-01", {"The first release.", "Sound that fits the place: shots and explosions echo off the hills around them, long in a valley and short on open land, and what sounds under water is dull."}},
+                  {"2026-12-20", {"Big groups set off together in new games: a thousand units ordered to move are all on their way after about four seconds instead of twelve.", "The lobby's Mods button and Launch Game answer a little quicker."}}};
+        a.choices[1].state = a.choices[0].state = Choice::Installed;
+        a.choices[0].download_bytes = 0;
+        Choice full = pack("Units hd", "Full textures: UEF and Cybran", "units", 13200000000ull), ultra = pack("ground-ultra", "Ultra ground (8k)", "units", 2100000000ull);
+        full.group = "hd", full.base = "Units UEF and Cybran", ultra.group = "ultra";
+        a.choices[1].textures = "standard";
+        a.choices.push_back(full);
+        a.choices.push_back(ultra);
+        a.list.ok = a.list.core.ok = true;
+        if (state == "launcher_looking") a.list_state = 0;
+        if (state == "launcher_no_net") a.list_state = 2;
+        if (state == "launcher_new_version" || state == "launcher_news" || state == "launcher_updating") {
+            a.offer.program = true;
+            a.offer.parts = {"FAF units"};
+            a.offer.download = 84000000ull;
+            a.list.core.ok = true;
+            a.list.core.date = "2027-01-09";
+            a.list.core.news = {{"2027-01-09", {"Fixed: on some cards with 4 GB of memory the picture could stand still for a second when a big battle began.",
+                                                "The strategic icons can be made larger: Options > Interface > Icon Size.", "Saved games of the first release open as before."}}};
+            for (auto& n : a.news) a.list.core.news.push_back(n);
+        }
+        if (state == "launcher_newer_parts") a.offer.parts = {"FAF units"}, a.offer.download = 177000000ull;
+        if (state == "launcher_no_faf") {
+            a.faf.faf_ok = false;
+            a.faf.problem = "FAF was not found in C:\\ProgramData\\FAForever (no bin\\init_faf.lua there).";
+            a.args.ask.files = Files::Faf;
+        }
+        if (state == "launcher_said") a.said = "Updated to the version of 9 January 2027.";
+        if (state == "launcher_starting") a.game = (HANDLE)1;
+        if (state.rfind("launcher_parts", 0) == 0) a.page = Page::Parts;
+        if (state == "launcher_parts_no_list") {
+            a.list_state = 2;
+            a.choices.resize(2);
+            a.sure = kIdPartDo;
+        }
+        if (state == "launcher_news") a.page = Page::News;
+        if (state.rfind("launcher_help", 0) == 0) a.page = Page::Help;
+        if (state == "launcher_help_damaged") a.damage_known = true, a.damage.program = {"FA Remastered.exe", "data/lua/whatsnew.lua"}, a.damage.files = 11204;
+        if (state == "launcher_help_fine") a.damage_known = true, a.damage.files = 11204, a.damage.bytes = 29400000000ull, a.has_kept = false;
+        if (state == "launcher_updating") {
+            a.page = Page::Installing;
+            a.job = L"Updating FA Remastered";
+            a.job_sub = L"to the version of 9 January 2027; the one before is kept";
+            a.fake_progress = a.core_run = true;
+            a.payload.bytes = 84000000ull;
+            a.chosen = {a.choices[2]};
+            a.fake_dl_state = 1;
+            a.fake_dl_index = -2;
+            a.fake_dl_done = a.fake_dl_pack_done = 31000000ull;
+            a.fake_dl_total = 261000000ull;
+            a.fake_dl_pack_total = 84000000ull;
+            a.fake_phase = 0;
+            a.fake_item = "FA Remastered";
+        }
+        if (state == "launcher_checking") {
+            a.page = Page::Installing;
+            a.job = L"Checking the files";
+            a.job_sub = L"nothing is changed";
+            a.fake_progress = a.checking = true;
+            a.payload = Payload{};
+            a.chosen.clear();
+            a.fake_done = 11800000000ull;
+            a.fake_total = 29400000000ull;
+            a.fake_item = "units/UEL0401/UEL0401_Albedo.dds";
+        }
+        if (state == "launcher_failed") {
+            a.page = Page::Done;
+            a.result.code = kExitFailed;
+            a.result.error = "FA Remastered is running from this folder (FA Remastered.exe): close it and try again. Nothing was changed.";
+        }
+    }
     if (state == "uninstall_done") {
         a.args.uninstall = true;
         a.page = Page::Done;
@@ -2422,7 +3080,25 @@ int RunGui(const GuiArgs& args) {
     if (a.args.settings.empty()) a.args.settings = DefaultSettingsFolder();
     a.log_path = LogPath();
     a.target = FullPath(args.dir.empty() ? DefaultInstallFolder() : args.dir);
-    if (!w->res.Init(false)) { Log("Direct2D or DirectWrite could not start"); return kExitFailed; }
+    // (the window class names the install, so that the launcher of another one is another window)
+    const std::wstring launcher_class = L"FARemasteredLauncher" + std::to_wstring(std::hash<std::wstring>{}(Lower(a.target)));
+    if (args.launcher) {
+        if (!MayHoldInstall(a.target)) {
+            Log("launcher: no install in %s", Narrow(a.target).c_str());
+            MessageBoxW(nullptr, (L"There is no install of FA Remastered in " + a.target + L". The launcher works from the folder it was installed into.").c_str(),
+                        L"FA Remastered", MB_OK | MB_ICONINFORMATION);
+            return kExitTargetRefused;
+        }
+        // One launcher of an install at a time: a second start brings the first to the front.
+        if (HWND other = FindWindowW(launcher_class.c_str(), nullptr)) {
+            if (IsIconic(other)) ShowWindow(other, SW_RESTORE);
+            SetForegroundWindow(other);
+            return kExitOk;
+        }
+        a.said = Printable(Narrow(args.said), 200);
+        a.look_on = LooksForUpdates(a.args.settings);
+    }
+    if (!w->res.Init(args.launcher)) { Log("Direct2D or DirectWrite could not start"); return kExitFailed; }
     Log("timing: Direct2D and DirectWrite ready %.1f ms after the process started", MsSinceProcessStart());
 
     WNDCLASSEXW wc{sizeof wc};
@@ -2432,7 +3108,7 @@ int RunGui(const GuiArgs& args) {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
     wc.hIconSm = wc.hIcon;
-    wc.lpszClassName = L"FARemasteredSetup";
+    wc.lpszClassName = args.launcher ? launcher_class.c_str() : L"FARemasteredSetup";
     RegisterClassExW(&wc);
     // The window opens on the monitor under the pointer, at that monitor's scale.
     POINT cur;
@@ -2440,15 +3116,16 @@ int RunGui(const GuiArgs& args) {
     HMONITOR mon = MonitorFromPoint(cur, MONITOR_DEFAULTTOPRIMARY);
     UINT dx = 96, dy = 96;
     GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy);
-    w->dpi = dx;
-    MONITORINFO mi{sizeof mi};
-    GetMonitorInfoW(mon, &mi);
+    const RECT area = WorkArea(mon);
+    w->dpi = dx = FitDpi(dx, area);
+    if (args.launcher) w->res.LoadPhoto(Join(a.target, L"films"), MulDiv((int)kH, dx, 96));
     int ww = MulDiv((int)kW, dx, 96), wh = MulDiv((int)kH, dx, 96);
-    int x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - ww) / 2, y = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - wh) / 2;
-    HWND h = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, args.uninstall ? L"FA Remastered - Uninstall" : L"FA Remastered Setup",
+    int x = area.left + (area.right - area.left - ww) / 2, y = area.top + (area.bottom - area.top - wh) / 2;
+    HWND h = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, args.uninstall ? L"FA Remastered - Uninstall" : args.launcher ? L"FA Remastered" : L"FA Remastered Setup",
                              WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, x, y, ww, wh, nullptr, nullptr, wc.hInstance, w.get());
     if (!h) { Log("the window could not be made (error %lu)", GetLastError()); return kExitFailed; }
-    w->dpi = GetDpiForWindow(h);
+    w->dpi = FitDpi(GetDpiForWindow(h), area);
+    Log("window: %d x %d, scale %u of the monitor's %u", ww, wh, w->dpi, GetDpiForWindow(h));
     // Rounded corners, a dark frame, the system's shadow; cloaked until the first frame is drawn so that no empty
     // window ever shows.
     DWM_WINDOW_CORNER_PREFERENCE corner = DWMWCP_ROUND;
@@ -2465,6 +3142,10 @@ int RunGui(const GuiArgs& args) {
     if (args.uninstall) {
         a.page = Page::Uninstall;
         a.tstate = LookAtTarget(a.target);
+        a.tstate.ours = MayHoldInstall(a.target);
+    } else if (args.launcher) {
+        StartLook(a);
+        a.page = Page::Home;
     } else {
         // The scan runs beside the first frames: the Welcome page shows at once and fills in its build line.
         HWND hh = h;
@@ -2510,14 +3191,24 @@ int RunGui(const GuiArgs& args) {
                     else if (late.message == WM_APP_FAF) delete (FafCheck*)late.lParam;
                     else if (late.message == WM_APP_SCANNED) delete (ScanResult*)late.lParam;
                 }
+                if (a.game) CloseHandle(a.game);
                 return (int)msg.wParam;
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if (IsIconic(h) && a.game) {  // (minimised after Play: it still goes with the game's window)
+            a.now = Now();
+            WatchGame(a);
+            Sleep(100);
+            continue;
+        }
         if (IsIconic(h)) { WaitMessage(); w->last = 0; continue; }
         const double f0 = Now();
         w->Frame();
+        // (about 60 pictures a second are enough, also on a screen that shows 240; input is answered at once)
+        if (const double rest = 1.0 / 62 - (Now() - f0); rest > 0.001)
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, (DWORD)(rest * 1000), QS_ALLINPUT);
         // The present normally waits for the screen's next refresh. When it does not (a covered window, or a driver
         // that presents at once), wait for the compositor instead, or for input when nothing of the window shows,
         // so the loop never spins the processor.
@@ -2528,12 +3219,13 @@ int RunGui(const GuiArgs& args) {
     }
 }
 
-int RunShots(const std::wstring& folder) {
+int RunShots(const std::wstring& folder, const std::wstring& films) {
     const double t_start = MsSinceProcessStart();
     CreateDirectoryW(folder.c_str(), nullptr);
     Res res;
     if (!res.Init(true)) { Log("shot: Direct2D, DirectWrite or WIC could not start"); return kExitShotFailed; }
     Log("timing: factories ready %.1f ms after the process started (shot mode started at %.1f ms)", MsSinceProcessStart(), t_start);
+    if (!films.empty()) res.LoadPhoto(films, 1080);
     Shot s{res};
     // The first frame the program can show: the Welcome page, drawn offscreen at the user's scale (150 %).
     {
@@ -2558,12 +3250,15 @@ int RunShots(const std::wstring& folder) {
         }
     }
     static const char* states[] = {"welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "checks_plain", "checks_plain_missing", "options_two_packs",
-                                   "options_no_space", "options_six_packs", "options_six_packs_scrolled", "options_reading_list",
+                                   "options_no_space", "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_skipped",
                                    "options_list_failed", "options_from_list", "options_download_cancelled", "installing_40",
                                    "installing_downloading", "installing_checking", "done", "done_downloaded", "failed", "failed_part",
                                    "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
                                    "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside",
-                                   "installing_add_full", "installing_placing", "done_beside", "uninstall_done"};
+                                   "installing_add_full", "installing_placing", "done_beside", "uninstall_done",
+                                   "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf",
+                                   "launcher_said", "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",
+                                   "launcher_help_fine", "launcher_updating", "launcher_checking", "launcher_failed"};
     int bad = 0;
     for (const char* st : states) {
         for (int scale = 1; scale <= 2; ++scale) {
@@ -2578,6 +3273,19 @@ int RunShots(const std::wstring& folder) {
             if (b) b->Release();
         }
     }
+    // The scales between: 150 %, and what 200 % becomes on a screen of 1920 x 1080 (984 high without its taskbar).
+    const UINT fit = FitDpi(192, RECT{0, 0, 1920, 984});
+    Log("fit: 1920 x 984 at 200 %%: scale %u; 3840 x 2064 at 200 %%: %u; 1366 x 728 at 125 %%: %u", fit, FitDpi(192, RECT{0, 0, 3840, 2064}), FitDpi(120, RECT{0, 0, 1366, 728}));
+    for (const char* st : {"options_textures_full", "options_skipped", "launcher_new_version"})
+        for (const UINT dpi : {144u, fit}) {
+            App a = ShotApp(st);
+            if (IWICBitmap* b0 = s.Render(a, dpi / 96.f, true)) b0->Release();
+            IWICBitmap* b = s.Render(a, dpi / 96.f, true);
+            const std::wstring file = Join(folder, Widen(st) + L"_scale" + std::to_wstring(dpi) + L".png");
+            if (!b || !s.Save(b, file)) { ++bad; Log("shot FAILED: %s", Narrow(file).c_str()); }
+            else Log("shot: %s", Narrow(file).c_str());
+            if (b) b->Release();
+        }
     // A page change: six frames over its 200 ms, side by side in one picture.
     auto strip = [&](const char* name, const char* state, Page from, Page to) {
         const int frames = 6, W = (int)kW, H = (int)kH;

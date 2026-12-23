@@ -191,7 +191,7 @@ void AbortNet(const std::atomic<bool>* flag) {
     }
 }
 
-HttpResult Http::Get(const std::wstring& start, uint64_t range_from, const HttpHead& head, const HttpBody& body) {
+HttpResult Http::Get(const std::wstring& start, uint64_t range_from, const HttpHead& head, const HttpBody& body, uint64_t range_to) {
     HttpResult r;
     std::wstring url = start;
     if (!session_ && !session_local_) { r.broken = true; r.error = "WinHTTP could not start"; return r; }
@@ -259,7 +259,8 @@ HttpResult Http::Get(const std::wstring& start, uint64_t range_from, const HttpH
             }
         }
         std::wstring hdr = L"Accept-Encoding: identity\r\n";
-        if (range_from > 0) hdr += L"Range: bytes=" + std::to_wstring(range_from) + L"-\r\n";
+        const std::wstring asked = range_from || range_to ? std::to_wstring(range_from) + L"-" + (range_to ? std::to_wstring(range_to) : L"") : L"";
+        if (!asked.empty()) hdr += L"Range: bytes=" + asked + L"\r\n";
         if (!WinHttpSendRequest(q, hdr.c_str(), (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(q, nullptr)) {
             DWORD e = GetLastError();
             if (cancelled()) return r;
@@ -286,7 +287,8 @@ HttpResult Http::Get(const std::wstring& start, uint64_t range_from, const HttpH
             buf.resize(m / sizeof(wchar_t));
             return buf;
         };
-        Log("net: GET %s range=%s -> %d", Narrow(url).c_str(), range_from ? std::to_string(range_from).c_str() : "-", r.status);
+        // (a whole file or its rest: "-" or where it goes on from; a piece of one: "<from>-<to>")
+        Log("net: GET %s range=%s -> %d", Narrow(url).c_str(), range_to ? Narrow(asked).c_str() : range_from ? std::to_string(range_from).c_str() : "-", r.status);
         if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
             bool too_long = false;
             std::wstring loc = header(WINHTTP_QUERY_LOCATION, too_long);
