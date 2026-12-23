@@ -470,7 +470,8 @@ int l_SaveBlocked(lua_State* L) {
 }
 
 // moho64ui_OtherFiles() -> "faf" / "plain" / "original" when the replay or saved game just refused was made with other game
-// files than the ones played now, once; else nil (ours: ui/data/lua/otherfiles.lua).
+// files than the ones played now, "map:<name>" / "mods:<names>" when its map or mods are not here as they were, once; else
+// nil (ours: ui/data/lua/otherfiles.lua).
 int l_OtherFiles(lua_State* L) {
   const auto& other = UserState::From(L)->config().otherFiles;
   const std::string whose = other ? other() : std::string();

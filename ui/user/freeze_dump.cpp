@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
@@ -41,9 +42,16 @@ std::string NameOf(const std::filesystem::path& p) {
 void SweepOld(const std::filesystem::path& folder) {
   std::error_code ec;
   std::vector<std::filesystem::path> gone;
-  for (const auto& e : std::filesystem::directory_iterator(folder, ec)) {
+  std::error_code step;  // (stepped by hand: a range-for throws when the drive cannot be read half way)
+  for (std::filesystem::directory_iterator it(folder, step), end; !step && it != end; it.increment(step)) {
+    const auto& e = *it;
     if (!e.is_regular_file(ec)) continue;
-    const std::string name = NameOf(e.path());
+    std::string name;
+    try {
+      name = NameOf(e.path());
+    } catch (const std::exception&) {
+      continue;  // (a name that cannot be written as UTF-8 is none of ours)
+    }
     const size_t at = name.find(".freeze.dmp");
     if (name.rfind("moho64ui_", 0) != 0 || at == std::string::npos) continue;
     const std::string stem = name.substr(0, at);

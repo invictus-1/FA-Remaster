@@ -125,28 +125,37 @@ bool DecodeDds(const std::string& d, Image& img) {
   if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return false;
   uint32_t pfFlags = Le32(d, 80), fourCC = Le32(d, 84), bitCount = Le32(d, 88);
   uint32_t rm = Le32(d, 92), gm = Le32(d, 96), bm = Le32(d, 100), am = Le32(d, 104);
-  img.width = w;
-  img.height = h;
-  img.pixels.assign(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+  // (the file's length is held against its sides before any memory is asked for: a few damaged bytes in the header can
+  // stand for a gigabyte)
+  const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
+  const size_t blocks = static_cast<size_t>((w + 3) / 4) * static_cast<size_t>((h + 3) / 4);
+  auto start = [&] {
+    img.width = w;
+    img.height = h;
+    img.pixels.assign(count, 0);
+  };
   if ((pfFlags & 4) && fourCC == 0x30315844) {  // "DX10": the format in the header's extension (ours: BC7 alone)
     if (d.size() < 148) return false;
     const uint32_t format = Le32(d, 128);
-    const size_t blocks = static_cast<size_t>((w + 3) / 4) * static_cast<size_t>((h + 3) / 4);
     if ((format != 98 && format != 99) || 148 + blocks * 16 > d.size()) return false;  // (BC7_UNORM, BC7_UNORM_SRGB)
+    start();
     DecodeBc7(reinterpret_cast<const uint8_t*>(d.data()) + 148, w, h, img.pixels.data());
     return true;
   }
   if (pfFlags & 4) {  // DDPF_FOURCC
     int kind = fourCC == 0x31545844 ? 1 : (fourCC == 0x33545844 || fourCC == 0x32545844) ? 3
              : (fourCC == 0x35545844 || fourCC == 0x34545844) ? 5 : 0;
-    return kind && DecodeDxt(d, 128, w, h, kind, img);
+    if (!kind || 128 + blocks * (kind == 1 ? 8 : 16) > d.size()) return false;
+    start();
+    return DecodeDxt(d, 128, w, h, kind, img);
   }
   size_t bytes = bitCount / 8;
-  if (bytes < 1 || bytes > 4 || 128 + static_cast<size_t>(w) * static_cast<size_t>(h) * bytes > d.size()) return false;
+  if (bytes < 1 || bytes > 4 || 128 + count * bytes > d.size()) return false;
+  start();
   bool hasAlpha = (pfFlags & 1) && am;       // DDPF_ALPHAPIXELS
   bool luminance = (pfFlags & 0x20000) != 0;  // DDPF_LUMINANCE
   bool alphaOnly = (pfFlags & 2) && !rm;      // DDPF_ALPHA
-  for (size_t i = 0; i < static_cast<size_t>(w) * static_cast<size_t>(h); ++i) {
+  for (size_t i = 0; i < count; ++i) {
     uint32_t v = 0;
     for (size_t k = 0; k < bytes; ++k) v |= static_cast<uint32_t>(static_cast<uint8_t>(d[128 + i * bytes + k])) << (8 * k);
     uint32_t a = hasAlpha || alphaOnly ? Channel(v, am) : 255;
@@ -197,6 +206,8 @@ bool DecodePng(const std::string& d, Image& img) {
   if (depth != 8 && depth != 16 && !((kind == 0 || kind == 3) && (depth == 1 || depth == 2 || depth == 4))) return false;
   size_t bitsPerPixel = static_cast<size_t>(channels) * depth, rowBytes = (static_cast<size_t>(w) * bitsPerPixel + 7) / 8;
   size_t step = std::max<size_t>(1, bitsPerPixel / 8);  // the filter's "pixel to the left", in bytes
+  // (a byte of a zlib stream stands for 1032 at most: a file too short for its sides is refused before the memory is asked for)
+  if ((rowBytes + 1) * static_cast<size_t>(h) / 1032 > packed.size()) return false;
   std::string raw((rowBytes + 1) * static_cast<size_t>(h), static_cast<char>(0));
   z_stream zs{};
   if (inflateInit(&zs) != Z_OK) return false;
@@ -423,6 +434,9 @@ bool DecodeJpeg(const std::string& d, Image& img) {
   if (d.size() < 4 || static_cast<uint8_t>(d[0]) != 0xff || static_cast<uint8_t>(d[1]) != 0xd8 || static_cast<uint8_t>(d[2]) != 0xff)
     return false;
   int w = 0, h = 0, channels = 0;
+  // (the sides from its header first, capped as the other decoders cap theirs)
+  if (!stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(d.data()), static_cast<int>(d.size()), &w, &h, &channels) || w > 16384 || h > 16384)
+    return false;
   stbi_uc* rgb = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(d.data()), static_cast<int>(d.size()), &w, &h, &channels, 3);
   if (!rgb) return false;
   img.width = w, img.height = h;
