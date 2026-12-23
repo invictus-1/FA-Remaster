@@ -3274,6 +3274,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     levels_.push_back(std::move(level));
     if (levels_.back().nx == 1 && levels_.back().nz == 1) break;
   }
+  builtIn_ = device_->CardKind() == 2;
   CountRidges();  // [ridges]
   return true;
 }

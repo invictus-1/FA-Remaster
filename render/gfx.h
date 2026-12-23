@@ -482,6 +482,10 @@ class Device {
   // Starts another pass; the targets of the pass before it become readable as textures.
   // The viewport is the whole target. A target must not be bound as a texture in its own pass.
   virtual void BeginPass(const PassDesc& pass) = 0;
+  // [cutpass] The pass under way ended and begun again where it stood: what is drawn and what is set stay. For cards built into the
+  // processor: Intel's older ones let nothing else in before a pass is over, however many draws it has (measured on a UHD 630,
+  // 2026-12-23), and the system takes the card from a program that holds it too long (Linux: 640 ms). Vulkan alone; else nothing.
+  virtual void CutPass() {}
   // Averages a multi-sample colour target into an ordinary one (same size and format). Ends the
   // current pass; begin another before drawing again.
   virtual void Resolve(Texture from, Texture to) = 0;

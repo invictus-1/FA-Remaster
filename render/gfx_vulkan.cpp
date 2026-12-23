@@ -741,6 +741,9 @@ class VulkanDevice final : public Device {
   bool BeginParallel(int count) override;
   Recorder* Parallel(int index) override;
   void EndParallel() override;
+  void CutPass() override {  // [cutpass]
+    if (rendering_ && !parallel_) StartRendering(renderingDepth_);
+  }
   // [head2] extra windows (gfx.h)
   int AddWindow(const WindowDesc& desc, std::string* error) override;
   void RemoveWindow(int window) override;

@@ -11,7 +11,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <type_traits>
 
 #include "blasts.h"
 #include "machinery.h"  // [machinery]
@@ -2007,6 +2009,11 @@ bool MeshRenderer::Init(std::string* error) {
     motionPipeline_ = device_->CreatePipeline(md, error);
     if (!motionPipeline_) return false;
   }
+  // [cutpass] (mesh_renderer.h)
+  int cut = device_->CardKind() == 2 && std::strcmp(device_->BackendName(), "Vulkan") == 0 ? 24 : 0;
+  if (const char* v = std::getenv("MOHO64_CUT_MODELS")) cut = std::atoi(v);  // (to try it, on any card; 0: never)
+  cutModels_ = std::clamp(cut, 0, static_cast<int>(kMaxInstances));
+  if (cutModels_) printf("render: a pass of models is cut after about %d of them\n", cutModels_);
   batch_.resize(kMaxInstances);
   lastBatch_.resize(kMaxInstances);
   gfx::BufferDesc bd;
@@ -2914,6 +2921,7 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   // (in the depth round only what is large on screen, where leaves and parts lie over each other; for what is small,
   // drawing it twice costs more than the shading it saves)
   runs_.clear();
+  const size_t most = cutModels_ ? static_cast<size_t>(cutModels_) : kMaxInstances;  // [cutpass] (a draw is not cut)
   // ([glitches] in the see-through pass, a depth round for the see-through ghosts alone: only the nearest of a ghost's surfaces
   // shows, not every part of it inside it over each other)
   for (int round = s.prepass || s.ghosts ? 0 : 1; round < 2; ++round) {
@@ -2932,7 +2940,7 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
         continue;
       }
       size_t n = 0;
-      while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < kMaxInstances) ++n;
+      while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < most) ++n;
       runs_.push_back({static_cast<uint32_t>(at), static_cast<uint32_t>(n), depthOnly});
       at += n;
     }
@@ -2940,7 +2948,8 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   // [mcrec] recorded on several threads, in stretches of the draws in their order, one recorder each (gfx.h, BeginParallel:
   // each starts from what was set above, and every draw sets what it reads beyond that); or here, one after the other
   RunCounts counts;
-  int stretches = Stretches();
+  int stretches = cutModels_ ? 1 : Stretches();  // ([cutpass] a recorder cannot cut)
+  if (cutModels_) device_->CutPass();  // (what was drawn before them in the same pass: the ground)
   // (cut where each stretch has about its share of the work: a draw's own, and its instances' copy; none left empty, so
   // that the last recorder is the one that drew last)
   size_t cut[kMostStretches + 1] = {};
@@ -2958,6 +2967,7 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   }
   if (stretches <= 1 || !device_->BeginParallel(stretches)) {
     RecordRuns(*device_, s, 0, runs_.size(), batch_, &counts);
+    if (cutModels_) device_->CutPass();
   } else {
     static bool told = false;  // (once: that it does)
     if (!told) printf("render: a pass's draws recorded on %d threads at once (%s)\n", stretches, device_->BackendName());
@@ -3007,8 +3017,17 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
   int drawing = -1;  // which pipeline is set: 0 the plain one (or the shadows'), 1 leaves, 2 blended, ... (none at a round's start)
   bool burntBound = false;  // [debrispile] (a baked death's wreck textures in slots 12..15: emptied again after)
   bool cardBound = false;  // [gpuscenery] the card's buffer in the bones' slot (each stretch begins with the bones there)
+  float spent = 0;  // [cutpass] (close models drawn since the pass was last cut)
   for (size_t r = from; r < end; ++r) {
     const Run& run = runs_[r];
+    if constexpr (std::is_base_of_v<gfx::Device, R>) {
+      if (cutModels_) {
+        // (a small one on the screen costs far less; one of the card's lists holds nobody here knows how many)
+        const float next = run.card >= 0 ? static_cast<float>(cutModels_) * 0.5f : static_cast<float>(run.n) * (items_[run.at].near ? 1.0f : 0.25f);
+        if (spent > 0 && spent + next > static_cast<float>(cutModels_)) to.CutPass(), spent = 0;
+        spent += next;
+      }
+    }
     const bool depthOnly = run.depthOnly;
     const bool card = run.card >= 0;  // [gpuscenery]
     if (r > from && depthOnly != runs_[r - 1].depthOnly) drawing = -1;
