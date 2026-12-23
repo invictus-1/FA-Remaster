@@ -4,6 +4,14 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-23: a ball of plasma on a unit's bone (visuals' 215)
+
+`<ID>_plasma.bp` beside a remastered unit's meshes (a file of its own: the map tool writes `_lights.bp` anew as it saves):
+`Plasma { Bone = 'Orb', Radius = 0.757, Color = { 1, 1, 1 }, Edge = { 0.24, 0.52, 1 }, Strength = 1, Speed = 1 }`, and `Position = { x, y, z }` (the mesh's
+own coordinates at rest) where its middle is not the bone's. Radius in world units, about 1 % more than the model's ball; Color the granules', Edge the
+lanes' and the glow's round it. Not drawn on a unit being built, dead, unseen or cloaked, nor in the original look; dimmed at night as every glowing thing.
+The effect stand does not show it (it draws its unit past the unit list); a session does. render/plasma_ball.h.
+
 ## 2026-12-20 — the engine's Linux requests 1-3 (branch `linuxview`)
 
 1. Shipped shaders on Linux: the file name's hash takes each character of the compiler's arguments as two bytes on every system.

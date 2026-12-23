@@ -2357,6 +2357,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
         p.radius = std::max(static_cast<float>(t["Radius"].NumberOr(0)), 0.0f);
         p.color = three("Color", p.color), p.edge = three("Edge", p.edge);
         p.strength = static_cast<float>(t["Strength"].NumberOr(1)), p.speed = static_cast<float>(t["Speed"].NumberOr(1));
+        if (!std::isfinite(p.radius + p.strength + p.speed + Length(p.place) + Length(p.color) + Length(p.edge))) p.radius = 0;  // (no number: no ball)
         break;
       }
     if (text && m->plasma.bone < 0) fprintf(stderr, "render: %s: no bone named %s\n", plasmaFile.c_str(), bone.c_str());

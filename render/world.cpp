@@ -666,6 +666,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   // [energy shields] on as the map opens: its shaders made now, not at the first bubble in play (after the batch, so that
   // where they cannot be made the map still opens, with the plain bubbles)
   if (energyShields) energy.Prepare();
+  plasma.Prepare();  // [plasma]
   printf("render: opened in steps: %s\n", steps.c_str());  // ([logsink] information, not a warning)
   return true;
 }

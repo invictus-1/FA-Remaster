@@ -26,7 +26,7 @@ struct VOut {
   float4 position : SV_Position;
   float3 world : TEXCOORD0;
 };
-// (a card through the ball's middle, facing the eye, moved to its near side: so its depth is that of the ball's face)
+// (a card facing the eye, moved to the ball's near side, so that it covers it from close by too; its depth: PS)
 VOut VS(uint id : SV_VertexID) {
   float2 c = float2(id == 1 || id == 2 || id == 4 ? 1 : -1, id >= 2 && id != 3 ? 1 : -1);
   if (id == 3) c = float2(-1, -1);
@@ -64,7 +64,11 @@ float2 Boil(float3 n, float t, float fine) {
   float lanes = pow(large, 5) * 0.62 + lerp(0.2, pow(small, 4), fine) * 0.42 + lerp(0.25, pow(tiny, 3), fine * fine) * 0.22;
   return float2(1 - saturate(lanes), saturate(0.5 + 1.5 * slow.x + 0.8 * slow.y));
 }
-float4 PS(VOut i) : SV_Target {
+struct POut {
+  float4 light : SV_Target;
+  float depth : SV_Depth;  // the ball's face itself, so that what stands close round it hides it where it is before it
+};
+POut PS(VOut i) {
   float3 ray = normalize(i.world - cameraPosition);
   float3 to = ball.xyz - cameraPosition;
   float along = dot(to, ray);
@@ -74,9 +78,11 @@ float4 PS(VOut i) : SV_Target {
   float inside = saturate((1 - far) / width + 0.5);
   float t = hot.w;
   float3 light = 0;
+  float3 at = cameraPosition + ray * along;       // (the glow round it: beside its middle)
   if (inside > 0) {
     float depth = sqrt(saturate(1 - far * far));   // (also how squarely one looks at the face)
     float3 n = normalize(-nearest / ball.w - ray * depth);
+    at -= ray * (depth * ball.w);
     float2 boil = Boil(n, t, lane.w);
     // the lanes glow too, in their own colour; where it wells up the granules are whitest. 1 in the mean over the disc,
     // and a little darker toward the rim, as the sun's face
@@ -91,8 +97,13 @@ float4 PS(VOut i) : SV_Target {
   float off = max(far - 1, 0) / (right.w - 1);
   float halo = pow(saturate(1 - off), 2) * exp(-off * 3.2 / breath) * 0.5 * breath;
   float3 around = lane.rgb * halo * (1 - inside);
-  float reach = max(along, 0);
-  return float4(ThroughAir(light, reach) * inside + around, inside);
+  POut o;
+  float3 mist = ThroughAirTo(0, at);
+  o.light = float4(ThroughAirTo(light, at) * inside + around * saturate(ThroughAirTo(1, at) - mist), inside);
+  // (a little nearer than its face: the model's own ball under it need not sit quite in the middle)
+  float4 clip = mul(viewProj, float4(at - ray * (0.12 * ball.w), 1));
+  o.depth = clip.z / clip.w;
+  return o;
 }
 )";
 
@@ -102,9 +113,7 @@ struct Constants {
 
 }  // namespace
 
-void PlasmaBalls::Draw(const View& view) {
-  drawn = 0;
-  if (balls_.empty() || state_ < 0) return;
+void PlasmaBalls::Prepare() {
   if (state_ == 0) {
     std::string error, source = std::string(kViewShaderBlock) + kSource;
     gfx::PipelineDesc pd;
@@ -120,9 +129,15 @@ void PlasmaBalls::Draw(const View& view) {
     state_ = pipeline_ ? 1 : -1;
     if (state_ < 0) {
       fprintf(stderr, "render: plasma balls cannot be drawn (%s); the models' own stay\n", error.c_str());
-      return;
     }
   }
+}
+
+void PlasmaBalls::Draw(const View& view) {
+  drawn = 0;
+  if (balls_.empty()) return;
+  Prepare();
+  if (state_ < 0) return;
   const Vec3 eye{view.constants.cameraPosition[0], view.constants.cameraPosition[1], view.constants.cameraPosition[2]};
   const float night = view.constants.falling[3] > 0 ? view.constants.falling[3] : 1;  // (as every glowing thing)
   const float focal = static_cast<float>(view.height) / (2 * std::tan(view.fovY * 0.5f));

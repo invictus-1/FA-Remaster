@@ -30,8 +30,10 @@ class PlasmaBalls {
   void Begin() { balls_.clear(); }
   void Add(const Ball& ball) { balls_.push_back(ball); }
   bool Any() const { return !balls_.empty(); }
-  // Into a pass on the scene's colour and depth. Its shader is made the first time one is there; where it cannot be made the
-  // models' own balls stay as they are (said once).
+  // Its shader, made as a map opens (not at the first ball in play). Where it cannot be made the models' own balls stay as
+  // they are (said once).
+  void Prepare();
+  // Into a pass on the scene's colour and depth.
   void Draw(const View& view);
 
   int drawn = 0;
