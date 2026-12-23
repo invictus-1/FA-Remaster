@@ -1947,7 +1947,7 @@ def cmd_publish(a):
     upload = [q["name"] for _, s, parts in states if s != "unchanged" for q in parts]
     total = sum(e["bytes"] for e in entries)
     say(f"published {out}: {len(entries)} packs, {sum(len(p) for _, _, p in states)} parts and {LIST_NAME}, {total / 1e6:.1f} MB, "
-        f"{time.time() - t0:.1f} s. Nothing was uploaded: the upload is a separate, manual step ({LIST_NAME} and the "
+        f"{time.time() - t0:.1f} s. Nothing was uploaded: the upload is a separate, manual step ({LIST_NAME}{' and ' + SETUP_NAME + ', both together,' if setup else ''} and the "
         f"{len(upload)} new or changed parts{': ' + ', '.join(upload) if 0 < len(upload) <= 12 else ''})")
 
 

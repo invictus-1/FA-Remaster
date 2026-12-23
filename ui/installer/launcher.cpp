@@ -208,10 +208,14 @@ InstallResult RunAct(const Act& act, const std::wstring& target, const PackList*
     InstalledVersion(target, have);
 
     if (act.kind == Act::GoBack) {
+        // (a file both versions share is not kept twice: damaged in the install, it is missing for the other one too)
+        const std::string tip = " Help > Check the files may find what is wrong.";
         Payload kept;
         std::string why;
         if (!KeptVersion(target, kept, why)) return fail(kExitFailed, why.empty() ? "No earlier version is kept here." : "Going back is not possible: " + why + ".");
-        return RunWithDownloads(kept, o, {}, {}, false, prog);
+        InstallResult r = RunWithDownloads(kept, o, {}, {}, false, prog);
+        if (r.code == kExitFailed && !r.error.empty()) r.error += tip;
+        return r;
     }
     if (act.kind == Act::Remove) {
         o.remove = act.names;

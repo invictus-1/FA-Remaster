@@ -315,9 +315,9 @@ static bool ReadManifest(const std::string& text, Payload& p, std::map<std::stri
         if (!SafeRelPath(mf.path, {}, norm, why) || norm.back() == '/') { p.problem = "its manifest names " + why; return false; }
         mf.path = norm;
         std::string key = FoldKey(norm);
-        if (key == "manifest.json") continue;  // the manifest names itself in some builds: it is always ours anyway
-        if (key == "install.cfg" || key == "setup.json" || key == "uninstall.exe" || key == FoldKey(Narrow(kLauncherName)) ||
-            key.rfind("packs/", 0) == 0 || key.rfind(kPrevious, 0) == 0) {
+        if (key == FoldKey("manifest.json")) continue;  // the manifest names itself in some builds: it is always ours anyway
+        if (key == FoldKey("install.cfg") || key == FoldKey("setup.json") || key == FoldKey("uninstall.exe") || key == FoldKey(Narrow(kLauncherName)) ||
+            key.rfind(FoldKey("packs/"), 0) == 0 || key.rfind(FoldKey(kYours), 0) == 0 || IsPrevious(key)) {
             p.problem = "its manifest names " + norm + ", which the setup writes itself";
             return false;
         }
@@ -1219,8 +1219,19 @@ bool ClearWork(const std::wstring& work) {
 }
 const char* const kStillHeld = "a file an earlier run replaced is still held by another program: close FA Remastered (or wait a moment, if a virus scanner is at work) and try again";
 
+// The program that runs now, where a recovery had to move it out of the way (below): gone once it has ended.
+const wchar_t kOldSelf[] = L".fa-setup-old.exe";
+void ClearOldSelf(const std::wstring& target) {
+    const std::wstring p = Join(target, kOldSelf);
+    const PathFacts f = LookAtPath(p);
+    if (f.exists && !f.dir && !f.reparse && f.links == 1 && ReallyInside(p, target)) DeleteFileW(p.c_str());
+}
+
+const char kRolledBack[] = "an earlier run stopped while putting files in place: it was rolled back";
+
 // Puts back what an earlier, interrupted run left (see above). Returns false when it cannot, and the run stops.
 bool RecoverWork(const std::wstring& target, std::string& note) {
+    ClearOldSelf(target);
     const std::wstring work = Join(target, kWorkName);
     PathFacts wf = LookAtPath(work);
     if (!wf.exists) return true;
@@ -1288,6 +1299,13 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
             } else {
                 SetFileAttributesW(s.b.c_str(), FILE_ATTRIBUTE_NORMAL);
                 done = DeleteFileW(s.b.c_str()) != 0;
+                // (a new launcher that a stopped update had put in place, and that now undoes it: a program that runs
+                // cannot be deleted, but renamed)
+                if (!done && Lower(FullPath(s.b)) == Lower(FullPath(ExePath()))) {
+                    const std::wstring old = Join(target, kOldSelf);
+                    done = MoveFileExW(s.b.c_str(), old.c_str(), 0) != 0;
+                    if (done) SetFileAttributesW(old.c_str(), FILE_ATTRIBUTE_HIDDEN);
+                }
                 if (!done) Log("recovery: step %llu: %s cannot be removed (error %lu)", (unsigned long long)s.k, Narrow(s.b).c_str(), GetLastError());
             }
         } else {
@@ -1317,7 +1335,7 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         return false;
     }
     if (!ClearWork(work)) { note = kStillHeld; return false; }
-    note = "an earlier run stopped while putting files in place: it was rolled back to the install before it (" + std::to_string(undone) + " steps undone)";
+    note = std::string(kRolledBack) + " to the install before it (" + std::to_string(undone) + " steps undone)";
     Log("recovery: %s", note.c_str());
     return true;
 }
@@ -1329,13 +1347,23 @@ static std::string RunningText(const std::string& rel) {
     return "FA Remastered is running from this folder (" + rel + "): close it and try again. Nothing was changed.";
 }
 
-std::string TidyFolder(const std::wstring& target) {
+bool IsPrevious(const std::string& key) {
+    static const std::string at = FoldKey(kPrevious);
+    return key.rfind(at, 0) == 0;
+}
+
+Tidied TidyFolder(const std::wstring& target) {
     std::string note;
     FolderLock lock;
-    if (!HasMarker(target) && !IsFile(Join(Join(target, kWorkName), kWorkMarker))) return {};
-    if (!IsDir(Join(target, kWorkName)) || !lock.Take(target)) return {};
-    RecoverWork(target, note);
-    return note;
+    if (!HasMarker(target) && !IsFile(Join(Join(target, kWorkName), kWorkMarker))) return Tidied::Nothing;
+    if (!IsDir(Join(target, kWorkName))) {
+        ClearOldSelf(target);
+        return Tidied::Nothing;
+    }
+    if (!lock.Take(target)) return Tidied::Nothing;
+    const bool ok = RecoverWork(target, note);
+    if (!note.empty()) Log("launcher: %s", note.c_str());
+    return !ok ? Tidied::Failed : note.rfind(kRolledBack, 0) == 0 ? Tidied::RolledBack : Tidied::Nothing;
 }
 
 std::string ConfigText(const std::wstring& faf, bool plain, const std::wstring& game) {
@@ -1855,7 +1883,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     own.insert(own.end(), pack_records.begin(), pack_records.end());
     // (the version kept before stays while the program does; one that has changed since cannot be completed from it)
     if (!program_changes && !known.removing) {
-        for (auto& [key, rel] : known.ours) if (key.rfind(kPrevious, 0) == 0) previous_files.push_back(rel);
+        for (auto& [key, rel] : known.ours) if (IsPrevious(key)) previous_files.push_back(rel);
     }
     own.insert(own.end(), previous_files.begin(), previous_files.end());
     // units-mods/MODS.json: one file for every mods pack, each pack's mods merged into what is installed (as
@@ -1940,7 +1968,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         if (planned.count(FoldKey(rel)) || kept.count(FoldKey(rel))) return;
         if (auto o = known.owners.find(FoldKey(rel)); o != known.owners.end())
             for (auto& who : o->second)
-                if (who != owner) { Log("kept %s: %s lists it too", rel.c_str(), who.c_str()); return; }
+                if (who != owner && !(who.rfind("pack:", 0) == 0 && removing.count(who.substr(5)))) { Log("kept %s: %s lists it too", rel.c_str(), who.c_str()); return; }
         Item it;
         it.kind = Item::Remove;
         it.rel = rel;
@@ -1960,7 +1988,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         res.removed.push_back(n);
     }
     if (program_changes)  // (an older kept version's files that the new one does not have)
-        for (auto& [key, rel] : known.ours) if (key.rfind(kPrevious, 0) == 0) plan_remove(rel, "setup");
+        for (auto& [key, rel] : known.ours) if (IsPrevious(key)) plan_remove(rel, "setup");
     if (known.removing)  // (what the stopped uninstall left and this run does not write)
         for (auto& [key, rel] : known.ours) plan_remove(rel, "setup");
 
@@ -1985,18 +2013,38 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     }
 
     // Files already at a place we write: ours from an earlier install are replaced quietly; any other is named.
+    // Such a file is the player's: a copy of it stays in kYours, under the first name that is free there.
     uint64_t need = 0;
+    std::vector<Item> yours;
+    std::map<std::wstring, bool> yours_safe;
     for (auto& it : items) {
         if (it.kind == Item::Remove) continue;
         need += it.bytes;
         DWORD a = GetFileAttributesW(it.dest.c_str());
         if (a == INVALID_FILE_ATTRIBUTES) continue;
         if (a & FILE_ATTRIBUTE_DIRECTORY) return fail(kExitFailed, "A folder is in the way of the file " + it.rel + ".");
-        if (!known.ours.count(FoldKey(it.rel))) {
+        if (!known.ours.count(FoldKey(it.rel)) && (it.sha256.empty() || !SameFile(it.dest, it.bytes, it.sha256))) {
+            Item y;
+            y.kind = Item::FromDisk;
+            y.src = it.dest;
+            y.bytes = LookAtPath(it.dest).size;
+            y.rel = kYours + it.rel;
+            for (int n = 2; LookAtPath(Join(target, Widen(y.rel))).exists; ++n) y.rel = kYours + std::to_string(n) + "/" + it.rel;
+            y.dest = Join(target, Widen(y.rel));
+            if (!PathSafe(y.dest, target, yours_safe)) return fail(kExitFailed, "A folder inside " + Narrow(target) + " leads outside it (a link or junction), on the way to " + y.rel + ".");
+            need += y.bytes;
             ++res.foreign_replaced;
-            Log("replacing a file this setup did not write: %s", it.rel.c_str());
+            Log("replacing a file this setup did not write: %s (kept as %s)", it.rel.c_str(), y.rel.c_str());
+            yours.push_back(std::move(y));
         }
     }
+    for (auto& y : yours) items.push_back(std::move(y));
+    // The launcher last of all: a run stopped before that leaves the one that belongs to the version that comes back.
+    for (size_t i = 0; i + 1 < items.size(); ++i)
+        if (items[i].kind == Item::CopySelf && items[i].rel == launcher) {
+            std::rotate(items.begin() + (ptrdiff_t)i, items.begin() + (ptrdiff_t)i + 1, items.end());
+            break;
+        }
     uint64_t free = opt.test_free ? opt.test_free : FreeBytes(target);
     if (free < need + (16u << 20))
         return fail(kExitNoSpace, "The drive has " + HumanBytes(free) + " free, and the install needs " + HumanBytes(need) + ".");
@@ -2451,13 +2499,13 @@ std::string SettingsRemovable(const std::wstring& settings, const std::wstring& 
     // has written into: its preferences (Game.prefs), the folder its starts make for FAF's init file (faf-init), or its
     // own logs (logs\moho64ui_*.log). A folder of that name with none of these is someone else's.
     if (HasMarker(s)) return "it holds an install of FA Remastered (its setup.json), not the settings";
-    bool written = IsFile(Join(s, L"Game.prefs")) || IsDir(Join(s, L"faf-init"));
+    bool written = IsFile(Join(s, L"Game.prefs")) || IsDir(Join(s, L"faf-init")) || IsFile(Join(s, L"launcher.cfg"));
     if (!written) {
         WIN32_FIND_DATAW fd;
         HANDLE f = FindFirstFileExW(Join(s, L"logs\\moho64ui_*.log").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
         if (f != INVALID_HANDLE_VALUE) { written = true; FindClose(f); }
     }
-    if (!written) return "it holds nothing the program writes (no Game.prefs, faf-init or logs\\moho64ui_*.log): not its settings folder";
+    if (!written) return "it holds nothing the program writes (no Game.prefs, faf-init, launcher.cfg or logs\\moho64ui_*.log): not its settings folder";
     return {};
 }
 

@@ -1180,7 +1180,7 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
     std::vector<Choice> cs;
     for (size_t i : order) cs.push_back(choices[i]);
     RefreshChoices(cs, Parent(ExePath()), target);
-    uint64_t fetch = cf ? cf->to_fetch : 0, installed = !pay.present ? 0 : pay.to_write ? pay.to_write : pay.bytes;
+    uint64_t fetch = cf ? cf->to_fetch : 0, installed = !pay.present ? 0 : cf || pay.to_write ? pay.to_write : pay.bytes;
     if (cf && opt.keep_previous) installed = SatAdd(installed, pay.to_write);  // (about: the files they replace)
     bool any_download = false;
     // (the sizes come from the list: summed so that no sum wraps past 2^64 into a small number)

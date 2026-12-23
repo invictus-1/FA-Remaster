@@ -243,7 +243,8 @@ struct ScanResult {
     // The launcher's look: the installed version, the one kept before it, the installed parts and the program's notes.
     Payload here, kept;
     bool has_kept = false;
-    std::string kept_why, tidied;
+    std::string kept_why;
+    Tidied tidied = Tidied::Nothing;
     std::vector<Choice> parts;
     std::vector<NewsEntry> news;
 };
@@ -1379,7 +1380,10 @@ void PageDone(Draw& d) {
     }
     if (ok) {
         std::wstring sc;
-        for (auto& s : a.result.shortcuts) sc += (sc.empty() ? L"" : L" and ") + std::wstring(Lower(s).find(L"desktop") != std::wstring::npos ? L"Desktop" : L"Start menu");
+        for (auto& s : a.result.shortcuts) {  // (the Start menu has two: said once)
+            const std::wstring where = Lower(s).find(L"desktop") != std::wstring::npos ? L"Desktop" : L"Start menu";
+            if (sc.find(where) == std::wstring::npos) sc += (sc.empty() ? L"" : L" and ") + where;
+        }
         std::vector<Fact> facts = {{L"Folder", a.target, true}, {L"Shortcuts", sc.empty() ? L"none" : sc, false}};
         // Where the packs' bytes came from: beside the setup, and downloaded (only when something was: never "0 bytes").
         // (one line: "5 packs from beside the setup", "2 packs downloaded, 1.2 GB in 40 s (30 MB/s)", or both)
@@ -1436,7 +1440,7 @@ void PageDone(Draw& d) {
         help(L"To remove:", L"Windows Settings > Apps, or uninstall.exe in the folder.", L"", L"");
         help(L"FA Remastered is free.", L"If you paid for it, someone tricked you. Official page: github.com/invictus-1/FA-Remaster", L"", L"");
         if (a.result.foreign_replaced)
-            d.Text(Grouped(a.result.foreign_replaced) + L" files that were already in the folder were replaced; the log lists them.",
+            d.Text(Grouped(a.result.foreign_replaced) + L" files of yours were at places the game needs: they are kept in the folder \"your files\".",
                    D2D1::RectF(kL, 496, kR, 514), F_Small, C(kWarn));
         if (!a.start_problem.empty()) d.Text(Widen(a.start_problem), D2D1::RectF(kL, 496, kR, 514), F_Small, C(kBad));
         Button(d, kIdDoneClose, SecondaryRect(200), L"Close", Btn::Secondary);
@@ -1892,6 +1896,19 @@ void WatchGame(App& a) {
     }
 }
 
+// One argument of a command line, as Windows' own rules take it apart again (quotes, and backslashes before one).
+std::wstring Quoted(const std::wstring& arg) {
+    std::wstring r = L" \"";
+    size_t slashes = 0;
+    for (wchar_t c : arg) {
+        if (c == L'"') r.append(slashes + 1, L'\\');
+        slashes = c == L'\\' ? slashes + 1 : 0;
+        r += c;
+    }
+    r.append(slashes, L'\\');
+    return r + L"\"";
+}
+
 // What the launcher does once a run has ended. After its own file was replaced, the new one takes over.
 void ActEnded(App& a) {
     a.job.clear();
@@ -1904,10 +1921,12 @@ void ActEnded(App& a) {
         return;
     } else {
         a.said = a.job_done;
+        if (!a.result.kept_version.empty()) a.said += " The version of " + Narrow(LongDate(a.result.kept_version)) + " is kept: Help > Go back.";
+        if (a.result.foreign_replaced) a.said += " " + std::to_string(a.result.foreign_replaced) + " of your own files are now in \"your files\".";
         a.said_bad = false;
         if (a.result.launcher_changed && !a.close_after) {
-            std::wstring args = L" /after=" + std::to_wstring(GetCurrentProcessId()) + L" \"/said=" + Widen(a.said) + L"\" \"/settings=" + a.args.settings + L"\"";
-            if (!a.args.list.empty()) args += L" \"/list=" + a.args.list + L"\"";
+            std::wstring args = L" /after=" + std::to_wstring(GetCurrentProcessId()) + Quoted(L"/said=" + Widen(a.said)) + Quoted(L"/settings=" + a.args.settings);
+            if (!a.args.list.empty()) args += Quoted(L"/list=" + a.args.list);
             PROCESS_INFORMATION pi{};
             if (StartProgram(a, Join(a.target, kLauncherName), args, pi)) {
                 CloseHandle(pi.hProcess);
@@ -1919,6 +1938,7 @@ void ActEnded(App& a) {
     }
     a.args.ask = InstalledFiles(a.target);
     if (a.args.ask.faf.empty()) a.args.ask.faf = DefaultFafFolder();
+    a.offer = Offer{};  // (what is installed has changed: the list is asked again)
     StartLook(a);
     Go(a, a.job_page);
 }
@@ -1967,7 +1987,7 @@ bool LauncherCommand(App& a, int id) {
         case kIdUpdate: {
             Act act;
             StartAct(a, act, a.offer.program ? L"Updating FA Remastered" : L"Updating the parts",
-                     a.offer.program ? L"to the version of " + LongDate(a.list.core.date) + L"; the one before is kept" : L"",
+                     a.offer.program ? L"to the version of " + LongDate(a.list.core.date) : L"",
                      a.offer.program ? "Updated to the version of " + Narrow(LongDate(a.list.core.date)) + "." : "The parts are up to date.");
             return true;
         }
@@ -1984,6 +2004,12 @@ bool LauncherCommand(App& a, int id) {
             Act act;
             act.kind = Act::Repair;
             act.damage = a.damage;
+            // (they come with a newer version than the one here: that is an update, and asked for a second time)
+            if (!a.damage.program.empty() && a.list.core.commit != a.here.commit) {
+                if (was_sure != id) { a.sure = id; return true; }
+                StartAct(a, act, L"Updating FA Remastered", L"to the version of " + LongDate(a.list.core.date), "Updated to the version of " + Narrow(LongDate(a.list.core.date)) + ".");
+                return true;
+            }
             StartAct(a, act, L"Putting the files right", L"", "The files were put right.");
             return true;
         }
@@ -1991,7 +2017,7 @@ bool LauncherCommand(App& a, int id) {
             if (was_sure != id) { a.sure = id; return true; }
             Act act;
             act.kind = Act::GoBack;
-            StartAct(a, act, L"Going back", L"to the version of " + LongDate(a.kept.date) + L"; this one is kept", "This is the version of " + Narrow(LongDate(a.kept.date)) + " again.");
+            StartAct(a, act, L"Going back", L"to the version of " + LongDate(a.kept.date), "This is the version of " + Narrow(LongDate(a.kept.date)) + " again.");
             return true;
         }
         case kIdProblem: ShellExecuteW(a.hwnd, L"open", kProblemPage, nullptr, nullptr, SW_SHOWNORMAL); return true;
@@ -2349,7 +2375,11 @@ struct Window {
                     a.kept_why = s->kept_why;
                     a.news = std::move(s->news);
                     if (!a.faf_busy) { a.faf = std::move(s->faf); a.faf_time = Now(); }
-                    if (first && !s->tidied.empty() && a.said.empty()) a.said = "Put right after the last time: " + s->tidied + ".";
+                    if (first && s->tidied != Tidied::Nothing && a.said.empty()) {
+                        a.said_bad = s->tidied == Tidied::Failed;
+                        a.said = a.said_bad ? "The last change stopped half way and could not be undone yet. Close the game if it runs, then open the launcher again."
+                                            : "The last change stopped half way. It was undone: everything is as it was before.";
+                    }
                     a.scanned = true;
                     if (first || a.list_state != 1) a.choices = std::move(s->parts);
                     Log("launcher: the version of %s (%s), %zu part(s)%s", a.here.date.c_str(), a.here.commit.c_str(), a.choices.size(),
@@ -2924,6 +2954,8 @@ int RunGui(const GuiArgs& args) {
     if (a.args.settings.empty()) a.args.settings = DefaultSettingsFolder();
     a.log_path = LogPath();
     a.target = FullPath(args.dir.empty() ? DefaultInstallFolder() : args.dir);
+    // (the window class names the install, so that the launcher of another one is another window)
+    const std::wstring launcher_class = L"FARemasteredLauncher" + std::to_wstring(std::hash<std::wstring>{}(Lower(a.target)));
     if (args.launcher) {
         if (!HasMarker(a.target)) {
             Log("launcher: no install in %s", Narrow(a.target).c_str());
@@ -2931,8 +2963,8 @@ int RunGui(const GuiArgs& args) {
                         L"FA Remastered", MB_OK | MB_ICONINFORMATION);
             return kExitTargetRefused;
         }
-        // One launcher at a time: a second start brings the first to the front.
-        if (HWND other = FindWindowW(L"FARemasteredLauncher", nullptr)) {
+        // One launcher of an install at a time: a second start brings the first to the front.
+        if (HWND other = FindWindowW(launcher_class.c_str(), nullptr)) {
             if (IsIconic(other)) ShowWindow(other, SW_RESTORE);
             SetForegroundWindow(other);
             return kExitOk;
@@ -2950,7 +2982,7 @@ int RunGui(const GuiArgs& args) {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
     wc.hIconSm = wc.hIcon;
-    wc.lpszClassName = args.launcher ? L"FARemasteredLauncher" : L"FARemasteredSetup";
+    wc.lpszClassName = args.launcher ? launcher_class.c_str() : L"FARemasteredSetup";
     RegisterClassExW(&wc);
     // The window opens on the monitor under the pointer, at that monitor's scale.
     POINT cur;

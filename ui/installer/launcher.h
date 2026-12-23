@@ -8,6 +8,8 @@
 #pragma once
 #include "download.h"
 
+#include <map>
+
 namespace fas {
 
 // The parts an install holds by its own records (packs\*.json), for a launcher without the list, and for one whose

@@ -48,12 +48,13 @@ void PageHome(Draw& d) {
     const float sy = 190;
     const bool offer = a.offer.Any();
     std::wstring st = a.list_state == 0 ? L"Looking for a new version..."
-                      : a.list_state == 1 ? (offer ? L"A new version is ready to download" : L"This is the newest version")
+                      : a.list_state == 1 ? (offer && a.offer.program ? L"A new version is ready to download" : offer ? L"Newer parts are ready to download"
+                                                    : a.list.core.ok ? L"This is the newest version" : L"The list names no version of the program to compare with")
                       : a.list_state == 2 ? L"Could not look for a new version (no connection?)"
                                           : L"Not looked for a new version";
     if (a.scanned) {
         if (a.list_state == 0) d.Arc(kL + 8, sy + 10, 6, (float)fmod(a.now * 5.0, 6.2831853), 1.7f, C(kAccent), 1.8f);
-        else if (a.list_state == 1 && !offer) d.Tick(kL + 8, sy + 10, 17, 1, C(kAccent), 2);
+        else if (a.list_state == 1 && !offer && a.list.core.ok) d.Tick(kL + 8, sy + 10, 17, 1, C(kAccent), 2);
         else d.Circle(kL + 8, sy + 10, 4, offer ? C(kAccent) : C(kDim));
         d.Text(st, D2D1::RectF(kL + 24, sy, 540, sy + 20), F_Small, C(kGrey));
         if (a.list_state >= 2) {
@@ -114,13 +115,18 @@ std::vector<size_t> PartRows(const App& a) {
     for (size_t i = 0; i < a.choices.size(); ++i) if (a.choices[i].group != "hd") r.push_back(i);
     return r;
 }
-// The full textures still to be had: the hd packs whose part is installed here and standard, and what they weigh.
+// The full textures still to be had: the hd packs whose part is installed here and standard, and what they weigh. A part
+// with a newer one waiting comes along first: the full textures of the list belong to that one.
 std::vector<std::string> FullTexturesLeft(const App& a, uint64_t& download) {
     std::vector<std::string> n;
     download = 0;
     for (auto& c : a.choices) {
         const int b = c.group == "hd" && c.listed ? a.IndexOf(c.base) : -1;
         if (b < 0 || a.choices[b].state == Choice::New || c.state == Choice::Installed) continue;
+        if (a.choices[b].state == Choice::Update && a.choices[b].listed) {
+            n.push_back(a.choices[b].name);
+            download += a.choices[b].download_bytes;
+        }
         n.push_back(c.name);
         download += c.download_bytes;
     }
@@ -248,11 +254,15 @@ void PageHelp(Draw& d) {
         Button(d, id, D2D1::RectF(kR - 184, y + 13, kR - 14, y + 49), button, id == a.sure ? Btn::Primary : Btn::Secondary, on);
         y += 70;
     };
+    if (!a.said.empty()) d.Text(Widen(a.said), D2D1::RectF(kL + 90, 72, kR, 108), F_Small, a.said_bad ? C(kBad) : C(kAccentHi));
     const size_t bad = a.damage.Count();
-    if (!a.damage_known) line(kIdCheckFiles, L"Check the files", L"Something looks wrong?", L"Looks at every installed file. It takes a few minutes and changes nothing.", can, C(kGrey));
+    // (damaged program files of a version that is not offered any more come with the newest one alone)
+    const bool newest = !a.damage.program.empty() && a.list_state == 1 && a.list.core.ok && a.list.core.commit != a.here.commit;
+    if (!a.damage_known) line(kIdCheckFiles, L"Check the files", L"Something looks wrong?", L"Looks at every file of the game and its parts. It takes a few minutes and changes nothing.", can, C(kGrey));
     else if (!bad) line(kIdCheckFiles, L"Check again", L"Every file is as it was installed", Grouped(a.damage.files) + L" files, " + HumanBytesW(a.damage.bytes) + L" looked at.", can, C(kAccentHi));
-    else line(kIdRepair, L"Put them right", Grouped(bad) + (bad == 1 ? L" file is" : L" files are") + L" not as installed",
-              a.list_state == 1 ? L"They are downloaded again. Your settings and saved games are not touched." : L"Putting them right needs a connection: look for a new version first.",
+    else line(kIdRepair, a.sure == kIdRepair ? L"Really update?" : newest ? L"Update them" : L"Put them right", Grouped(bad) + (bad == 1 ? L" file is" : L" files are") + L" not as installed",
+              newest ? L"This version is not offered any more: they come with the version of " + LongDate(a.list.core.date) + L"."
+              : a.list_state == 1 ? L"They are downloaded again. Your settings and saved games are not touched." : L"Putting them right needs a connection: look for a new version first.",
               can && a.list_state == 1, C(kWarn));
     if (a.has_kept) line(kIdGoBack, a.sure == kIdGoBack ? L"Really go back?" : L"Go back", L"The version before: " + LongDate(a.kept.date),
                          L"It was kept by the last update. You can come back to this one the same way.", can, C(kGrey));

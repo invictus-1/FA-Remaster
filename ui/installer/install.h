@@ -76,6 +76,9 @@ bool ReadPayload(const std::wstring& exe, Payload& p);
 // The launcher's file in the install folder: a copy of the setup without its payload, as uninstall.exe is.
 inline constexpr wchar_t kLauncherName[] = L"FA Remastered Launcher.exe";
 inline constexpr char kPrevious[] = "previous/";
+// Where a file goes that was the player's own at a place the install writes: nothing ever clears this folder.
+inline constexpr char kYours[] = "your files/";
+bool IsPrevious(const std::string& key);  // whether a FoldKey lies in kPrevious
 
 // What the folder's manifest.json says is installed (its files too); false when there is none of ours.
 bool InstalledVersion(const std::wstring& target, Payload& out);
@@ -143,7 +146,8 @@ TargetState LookAtTarget(const std::wstring& target);
 int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& note);
 // The launcher's first act: puts right what an interrupted run left, and clears what a finished one could not (the
 // launcher's own old file, held while it still ran). Nothing while another setup works there. What it did, or "".
-std::string TidyFolder(const std::wstring& target);
+enum class Tidied { Nothing, RolledBack, Failed };
+Tidied TidyFolder(const std::wstring& target);
 // install.cfg's text for a choice of files (RunInstall writes it; the launcher's switch does too).
 std::string ConfigText(const std::wstring& faf, bool plain, const std::wstring& game);
 // The files the player chose, written into an install's install.cfg. Empty: done; else why not.
@@ -233,7 +237,7 @@ struct InstallResult {
         uint64_t rebuilt = 0, already = 0;
     };
     std::vector<PackDone> packs;
-    uint64_t foreign_replaced = 0;     // files that were in the folder but not written by this setup
+    uint64_t foreign_replaced = 0;     // files that were in the folder but not written by this setup: each kept in kYours
     uint64_t stale_removed = 0;        // files of an older install the new one no longer has
     std::vector<std::string> removed;  // the packs taken away
     std::string kept_version;          // the date of the version kept in <target>\previous by this run ("": none)
