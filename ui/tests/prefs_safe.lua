@@ -5,6 +5,7 @@
 -- named after "--" (/prefscase):
 --   backup: the file is cut off in the middle, a whole <file>.bak is there  -> the backup's values, a notice
 --   tmp:    no file, a whole <file>.tmp (a save stopped between its renames) -> the .tmp's values, a notice
+--   tmp_broken: the file is cut off, a whole <file>.tmp and an older .bak    -> the .tmp's values (the newest), a notice
 --   none:   the file is empty, no backup                                    -> the defaults, a notice
 --   reset:  no file and no .tmp, only a .bak (the player's own reset)        -> a first start, the backup NOT taken
 --   save:   a whole file; a value is set and saved                           -> no notice; the runner reads the files
@@ -36,6 +37,9 @@ if case == "backup" then
 elseif case == "tmp" then
     check("the value comes from the save that was under way", GetPreference("fixture_safe"), "from the save under way")
     check("the notice says so", has(notice, "under way"), true)
+elseif case == "tmp_broken" then
+    check("a cut file beside a whole newer save: that one", GetPreference("fixture_safe"), "from the save under way")
+    check("the notice names the file that was kept", has(notice, ".broken_"), true)
 elseif case == "none" then
     check("nothing to read: the value is not there", GetPreference("fixture_safe"), nil)
     check("the notice says the defaults are used", has(notice, "defaults"), true)
@@ -75,7 +79,7 @@ elseif case == "held_short" then
     check("held for a second only: the start waits for it", GetPreference("fixture_safe"), "before")
     check("no notice", notice, nil)
 else
-    check("a case is named (-- /prefscase backup|tmp|none|reset|save|nan|nan_again|held|held_short)", case, "a case")
+    check("a case is named (-- /prefscase backup|tmp|tmp_broken|none|reset|save|nan|nan_again|held|held_short)", case, "a case")
 end
 
 LOG("TEST done: " .. failed .. " failed")

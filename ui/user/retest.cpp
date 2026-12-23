@@ -476,7 +476,7 @@ bool WriteVerdicts(std::string* why) {
   }
   if (hostfs::RenameOver(tmp, g_verdictsFile)) return true;
   // (the name could not be changed, a file held open by another program: written in place, so that no verdict is lost)
-  if (hostfs::WriteFile(g_verdictsFile, out)) return true;
+  if (hostfs::WriteFile(g_verdictsFile, out, true)) return true;
   *why = g_verdictsFile + " could not be written";
   return false;
 }

@@ -1539,6 +1539,7 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
   if (!why.empty()) Logf(LogLevel::Info, "moho64ui: %s kept in %s are not used: %s", name.c_str(), hostfs::DisplayPath(keep).c_str(), why.c_str());
   t.scanning = t.running = true;
   t.scan = std::thread([&t, args, name, keep, digest] {
+    LogTallyChannel(1);  // (a second simulation beside the replay's own: its beats and warnings are not the game's; core/log.h)
     if (!AlwaysScan()) ThreadGivesWay();
     const auto t0 = std::chrono::steady_clock::now();
     const bool through = moho::ScanReplayMoments(args, &t.found, &t.scanned, &t.cancel);
@@ -3248,8 +3249,8 @@ void GameSession::End() {
   loaded_.reset();
   orders_.clear();
   EndProof(sim_ ? sim_.get() : loadSim_.get(), relaunching_);
-  // (the warnings by kind of the game that ends, kept for a report made after it: the menu's background runs a
-  // simulation of its own afterwards, and its lines are counted too; GameWarnings)
+  // (the warnings by kind of the game that ends, kept for a report made after it: what comes in the menus is counted too,
+  // but for the lines of the background's own simulation; GameWarnings)
   if ((sim_ || loadSim_) && !relaunching_) lastTally_ = LogTallyEntries(), tallyKept_ = true;
   loadAhead_.reset();
   recordsOpen_ = false;
@@ -3259,6 +3260,7 @@ void GameSession::End() {
   loadSim_.reset();
   loadSession_.reset();
   stream_.reset();
+  g_crashTick = -1;  // (a crash in the menus names no beat of the game before)
   recordReplay_.reset();
   if (fp_) fp_->End(fpBeats_), fp_.reset();
   CloseReplayFile();

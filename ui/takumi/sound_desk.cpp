@@ -262,10 +262,10 @@ std::vector<std::string> SoundDesk::Back(std::vector<Step>& from, std::vector<St
   Keep();
   return to.back().sounds;
 }
-void SoundDesk::Say(const std::string& sound, const std::function<void(SoundBook::Sound&)>& change) {
+void SoundDesk::Say(const std::string& sound, const std::function<void(SoundBook::Sound&)>& change, bool keep) {
   change(book_.sounds[sound]);
   if (book_.sounds[sound].Empty()) book_.sounds.erase(sound);
-  Keep();
+  if (keep) Keep();
 }
 void SoundDesk::KeepRecipe(const std::string& name, const Recipe* recipe) {
   if (recipe) book_.recipes[name] = *recipe;
