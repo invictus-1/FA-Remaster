@@ -949,7 +949,8 @@ struct SoundPage::Impl {
       const Slid s = Slider(label, &(words.variety.*v), 0, most, how);
       Tip(tip);
       if (!s.changed && !s.done) return;
-      for (const std::string& key : group) desk->Say(key, [&words, v](SoundBook::Sound& x) { x.variety.*v = words.variety.*v; });
+      for (const std::string& key : group) desk->Say(key, [&words, v](SoundBook::Sound& x) { x.variety.*v = words.variety.*v; }, false);
+      if (s.done) desk->Keep();
     };
     vary("Pitch", &SoundVariety::pitch, 3, {.digits = 1}, "Up to so many half tones higher or lower. The battle button lets you hear it.");
     vary("Loudness", &SoundVariety::level, 6, {.unit = "dB", .digits = 1}, "Up to so much louder or quieter");

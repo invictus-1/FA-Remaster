@@ -470,7 +470,7 @@ void SavePreferencesOf(lua_State* L) {
   static bool said = false;
   if (!said) Logf(LogLevel::Warning, "moho64ui: preferences: %s (%s); written in place", stuck, tmp.c_str());
   said = true;
-  if (!hostfs::WriteFile(file, out)) Logf(LogLevel::Warning, "moho64ui: cannot write preferences to %s", file.c_str());
+  if (!hostfs::WriteFile(file, out, true)) Logf(LogLevel::Warning, "moho64ui: cannot write preferences to %s", file.c_str());
 }
 
 namespace {
@@ -546,7 +546,9 @@ std::string CheckPrefsFile(const std::string& file) {
   std::string unused;
   const char* from = nullptr;
   ec.clear();
-  if (!there && fs::is_regular_file(tmp, ec) && PrefsFileIsWhole(file + ".tmp", &unused)) {
+  // (whole, it is the newest there is: each save writes it first. Beside a broken file it is left where the names could not
+  // be changed and the write in place was cut short)
+  if (fs::is_regular_file(tmp, ec) && PrefsFileIsWhole(file + ".tmp", &unused)) {
     ec.clear();
     fs::rename(tmp, self, ec);
     if (!ec) from = "Your preferences were restored from the save that was under way when the program last stopped.";

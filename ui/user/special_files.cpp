@@ -308,7 +308,7 @@ int l_CopyCurrentReplay(lua_State* L) {
   // (ours: its replay proof goes with it, <replay>.gfp, as far as it is written: app/game_session.h ReplayProof; a
   // .gfp of the replay written over goes when this one has none)
   if (auto proof = hostfs::ReadFile(from + ".gfp"); proof && !proof->empty()) {
-    if (!hostfs::WriteFile(to + ".gfp", *proof)) Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: cannot write %s.gfp", to.c_str());
+    if (!hostfs::WriteFile(to + ".gfp", *proof, true)) Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: cannot write %s.gfp", to.c_str());
   } else if (hostfs::IsFile(to + ".gfp")) {
     std::error_code gone;
     fs::remove(PathOf(to + ".gfp"), gone);
