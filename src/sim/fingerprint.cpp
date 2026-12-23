@@ -153,7 +153,8 @@ void HashUnit(Hash& h, const Unit* u) {
   h.F(u->buildRate);
   h.V(u->formSlot);
   h.F(u->formRank);
-  for (uint8_t r : u->recon) h.U32(r);
+  for (int a = 0; a < kReconArmies; ++a)  // (the first 16 always, as the files of older builds have them; the others when one is set)
+    if (a < 16 || u->recon[a]) h.U32(a < 16 ? u->recon[a] : static_cast<uint32_t>(a) << 8 | u->recon[a]);
   h.U32(static_cast<uint32_t>(u->commands.size()));
   for (const auto& c : u->commands)
     if (c) HashCommand(h, *c);
@@ -370,7 +371,7 @@ uint64_t SimPart(const Sim& sim) {
   h.I(sim.pauseOwner);
   h.B(sim.endGame);
   for (int v : sim.playableRect) h.I(v);
-  h.U32(static_cast<uint32_t>(sim.commandsById.size()));
+  h.U32(sim.nextCommandId - 1);  // (the orders ever made: what commandsById held before UpdateIdPools emptied it)
   h.U32(static_cast<uint32_t>(sim.streamCommands.size()));
   return h.h;
 }
@@ -613,7 +614,8 @@ void Fingerprint::WriteDetail(const Sim& sim, uint32_t beat, const std::string& 
       wx += b;
     }
     std::string rc;
-    for (uint8_t r : u->recon) rc += std::to_string(r) + ",";
+    for (int a = 0; a < kReconArmies; ++a)
+      if (a < 16 || u->recon[a]) rc += (a < 16 ? "" : std::to_string(a) + ":") + std::to_string(u->recon[a]) + ",";
     std::fprintf(f,
                  "unitx %#x busy %d paused %d auto %d repeat %d fire %d stun %d bits %u maxspeed %.9g silo %d %d fuel %.9g "
                  "shield %.9g used %.9g cons %.9g %.9g prod %.9g %.9g made %.9g %.9g took %.9g %.9g rate %.9g slot %s rank %.9g "

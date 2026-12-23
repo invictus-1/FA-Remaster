@@ -192,7 +192,7 @@ Vec3 CenterOfArmy(const Sim& sim, const Army* a) {
 // weak pointer is null): it is not in any army's list. (Its fake blips name the same unit, so they add nothing.)
 template <class F>
 void ForBlipSources(const Sim& sim, int a, F&& f) {
-  if (a < 0 || a >= 16) return;
+  if (a < 0 || a >= kReconArmies) return;
   for (const auto& army : sim.armies())
     for (Unit* u : army->units) {
       bool held = ArmyHasBlip(u, a);

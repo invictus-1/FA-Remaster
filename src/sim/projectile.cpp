@@ -202,6 +202,7 @@ Projectile* Sim::CreateProjectile(lua_State* L, const BlueprintInfo& bp, Army* a
   if (lua_pcall(L, 0, 1, cls + 1) != 0 || !lua_istable(L, -1)) {
     LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "projectile script class did not create an object");
     lua_settop(L, top);
+    ReleaseId(p->id);
     return nullptr;
   }
   BindObject(L, -1, p);
