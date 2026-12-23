@@ -104,6 +104,50 @@ ForkThread(function()
     chosen.remaster_lens = chosen.remaster_lens == 0 and 1 or 0
     logic.SetCurrent(chosen)
     check("one look changed is a choice: untouched", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. tostring(saved().remaster_untouched), "false 4 0 3 nil")
+    profile({})
+    local louder = logic.GetCurrent()
+    louder.master_volume = (louder.master_volume or 100) == 50 and 60 or 50
+    logic.SetCurrent(louder)
+    check("a volume changed first says nothing about the picture: lowered", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. tostring(saved().master_volume == louder.master_volume), "true 1 1 1 true")
+
+    -- no profile yet: Low's looks are in force without being saved; the profile that comes is lowered, or its own are put in force
+    local function rays() local on = moho64ui_Looks().rayTracing return on == true or on == 1 end
+    local exist = Prefs.ProfilesExist
+    local function none(options, before)
+        profile({ remaster_preset = 4 })
+        logic.Apply(true)
+        local there = rays()
+        Prefs.ProfilesExist = function() return false end
+        Advice.StartLow()
+        local without = rays()
+        Prefs.ProfilesExist = exist
+        profile(options)
+        logic.GetCurrent()
+        if before then before() end
+        return tostring(there) .. " " .. tostring(without) .. " "
+    end
+    check("no profile, then one that is left alone: Low from the first moment on", none({}) .. tostring(Advice.StartLow()) .. " " .. tostring(rays()) .. " " .. three(saved()), "true false true false 1 1 1")
+    check("no profile, then one with a look chosen in the dialog's Options: all its looks are in force", none({}, function()
+        local o = logic.GetCurrent()
+        o.remaster_lens = o.remaster_lens == 0 and 1 or 0
+        logic.SetCurrent(o)
+    end) .. tostring(Advice.StartLow()) .. " " .. tostring(rays()) .. " " .. three(saved()), "true false false true 4 0 3")
+    -- the question whether to start again for an option: nothing is changed while it is open
+    profile({})
+    local answer = false
+    logic.SetSummonRestartDialogCallback(function(proceed, cancel) answer = cancel end)
+    local item = false
+    for _, section in logic.GetOptionsData() do
+        for _, i in section.items do if i.restart == true and not item then item = i end end
+    end
+    local other = {}
+    for key, value in logic.GetCurrent() do other[key] = value end
+    other[item.key] = 'another'
+    logic.SetCurrent(logic.GetCurrent(), other)
+    check("the question to start again is open: nothing yet", tostring(answer and true or false) .. " " .. tostring(Advice.StartLow()) .. " " .. three(saved()), "true false 4 0 3")
+    logic.RemasterRestartAsked = false
+    logic.SetSummonRestartDialogCallback(nil)
+    check("answered: lowered", tostring(Advice.StartLow()) .. " " .. three(saved()), "true 1 1 1")
     -- (an older build of ours on the same preferences, or a mod that writes the options itself, leaves the mark in)
     for what, chosen in {["a preset"] = {remaster_untouched = 0, remaster_preset = 2}, ["one look"] = {remaster_untouched = 0, remaster_preset = 4, remaster_weather_effects = 0}} do
         profile(chosen)

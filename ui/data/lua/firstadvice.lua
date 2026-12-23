@@ -61,11 +61,12 @@ function CheckDone()
     return (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {})[kCheckKey] ~= nil
 end
 
--- No profile to change now: none yet (or a damaged one, 0), or the profile dialog is up (its Cancel puts the profile
--- before back, and that one's options are not put in force again).
+-- No profile to change now: none yet (or a damaged one, 0), the profile dialog is up (its Cancel puts the profile
+-- before back, and that one's options are not put in force again), or the question whether to start again for an option is.
 function ProfileUnsure()
     local current = GetPreference('profile.current')
     if type(current) ~= 'number' or current < 1 then return true end
+    if rawget(import("/lua/options/optionslogic.lua"), 'RemasterRestartAsked') then return true end
     local panel = rawget(import("/lua/ui/dialogs/profile.lua"), 'RemasterPanel')
     return panel and not IsDestroyed(panel) and true or false
 end
@@ -77,24 +78,50 @@ end
 -- (taken over from the original game). Tried again and again until the graphics device is known.
 -- An error in it is said once and it is not tried again in this run.
 local failed = false
+local forced = false  -- (Low's looks as ForceLow put them in force, by option; false: nothing of it)
+local function Failed(why)
+    WARN("FA Remastered: the first start on graphics built into the processor: " .. tostring(why))
+end
+
+-- What ForceLow put in force and the profile has otherwise by now, put in force as the profile has it. The options' own
+-- SetCurrent sets only what differs from what was SAVED, and what is in force here was never saved: without this a look
+-- the player left at Ultra in the first dialog's Options stood at Low until the next start, whatever the Options said.
+local function EndForced()
+    if not forced then return end
+    local was = forced
+    forced = false
+    local logic = import("/lua/options/optionslogic.lua")
+    local options = logic.GetCurrent()
+    for _, section in logic.GetOptionsData() do
+        for _, item in section.items do
+            if item.set and was[item.key] ~= nil and options[item.key] ~= was[item.key] then item.set(item.key, options[item.key], true) end
+        end
+    end
+end
+
 function StartLow()
     if failed then return false end
     local ran, result = pcall(StartLowNow)
-    if ran then return result end
-    failed = true
-    WARN("FA Remastered: the first start on graphics built into the processor: " .. tostring(result))
-    return false
+    if not ran then
+        failed = true
+        Failed(result)
+    end
+    -- (the profile is there and sure: lowered or not, the picture is what it says)
+    if forced and import("/lua/user/prefs.lua").ProfilesExist() and not ProfileUnsure() then
+        local ended, why = pcall(EndForced)
+        if not ended then Failed(why) end
+    end
+    return ran and result or false
 end
 
 -- Before there is a profile at all (the very first start, its dialog up): Low's looks are put in force without being
--- saved, since a world may begin behind the dialog (the menus' background without its film). The new profile's options are
--- put in force by the dialog's OK, and StartLow then follows at once (the hook of /lua/ui/dialogs/profile.lua).
-local forced = false
+-- saved, since a world may begin behind the dialog (the menus' background without its film). StartLow follows at once on
+-- the dialog's OK (the hook of /lua/ui/dialogs/profile.lua): it lowers the new profile, or puts its options in force.
 local function ForceLow()
     if forced then return end
-    forced = true
     local values = import("/lua/options/options.lua").RemasterPresetValues(1) or {}
     values.texture_level, values.shadow_quality = 1, 1
+    forced = values
     for _, section in import("/lua/options/optionslogic.lua").GetOptionsData() do
         for _, item in section.items do
             if item.set and values[item.key] ~= nil then item.set(item.key, values[item.key], true) end
@@ -107,7 +134,11 @@ function StartLowNow()
     local kind = rawget(_G, 'moho64ui_CardKind') and moho64ui_CardKind()
     if kind ~= 2 and kind ~= 3 then return false end
     local Prefs = import("/lua/user/prefs.lua")
-    if not Prefs.ProfilesExist() then ForceLow() return false end
+    if not Prefs.ProfilesExist() then
+        local ran, why = pcall(ForceLow)  -- (of its own: an error here must not keep the profile to come from Low)
+        if not ran then Failed(why) end
+        return false
+    end
     if ProfileUnsure() then return false end
     import("/lua/options/optionslogic.lua").GetCurrent()  -- (marks a profile nobody has looked at yet)
     local saved = Prefs.GetFromCurrentProfile('options') or {}

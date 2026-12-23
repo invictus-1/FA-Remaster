@@ -3,8 +3,9 @@
 -- the profile and saves it, whoever asks, at the program's start already: from then on nobody could tell a player's choice
 -- from a default. The mark is what the first start on graphics built into the processor rests on
 -- (/moho64ui/lua/firstadvice.lua, StartLow; Chris, 2026-12-22). It is kept in the profile, so a first start that ended
--- early is still a first start at the next one, and it goes with the first choice (SetCurrent with anything changed: the
--- Options' OK, a settings file taken in, "Use recommended"; the profile dialog's OK hands the options over as they are).
+-- early is still a first start at the next one, and it goes with the first choice of a look (SetCurrent with the preset,
+-- a look it holds, the textures or the shadows changed: the Options' OK, a settings file taken in, "Use recommended"; the
+-- profile dialog's OK hands the options over as they are; a volume or a key set there first says nothing about the picture).
 -- Its value: 0, +1 where the profile had a Texture Detail already, +2 a Shadow Fidelity (taken over from the original game).
 local kUntouched = 'remaster_untouched'
 
@@ -25,12 +26,30 @@ function GetCurrent()
     return baseGetCurrent()
 end
 
+-- RemasterRestartAsked: the question whether to start again for an option (a language, a size of the interface) is open:
+-- what the profile's options become is not decided before its answer, and its Cancel puts others in. The one who asks says
+-- which function shows it, before every SetCurrent that may need it.
+RemasterRestartAsked = false
+local baseSetSummonRestartDialogCallback = SetSummonRestartDialogCallback
+function SetSummonRestartDialogCallback(callback)
+    if not callback then return baseSetSummonRestartDialogCallback(callback) end
+    return baseSetSummonRestartDialogCallback(function(proceed, cancel)
+        RemasterRestartAsked = true
+        return callback(proceed, function()
+            RemasterRestartAsked = false
+            return cancel()
+        end)
+    end)
+end
+
 local baseSetCurrent = SetCurrent
 function SetCurrent(newOptions, compareOptions)
     if newOptions and newOptions[kUntouched] ~= nil then
         local saved = import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}
-        for key, value in newOptions do
-            if type(value) ~= 'table' and saved[key] ~= value then
+        local looks = import("/lua/options/options.lua").RemasterPresetValues(4) or {}
+        looks.remaster_preset, looks.texture_level, looks.shadow_quality = true, true, true
+        for key, _ in looks do
+            if saved[key] ~= newOptions[key] then
                 newOptions[kUntouched] = nil
                 break
             end
