@@ -229,9 +229,11 @@ std::vector<std::unique_ptr<std::string>>& FontFiles() {
 
 // Why a font file cannot be used, empty when it is whole: stb_truetype believes every number in it, so one cut short or damaged
 // is read far outside its memory (2026-12-23, these calls alone in a test: of 200 copies of the game's Arial cut at any place 101
-// crashed, of 200 with 64 bytes changed 24, some of them also with every table inside the file). So each table must lie in the file and add up to the
-// checksum its maker wrote beside it (the format's own; the 2,700 fonts of the game and of a Linux PC that can be drawn have it
-// right). In a .ttc every face is looked at, a table that several share once (its place is from the file's start).
+// crashed, of 200 with 64 bytes changed 24, some of them also with every table inside the file). So each table that is read here
+// must lie in the file and add up to the checksum its maker wrote beside it (the format's own; the 2,700 fonts of the game and of
+// a Linux PC that can be drawn have it right). In a .ttc every face is looked at, a table that several share once (its place is
+// from the file's start). A file made so that many tables lie over each other would take very long: what is added up ends at four
+// times the file's size.
 std::string FontFileFault(const std::string& file) {
   const auto* d = reinterpret_cast<const unsigned char*>(file.data());
   const uint64_t size = file.size();
@@ -247,6 +249,7 @@ std::string FontFileFault(const std::string& file) {
   }
   std::set<uint64_t> seen;                         // (faces)
   std::set<std::pair<uint64_t, uint64_t>> summed;  // (tables: place; length and sum)
+  uint64_t added = 0;                              // (bytes)
   for (const uint64_t face : faces) {
     if (face + 12 > size) return "it is cut short";
     if (!seen.insert(face).second) continue;
@@ -256,10 +259,12 @@ std::string FontFileFault(const std::string& file) {
     if (tables == 0 || face + 12 + tables * 16 > size) return "its list of tables is damaged";
     for (uint64_t i = 0; i < tables; ++i) {
       const uint64_t entry = face + 12 + i * 16, at = u32(entry + 8), length = u32(entry + 12);
-      std::string table(reinterpret_cast<const char*>(d + entry), 4);
-      for (char& c : table) if (c < 32 || c > 126) c = '?';
+      const std::string table(reinterpret_cast<const char*>(d + entry), 4);
+      static const std::set<std::string> kRead{"cmap", "loca", "head", "glyf", "hhea", "hmtx", "kern", "GPOS", "CFF ", "maxp", "name", "OS/2"};  // (by stb_truetype and MakeFont)
+      if (!kRead.count(table)) continue;
       if (at + length > size) return "it is cut short or damaged (its table \"" + table + "\" ends outside the file)";
       if (!summed.insert({at, static_cast<uint64_t>(length) << 32 | u32(entry + 4)}).second) continue;
+      if ((added += length) > size * 4) return "its tables lie over each other";
       const bool head = table == "head";  // (its third word is the whole file's sum: taken as 0 in its own)
       uint32_t sum = 0;
       for (uint64_t k = 0; k < length; ++k)  // (big-endian words, the last filled up with zeros)
@@ -330,17 +335,20 @@ std::string SystemFontFile(const std::string& family) {
 }
 
 const unsigned char* AddSystemFont(const std::string& path, int* offset, int index = 0) {
-  static std::map<std::string, bool> faults;  // (each file is looked at once: a large one takes some 20 ms)
-  if (const auto known = faults.find(path); known != faults.end() && known->second) return nullptr;
+  // Each file is looked at once (a large one takes some 20 ms), as long as it is the same when it is read again: its size and its
+  // beginning, where every table's checksum stands (the system may put another in its place meanwhile). `whole` false: left out.
+  struct Seen { size_t size = 0; std::string beginning; bool whole = false; };
+  static std::map<std::string, Seen> looked;
+  if (const auto known = looked.find(path); known != looked.end() && !known->second.whole) return nullptr;
   std::FILE* f = path.empty() ? nullptr : std::fopen(path.c_str(), "rb");
   if (!f) return nullptr;
   auto data = std::make_unique<std::string>();
   char buf[65536];
   for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) data->append(buf, n);
   std::fclose(f);
-  if (const auto known = faults.find(path); known == faults.end()) {
+  if (Seen& seen = looked[path]; !seen.whole || seen.size != data->size() || data->compare(0, seen.beginning.size(), seen.beginning) != 0) {
     const std::string fault = FontFileFault(*data);
-    faults[path] = !fault.empty();
+    seen = {data->size(), data->substr(0, 4096), fault.empty()};
     if (!fault.empty()) {
       Logf(LogLevel::Warning, "moho64ui: the system font %s is left out: %s", path.c_str(), fault.c_str());
       return nullptr;
@@ -389,7 +397,15 @@ FileFont MakeFont(const unsigned char* data, int offset, int size, const char* n
     // values (the hhea table's without one), the external leading what the hhea line gap adds
     // beyond them.
     const unsigned char* d = f.info.data;
-    const int hhea = f.info.hhea, os2 = static_cast<int>(stbtt__find_table(f.info.data, static_cast<stbtt_uint32>(f.info.fontstart), "OS/2"));
+    int os2 = 0;  // (Apple's old, shorter OS/2 table has not these values: as without one)
+    for (int i = 0, n = U16(d + offset + 4); i < n; ++i) {
+      const unsigned char* entry = d + offset + 12 + i * 16;
+      if (std::memcmp(entry, "OS/2", 4) != 0) continue;
+      const uint32_t length = static_cast<uint32_t>(U16(entry + 12)) << 16 | U16(entry + 14);
+      if (length >= 78) os2 = static_cast<int>(stbtt__find_table(f.info.data, static_cast<stbtt_uint32>(f.info.fontstart), "OS/2"));
+      break;
+    }
+    const int hhea = f.info.hhea;
     const int hAscent = S16(d + hhea + 4), hDescent = S16(d + hhea + 6), lineGap = S16(d + hhea + 8);
     const int winAscent = os2 ? U16(d + os2 + 74) : hAscent, winDescent = os2 ? U16(d + os2 + 76) : -hDescent;
     f.metrics.ascent = std::floor(static_cast<float>(winAscent) * f.scale + 0.5f);
