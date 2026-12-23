@@ -22,6 +22,7 @@ Controls = { box = false }
 local kNotCarried = {
     primary_adapter = true, secondary_adapter = true,
     remaster_first_start_check = true, remaster_first_start_advice = true, remaster_whatsnew_seen = true,
+    remaster_first_start_low = true, remaster_untouched = true,
 }
 -- (the Graphics API is a choice on Windows alone: a file saved elsewhere does not say Vulkan, which would switch the
 -- Windows PC that loads it though the player never chose it)

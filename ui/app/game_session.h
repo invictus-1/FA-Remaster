@@ -391,7 +391,8 @@ class GameSession {
   // games launched on the flight's map that took its world over or opened it again; mapsBegun, the maps begun behind;
   // keptFrame, the kept first frame shown / taken; world*, the world shown's switches now)
   void PushWindowInfo(lua_State* L) const;
-  void OpenWindowPicture();
+  // `deviceKnown`: called once the graphics device is there, before the menus' map is begun.
+  void OpenWindowPicture(const std::function<void()>& deviceKnown = {});
   bool DrawsToWindow() const;
   // Where the interface's controls hand a picture over the whole window to the graphics card (the
   // loading screen's film, the "IN TRANSIT" cover: maui/world_source.h, render request 38), for

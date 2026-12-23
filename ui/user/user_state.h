@@ -971,6 +971,11 @@ struct LookSettings {
   // Whether the graphics card can ray trace (WorldPicture::RayTracingSupported, asked after a picture opened,
   // the menu's or a game's): -1 not known yet, 0 no, 1 yes.
   int rayTracingSupported = -1;
+  // What the graphics device the picture RUNS on is (WorldPicture::CardKind, asked after a picture opened): 0 not known
+  // (yet), 1 a card of its own, 2 graphics built into the processor, 3 the processor itself (software). For a first
+  // start's settings (moho64ui_CardKind, /moho64ui/lua/firstadvice.lua StartLow; Chris, 2026-12-22: built-in graphics
+  // start at Low).
+  int cardKind = 0;
   // The scene's samples a pixel of the game's picture now drawn (render::gSceneSamples, taken when its world was made
   // and fixed while it lives; set by GameSession's picture with every scene it is given; 0 before any), and whether
   // FSR 3 and Frame Generation are given to it (the player's choice, or kept on until the next map: GameSession's
