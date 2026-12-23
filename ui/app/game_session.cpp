@@ -1539,7 +1539,7 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
   if (!why.empty()) Logf(LogLevel::Info, "moho64ui: %s kept in %s are not used: %s", name.c_str(), hostfs::DisplayPath(keep).c_str(), why.c_str());
   t.scanning = t.running = true;
   t.scan = std::thread([&t, args, name, keep, digest] {
-    LogTallyChannel(1);  // (a second simulation beside the replay's own: its beats and warnings are not the game's; core/log.h)
+    LogTallyChannel(1);  // (this second simulation's warnings are not the game's: core/log.h; nor its beat, the crash line's)
     if (!AlwaysScan()) ThreadGivesWay();
     const auto t0 = std::chrono::steady_clock::now();
     const bool through = moho::ScanReplayMoments(args, &t.found, &t.scanned, &t.cancel);
