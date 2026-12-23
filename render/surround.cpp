@@ -1412,7 +1412,8 @@ void Surround::Make(bool astraSeams) {
 
   // the curtain: along each of the map's edges, at every grid point of the map, from the higher of the map's own edge
   // and the surround's there down to under the lower (the map's ground is drawn finer along its edge than the
-  // surround's, and coarser from afar: what would show between the two is closed)
+  // surround's, and coarser from afar: what would show between the two is closed;
+  // it stands over them by a hair only: at 0.05 a low camera saw its top as a row of dark dashes, visuals' 213)
   auto curtain = [&](float x0, float z0, float x1, float z1, const std::vector<float>& edge) {
     const int count = static_cast<int>(edge.size()) - 1;
     if (count < 1) return;
@@ -1424,7 +1425,7 @@ void Surround::Make(bool astraSeams) {
       const float t = static_cast<float>(k) / static_cast<float>(count);
       const float x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
       const float own = HeightAt(x, z), maps = edge[static_cast<size_t>(k)];
-      const float up = std::max(own, maps) + 0.05f, down = std::min(own, maps) - 6.0f;
+      const float up = std::max(own, maps) + 0.005f, down = std::min(own, maps) - 6.0f;
       const uint32_t top = point(x, up, z), under = point(x, down, z);
       if (k) quad(topBefore, top, underBefore, under);
       topBefore = top;
