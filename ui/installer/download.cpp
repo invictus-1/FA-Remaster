@@ -576,8 +576,13 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
     // The switches: each chosen base pack's hd pack when the textures are full (or, by default, when the base is full
     // now: an update keeps the state), and every ultra pack when the 8k ground is on.
     {
-        std::vector<size_t> more;
-        for (size_t i : asked) {
+        std::vector<size_t> more, bases = asked;
+        // (and the packs those need that go into this run with them, a part that is due for its new version among them: it was full, it stays full)
+        for (size_t n = 0; n < bases.size(); ++n)
+            for (auto& r : std::vector<std::string>(choices[bases[n]].needs))
+                for (size_t k = 0; k < choices.size(); ++k)
+                    if (choices[k].name == r && usable(choices[k]) && choices[k].state != Choice::Installed && std::find(bases.begin(), bases.end(), k) == bases.end()) bases.push_back(k);
+        for (size_t i : bases) {
             const Choice& b = choices[i];
             if (!b.group.empty()) continue;
             const bool full = so.textures == "full" || (so.textures.empty() && b.textures == "full");

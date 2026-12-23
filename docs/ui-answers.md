@@ -3,6 +3,21 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-23: terrain: the new maps in packs of their own (`packset --new-maps FOLDER`)
+
+`FOLDER` holds what the terrain tool hands over: `maps/` (the maps, and `TX_SCENERY`, the models several of them share: a folder under
+/maps without a scenario or a .scmap, so the lobby does not list it), `_terrain/export/..` (their ground materials) and
+`_terrain/remap_materials.json` (those materials' entries). Two more packs come out of it: `maps-setons_new` (requires `shared`,
+`maps-setons_r` and `ground-setons_new`) and `ground-setons_new` with its `-hd` (requires `shared`). Two packs may both hold files below
+`units/_terrain`, as `shared` and `ground-ultra` do, but never the same file. `remap.json` is one file, so the entries are added to the
+copy that `shared` carries; the working folder stays as it is.
+
+Before anything is packed the set is refused when the ground of any of its maps (its entry in `remap.json`, or its own `ground.json`, and
+its overlay) names a material that `remap.json` does not have under exactly that name, or whose 4k pictures no pack holds, or a file below
+`/env/remaster/` that is missing (the grass, the snow's cover, and what those name). Seasons, rain, mud and snow count too. `publish` refuses
+the new ground beside a `shared` pack that was made without it. A map folder under `FOLDER/maps` must be on `package.py`'s list `OWN_MAPS`: those stand on no map of the
+game's, so nothing is there to hold them against.
+
 ## 2026-12-22: engine, renderer, Linux: a first start on built-in graphics begins at Low
 
 The first start of a profile, and only that one, takes the preset Low (textures Medium) when the card the game really runs on is built
