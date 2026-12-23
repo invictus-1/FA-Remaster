@@ -64,6 +64,9 @@ bool WriteFile(std::string_view path, std::string_view data, bool onDisk = false
 // (Not "ReplaceFile": that is a macro under <windows.h>, which names the function ReplaceFileA in a file that has
 // the header and ReplaceFile in one that has not, so the two did not link: ui request 59.)
 bool RenameOver(std::string_view from, std::string_view to);
+// Renames `from` to `to` in one step only if there is no `to` yet; false when there is, or when it failed: `from`
+// then stays. (On a file system without such a move: a hard link, then `from` removed.)
+bool MoveNew(const std::filesystem::path& from, const std::filesystem::path& to);
 
 // The folder of the running program (forward slashes, UTF-8), "" when the system does not say.
 std::string ProgramFolder();

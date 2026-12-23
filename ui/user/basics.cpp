@@ -154,7 +154,7 @@ void PushFrontEndValue(lua_State* L, const FrontEndValue& v) {
     case LUA_TNUMBER: lua_pushnumber(L, v.number); break;
     case LUA_TSTRING: lua_pushlstring(L, v.text.data(), v.text.size()); break;
     case LUA_TTABLE:
-      lua_checkstack(L, 4);  // (each level its room on the stack: prefs.cpp PushCopy)
+      luaL_checkstack(L, 4, "too many arguments");  // (each level its room on the stack: prefs.cpp PushCopy)
       lua_newtable(L);
       for (const auto& [key, value] : v.table) {
         PushFrontEndValue(L, key);
@@ -183,6 +183,7 @@ int l_SetFrontEndData(lua_State* L) {
 
 int l_GetFrontEndData(lua_State* L) {
   luaL_checkany(L, 1);
+  lua_settop(L, 1);
   const std::string key = FrontEndKey(L, 1);
   FrontEndValue value;
   {

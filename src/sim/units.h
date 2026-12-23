@@ -366,6 +366,9 @@ class Unit : public Entity {
   Vec3 rallyPoint;
   bool hasRallyPoint = false;
   struct BuildTask* task = nullptr;   // the build-like command it is carrying out
+  // Within one command step: the task is over because a script it called has cleared the orders, and the dispatcher goes on
+  // in the same beat (CommandStep).
+  bool headAgain = false;
   // Factories: commands for the units they build (rally point, patrols): Issue* of move-like
   // commands to a factory land here; a finished unit takes them over.
   std::deque<std::shared_ptr<UnitCommand>> factoryCommands;
