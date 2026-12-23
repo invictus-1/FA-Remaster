@@ -187,6 +187,10 @@ class Surround {
   // for a side picture): what is drawn made the first time it is wanted; the map's colours (that dispatches).
   void Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLand& colours);
   bool On() const { return now_; }
+  // [lean] By the shader without what the settings have off (World gives it as the ground's: Terrain::lean); whether the last
+  // drawing was.
+  bool lean = false;
+  bool LeanShown() const { return leanShown_; }
   // Into the scene's pass, right after the map's ground (the small lights bound).
   void Draw(const View& view);
   int Triangles() const { return drawn_; }
@@ -206,10 +210,13 @@ class Surround {
   // textures with smaller levels (Make); which layers the masks' four shares and what they leave are of; the layer
   // under the forest and the canopy's colour as the json gives them; the map's upper layer where each layer shows
   // (Terrain::UpperByLayer, asked once); the ground whose layers are bound (Prepare's)
-  gfx::Pipeline detail_;
-  gfx::Pipeline detailSnow_;  // [snowsur] (its variant that holds lying snow as the ground does: made the first time)
-  bool detailSnowTried_ = false;
-  bool detailTried_ = false, detailNow_ = false, upperAsked_ = false;
+  // [snowsur] [lean] (four of it: [1][] the variant that holds lying snow as the ground does, [][1] without what the settings
+  // have off: each made the first time it is wanted)
+  gfx::Pipeline detail_[2][2];
+  bool detailTried_[2][2] = {};
+  gfx::Pipeline DetailPipeline(bool snow, bool leanNow);
+  bool leanShown_ = false;
+  bool detailNow_ = false, upperAsked_ = false;
   std::vector<uint8_t> masks_, forest_;
   int masksSamples_ = 0, forestSamples_ = 0;
   gfx::Texture masksTexture_, forestTexture_;

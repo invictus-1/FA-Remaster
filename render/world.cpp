@@ -6624,6 +6624,7 @@ void World::Render() {
   // map's ground (that dispatches: before the scene's pass)
   distantLand.Prepare(device_, beyondLand && view.constants.beyond[2] > 0 && !sidePicture, terrain);
   // (surround) the map's sculpted surround: what is drawn made the first time, with the map's colours (that dispatches)
+  surround.lean = terrain.lean;  // [lean]
   surround.Prepare(device_, (mapSurround && !legacyMap) && !terrain.beyondCopies && view.constants.beyond[2] > 0, terrain, distantLand);
   // [seasons] leaves in the autumn wind (seasons.h), on a map with an autumn look: which of its broadleaf trees shed this
   // frame (those still standing as they were), and the squares of ground round the camera where its cover grows (the
@@ -6813,11 +6814,11 @@ void World::Render() {
     if (terrain.lean && !sidePicture && !HeldOff(view.constants)) {  // [lean] (the options said so and the numbers do not)
       fprintf(stderr, "render: the lean ground is not used any more (the water until its full one is made): something they leave out is on\n");
       leanRefused_ = true;
-      terrain.lean = false;
+      terrain.lean = surround.lean = false;
       meshes.lean = false;
     }
     inStrips(each(terrain.LeanShown()), [&] { terrain.Draw(view); });
-    inStrips(300000, [&] { surround.Draw(view); });  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
+    inStrips(surround.LeanShown() && surround.lean ? 1000000 : 300000, [&] { surround.Draw(view); });  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
     Stage("marks on the ground");
     // decals on the ground, before anything stands on it: they read the ground's depth
     // ([decalsnow] the snow the ground has just laid from its shelter, for the marks to lay the same)
