@@ -2975,7 +2975,13 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
     RecordRuns(*device_, s, 0, runs_.size(), batch_, &counts);
     if (cutModels_) device_->CutPass();
     static bool cutTold = false;  // (once: that it does)
-    if (counts.cuts && !cutTold) cutTold = true, printf("render: a pass of %d models drawn in %d pieces (the first of them %.0f pixels large)\n", static_cast<int>(items_.size()), counts.cuts + 1, items_[0].pixels);
+    if (counts.cuts && !cutTold && !shadowPass) {
+      cutTold = true;
+      double wide = 0;
+      for (const Item& item : items_) wide += item.pixels;
+      printf("render: a pass of %d models drawn in %d pieces (%.0f pixels large on the mean)\n", static_cast<int>(items_.size()), counts.cuts + 1,
+             wide / static_cast<double>(items_.size()));
+    }
   } else {
     static bool told = false;  // (once: that it does)
     if (!told) printf("render: a pass's draws recorded on %d threads at once (%s)\n", stretches, device_->BackendName());
