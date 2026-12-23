@@ -33,4 +33,5 @@ ForkThread(function()
     end
     bad = bad + say(until_(function() return not moho64ui_PhotoMode().taking end, 60), "game 2: its photo is done")
     LOG("TEST done: " .. bad .. " failed")
+    ExitApplication()
 end)
