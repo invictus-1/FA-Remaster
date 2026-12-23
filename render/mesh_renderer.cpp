@@ -2014,7 +2014,7 @@ bool MeshRenderer::Init(std::string* error) {
   int cut = device_->CardKind() == 2 && std::strcmp(device_->BackendName(), "Vulkan") == 0 ? 24 : 0;
   if (const char* v = std::getenv("MOHO64_CUT_MODELS")) cut = std::atoi(v);  // (to try it, on any card; 0: never)
   cutModels_ = std::clamp(cut, 0, static_cast<int>(kMaxInstances));
-  if (cutModels_) printf("render: a pass of models is cut after about %d of them\n", cutModels_);
+  if (cutModels_) printf("render: a pass of models is cut after the work of about %d close ones\n", cutModels_);
   batch_.resize(kMaxInstances);
   lastBatch_.resize(kMaxInstances);
   gfx::BufferDesc bd;
@@ -2923,7 +2923,6 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   // (in the depth round only what is large on screen, where leaves and parts lie over each other; for what is small,
   // drawing it twice costs more than the shading it saves)
   runs_.clear();
-  const size_t most = cutModels_ ? static_cast<size_t>(cutModels_) : kMaxInstances;  // [cutpass] (a draw is not cut)
   // ([glitches] in the see-through pass, a depth round for the see-through ghosts alone: only the nearest of a ghost's surfaces
   // shows, not every part of it inside it over each other)
   for (int round = s.prepass || s.ghosts ? 0 : 1; round < 2; ++round) {
@@ -2942,7 +2941,14 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
         continue;
       }
       size_t n = 0;
-      while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < most) ++n;
+      float work = 0;
+      while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < kMaxInstances) {
+        if (cutModels_) {  // [cutpass] (a draw is not cut: it ends where a piece is full)
+          work += CutWork(items_[at + n], shadowPass || depthOnly);
+          if (n > 0 && work > static_cast<float>(cutModels_)) break;
+        }
+        ++n;
+      }
       runs_.push_back({static_cast<uint32_t>(at), static_cast<uint32_t>(n), depthOnly});
       at += n;
     }
@@ -2970,6 +2976,8 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   if (stretches <= 1 || !device_->BeginParallel(stretches)) {
     RecordRuns(*device_, s, 0, runs_.size(), batch_, &counts);
     if (cutModels_) device_->CutPass();
+    static bool cutTold = false;  // (once: that it does)
+    if (counts.cuts && !cutTold) cutTold = true, printf("render: a pass of %d models drawn in %d pieces (the first of them %.0f pixels large)\n", static_cast<int>(items_.size()), counts.cuts + 1, items_[0].pixels);
   } else {
     static bool told = false;  // (once: that it does)
     if (!told) printf("render: a pass's draws recorded on %d threads at once (%s)\n", stretches, device_->BackendName());
@@ -3024,9 +3032,10 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const Run& run = runs_[r];
     if constexpr (std::is_base_of_v<gfx::Device, R>) {
       if (cutModels_) {
-        // (a small one on the screen costs far less; one of the card's lists holds nobody here knows how many)
-        const float next = run.card >= 0 ? static_cast<float>(cutModels_) * 0.5f : static_cast<float>(run.n) * (items_[run.at].near ? 1.0f : 0.25f);
-        if (spent > 0 && spent + next > static_cast<float>(cutModels_)) to.CutPass(), spent = 0;
+        // (one of the card's lists holds nobody here knows how many: half a piece)
+        float next = run.card >= 0 ? static_cast<float>(cutModels_) * 0.5f : 0.0f;
+        for (size_t i = 0; run.card < 0 && i < run.n; ++i) next += CutWork(items_[run.at + i], shadowPass || run.depthOnly);
+        if (spent > 0 && spent + next > static_cast<float>(cutModels_)) to.CutPass(), spent = 0, ++counts->cuts;
         spent += next;
       }
     }

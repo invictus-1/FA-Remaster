@@ -494,10 +494,16 @@ class MeshRenderer {
     bool depthOnly;
     int32_t card = -1;  // [gpuscenery] (the card's list: an indirect draw)
   };
-  // [cutpass] After how many close models a pass is cut (gfx.h, CutPass), and the most of a mesh in one draw; 0: never, any card but
-  // one built into the processor, under Vulkan. A close tank cost 2.3 ms at 1280x720 on a UHD 630 (its full shader; 1.3 the lean one), up
-  // to four times that while shaders are made: 900 in one pass hung it. Cut, such a view is slow there, not lost.
+  // [cutpass] After how much work a pass is cut (gfx.h, CutPass), counted in close tanks at 1280x720; 0: never, any card but one built into
+  // the processor, under Vulkan. One such tank cost 2.3 ms on a UHD 630 by its full shader, 1.3 by the lean one, up to four times that while
+  // shaders are made: 900 in one pass hung it. Cut, such a view is slow there, not lost. The work goes by the model's size on the screen
+  // (so with the picture's own size); where only the depth is drawn it is mostly its corners'.
   int cutModels_ = 0;
+  static float CutWork(const Item& item, bool depthAlone) {
+    const float across = item.pixels / kCutPixels;
+    return depthAlone ? 0.15f : 0.1f + across * across;
+  }
+  static constexpr float kCutPixels = 60;  // (such a tank's diameter there)
   std::vector<Run> runs_;
   std::vector<std::vector<Instance>> chunkBatches_;
   static constexpr int kMostStretches = 16;
@@ -512,6 +518,7 @@ class MeshRenderer {
   };
   struct RunCounts {
     int instances = 0, triangles = 0, shadowTriangles = 0;
+    int cuts = 0;  // [cutpass]
   };
   int Stretches() const;
   static bool Plain(const ModelLod* l);
