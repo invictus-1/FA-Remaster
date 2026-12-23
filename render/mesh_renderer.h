@@ -503,7 +503,7 @@ class MeshRenderer {
     const float across = item.pixels / kCutPixels;
     return depthAlone ? 0.15f : 0.1f + across * across;
   }
-  static constexpr float kCutPixels = 60;  // (such a tank's diameter there)
+  static constexpr float kCutPixels = 28;  // (such a tank's diameter there: a piece is then about 50 ms)
   std::vector<Run> runs_;
   std::vector<std::vector<Instance>> chunkBatches_;
   static constexpr int kMostStretches = 16;
