@@ -6,6 +6,7 @@ installed original of that map (read only). Exit 0 clean, 1 something of the gam
   masks    each channel against each of the game's eight painted masks (as painted, and as the shares they come to on screen), inside the map's
            square and mirrored outward 60 units past its edge. Likeness = correlation where either is painted. Found: over 0.50 AND 0.30 more than
            the best of the same picture shifted (chance); for a part of the map, in nine tiles, over 0.70. That is refused whatever LICENCES.json says.
+  forest   (one channel) the same way as a mask.
   heights  share of points inside the square, and along its edge, that are exactly the game's. Found: over 5 % (chance is about 0.1 %). Refused
            unless LICENCES.json marks the file "original_derived": "stock_heights".
 What it cannot see: the game's TEXTURES in ground colours, plants placed by the game's trees, heights changed at every point (raised, smoothed).
@@ -54,19 +55,58 @@ def game_masks(m):
     return out
 
 
-def check(folder, game=GAME):
-    """-> (list of findings, list of what could not be checked)"""
+def original_of(name, game):
+    stock = MADE_FROM.get(name.upper(), name)
+    return os.path.join(game, "maps", stock, stock + ".scmap")
+
+
+def check_loose(picture, name, game=GAME):
+    """A picture of a map's that no surround.json names, so that nothing says which ground it covers: held against the game's
+    masks as if it covered the map, or a square once, twice or three times as wide with the map in the middle. -> (findings, not checked)"""
+    path = original_of(name, game)
+    if not os.path.isfile(path):
+        return [], [f"{name}: the original {path} is not there"]
+    im = Image.open(picture)
+    if im.mode not in ("L", "RGB", "RGBA"):
+        return [], [f"{os.path.basename(picture)}: a picture of the kind {im.mode}, which is not known here"]
+    out, m = [], ScMap(path)
+    masks, side = game_masks(m), max(m.W, m.H)
+    shares = {(1.0, 1.0)} | {(m.W / side / k, m.H / side / k) for k in (1, 2, 3)}
+    for c, band in enumerate(im.split()):
+        best = (0.0, "", (0, 0), 0.0)
+        for g_name, g in masks.items():
+            for part in sorted(shares):
+                w, h = band.size
+                box = (w * (1 - part[0]) / 2, h * (1 - part[1]) / 2, w * (1 + part[0]) / 2, h * (1 + part[1]) / 2)
+                a = np.asarray(band.resize(g.shape[::-1], Image.BILINEAR, box=box)).astype(np.float32)
+                v = likeness(a, g)
+                if v > LIKE and v > best[0]:
+                    by_chance = shifted(a, g)
+                    if v - by_chance > OVER_CHANCE:
+                        best = (v, g_name, part, by_chance)
+        if best[0]:
+            out.append(f"{name}: {os.path.basename(picture)} channel {'rgba'[c]} is the game's {best[1]} (the map {best[2][0]:.2f} x {best[2][1]:.2f} of it): "
+                       f"likeness {best[0]:.2f} (by chance {best[3]:.2f})")
+    return out, []
+
+
+def check(folder, game=GAME, looked=None, own=None):
+    """-> (list of findings, list of what could not be checked). looked: a set that gets the names of the files held against the
+    original. own: the maps that may pass as wholly ours (None: every name that begins as one of OWN)."""
     found, missing = [], []
     js = [f for f in os.listdir(folder) if f.lower().endswith("_surround.json")]
     if not js:
         return found, [f"{folder}: no _surround.json"]
     J = json.load(open(os.path.join(folder, js[0]), encoding="utf-8-sig"))
     name = js[0][:-len("_surround.json")]
+    if name.upper().startswith(OWN) and own is not None and name.upper() not in own:
+        return found, [f"{name}: named as a map of our own, and not in the list of those that are"]
     if name.upper().startswith(OWN):
+        if looked is not None:
+            looked.update(os.listdir(folder))
         print(f"   {name}: a map of our own, no original to hold it against")
         return found, missing
-    stock = MADE_FROM.get(name.upper(), name)
-    path = os.path.join(game, "maps", stock, stock + ".scmap")
+    path = original_of(name, game)
     if not os.path.isfile(path):
         return found, [f"{name}: the original {path} is not there"]
     record = {}
@@ -84,6 +124,8 @@ def check(folder, game=GAME):
         if not os.path.isfile(p):
             missing.append(f"{name}: {f} is named by its surround.json and is not there")
             return None
+        if looked is not None:
+            looked.add(f)
         return Image.open(p)
     im = load(near["heights"])
     if im is not None:
@@ -108,15 +150,18 @@ def check(folder, game=GAME):
     mz = np.where(az < 0, -az, np.where(az > m.H, 2 * m.H - az, az))
     r = int(round(REACH / u))
     X, Z = slice(max(0, x0 - r), min(n, x1 + r + 1)), slice(max(0, z0 - r), min(n, z1 + r + 1))
-    for key in ("masks", "masks2"):
-        if not (J.get(key) or {}).get("file"):
+    for key in ("masks", "masks2", "forest"):
+        file = J.get(key) if isinstance(J.get(key), str) else (J.get(key) or {}).get("file")   # (the forest's is the name alone)
+        if not file:
             continue
-        im = load(J[key]["file"])
+        im = load(file)
         if im is None:
             continue
-        S = np.asarray(im.convert("RGBA") if im.mode == "RGBA" else im.convert("RGB")).astype(np.float32)
+        S = np.asarray(im if im.mode in ("RGBA", "L") else im.convert("RGB")).astype(np.float32)
+        if S.ndim == 2:
+            S = S[..., None]
         if S.shape[0] != n:
-            missing.append(f"{name}: {J[key]['file']} is {S.shape[0]} wide, not {n}")
+            missing.append(f"{name}: {file} is {S.shape[0]} wide, not {n}")
             continue
         S = S[Z, X]
         inside = np.zeros(S.shape[:2], bool)
@@ -145,7 +190,7 @@ def check(folder, game=GAME):
                         if v - by_chance > OVER_CHANCE:
                             best = (v, g_name, where, by_chance)
             if best[0]:
-                found.append(f"{name}: {J[key]['file']} channel {'rgba'[c]} is the game's {best[1]}, {best[2]}: likeness {best[0]:.2f} (by chance {best[3]:.2f})")
+                found.append(f"{name}: {file} channel {'rgba'[c]} is the game's {best[1]}, {best[2]}: likeness {best[0]:.2f} (by chance {best[3]:.2f})")
     return found, missing
 
 

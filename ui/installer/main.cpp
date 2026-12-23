@@ -37,7 +37,7 @@
 // /cancelafter=<bytes> (a Cancel once this many bytes are written or downloaded, through the same path as the Cancel
 // button), /crashat=<n> (the process ends hard after the commit's step n), and the environment's
 // FAR_SETUP_TEST_SHORTCUT_DIRS (install.h ShortcutPaths), FAR_SETUP_RETRY_WAIT (the first wait between attempts),
-// FAR_SETUP_STALL (net.cpp's stall rule) and FAR_SETUP_TEST_PAUSE (common.h TestPause).
+// FAR_SETUP_STALL (net.cpp's stall rule) and FAR_SETUP_TEST_PAUSE (common.h TestPause), FAR_SETUP_TEST_JOURNAL (install.cpp Journal).
 #include "common.h"
 #include "gui.h"
 #include "download.h"

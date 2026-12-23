@@ -1923,7 +1923,7 @@ def release_tests(W, rel_exe, stage, dist, faf, logs, inst):
     build_setup.append_payload(rel_exe, stage, rs, R)
     shutil.copy(os.path.join(dist, "units-test.fapack"), rd)
     b = open(rel_exe, "rb").read()
-    present = [s for s in ("FAR_SETUP_TEST_SHORTCUT_DIRS", "FAR_SETUP_STALL", "FAR_SETUP_RETRY_WAIT", "FAR_SETUP_TEST_PAUSE", "TEST (/crashat", "TEST (/cancelin",
+    present = [s for s in ("FAR_SETUP_TEST_SHORTCUT_DIRS", "FAR_SETUP_STALL", "FAR_SETUP_RETRY_WAIT", "FAR_SETUP_TEST_PAUSE", "FAR_SETUP_TEST_JOURNAL", "TEST (/crashat", "TEST (/cancelin",
                            "TEST OVERRIDE", "TEST (FAR_SETUP_TEST_PAUSE)") if s.encode() in b or s.encode("utf-16-le") in b]
     check("release: none of the test variables or test lines is in the release exe at all (FAR_SETUP_TEST_SHORTCUT_DIRS, _STALL, _RETRY_WAIT, _TEST_PAUSE, the TEST lines)",
           not present, ", ".join(present))
@@ -2756,6 +2756,82 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         if not (c == 99 and c1 == 0 and back and c2 == 0 and is_v(t2, v2) and verified_but_yours(t2)):
             bad.append((at, c, c1, back, c2))
     check("launcher: a stopped update whose folder was moved or renamed: undone all the same, the player's file too", not bad, str(bad))
+
+    # The same with a journal that does not say where the install lay (one of an earlier setup, or a damaged second line).
+    bad = []
+    for at, line in ((4, b""), (9, b"ro#t\t?\n")):
+        t = fresh(f"noroot{at}", packs_="none")
+        snap = snapshot(t)
+        c = act(t, f"noroot{at}", "/update", "/list=" + srv.list, f"/crashat={at}")
+        j = os.path.join(t, ".fa-setup-work", "journal")
+        lines = open(j, "rb").read().split(b"\n", 2)
+        write(j, lines[0] + b"\n" + line + lines[2])
+        for t2 in (t, t + " elsewhere"):  # (not moved: read as before; then moved)
+            if t2 != t:
+                act(t, f"noroot{at}_2", "/update", "/list=" + srv.list, f"/crashat={at}")
+                write(j, lines[0] + b"\n" + line + open(j, "rb").read().split(b"\n", 2)[2])
+                os.rename(t, t2)
+            c1 = act(t2, f"noroot{at}_look", "/switch", "/files=faf", "/faf=" + faf)
+            if not (c == 99 and lines[1].startswith(b"root\t") and c1 == 0 and but_dl(t2) == snap):
+                bad.append((t2, c, c1, lines[1]))
+    check("launcher: a stopped update whose journal does not say where it lay: undone all the same, moved or not", not bad, str(bad))
+
+    # The word that ends a run cannot be written: nothing is touched after that, and the next start has a whole install, the new
+    # one if the word is on the drive all the same, the old one if not. And where the old files' copies are gone with no word
+    # (a drive that lost it after a power cut), the new files stay.
+    bad = []
+    for how in ("lost", "kept", "gone"):
+        t = fresh("last_" + how, packs_="none")
+        snap = snapshot(t)
+        os.environ["FAR_SETUP_TEST_JOURNAL"] = "complete|" + ("lost" if how == "gone" else how)
+        try:
+            c = act(t, "last_" + how, "/update", "/list=" + srv.list)
+        finally:
+            del os.environ["FAR_SETUP_TEST_JOURNAL"]
+        w = os.path.join(t, ".fa-setup-work")
+        if how == "gone":
+            for n in os.listdir(w):
+                if re.fullmatch(r"o\d+", n):
+                    os.remove(os.path.join(w, n))
+        c1 = act(t, f"last_{how}_look", "/switch", "/files=faf", "/faf=" + faf)
+        now = but_dl(t)
+        good = (now == snap) if how == "lost" else is_v(t, v2) if how == "kept" else all(k in now for k in snap if k in v2 or k == "setup.json")
+        if not (c == 6 and "could not be written to the drive" in log_text(lg("last_" + how)) and c1 == 0 and good and not os.path.exists(w)):
+            bad.append((how, c, c1, good, os.path.exists(w)))
+    check("launcher: a run whose last word could not be written: the old version whole, or the new one", not bad, str(bad))
+
+    # Somebody puts a file where an old one has to go back to, before the next start: it is put aside, not in the way for ever.
+    bad = []
+    for at in (1, 2, 5):
+        t = fresh(f"retaken{at}", packs_="none")
+        snap = snapshot(t)
+        act(t, f"retaken{at}", "/update", "/list=" + srv.list, f"/crashat={at}")
+        steps = [l.split(b"\t") for l in open(os.path.join(t, ".fa-setup-work", "journal"), "rb").read().splitlines()]
+        gone = [f[2].decode() for f in steps if f[0] == b"backup" and not os.path.exists(f[2].decode())]
+        if not gone:
+            continue
+        write(gone[-1], b"-- put there meanwhile\n")
+        rel = os.path.relpath(gone[-1], t)
+        c1 = act(t, f"retaken{at}_look", "/switch", "/files=faf", "/faf=" + faf)
+        aside = os.path.join(t, "your files", rel)
+        kept = os.path.isfile(aside) and open(aside, "rb").read() == b"-- put there meanwhile\n"
+        now = {k: v for k, v in but_dl(t).items() if not k.startswith("your files")}
+        bad.append((at, rel, c1, kept, now == snap))
+    check("launcher: a file put where an old one goes back to is kept aside, and the undoing goes on", bad and all(b[2] == 0 and b[3] and b[4] for b in bad), str(bad))
+
+    # A first install stopped while it still wrote (no file in place yet), then removed: its downloads go too.
+    t, flags = os.path.join(inst, "l_early"), os.path.join(L, "early")
+    os.makedirs(flags)
+    p = subprocess.Popen([setups[1], *std, "/dir=" + t, "/faf=" + faf, "/list=" + srv.list, "/packs=test-maps", "/log=" + lg("early")], env=dict(os.environ, FAR_SETUP_TEST_PAUSE=f"commit|{flags}"))
+    for _ in range(600):
+        if os.path.exists(os.path.join(flags, "paused-commit")) or p.poll() is not None:
+            break
+        time.sleep(0.05)
+    there = p.poll() is None and os.path.isdir(os.path.join(t, "packs", "download")) and not os.path.exists(os.path.join(t, "setup.json"))
+    p.kill()
+    p.wait()
+    c = run(setups[1], "/uninstall", *std, "/dir=" + t, "/log=" + lg("early_rm"))[0]
+    check("launcher: a first install stopped while it wrote: a removal takes its downloads too", there and c == 0 and gone_folder(t), f"{there} exit {c} {sorted(snapshot(t)) if os.path.exists(t) else ''}")
 
     # A run that has to go back while another program holds a file it had just placed: said, not "nothing was changed"; the
     # next start puts the rest right once the file is let go.

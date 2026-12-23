@@ -845,11 +845,16 @@ def test_game_ground(top, out):
     check(code != 0 and "could not be checked" in text and not os.path.exists(os.path.join(out, "g.fapack")), "no original to hold a surround against: refused")
     seen = {}
 
-    def stand_in(found, missing):
-        def look(folder, game):
+    def stand_in(found, missing, loose=()):
+        def look(folder, game, looked, own):
             seen.update({n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)})
+            looked.add("x1ca_003_surround_masks.png")
             return found, missing
-        return types.SimpleNamespace(check=look, GAME="x")
+
+        def one(picture, name, game):
+            seen["loose"] = seen.get("loose", []) + [(os.path.basename(picture), name)]
+            return list(loose), []
+        return types.SimpleNamespace(check=look, check_loose=one, GAME="x")
 
     def select(**kw):
         try:
@@ -864,10 +869,19 @@ def test_game_ground(top, out):
         listed = json.loads(packed["maps/x1ca_003/LICENCES.json"])["files"]
         check(packed["maps/x1ca_003/x1ca_003_surround_masks.png"] == b"our own" == seen["x1ca_003_surround_masks.png"]
               and {k: v["basis"] for k, v in listed.items()} == {"x1ca_003_surround.json": "live", "x1ca_003_surround_masks.png": "instead"}
-              and json.loads(seen["LICENCES.json"])["files"] == listed and r[3]["game_ground_checked"] == 1,
+              and json.loads(seen["LICENCES.json"])["files"] == listed and r[3]["game_ground_checked"] == 2 and "loose" not in seen
+              and all(isinstance(src, bytes) for src, arc in r[2]),
               "--maps-instead: its file and its record line in the pack, the rest the map's own; that is what was looked at")
         sys.modules["game_in_maps"] = stand_in(["planted"], [])
         check(select(maps_instead=inst)[0] is None, "the game's ground found under a record that says our own: refused")
+        # (a mask no surround.json names, and one whose surround.json stays out of the pack)
+        put(os.path.join(m, "old", "paint.png"), b"an older mask")
+        put(os.path.join(m, "LICENCES.json"), json.dumps({"files": {"x1ca_003_surround.json": rec("own", "live"),
+            "x1ca_003_surround_masks.png": rec("own", "live"), "old/paint.png": rec("own", "live")}}).encode())
+        sys.modules["game_in_maps"] = stand_in([], [], ["planted"])
+        check(select()[0] is None and seen.pop("loose") == [("paint.png", "x1ca_003")], "a picture no surround.json names: looked at by itself, found, refused")
+        check(select(files="*masks.png")[0] is None and seen.pop("loose") == [("x1ca_003_surround_masks.png", "x1ca_003")],
+              "a mask packed without its surround.json: looked at by itself, found, refused")
         r, _ = select(maps_unverified=True)
         check(r is not None and r[3].get("lab_only") is True and "game_ground_checked" not in r[3], "--maps-unverified: not looked at, for the lab only")
     finally:
@@ -886,7 +900,10 @@ def test_game_ground(top, out):
         ents[i] = ("pack.json", 0, package.zlib.crc32(b), len(b), b, ents[i][5])
     rezip(p, q, passed)
     code, text = pkg("publish", "--packs", q, "--out", mk("pub_nolook"), "--part-bytes", str(1 << 20))
-    check(code != 0 and "game_ground_checked" in text, "publish refuses a pack whose surround was not looked at")
+    check(code != 0 and "game_ground_checked" in text, "publish refuses a pack whose pictures of maps were not looked at")
+    t = ["maps/M/a_surround.json", "maps/M/x/b.PNG", "maps/M/env/c.png", "units/_maps/M/d.png", "units/_maps/M/env/e.png", "units/UEL0001/f.png",
+               "maps/M/g.dds", "units/_terrain/h_surround_i.png"]
+    check(package.ground_pictures(t) == [t[0], t[1], t[3], t[7]], "which files are looked at: a map's pictures, not its materials")
 
 
 def test_packset_and_fetch(work, mods, maps):

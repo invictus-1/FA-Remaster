@@ -1113,12 +1113,24 @@ public:
     // false when the line could not be written (and, with flush, put on the disk).
     bool Line(const std::string& s, bool flush = false) {
         if (h_ == INVALID_HANDLE_VALUE) return false;
+#ifdef FAS_TEST_HOOKS
+        // FAR_SETUP_TEST_JOURNAL=<line's beginning>|lost (it cannot be written) or |kept (written, and the drive says it was not)
+        wchar_t v[256] = {};
+        const DWORD n = GetEnvironmentVariableW(L"FAR_SETUP_TEST_JOURNAL", v, 256);
+        const std::string t_ = n && n < 256 ? Narrow(std::wstring(v, n)) : "";
+        const size_t bar = t_.find('|');
+        const bool planned = bar != std::string::npos && s.compare(0, bar, t_, 0, bar) == 0;
+        if (planned && t_.substr(bar + 1) == "lost") { Log("TEST (FAR_SETUP_TEST_JOURNAL): not written: %s", s.c_str()); SetLastError(ERROR_WRITE_FAULT); return false; }
+#endif
         // (a line that failed half way is spoiled first, so that this one is not joined to it and lost)
         std::string t = (broken_ ? "\tcut\n" : "") + s + "\n";
         DWORD w = 0;
         bool ok = WriteFile(h_, t.data(), (DWORD)t.size(), &w, nullptr) && w == t.size();
         broken_ = !ok;
         if (flush) ok = FlushFileBuffers(h_) && ok;
+#ifdef FAS_TEST_HOOKS
+        if (planned) { Log("TEST (FAR_SETUP_TEST_JOURNAL): written, and said not to be: %s", s.c_str()); SetLastError(ERROR_WRITE_FAULT); return false; }
+#endif
         return ok;
     }
     void Close() {
@@ -1173,6 +1185,20 @@ bool ReadJournal(const std::string& text, const std::wstring& target, const std:
         if (root.empty() || f.size() <= root.size() || Lower(f.substr(0, root.size())) != Lower(root) || f[root.size()] != L'\\') return Lower(f) == Lower(root) ? FullPath(target) : f;
         return Join(FullPath(target), f.substr(root.size() + 1));
     };
+    // (a journal of a setup from before that line, or one whose second line was damaged: the first step's copy lies in the work
+    // folder, and that in the folder meant)
+    auto root_of_steps = [&] {
+        for (size_t q = 0, e; (e = text.find('\n', q)) != std::string::npos; q = e + 1) {
+            const bool b = text.compare(q, 7, "backup\t") == 0;
+            if (!b && text.compare(q, 6, "place\t") != 0) continue;
+            const size_t t2 = text.find('\t', q + (b ? 7 : 6)), t3 = t2 < e ? text.find('\t', t2 + 1) : std::string::npos;
+            if (t3 == std::string::npos || t3 > e) return;
+            const std::wstring w = Parent(FullPath(Widen(b ? text.substr(t3 + 1, e - t3 - 1) : text.substr(t2 + 1, t3 - t2 - 1))));
+            if (Lower(LeafName(w)) == Lower(std::wstring(kWorkName))) root = Parent(w);
+            return;
+        }
+    };
+    if (text.find("\nroot\t") != std::string(kJournalHead).size()) root_of_steps();
     while (p < text.size()) {
         size_t e = text.find('\n', p);
         if (e == std::string::npos) break;  // (the last line has no end: it was being written)
@@ -1264,11 +1290,29 @@ void ClearOldSelf(const std::wstring& target) {
     if (f.exists && !f.dir && !f.reparse && f.links == 1 && ReallyInside(p, target)) DeleteFileW(p.c_str());
 }
 
+// A file that somebody put where an old one has to go back to (a sync program, the player) goes into kYours, under the first
+// name that is free there.
+bool PutAside(const std::wstring& p, const std::wstring& target) {
+    const std::wstring f = FullPath(p), t = FullPath(target);
+    if (!IsInside(f, t) || f.size() <= t.size() + 1) return false;
+    const std::string rel = Narrow(Slashes(f.substr(t.size() + 1), L'/'));
+    std::string to = kYours + rel;
+    for (int n = 2; LookAtPath(Join(target, Widen(to))).exists; ++n) to = kYours + std::to_string(n) + "/" + rel;
+    const std::wstring dest = Join(target, Widen(to));
+    std::vector<std::wstring> up;
+    for (std::wstring d = Parent(dest); IsInside(d, t) && Lower(d) != Lower(t); d = Parent(d)) up.push_back(d);
+    for (auto it = up.rbegin(); it != up.rend(); ++it)
+        if (!IsDir(*it) && !CreateDirectoryW(it->c_str(), nullptr)) return false;
+    if (!ReallyInside(dest, target) || !MoveFileExW(f.c_str(), dest.c_str(), 0)) return false;
+    Log("recovery: a file at the place of %s was put aside as %s", rel.c_str(), to.c_str());
+    return true;
+}
+
 const char kRolledBack[] = "an earlier run stopped while putting files in place: it was rolled back";
 
 // Puts back what an earlier, interrupted run left (see above). Returns false when it cannot, and the run stops. `did`: what
 // it means for the install itself, which is whole where only leftovers could not be cleared.
-bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nullptr) {
+bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nullptr, size_t* taken = nullptr) {
     Tidied unused;
     Tidied& d = did ? *did : unused;
     d = Tidied::Nothing;
@@ -1324,6 +1368,12 @@ bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nu
     if (!text.empty() && text.back() != '\n' && !j.Line("\tcut", true)) { note = kStillHeld; d = Tidied::Failed; return false; }
     int undone = 0;
     bool ok = true;
+    // (each place's two steps, by the place: the old file moved out, the new one moved in)
+    std::map<std::wstring, JournalStep*> out_of, into;
+    for (auto& s : steps) {
+        if (s.kind == "backup") out_of[Lower(FullPath(s.a))] = &s;
+        else if (s.kind == "place") into[Lower(FullPath(s.b))] = &s;
+    }
     for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
         JournalStep& s = *it;
         if (s.kind == "mkdir") {
@@ -1336,8 +1386,8 @@ bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nu
         bool happened = s.state == 1;
         if (s.state == 0) {
             // The one step in flight: did its rename take place? Only this step is read from the disk.
-            happened = s.kind == "backup" ? (IsFile(s.b) && !IsFile(s.a)) : (!IsFile(s.a) && IsFile(s.b));
-            if (!happened) { j.Line("undone\t" + std::to_string(s.k), true); continue; }
+            happened = s.kind == "backup" ? IsFile(s.b) : (!IsFile(s.a) && IsFile(s.b));
+            if (!happened) { s.state = 2; j.Line("undone\t" + std::to_string(s.k), true); continue; }
         }
         bool done = false;
         if (s.kind == "place") {
@@ -1346,6 +1396,10 @@ bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nu
                 Log("recovery: step %llu: the new file is still in the work folder: its place is left alone", (unsigned long long)s.k);
                 done = true;
             } else if (!IsFile(s.b)) {
+                done = true;
+            } else if (auto old = out_of.find(Lower(FullPath(s.b))); old != out_of.end() && old->second->state == 1 && !IsFile(old->second->b)) {
+                // (copies are only cleared once a run is complete: without the old file, the new one is all there is)
+                Log("recovery: step %llu: the copy of the old %s is gone: the new one stays", (unsigned long long)s.k, Narrow(s.b).c_str());
                 done = true;
             } else {
                 SetFileAttributesW(s.b.c_str(), FILE_ATTRIBUTE_NORMAL);
@@ -1364,7 +1418,9 @@ bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nu
             if (!IsFile(s.b)) {
                 Log("recovery: step %llu: the copy %s is not there: %s is left as it is", (unsigned long long)s.k, Narrow(s.b).c_str(), Narrow(s.a).c_str());
                 done = true;
-            } else if (IsFile(s.a)) {
+            } else if (auto now = into.find(Lower(FullPath(s.a))); IsFile(s.a) && now != into.end() && now->second->state != 2) {
+                Log("recovery: step %llu: the new %s is still in place: the old one stays in the work folder", (unsigned long long)s.k, Narrow(s.a).c_str());
+            } else if (IsFile(s.a) && !PutAside(s.a, target)) {
                 Log("recovery: step %llu: %s is taken again: its copy stays in the work folder", (unsigned long long)s.k, Narrow(s.a).c_str());
             } else {
                 done = MoveFileExW(s.b.c_str(), s.a.c_str(), 0) != 0;
@@ -1373,6 +1429,8 @@ bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nu
         }
         if (done) {
             ++undone;
+            s.state = 2;
+            if (taken && s.kind == "place") ++*taken;
             // (a step undone and not written down would be undone a second time by the next start, and the old file that is
             // back at its place would be taken for the new one: nothing more is touched)
             if (!j.Line("undone\t" + std::to_string(s.k), true)) { Log("recovery: the journal cannot be written (error %lu)", GetLastError()); ok = false; break; }
@@ -1455,7 +1513,9 @@ std::string WriteFilesChoice(const std::wstring& target, const FafCheck& faf) {
     FolderLock lock;
     if (!lock.Take(target)) return kBusy;
     // (a new install.cfg would stand where the old one still has to go back to)
-    if (IsFile(Join(Join(target, kWorkName), L"journal"))) return "The last change is not put in order yet: close whatever holds the game's files, then open the launcher again.";
+    Tidied did = Tidied::Nothing;
+    if (std::string note; IsDir(Join(target, kWorkName))) RecoverWork(target, note, &did);
+    if (did == Tidied::Failed) return "The last change is not put in order yet: close whatever holds the game's files, then open the launcher again.";
     const std::wstring p = Join(target, L"install.cfg");
     PathFacts pf = LookAtPath(p);
     if (pf.dir || pf.reparse || !ReallyInside(p, target)) return "install.cfg is a link or a folder: not written.";
@@ -2444,7 +2504,14 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     const double t_after = Now();
     // 3. The point of no return: the journal says so, the backups go; the folders the removed files leave empty go too.
     prog.phase = 3;
-    journal.Line("complete", true);
+    if (!journal.Line("complete", true)) {
+        // (whether the word is on the disk nobody can say now. Nothing is touched any more, neither the new files nor the old ones'
+        // copies: read at the next start, it means the new version, and without it all goes back. Either is whole)
+        const std::string why = std::to_string(GetLastError());
+        journal.Close();
+        res.restored = false;
+        return fail(kExitFailed, "The last step could not be written to the drive (error " + why + "). The next start puts this in order.");
+    }
     journal.Close();
     if (!ClearWork(work)) Log("the install is complete; the rest of its work folder is cleared by the next run");
     for (auto& it : items) {
@@ -2611,15 +2678,19 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     if (!MayHoldInstall(target)) return fail("No install of FA Remastered was found in " + Narrow(target) + " (no setup.json with the setup's marker): nothing was touched.");
     FolderLock lock;
     if (!lock.Take(target)) return fail(kBusy);
-    Tidied did;
+    // (a first install that had stopped half way, while it wrote or while it put files in place: undoing it takes its files away,
+    // its downloads and the rest go below)
+    const std::wstring record = Join(target, L"setup.json");
+    bool never = !LookAtPath(record).exists && IsFile(Join(Join(target, kWorkName), kWorkMarker));
+    size_t taken = 0;
     {
         std::string note;
-        if (!RecoverWork(target, note, &did)) return fail("The folder cannot be used: " + note + "." + (SelfMoved() ? " Run the setup again: it puts the rest right." : ""));
+        if (!RecoverWork(target, note, nullptr, &taken)) return fail("The folder cannot be used: " + note + "." + (SelfMoved() ? " Run the setup again: it puts the rest right." : ""));
     }
-    // (a first install that had stopped half way: undoing it took its files away; its downloads and the rest go below)
-    const bool never = did == Tidied::RolledBack && !HasMarker(target);
+    never = never && !LookAtPath(record).exists;
     if (never) {
         r.self_delete = SelfMoved();
+        r.removed += taken;
         Log("uninstall: the install here had never been finished, and was taken away");
     }
     Known k = ReadKnown(target);

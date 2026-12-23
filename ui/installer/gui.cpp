@@ -2405,7 +2405,7 @@ struct Window {
                             return 0;
                         }
                     }
-                    if (s->tidied == Tidied::RolledBack && !a.running && !HasMarker(a.target)) {
+                    if (s->tidied == Tidied::RolledBack && !a.running && !LookAtPath(Join(a.target, L"setup.json")).exists) {
                         MessageBoxW(h, L"This install had stopped half way and was taken away again.\nPlease run the setup once more.",
                                     L"FA Remastered", MB_OK | MB_ICONINFORMATION);
                         DestroyWindow(h);
@@ -2478,7 +2478,8 @@ struct Window {
                 // (the launcher's switch: written into the install once the files it asks for are found; until then the
                 // install plays as before)
                 else if (a.args.launcher) {
-                    if (a.faf.AllOk() && !a.running)
+                    if (a.unfinished) StartLook(a);  // (the files have to be in order first: the look tries that again)
+                    else if (a.faf.AllOk() && !a.running)
                         if (std::string why = WriteFilesChoice(a.target, a.faf); !why.empty()) a.said = why, a.said_bad = true;
                 }
                 // (the files of an install found by Browse are not there: the checks page says so and offers the other)

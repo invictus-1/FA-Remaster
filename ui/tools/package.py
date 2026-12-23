@@ -1115,41 +1115,74 @@ def maps_instead(entries, folder, map_root):
     say(f"--maps-instead: {n} file(s) of {folder} in place of the maps' own")
 
 
+OWN_MAPS = set()  # maps that stand on none of the game's (upper case): only these are not held against an original
+GROUND_PICTURES = {".png", ".jpg"}
+
+
+def ground_pictures(names):
+    """The files of a pack that could hold a map's painted ground or heights: every picture directly in a map's folder or below it
+    but the textures of its env/ (those are the renderer's materials), and every surround's description."""
+    out = []
+    for n in names:
+        p = n.replace("\\", "/").lower().split("/")
+        maps = (p[0] == "maps" and len(p) > 2) or (len(p) > 3 and p[1] == "_maps") or "_surround" in p[-1]
+        if maps and "env" not in p[:-1] and (os.path.splitext(p[-1])[1] in GROUND_PICTURES or p[-1].endswith("_surround.json")):
+            out.append(n)
+    return out
+
+
 def game_ground_check(entries, extra, game):
-    """No surround goes into a pack with the game's own painted ground or heights in it, whatever its licence record says
-    (2026-12-23: three had held the painted ground for a day and a half while their records said "independent"). Looked at
-    is what is PACKED, each file as chosen: game_in_maps.py, against the player's installed original. "Could not be
-    checked" stops the pack too."""
-    folders = sorted({arc.rsplit("/", 1)[0] for _, arc in entries if arc.lower().endswith("_surround.json")})
-    if not folders or extra.get("lab_only"):
+    """No picture of a map goes into a pack with the game's own painted ground or heights in it, whatever its licence record says
+    (2026-12-23: three masks had held the painted ground for a day and a half while their records said "independent"). Looked at
+    is what is PACKED: each file is read once, here, and those bytes go into the pack. game_in_maps.py holds them against the
+    player's installed original. "Could not be checked" stops the pack too."""
+    todo = set(ground_pictures([arc for _, arc in entries]))
+    if not todo or extra.get("lab_only"):
         return
     try:
         import game_in_maps
     except ImportError as e:
-        fail(f"{len(folders)} map surround(s) to look at for the game's own ground, and the check cannot run: {e} (pip: numpy, Pillow)")
-    problems = []
+        fail(f"{len(todo)} picture(s) of maps to look at for the game's own ground, and the check cannot run: {e} (pip: numpy, Pillow)")
+    game = game or game_in_maps.GAME
+    folders, problems = {}, []
+    for i, (src, arc) in enumerate(entries):
+        d, leaf = arc.rsplit("/", 1)
+        if arc not in todo and leaf.lower() != MAPS_LICENCES:
+            continue
+        if not isinstance(src, bytes):
+            with open(src, "rb") as f:
+                src = f.read()
+        if arc in todo:
+            entries[i] = (src, arc)
+        folders.setdefault(d, {})[leaf] = src
     with tempfile.TemporaryDirectory(prefix="fa-pack-") as tmp:
-        for k, d in enumerate(folders):
+        for k, (d, files) in enumerate(sorted(folders.items())):
+            pictures = {n for n in files if f"{d}/{n}" in todo}
+            if not pictures:
+                continue
             stage = os.path.join(tmp, str(k))
             os.makedirs(stage)
-            for src, arc in entries:
-                head, leaf = arc.rsplit("/", 1)
-                if head != d or os.path.splitext(leaf.lower())[1] not in (".json", ".png"):
-                    continue
-                if isinstance(src, bytes):
-                    with open(os.path.join(stage, leaf), "wb") as f:
-                        f.write(src)
-                else:
-                    shutil.copyfile(src, os.path.join(stage, leaf))
+            for leaf, data in files.items():
+                with open(os.path.join(stage, leaf), "wb") as f:
+                    f.write(data)
+            parts = d.split("/")
+            name = parts[2] if parts[1:2] == ["_maps"] else parts[1]
+            found, missing, looked = [], [], set()
             try:
-                found, missing = game_in_maps.check(stage, game or game_in_maps.GAME)
+                if any(n.lower().endswith("_surround.json") for n in pictures):
+                    found, missing = game_in_maps.check(stage, game, looked, OWN_MAPS)
+                for n in sorted(pictures - looked):
+                    if n.lower().endswith("_surround.json") or name.upper() in OWN_MAPS:
+                        continue
+                    f, m = game_in_maps.check_loose(os.path.join(stage, n), name, game)
+                    found, missing = found + f, missing + m
             except Exception as e:  # (never "clean" because of a fault)
-                found, missing = [], [f"{type(e).__name__}: {e}"]
+                missing = missing + [f"{type(e).__name__}: {e}"]
             problems += [f"{d}: the game's own: {x}" for x in found] + [f"{d}: could not be checked: {x}" for x in missing]
     if problems:
         fail("no pack with the game's own ground in it, nor one that could not be checked:\n  " + "\n  ".join(problems))
-    say(f"the game's own ground: none in {len(folders)} surround(s) ({', '.join(folders)})")
-    extra["game_ground_checked"] = len(folders)
+    say(f"the game's own ground: none in {len(todo)} picture(s) and descriptions of maps ({', '.join(sorted(folders))})")
+    extra["game_ground_checked"] = len(todo)
 
 
 def cmd_pack(a):
@@ -1920,9 +1953,9 @@ def cmd_publish(a):
         if (has_maps_files(listing) or info.get("kind") == "maps") and info.get("maps_licence_checked") is not True:
             fail(f"--packs {path}: it holds map files but its pack.json does not say maps_licence_checked (a pack made "
                  "before the licence gate of 2026-12-16, or not by package.py pack): make it again; never published")
-        surrounds = sum(1 for f in listing.get("files", []) if str(f.get("path", "")).lower().endswith("_surround.json"))
-        if surrounds and info.get("game_ground_checked") != surrounds:
-            fail(f"--packs {path}: {surrounds} map surround(s) in it, and its pack.json does not say that they were looked at for the "
+        pictures = len(ground_pictures([str(f.get("path", "")) for f in listing.get("files", [])]))
+        if pictures and info.get("game_ground_checked") != pictures:
+            fail(f"--packs {path}: {pictures} picture(s) of maps in it, and its pack.json does not say that all were looked at for the "
                  "game's own ground (game_ground_checked, since 2026-12-23): make it again; never published")
         if name in packs:
             fail(f"two packs are named {name}: {packs[name]['path']} and {path}")
