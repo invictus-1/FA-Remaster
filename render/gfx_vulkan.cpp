@@ -741,9 +741,12 @@ class VulkanDevice final : public Device {
   bool BeginParallel(int count) override;
   Recorder* Parallel(int index) override;
   void EndParallel() override;
-  bool WantsCuts() override { return props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && props_.vendorID == 0x8086; }  // [cutpass] (Intel's)
-  void CutPass() override {  // [cutpass]
-    if (rendering_ && !parallel_) StartRendering(renderingDepth_);
+  int CutKind() override { return props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && props_.vendorID == 0x8086 ? 2 : 1; }  // [cutpass] (Intel's)
+  void CutPass(int strip, int strips) override {
+    if (parallel_) return;
+    strips_ = std::max(strips, 1);
+    strip_ = std::clamp(strip, 0, strips_ - 1);
+    if (rendering_) StartRendering(renderingDepth_);  // (outside a pass: nothing to cut)
   }
   // [head2] extra windows (gfx.h)
   int AddWindow(const WindowDesc& desc, std::string* error) override;
@@ -1093,6 +1096,7 @@ class VulkanDevice final : public Device {
   int passWidth_ = 0, passHeight_ = 0;
   VkImageView passColorView_ = VK_NULL_HANDLE, passDepthView_ = VK_NULL_HANDLE;
   bool passClearColor_ = false, passClearDepth_ = false, passStarted_ = false, renderingDepth_ = false;
+  int strip_ = 0, strips_ = 1;  // [cutpass] (the strip of the pass's rows drawn in; the whole again with each pass)
   float passClearValue_[4] = {};
 
   // what the next draw binds
@@ -4736,6 +4740,7 @@ void VulkanDevice::BeginPass(const PassDesc& pass) {
   passClearDepth_ = pass.clearDepth;
   std::memcpy(passClearValue_, pass.clearValue, sizeof passClearValue_);
   passStarted_ = false;
+  strip_ = 0, strips_ = 1;  // [cutpass]
   StartRendering(depthView != VK_NULL_HANDLE);
 }
 
@@ -4785,7 +4790,9 @@ void VulkanDevice::StartRendering(bool withDepth, bool secondary) {
   if (secondary) return;  // (each recorder sets its own viewport)
   VkViewport vp{0, 0, static_cast<float>(passWidth_), static_cast<float>(passHeight_), 0, 1};
   vkCmdSetViewport(cmd, 0, 1, &vp);
-  VkRect2D sc{{0, 0}, {static_cast<uint32_t>(passWidth_), static_cast<uint32_t>(passHeight_)}};
+  // ([cutpass] the strip of rows being drawn; the whole but for CutPass)
+  const int top = passHeight_ * strip_ / strips_, bottom = passHeight_ * (strip_ + 1) / strips_;
+  VkRect2D sc{{0, top}, {static_cast<uint32_t>(passWidth_), static_cast<uint32_t>(bottom - top)}};
   vkCmdSetScissor(cmd, 0, 1, &sc);
 }
 

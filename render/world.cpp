@@ -6793,6 +6793,18 @@ void World::Render() {
   if (glowNow_) glow.Rebind();  // [glowlight]
   if (reflectNow_ || lightRaysNow_) rays.Bind(terrain.NormalMap(), terrain.GroundColours());  // (for the surfaces that trace)
   lights.Bind();
+  // [cutpass] (gfx.h: on a card whose long passes are to be cut, what covers the picture is drawn in strips: by its full shader the
+  // ground alone held a UHD 630 for longer than its system allows)
+  const auto inStrips = [&](bool thin, const auto& draw) {  // (`thin`: by the lean shaders, which are really there by now)
+    const int64_t pixels = static_cast<int64_t>(view.width) * view.height, each = thin && terrain.lean && !sidePicture ? 1000000 : 60000;
+    const int strips = meshes.CutsPasses() ? static_cast<int>(std::clamp<int64_t>((pixels + each - 1) / each, 1, 32)) : 1;
+    if (strips <= 1) return draw();
+    for (int i = 0; i < strips; ++i) {
+      device_->CutPass(i, strips);
+      draw();
+    }
+    device_->CutPass();
+  };
   if (haveMap_) {
     Stage("ground");
     if (terrain.lean && !sidePicture && !HeldOff(view.constants)) {  // [lean] (the options said so and the numbers do not)
@@ -6801,7 +6813,7 @@ void World::Render() {
       terrain.lean = false;
       meshes.lean = false;
     }
-    terrain.Draw(view);
+    inStrips(terrain.LeanShown(), [&] { terrain.Draw(view); });
     surround.Draw(view);  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
     Stage("marks on the ground");
     // decals on the ground, before anything stands on it: they read the ground's depth
@@ -7016,7 +7028,7 @@ void World::Render() {
       device_->SetTexture(kShadowMapSlot, shadows.Map());
       device_->SetTexture(kLampShadowSlot, lights.ShadowMap());
       water.SetGround(terrain.HeightTexture(), terrain.HeightUnit());  // [floatfoam] (no foam slab under what floats)
-      water.DrawModern(view, camera, post.Behind(), post.Depth());
+      inStrips(water.LeanShown(), [&] { water.DrawModern(view, camera, post.Behind(), post.Depth()); });
       // [hulls] (what the waves leave on the ships' hulls above the water: hull_wash.h; only with the lifted ocean and its hulls)
       hullWash.Draw(view, camera, post.Depth(), water.ocean, terrain.HeightTexture(), terrain.HeightUnit(), static_cast<float>(map.width),
                     static_cast<float>(map.height), map.water.elevation);

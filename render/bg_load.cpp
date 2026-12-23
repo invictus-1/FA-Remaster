@@ -558,7 +558,7 @@ void LoadingDevice::Replay() {
       case kDrawIndexed: DrawIndexed(k.a, k.b, k.e, k.c); break;
       case kBeginPass: BeginPass(r.passes[k.at]); break;
       case kResolve: Resolve({k.a}, {k.b}); break;
-      case kCutPass: CutPass(); break;  // [cutpass]
+      case kCutPass: CutPass(static_cast<int>(k.a), static_cast<int>(k.b)); break;  // [cutpass]
       case kMark: Mark(k.name); break;
       case kUpdateBuffer: UpdateBuffer({k.a}, k.size ? r.bytes.data() + k.at : nullptr, k.size); break;
       case kWriteBuffer:

@@ -295,6 +295,7 @@ class MeshRenderer {
   // PrepareLean: once a frame, before the drawing. Left as they are: the shadows, the depth alone, glass, domes and a unit's trial look.
   bool lean = false;
   void PrepareLean();
+  bool CutsPasses() const { return cutModels_ > 0; }  // [cutpass]
   // (buildfx) The remastered build look (build_effects.h, World::remasteredBuild), set by the world each frame: what is
   // under construction takes its faction's remastered build shimmer, the models being drawn by the variants of their
   // shaders built with it (made by PrepareBuild the first time the world wants them; without it the shaders as they were).
@@ -506,7 +507,10 @@ class MeshRenderer {
   }
   // (the passes of what moves: as the depth alone, a mesh's most in one draw, and the cut after so many)
   size_t MostOfDepth() const;
+  int Strips(const Item& item, float targetPixels) const;
   void CutAfter(size_t n, size_t* drawn);
+  // [firstdepth] How many pixels across a model must be on screen to have its depth laid first (depthPrepass).
+  float prepassPixels_ = 32;
   static constexpr float kCutPixels = 28;  // (such a tank's diameter there: a piece is then about 50 ms)
   std::vector<Run> runs_;
   std::vector<std::vector<Instance>> chunkBatches_;
@@ -518,6 +522,7 @@ class MeshRenderer {
     bool ghosts = false;  // [glitches] (the see-through pass has see-through ghosts: their depth laid first)
     float snowK[12] = {};
     int cardPass = -1;  // [gpuscenery] (the card's pass the card runs are of)
+    float targetPixels = 0;  // [cutpass]
     bool lean = false;  // [lean] (this view's numbers hold the switches off too)
   };
   struct RunCounts {

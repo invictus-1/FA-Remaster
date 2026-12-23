@@ -228,10 +228,10 @@ class LoadingDevice final : public gfx::Device {
   bool BeginParallel(int count) override { return ParallelRecorders() > 0 && real_->BeginParallel(count); }
   gfx::Recorder* Parallel(int index) override { return real_->Parallel(index); }
   void EndParallel() override { real_->EndParallel(); }
-  bool WantsCuts() override { return real_->WantsCuts(); }  // [cutpass]
-  void CutPass() override {
-    if (Recording()) return Keep(kCutPass);
-    if (Direct()) real_->CutPass();
+  int CutKind() override { return real_->CutKind(); }  // [cutpass]
+  void CutPass(int strip, int strips) override {
+    if (Recording()) return Keep(kCutPass, static_cast<uint32_t>(strip), static_cast<uint32_t>(strips));
+    if (Direct()) real_->CutPass(strip, strips);
   }
   // [gpuscenery] the card's own work (card buffers, indirect draws): the device's own once the world is drawn; none while it
   // warms or before (MeshRenderer::cardScenery then draws the scenery as before)

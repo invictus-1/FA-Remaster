@@ -229,6 +229,7 @@ class Terrain {
   bool finerRidges = true;
   // Counted at Load, and by the map tool when its own heights are laid on the map or sculpted (once strokes pause: it reads the whole map).
   void CountRidges();
+  bool LeanShown() const { return leanShown_ == 1; }  // [cutpass] (the ground was last drawn by its lean shaders)
   // (a card built into the processor at the lightest settings goes without: on a UHD 630 the finer grid took a low view over SCMP_027
   // from 92 to 116 ms a frame, 2026-12-23)
   float RidgeShareNow() const { return finerRidges && !(lean && builtIn_) ? ridgeShare_ : 1.0f; }

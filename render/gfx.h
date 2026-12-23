@@ -485,8 +485,10 @@ class Device {
   // [cutpass] The pass under way ended and begun again where it stood: what is drawn and what is set stay. For cards built into the
   // processor: Intel's older ones let nothing else in before a pass is over, however many draws it has (measured on a UHD 630,
   // 2026-12-23), and the system takes the card from a program that holds it too long (Linux: 640 ms). Vulkan alone; else nothing.
-  virtual void CutPass() {}
-  virtual bool WantsCuts() { return false; }  // (such a card: long passes are to be cut)
+  // `strip` of `strips`: what follows, until the next cut or pass, is drawn in that strip of the target's rows alone. A draw too long by
+  // itself is so drawn once for each strip, and the picture is the same: every pixel gets its draws in their order.
+  virtual void CutPass(int /*strip*/ = 0, int /*strips*/ = 1) {}
+  virtual int CutKind() { return 0; }  // 0: this device cuts nothing; 1: it can; 2: and its long passes are to be cut
   // Averages a multi-sample colour target into an ordinary one (same size and format). Ends the
   // current pass; begin another before drawing again.
   virtual void Resolve(Texture from, Texture to) = 0;

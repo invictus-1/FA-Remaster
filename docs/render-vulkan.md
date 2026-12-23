@@ -110,7 +110,11 @@ line lay near 280 tanks. All measured by the Linux port on a laptop.
   than that, and each list the card picked itself is a piece of its own. The depth passes, the shadows and the passes of what
   moves are cut too. Nothing is recorded on several threads there.
 - `MOHO64_CUT_MODELS=<n>` sets that number on any card (0: never), to try it.
-- Not cut: one model that fills the picture (a single draw), the ground, the water and the full-screen passes.
+- One draw too long by itself (a single large model near the camera) is drawn once for each of up to 32 strips of the picture (scissor), each
+  strip a piece of its own; the ground and the water too. Every pixel gets its draws in their order, so the picture is the same.
+- Models from 4 pixels across have their depth laid first there (32 on every other card), as hidden pixels cost too much to shade:
+  900 tanks 1246 to 487 ms a frame, a thick wood 876 to 562. `MOHO64_PREPASS_PIXELS=<n>` to try another limit.
+- Not cut: the full-screen passes.
 - **For outside testers:** Windows with such a chip. Direct3D 12 has no cut; Windows waits 2 s for one submission, not 0.64 s, so it
   should take far more units, but nobody here has such a PC. What to look for: a big battle at Low, "device removed" in the log.
 

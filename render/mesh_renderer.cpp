@@ -2011,10 +2011,14 @@ bool MeshRenderer::Init(std::string* error) {
     if (!motionPipeline_) return false;
   }
   // [cutpass] (mesh_renderer.h)
-  int cut = device_->WantsCuts() ? 24 : 0;
+  int cut = device_->CutKind() == 2 ? 24 : 0;
   if (const char* v = std::getenv("MOHO64_CUT_MODELS")) cut = std::atoi(v);  // (to try it, on any card; 0: never)
-  cutModels_ = std::clamp(cut, 0, static_cast<int>(kMaxInstances));
+  cutModels_ = device_->CutKind() ? std::clamp(cut, 0, static_cast<int>(kMaxInstances)) : 0;
   if (cutModels_) printf("render: a pass of models is cut after the work of about %d close ones\n", cutModels_);
+  // [firstdepth] (a pixel's shading is so dear there that hidden ones should not be shaded in small models either. On a UHD 630, 32 / 8 / 4 pixels: 900 tanks
+  // 1246 / 746 / 487 ms, 200 tanks 364 / 211 / 233, a wood of 46,839 trees 876 / 554 / 562; the picture is the same)
+  if (device_->CutKind() == 2) prepassPixels_ = 4;
+  if (const char* v = std::getenv("MOHO64_PREPASS_PIXELS")) prepassPixels_ = static_cast<float>(std::clamp(std::atoi(v), 1, 10000));  // (to try it)
   batch_.resize(kMaxInstances);
   lastBatch_.resize(kMaxInstances);
   gfx::BufferDesc bd;
@@ -2691,9 +2695,6 @@ void MeshRenderer::Draw(const View& view, gfx::Texture environment, bool shadowP
   CpuTimes::Part(outer);
 }
 
-// How many pixels across a model must be on screen to have its depth laid first (depthPrepass).
-constexpr float kPrepassPixels = 32;
-
 // Whether a pass draws that model, and at which level: onto items_ if it does.
 void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shadowPass, bool glass, int part, uint8_t needed, float focal,
                             float smallest, float wish, std::vector<Item>* out, float coarser) const {
@@ -2741,7 +2742,7 @@ void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shad
     if (shadowPass && lod->blend) return;
     if (shadowPass && lod->noShadow) return;  // (a shader of the original's that casts none)
     // (near: so large on screen that its leaves and parts lie over each other on many pixels)
-    const bool near = pixels >= kPrepassPixels;
+    const bool near = pixels >= (Plain(lod) ? prepassPixels_ : 32.0f);  // (what is blended or seen through keeps its order)
     out->push_back({lod, &e, e.posed && e.rows >= 0 ? static_cast<float>(e.rows) : e.instance.bones[0], near, SortKey(lod, e.model, near), -1, pixels});
   }
 }
@@ -2909,6 +2910,7 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   s.blasts = blasts;
   s.plants = plants;
   s.snowing = snowing;
+  s.targetPixels = static_cast<float>(view.width) * static_cast<float>(view.height);  // [cutpass]
   std::copy(snowK, snowK + 12, s.snowK);
   s.cardPass = cardNow_ && !glass ? CardPassOf(view) : -1;  // [gpuscenery]
   s.lean = lean && !shadowPass && !glass && HeldOff(view.constants);  // [lean]
@@ -3203,7 +3205,18 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     }
     // only the instances drawn are handed over: the shader reads no further into its array
     to.SetConstants(2, batch.data(), static_cast<uint32_t>(n * sizeof(Instance)));
-    to.DrawIndexed(lod->indexCount, 0, 0, static_cast<uint32_t>(n));
+    const int strips = n == 1 && !depthOnly && !shadowPass ? Strips(items_[at], s.targetPixels) : 1;
+    if (strips <= 1) {
+      to.DrawIndexed(lod->indexCount, 0, 0, static_cast<uint32_t>(n));
+    } else if constexpr (std::is_base_of_v<gfx::Device, R>) {  // [cutpass] (one model over much of the picture: strip by strip)
+      for (int k = 0; k < strips; ++k) {
+        to.CutPass(k, strips);
+        to.DrawIndexed(lod->indexCount, 0, 0, 1);
+      }
+      to.CutPass();
+      spent = 0;
+      counts->cuts += strips;
+    }
     const int triangles = static_cast<int>(n) * static_cast<int>(lod->indexCount / 3);
     if (depthOnly) {
     } else if (shadowPass) {
@@ -3402,6 +3415,13 @@ bool MeshRenderer::PrepareLooks() {
   return true;
 }
 
+// [cutpass] How many strips one large model is drawn in. A pixel of it costs about a third of one of a small tank's (a uel0401 over a
+// picture of 640x360: 213 ms on a UHD 630 by its full shader); no more than the picture's own pixels are drawn.
+int MeshRenderer::Strips(const Item& item, float targetPixels) const {
+  if (!cutModels_ || item.card >= 0) return 1;
+  const float area = item.pixels < 1e5f ? std::min(item.pixels * item.pixels, targetPixels) : targetPixels;
+  return std::clamp(static_cast<int>(std::ceil(0.35f * area / (kCutPixels * kCutPixels) / static_cast<float>(cutModels_))), 1, 32);
+}
 size_t MeshRenderer::MostOfDepth() const { return cutModels_ ? std::min(static_cast<size_t>(cutModels_) * 6, kMaxInstances) : kMaxInstances; }
 void MeshRenderer::CutAfter(size_t n, size_t* drawn) {
   if (cutModels_ && (*drawn += n) >= MostOfDepth()) device_->CutPass(), *drawn = 0;
@@ -3627,7 +3647,7 @@ int MeshRenderer::CardPassOf(const View& view) const {
 bool MeshRenderer::CardPrepare(const std::vector<const View*>& views) {
   static_assert(sizeof(Instance) == 24 * sizeof(float), "card_scenery.h reads an instance as 24 floats");
   if (!device_->IndirectDraws()) return false;
-  if (!card_) card_ = std::make_unique<CardScenery>(device_);
+  if (!card_) card_ = std::make_unique<CardScenery>(device_, static_cast<int>(prepassPixels_));
   if (!CardPipelines()) return false;
   ++cardFrame_;
   CardGive();
@@ -3717,7 +3737,7 @@ bool MeshRenderer::CardPays() {
 // has no more to do than any other.
 void MeshRenderer::CardKeep() {
   if (!device_->IndirectDraws()) return;
-  if (!card_) card_ = std::make_unique<CardScenery>(device_);
+  if (!card_) card_ = std::make_unique<CardScenery>(device_, static_cast<int>(prepassPixels_));
   CardPipelines();
   device_->BeginBackgroundPipelines();  // [zoomhitch] (the picking's own, likewise)
   card_->PrepareAhead();
