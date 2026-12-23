@@ -19,6 +19,8 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#undef near
+#undef far
 #endif
 
 #include "gfx.h"
@@ -26,6 +28,7 @@
 #include "unit_wear.h"
 #include "window.h"
 #include "window_show.h"
+#include "world.h"
 #include "world_picture.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -233,14 +236,15 @@ int FaultTest(const moho::Vfs& vfs, const RecoverTestSetup& s) {
   }
 #endif
   picture.SetSecondInterfaceLayer(large.data(), 800, 450, 800, 0, 0, 800, 450);
-  int drawn = 0;
-  for (int f = 0; f < 10; ++f) {
+  // (a frame its screen is not ready for is left out, by design: so until eight are drawn; with the fault none ever was)
+  int drawn = 0, tried = 0;
+  for (; tried < 200 && drawn < 8; ++tried) {
     draw(target, nullptr);
     if (picture.SecondWindowDrawnLastFrame()) ++drawn;
     picture.SetSecondInterfaceLayer(large.data(), 800, 450, 800, 0, 0, 0, 0);
   }
   Say(made && before && drawn >= 8, "the second window goes on after its size changed in a frame begun",
-      std::string(before ? "drawn" : "NOT drawn") + " before, " + std::to_string(drawn) + " of 10 frames after");
+      std::string(before ? "drawn" : "NOT drawn") + " before, " + std::to_string(drawn) + " of " + std::to_string(tried) + " frames after");
   picture.CloseSecondWindow();
 
   // a replay's jump back: the world not shown, the game started over, the interface asks for the life bars, the world shown again
@@ -280,20 +284,28 @@ int FaultTest(const moho::Vfs& vfs, const RecoverTestSetup& s) {
   Say(most - least > 100, "the pictures compared show something", std::to_string(least) + " to " + std::to_string(most));
 
   // a building destroyed where the army did not see it, still remembered when the card's device is lost and made again
-  picture.SetFocusArmy(0);
-  live.SetFocusArmy(0);
-  for (int f = 0; f < 5; ++f) draw(target, nullptr);
+  // (seen by army 1: with none, a spectator sees all and remembers nothing)
+  picture.SetFocusArmy(1);
+  live.SetFocusArmy(1);
+  // (the beats kept were of what the army before saw, and went with it: the game a second on, for the recovery's warm frame is
+  // drawn with the last frame's units, and what is remembered is gone through in it)
+  const uint32_t later = target + 10;
+  for (const auto from = std::chrono::steady_clock::now(); live.LastTick() < later && std::chrono::steady_clock::now() - from < std::chrono::minutes(1);) {
+    live.RunTo(later);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  for (int f = 0; f < 5; ++f) draw(later, nullptr);
   int held = -1, kept = -1, shownKept = -1;
   if (picture.world()) {
     picture.world()->RememberForTest(0x000ffff0u, 0, {4, 0, 4});
     held = picture.world()->RememberedCount();
   }
   const bool lost = picture.LoseDeviceForTest();
-  draw(target, nullptr);
+  draw(later, nullptr);
   const bool back = picture.DeviceLost() && picture.RecoverDevice(&error);
   if (back && picture.world()) kept = picture.world()->RememberedCount();
   given = false;
-  draw(target, &after);
+  draw(later, &after);
   if (picture.world()) shownKept = picture.world()->RememberedCount();
   Say(lost && back && held > 0 && kept >= held, "what is remembered under the fog outlasts a lost device",
       std::to_string(held) + " before, " + std::to_string(kept) + " after the recovery, " + std::to_string(shownKept) + " after its first frame" + (back ? "" : ": not recovered, " + error));
