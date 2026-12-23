@@ -91,14 +91,21 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
   const uint32_t idx = static_cast<uint32_t>(mounts_.size());
   mounts_.push_back(std::move(m));
   const auto& entries = mounts_.back().zip->Entries();
+  size_t outsideOf = 0;  // entries whose name leads out of the mount point (".." in it): not in the list
   for (uint32_t i = 0; i < entries.size(); ++i) {
     if (entries[i].isDirectory) continue;
+    std::string place = Normalize(mp + entries[i].name);
+    if (place.compare(0, mp.size(), mp) != 0) {
+      ++outsideOf;
+      continue;
+    }
     FileRef ref;
     ref.mount = idx;
     ref.entry = i;
     ref.size = entries[i].size;
-    AddFile(Normalize(mp + entries[i].name), std::move(ref));
+    AddFile(place, std::move(ref));
   }
+  if (outsideOf) Logf(LogLevel::Warning, "DISK: %zu file(s) in '%s' left out: their names lead out of '%s'", outsideOf, display.c_str(), mp.c_str());
   if (mp != "/") dirs_.insert(mp.substr(0, mp.size() - 1));
   return true;
 }
