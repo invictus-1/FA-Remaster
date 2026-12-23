@@ -101,9 +101,14 @@ ForkThread(function()
     logic.SetCurrent(logic.GetCurrent())
     check("OK with nothing changed is no choice (the profile dialog's): still marked", tostring(saved().remaster_untouched), "0")
     local chosen = logic.GetCurrent()
-    chosen.remaster_lens = chosen.remaster_lens == 0 and 1 or 0
+    chosen.remaster_weather_effects = 0
     logic.SetCurrent(chosen)
     check("one look changed is a choice: untouched", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. tostring(saved().remaster_untouched), "false 4 0 3 nil")
+    profile({})
+    local lens = logic.GetCurrent()  -- (a look no level holds: Low does not touch it)
+    lens.remaster_lens = lens.remaster_lens == 0 and 1 or 0
+    logic.SetCurrent(lens)
+    check("a look that no level holds: lowered, and it stays as chosen", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. tostring(saved().remaster_lens == lens.remaster_lens), "true 1 1 1 true")
     profile({})
     local louder = logic.GetCurrent()
     louder.master_volume = (louder.master_volume or 100) == 50 and 60 or 50
@@ -129,7 +134,7 @@ ForkThread(function()
     check("no profile, then one that is left alone: Low from the first moment on", none({}) .. tostring(Advice.StartLow()) .. " " .. tostring(rays()) .. " " .. three(saved()), "true false true false 1 1 1")
     check("no profile, then one with a look chosen in the dialog's Options: all its looks are in force", none({}, function()
         local o = logic.GetCurrent()
-        o.remaster_lens = o.remaster_lens == 0 and 1 or 0
+        o.remaster_weather_effects = 0
         logic.SetCurrent(o)
     end) .. tostring(Advice.StartLow()) .. " " .. tostring(rays()) .. " " .. three(saved()), "true false false true 4 0 3")
     -- the question whether to start again for an option: nothing is changed while it is open
