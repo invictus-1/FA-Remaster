@@ -2497,7 +2497,25 @@ std::string OtherFilesText(const std::string& whose) {
          : whose == "plain" ? "it was made without FAF, and this game runs with FAF's game files" : "it was recorded with the original game";
 }
 
-std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& h) {
+// The uid a mod's mod_info.lua gives now, run as the game's mod manager runs it; "" when it gives none or cannot be run.
+// (its environment has the folder, as there: a file may build its icon's path from it. No uid in it: one without stays "".)
+std::string ModUid(lua_State* L, const std::string& location) {
+  static const char kCode[] =
+      "return function(location) local file = location .. '/mod_info.lua' "
+      "local env = { location = location, name = file, description = '', author = '', copyright = '', icon = '' } "
+      "doscript(file, env) return env.uid end";  // (Lua 5.0: `...` is no expression)
+  const int top = lua_gettop(L);
+  std::string uid;
+  if (luaL_loadbuffer(L, kCode, sizeof kCode - 1, "=moduid") == 0 && lua_pcall(L, 0, 1, 0) == 0) {
+    lua_pushstring(L, location.c_str());
+    if (lua_pcall(L, 1, 1, 0) == 0 && lua_type(L, -1) == LUA_TSTRING) uid = lua_tostring(L, -1);
+  }
+  lua_settop(L, top);
+  return uid;
+}
+
+// (`told`: what the player can do something about, for TakeOtherFiles: "map:" and the map's folder, "mods:" and the names)
+std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& h, std::string* told) {
   if (h.replayVersion != "Replay v1.9")
     return "it is a recording of another format (\"" + h.replayVersion + "\"; this game plays \"Replay v1.9\")";
   const int top = lua_gettop(L);
@@ -2515,7 +2533,11 @@ std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& 
   const std::string save = text(top + 1, "save"), script = text(top + 1, "script");
   lua_settop(L, top);
   if (h.map.empty()) return "it names no map";
-  if (!vfs.Exists(h.map)) return "its map " + h.map + " is not installed";
+  if (!vfs.Exists(h.map)) {
+    const size_t end = h.map.rfind('/'), from = end == std::string::npos || !end ? std::string::npos : h.map.rfind('/', end - 1);
+    *told = "map:" + (from == std::string::npos ? h.map : h.map.substr(from + 1, end - from - 1));
+    return "its map " + h.map + " is not installed";
+  }
   for (const std::string& part : {save, script})
     if (!part.empty() && !vfs.Exists(part)) return "its map's file " + part + " is missing";
   // (the mods: each one's table as the launch had it, with the folder its files are read from; a game without mods
@@ -2525,8 +2547,9 @@ std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& 
     lua_settop(L, top);
     return "its list of mods cannot be read (the file is damaged)";
   }
-  std::string missing;
-  int count = 0;
+  // (a mod updated since in its folder has another uid: its files of today would play another game than the one recorded)
+  std::string missing, changed, names;
+  int count = 0, changes = 0;
   for (int i = 1;; ++i) {
     lua_rawgeti(L, top + 1, i);
     if (!lua_istable(L, -1)) break;
@@ -2535,16 +2558,26 @@ std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& 
     const bool uiOnly = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
     const std::string location = text(mod, "location");
-    if (!uiOnly && !location.empty() && !vfs.Exists(location + "/mod_info.lua")) {
-      std::string name = text(mod, "name");
-      if (name.empty()) name = text(mod, "uid");
-      missing += (count++ ? ", " : "") + name + " (" + location + ")";
+    if (!uiOnly && !location.empty()) {
+      const std::string uid = text(mod, "uid");
+      std::string name = text(mod, "name"), now;
+      if (name.empty()) name = uid;
+      const bool gone = !vfs.Exists(location + "/mod_info.lua");
+      if (!gone && !uid.empty()) now = ModUid(L, location);
+      const bool other = !now.empty() && hostfs::ToLower(now) != hostfs::ToLower(uid);
+      if (gone) missing += (count++ ? ", " : "") + name + " (" + location + ")";
+      if (other) changed += (changes++ ? ", " : "") + name + " (" + location + ": uid " + now + ", not " + uid + ")";
+      if (gone || other) names += (names.empty() ? "" : ", ") + name;
     }
     lua_pop(L, 1);
   }
   lua_settop(L, top);
-  if (count) return std::string(count == 1 ? "its mod " : "its mods ") + missing + (count == 1 ? " is" : " are") + " not installed";
-  return "";
+  if (!names.empty()) *told = "mods:" + names;
+  std::string why;
+  if (count) why = std::string(count == 1 ? "its mod " : "its mods ") + missing + (count == 1 ? " is" : " are") + " not installed";
+  if (changes)
+    why += std::string(count ? "; " : "") + (changes == 1 ? "its mod " : "its mods ") + changed + (changes == 1 ? " is" : " are") + " installed in another version";
+  return why;
 }
 }  // namespace
 
@@ -2562,7 +2595,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   auto h = ReadReplayHeader(*data, why);
   if (!h) return false;
   if (otherFiles_ = OtherFiles(*vfs_, *h); !otherFiles_.empty()) return *why = "the replay cannot start: " + OtherFilesText(otherFiles_), false;
-  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h); !cannot.empty()) {
+  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h, &otherFiles_); !cannot.empty()) {
     *why = "the replay cannot start: " + cannot;
     return false;
   }
@@ -2829,6 +2862,7 @@ std::string GameSession::SaveBlocked() const {
 
 bool GameSession::AskSave(const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
                           std::string* why) {
+  otherFiles_.clear();  // (a load refused before, whose reason nobody asked for: not this save's)
   if (*why = SaveBlocked(); !why->empty()) return false;
   if (save_) return *why = "A save is being written already.", false;
   save_ = std::make_shared<Saving>();
@@ -2904,6 +2938,9 @@ bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* co
     return false;
   }
   if (otherFiles_ = OtherFiles(*vfs_, *header); !otherFiles_.empty()) return *code = "WrongVersion", *why = OtherFilesText(otherFiles_), false;
+  // (its map and its mods too, while the running game is still there)
+  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *header, &otherFiles_); !cannot.empty())
+    return *code = otherFiles_.empty() ? "InvalidFormat" : "WrongVersion", *why = cannot, false;
   SessionDescription& s = info->session;
   s.header = *header;
   s.header.streamOffset = 0;
@@ -3305,6 +3342,8 @@ void GameSession::End() {
     WindowPicture& wp = *windowPicture_;
     if (wp.pending == Kind::Game) LetGoOfGameMap(wp.picture), wp.pending = Kind::None;  // (the menus' map, if it shows, keeps its looks)
     if (wp.shows == Kind::Game) wp.shows = Kind::Left;
+    // (a photo of the game that ends: its frames held that game's picture under the menu, and nobody took it)
+    if (wp.picture.PhotoAtWork()) wp.picture.DropPhoto(), LogWrite(LogLevel::Info, "moho64ui: a photo was still being made as the game ended: given up");
   }
 #endif
   sim_.reset();
