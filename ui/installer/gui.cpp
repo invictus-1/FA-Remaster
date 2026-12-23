@@ -1452,7 +1452,8 @@ void PageDone(Draw& d) {
         d.Text(Widen(a.result.error), D2D1::RectF(kL, 160, kR, 160 + h + 4), F_Body, C(kText, k));
         float y = 168 + h;
         d.Text(a.result.restored ? L"The folder was left as it was before the run."
-                                 : L"The next start puts the rest back. Close whatever may hold the files (the game, a virus scan) before it.", D2D1::RectF(kL, y, kR, y + 22), F_Body, C(kGrey, k));
+                                 : a.args.launcher ? L"The next start puts the rest back. Close whatever may hold the files (the game, a virus scan) before it."
+                                 : L"Run the setup again and press Install: it puts the rest back first. Close whatever may hold the files before it.", D2D1::RectF(kL, y, kR, y + 22), F_Body, C(kGrey, k));
         if (!a.result.missing.empty()) {
             std::wstring miss;
             for (auto& n : a.result.missing) miss += (miss.empty() ? L"" : L", ") + Widen(n);
@@ -1672,11 +1673,11 @@ void StartWork(App& a) {
             try {
                 *r = RunWithDownloads(pay, o, choices, order, false, *pr);
             } catch (const std::exception& e) {
-                r->code = kExitFailed;
+                r->code = kExitFailed, r->restored = false;
                 r->error = std::string("An unexpected error stopped the install (") + e.what() + "); see the log.";
                 Log("install FAILED: %s", e.what());
             } catch (...) {
-                r->code = kExitFailed;
+                r->code = kExitFailed, r->restored = false;
                 r->error = "An unexpected error stopped the install; see the log.";
                 Log("install FAILED: an unexpected error");
             }
@@ -1836,10 +1837,10 @@ void StartAct(App& a, const Act& act, const std::wstring& title, const std::wstr
         try {
             *r = RunAct(act, target, &list, choices, InstallOptions{}, *pr);
         } catch (const std::exception& e) {
-            r->code = kExitFailed;
+            r->code = kExitFailed, r->restored = false;
             r->error = std::string("An unexpected error stopped it (") + e.what() + "); see the log.";
         } catch (...) {
-            r->code = kExitFailed;
+            r->code = kExitFailed, r->restored = false;
             r->error = "An unexpected error stopped it; see the log.";
         }
         PostMessageW(h, WM_APP_FINISHED, 0, (LPARAM)r);
@@ -2404,7 +2405,7 @@ struct Window {
                             return 0;
                         }
                     }
-                    if (s->tidied != Tidied::Failed && !a.running && !HasMarker(a.target)) {
+                    if (s->tidied == Tidied::RolledBack && !a.running && !HasMarker(a.target)) {
                         MessageBoxW(h, L"This install had stopped half way and was taken away again.\nPlease run the setup once more.",
                                     L"FA Remastered", MB_OK | MB_ICONINFORMATION);
                         DestroyWindow(h);
