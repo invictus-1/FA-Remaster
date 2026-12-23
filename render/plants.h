@@ -53,7 +53,9 @@ class PlantLife {
   void AddBurn(float x, float z, float radius, float strength, double born);
   // The game's blasts (blasts.h): each that is new, on the ground (not the water, not high on a unit or in the air), a
   // burn as large as its scorch, half a second after it (when the scorch and the flash of one explosion are one).
-  void WatchBlasts(const Blasts& blasts, double clock, const std::function<float(float, float)>& ground);
+  // ([latewarp] `warpIn`: whether a commander's warp-in stands at a place around a moment: burns nothing)
+  void WatchBlasts(const Blasts& blasts, double clock, const std::function<float(float, float)>& ground,
+                   const std::function<bool(Vec3, double)>& warpIn = {});
   // The lasting fires (Particles::HotEmitters, `hot`): each that stands still on the ground burns the ground under it,
   // the longer the more.
   void WatchFires(const std::vector<Particles::Hot>& hot, double clock, const std::function<float(float, float)>& ground);

@@ -331,7 +331,8 @@ void PlantLife::Heal(float x, float z, float radius, double when) {
   heals_.push_back({x, z, radius, 1, when});
 }
 
-void PlantLife::WatchBlasts(const Blasts& blasts, double clock, const std::function<float(float, float)>& ground) {
+void PlantLife::WatchBlasts(const Blasts& blasts, double clock, const std::function<float(float, float)>& ground,
+                            const std::function<bool(Vec3, double)>& warpIn) {
   // (each new one once, half a second after it: a scorch and a flash of one explosion merge within that time)
   const double upTo = clock - 0.5;
   if (blastsSeen_ > clock) blastsSeen_ = -1e30;  // (a game played back from earlier)
@@ -340,6 +341,7 @@ void PlantLife::WatchBlasts(const Blasts& blasts, double clock, const std::funct
     if (!b.hot) continue;  // (a scorch mark alone, without an explosion's heat; nothing burns)
     // (the game's first quarter-minute: commanders warping in, with flashes and scorches of their own; nothing fires yet)
     if (b.born < 15) continue;
+    if (warpIn && warpIn(b.at, b.born)) continue;  // [latewarp] (a commander who comes later: after a campaign's opening film)
     // (on the ground: not a hit high on a unit, nor one in the air)
     if (ground && b.at.y - ground(b.at.x, b.at.z) > std::max(1.5f, 0.5f * b.size)) continue;
     // [scars] as large as its scorch and a little more (its radius 0.3 + 0.7 x the scorch across: some 1.4 times the

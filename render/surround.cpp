@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "beyond_land.h"
+#include "dds.h"
 #include "json.h"
 #include "lighting.h"
 #include "png.h"
@@ -960,6 +961,9 @@ bool Surround::Open(const MapData& map, const std::string& json, const ReadFn& r
         fprintf(stderr, "render: the surround's second masks %s: %s (its ground is drawn by the first alone)\n", file.c_str(), bad.c_str());
       }
     }
+    // [groundcarry] the map's own ground carried out over the border, where the json asks for it
+    if (const JsonValue& carry = root["ground_from_map"]; carry.kind == JsonValue::Number && carry.number > 0 && !masks_.empty())
+      CarryGround(map, static_cast<float>(std::clamp(carry.number, 25.0, 110.0)));
     // from where to where the scenery's trees thin out, where the json says
     if (const JsonValue& thin = root["decor_trees"]; thin.items.size() == 2) {
       treesGiven_[0] = static_cast<float>(thin.items[0].NumberOr(0));
@@ -977,6 +981,168 @@ bool Surround::Open(const MapData& map, const std::string& json, const ReadFn& r
          samples, samples, step, reach_, off, along, apart, join,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
   return true;
+}
+
+// [groundcarry] The land outside takes the map's own ground near the border (Surround::Open; the json's "ground_from_map", how
+// far out in world units): what the map's masks lay at each place just inside, mirrored outward, handed over to the surround's
+// own masks along a wavy, broken line. Worked out here from the map the player has, so that the surround's files hold none of
+// the game's painted ground (visuals' map_carry.py made the same into the files, for this PC alone).
+void Surround::CarryGround(const MapData& map, float reach) {
+  const auto started = std::chrono::steady_clock::now();
+  DdsImage pictures[2];
+  std::vector<uint8_t> laid[2];
+  for (int k = 0; k < 2; ++k) {
+    std::string bad;
+    // (the second masks count where the ground's shader reads them: TerrainXP's)
+    if (k == 1 && map.shader != "TTerrainXP") break;
+    if (!ParseDds(k ? map.maskHigh : map.maskLow, &pictures[k], &bad) || !DecodeRgba(pictures[k], 0, &laid[k])) {
+      if (k == 0) {
+        fprintf(stderr, "render: the surround keeps its own ground up to the edge: the map's masks cannot be read (%s)\n", bad.c_str());
+        return;
+      }
+      laid[k].clear();
+    }
+  }
+  const float W = mapSize_[0], H = mapSize_[1];
+  constexpr float kMost = 130;  // nothing changes farther out than this
+  // the shares of the map's layers 1 to 8 at a place, as its ground's shader lays them
+  auto shares = [&](float x, float z, float* out) {
+    float raw[8] = {};
+    for (int k = 0; k < 2; ++k) {
+      if (laid[k].empty()) continue;
+      const int w = pictures[k].width, h = pictures[k].height;
+      const float fx = std::clamp(x / W * static_cast<float>(w) - 0.5f, 0.0f, static_cast<float>(w - 1));
+      const float fz = std::clamp(z / H * static_cast<float>(h) - 0.5f, 0.0f, static_cast<float>(h - 1));
+      const int i = static_cast<int>(fx), j = static_cast<int>(fz), i1 = std::min(i + 1, w - 1), j1 = std::min(j + 1, h - 1);
+      const float tx = fx - static_cast<float>(i), tz = fz - static_cast<float>(j);
+      auto at = [&](int a, int b) { return laid[k].data() + (static_cast<size_t>(b) * static_cast<size_t>(w) + static_cast<size_t>(a)) * 4; };
+      const uint8_t *p = at(i, j), *q = at(i1, j), *r = at(i, j1), *s = at(i1, j1);
+      for (int c = 0; c < 4; ++c)
+        raw[k * 4 + c] = ((p[c] * (1 - tx) + q[c] * tx) * (1 - tz) + (r[c] * (1 - tx) + s[c] * tx) * tz) / 255.0f;
+    }
+    float left = 1;
+    for (int k = 7; k >= 0; --k) {
+      const float v = std::clamp(raw[k] * 2 - 1, 0.0f, 1.0f);
+      out[k] = v * left;
+      left -= out[k];
+    }
+  };
+  // a slow noise over the ground, three sizes of it, about 0 in the mean and 1 in its spread
+  auto hash = [](int x, int z, uint32_t seed) {
+    uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(z) * 668265263u + seed * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return static_cast<float>((h ^ (h >> 16)) & 0xffffff) / 16777215.0f;
+  };
+  auto noise = [&](float x, float z, float size, uint32_t seed) {
+    const float fx = x / size, fz = z / size;
+    const int i = static_cast<int>(std::floor(fx)), j = static_cast<int>(std::floor(fz));
+    float tx = fx - static_cast<float>(i), tz = fz - static_cast<float>(j);
+    tx = tx * tx * (3 - 2 * tx), tz = tz * tz * (3 - 2 * tz);
+    const float a = hash(i, j, seed) * (1 - tx) + hash(i + 1, j, seed) * tx, b = hash(i, j + 1, seed) * (1 - tx) + hash(i + 1, j + 1, seed) * tx;
+    return a * (1 - tz) + b * tz - 0.5f;
+  };
+  auto wander = [&](float x, float z) { return (0.5f * noise(x, z, 90, 1) + 0.32f * noise(x, z, 30, 2) + 0.18f * noise(x, z, 9, 3)) / 0.13f; };
+  auto mirrored = [](float v, float size) { return std::clamp(v < 0 ? -v : v > size ? 2 * size - v : v, 0.0f, size); };
+
+  // land takes from land and sea floor from sea floor: whether a place and the one it is mirrored from lie on the same side of
+  // the map's water, eased over some four units (an island off the coast took the sea floor's grey)
+  const std::vector<uint16_t>& own = asCame_.empty() ? heights_ : asCame_;
+  const int n = samples_;
+  const float step = step_;
+  const int from[2] = {std::clamp(static_cast<int>((-kMost - 8 - origin_[0]) / step), 0, n - 1), std::clamp(static_cast<int>((-kMost - 8 - origin_[1]) / step), 0, n - 1)};
+  const int to[2] = {std::clamp(static_cast<int>((W + kMost + 8 - origin_[0]) / step) + 1, 0, n - 1), std::clamp(static_cast<int>((H + kMost + 8 - origin_[1]) / step) + 1, 0, n - 1)};
+  const int bw = to[0] - from[0] + 1, bh = to[1] - from[1] + 1;
+  std::vector<float> same;
+  if (map.water.present) {
+    same.resize(static_cast<size_t>(bw) * static_cast<size_t>(bh));
+    for (int j = 0; j < bh; ++j)
+      for (int i = 0; i < bw; ++i) {
+        const int a = from[0] + i, b = from[1] + j;
+        const float x = origin_[0] + static_cast<float>(a) * step, z = origin_[1] + static_cast<float>(b) * step;
+        const bool here = static_cast<float>(own[static_cast<size_t>(b) * static_cast<size_t>(n) + static_cast<size_t>(a)]) * unit_ > map.water.elevation;
+        same[static_cast<size_t>(j) * static_cast<size_t>(bw) + static_cast<size_t>(i)] = here == (map.Height(mirrored(x, W), mirrored(z, H)) > map.water.elevation) ? 1.0f : 0.0f;
+      }
+    const float sigma = 4 / step;
+    const int wide = std::max(1, static_cast<int>(std::ceil(sigma * 3)));
+    std::vector<float> weights(static_cast<size_t>(wide) * 2 + 1), line;
+    float sum = 0;
+    for (int k = -wide; k <= wide; ++k) sum += weights[static_cast<size_t>(k + wide)] = std::exp(-0.5f * static_cast<float>(k * k) / (sigma * sigma));
+    for (float& w : weights) w /= sum;
+    for (int way = 0; way < 2; ++way) {  // along x, then along z
+      const int count = way ? bw : bh, length = way ? bh : bw;
+      const size_t stride = way ? static_cast<size_t>(bw) : 1, next = way ? 1 : static_cast<size_t>(bw);
+      line.resize(static_cast<size_t>(length));
+      for (int l = 0; l < count; ++l) {
+        float* row = same.data() + static_cast<size_t>(l) * next;
+        for (int i = 0; i < length; ++i) line[static_cast<size_t>(i)] = row[static_cast<size_t>(i) * stride];
+        for (int i = 0; i < length; ++i) {
+          float s = 0;
+          for (int k = -wide; k <= wide; ++k) s += line[static_cast<size_t>(std::clamp(i + k, 0, length - 1))] * weights[static_cast<size_t>(k + wide)];
+          row[static_cast<size_t>(i) * stride] = s;
+        }
+      }
+    }
+  }
+
+  // the masks' points lie over the surround's square as its heights' do, their own number a side
+  const float side = static_cast<float>(n - 1) * step;
+  // a layer the map shows near its border and the surround's picture has no place for: a second picture for it, empty but for
+  // what is carried out (the first operation's has the layers 1 to 4 alone, and its map a little of the seventh)
+  if (masks2_.empty() && masksSamples_ >= 2) {
+    float most[8] = {};
+    for (float z = 1; z < H; z += 2)
+      for (float x = 1; x < W; x += (z < kMost || z > H - kMost || x < kMost || x > W - kMost) ? 2.0f : W - 2 * kMost) {
+        float layer[8];
+        shares(x, z, layer);
+        for (int k = 0; k < 8; ++k) most[k] = std::max(most[k], layer[k]);
+      }
+    int room = 0;
+    for (int k = 0; k < 8 && room < 4; ++k)
+      if (most[k] > 0.1f && std::find(kinds_, kinds_ + 5, k + 1) == kinds_ + 5) kinds2_[room++] = k + 1;
+    if (room) {
+      masks2Samples_ = masksSamples_;
+      masks2_.assign(masks_.size(), 0);
+    }
+  }
+  long long changed = 0;
+  for (int second = 0; second < 2; ++second) {
+    std::vector<uint8_t>& picture = second ? masks2_ : masks_;
+    const int m = second ? masks2Samples_ : masksSamples_;
+    const int* kinds = second ? kinds2_ : kinds_;
+    if (picture.empty() || m < 2) continue;
+    const float apart = side / static_cast<float>(m - 1);
+    for (int j = 0; j < m; ++j) {
+      const float z = origin_[1] + static_cast<float>(j) * apart, dz = std::max({-z, z - H, 0.0f});
+      if (dz > kMost) continue;
+      for (int i = 0; i < m; ++i) {
+        const float x = origin_[0] + static_cast<float>(i) * apart, dx = std::max({-x, x - W, 0.0f});
+        const float d = std::sqrt(dx * dx + dz * dz);
+        if (d > kMost) continue;
+        float w = 1;
+        if (d > 0) {
+          const float goes = std::clamp(reach * (1 + 0.45f * wander(x, z)), 25.0f, 110.0f);
+          w = std::clamp((goes - d) / 14 + 0.5f, 0.0f, 1.0f);
+          w = w * w * (3 - 2 * w);
+        }
+        if (w <= 0) continue;
+        if (!same.empty() && d > 6) {
+          const float fx = std::clamp((x - origin_[0]) / step - static_cast<float>(from[0]), 0.0f, static_cast<float>(bw - 1));
+          const float fz = std::clamp((z - origin_[1]) / step - static_cast<float>(from[1]), 0.0f, static_cast<float>(bh - 1));
+          const float s = same[static_cast<size_t>(std::lround(fz)) * static_cast<size_t>(bw) + static_cast<size_t>(std::lround(fx))];
+          w *= std::clamp(s * 2 - 1, 0.0f, 1.0f);
+          if (w <= 0) continue;
+        }
+        float layer[8];
+        shares(mirrored(x, W), mirrored(z, H), layer);
+        uint8_t* p = picture.data() + (static_cast<size_t>(j) * static_cast<size_t>(m) + static_cast<size_t>(i)) * 4;
+        for (int c = 0; c < 4; ++c)
+          if (kinds[c] >= 1) p[c] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[c]) * (1 - w) + layer[kinds[c] - 1] * 255 * w + 0.5f, 0.0f, 255.0f));
+        ++changed;
+      }
+    }
+  }
+  printf("render: the map's surround: the map's own ground carried about %.0f world units out (%lld of its masks' points, in %.0f ms)\n", reach, changed,
+         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
 }
 
 float Surround::HeightAt(float x, float z) const {
