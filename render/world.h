@@ -669,6 +669,9 @@ class World {
   // only a faint soft shadow along the edge) and land far off round the horizon (beyond_land.h, `distantLand`). Modern
   // look; off by default.
   bool beyondLand = false;
+  // [softedge] The softer edge without that land far off: the game has it at every preset (Low and Medium, without the atmosphere,
+  // had the old thin dark line; Chris, 2026-11-10: a faint dimming, never a line). Off by default: the viewer's old look.
+  bool softEdge = false;
   // (surround) With the world beyond the edge, on a map that brings a sculpted surround (x_surround.json beside its
   // x.scmap; surround.h): that land is drawn past the map's edges, not the map laid out again mirrored. Read the first
   // time it is wanted. Modern look. Chris, 2026-11-10: on by default (a map that brings no surround draws exactly as
