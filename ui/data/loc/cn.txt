@@ -1973,3 +1973,9 @@ tr: 这场游戏使用的地图未在此处安装：%s
 
 en: This was played with mods that are not installed here, or only in another version: %s
 tr: 这场游戏使用的模组未在此处安装，或安装的是其他版本：%s
+
+en: Open Sea
+tr: 开阔海面
+
+en: Gusts of wind, smooth streaks and light through the wave crests on open water; it shows most from high up. Only with Weather Effects on. A change shows from the next map.
+tr: 开阔水面上的阵风、平滑水带和透过浪尖的光；从高处看最明显。仅在“天气特效”开启时生效。更改后从下一张地图开始显示。
