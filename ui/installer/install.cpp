@@ -1248,8 +1248,12 @@ void ClearOldSelf(const std::wstring& target) {
 
 const char kRolledBack[] = "an earlier run stopped while putting files in place: it was rolled back";
 
-// Puts back what an earlier, interrupted run left (see above). Returns false when it cannot, and the run stops.
-bool RecoverWork(const std::wstring& target, std::string& note) {
+// Puts back what an earlier, interrupted run left (see above). Returns false when it cannot, and the run stops. `did`: what
+// it means for the install itself, which is whole where only leftovers could not be cleared.
+bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nullptr) {
+    Tidied unused;
+    Tidied& d = did ? *did : unused;
+    d = Tidied::Nothing;
     ClearOldSelf(target);
     const std::wstring work = Join(target, kWorkName);
     PathFacts wf = LookAtPath(work);
@@ -1292,9 +1296,10 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
     }
     Journal j;
     // (without it no step could be written down as undone, and a second try would undo what the first put back)
-    if (!j.Open(jpath, true)) { note = kStillHeld; return false; }
-    // (a last line that was cut gets its end, so that the next one is not joined to it and lost)
-    if (!text.empty() && text.back() != '\n') j.Line("", true);
+    if (!j.Open(jpath, true)) { note = kStillHeld; d = Tidied::Failed; return false; }
+    // (a last line that was cut gets an end, so that the next one is not joined to it and lost; one that spoils it: cut, a
+    // "complete" or an "undone 12" could read as a whole line afterwards, and an old file's only copy would be cleared)
+    if (!text.empty() && text.back() != '\n') j.Line("\tcut", true);
     int undone = 0;
     bool ok = true;
     for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
@@ -1357,8 +1362,10 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         note = "an earlier run stopped while putting files in place, and not all of it could be undone (a file in use?); the copies stay in " +
                Narrow(work) + " and the next run tries again";
         Log("recovery FAILED: %s", note.c_str());
+        d = Tidied::Failed;
         return false;
     }
+    d = Tidied::RolledBack;
     if (!ClearWork(work)) { note = kStillHeld; return false; }
     note = std::string(kRolledBack) + " to the install before it (" + std::to_string(undone) + " steps undone)";
     Log("recovery: %s", note.c_str());
@@ -1390,9 +1397,10 @@ Tidied TidyFolder(const std::wstring& target) {
         return Tidied::Nothing;
     }
     if (!lock.Take(target)) return Tidied::Nothing;
-    const bool ok = RecoverWork(target, note);
+    Tidied did;
+    RecoverWork(target, note, &did);
     if (!note.empty()) Log("launcher: %s", note.c_str());
-    return !ok ? Tidied::Failed : note.rfind(kRolledBack, 0) == 0 ? Tidied::RolledBack : Tidied::Nothing;
+    return did;
 }
 
 std::string ConfigText(const std::wstring& faf, bool plain, const std::wstring& game) {
@@ -2560,12 +2568,22 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         return r;
     };
     if (!IsDir(target)) return fail("There is no folder " + Narrow(target) + ".");
+    const bool was_work = !HasMarker(target);
     if (!MayHoldInstall(target)) return fail("No install of FA Remastered was found in " + Narrow(target) + " (no setup.json with the setup's marker): nothing was touched.");
     FolderLock lock;
     if (!lock.Take(target)) return fail(kBusy);
     {
         std::string note;
         if (!RecoverWork(target, note)) return fail("The folder cannot be used: " + note + ".");
+    }
+    // (a first install that had stopped half way: undoing it was the removal)
+    if (was_work && !HasMarker(target)) {
+        r.self_delete = SelfMoved();
+        Log("uninstall: the install here had never been finished, and was taken away");
+        lock.Release();
+        if (!r.self_delete) RemoveDirectoryW(target.c_str());
+        prog.phase = 5;
+        return r;
     }
     Known k = ReadKnown(target);
     if (!k.any) return fail("No install of FA Remastered was found in " + Narrow(target) + ".");

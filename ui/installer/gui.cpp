@@ -2393,9 +2393,10 @@ struct Window {
                     if (!a.faf_busy) { a.faf = std::move(s->faf); a.faf_time = Now(); }
                     // (what was undone took this very program with it: the one that is back takes over. None is back where a
                     // first install had stopped at its last step)
-                    if (SelfMoved()) {
+                    // (not while a run goes on that was begun meanwhile: the look after it comes here again)
+                    if (SelfMoved() && !a.running) {
                         PROCESS_INFORMATION pi{};
-                        std::wstring args = L" /after=" + std::to_wstring(GetCurrentProcessId()) + Quoted(std::wstring(L"/said=") + kUndoneText) + Quoted(L"/settings=" + a.args.settings);
+                        std::wstring args = L" /after=" + std::to_wstring(GetCurrentProcessId()) + Quoted(std::wstring(L"/said=") + (s->tidied == Tidied::Failed ? L"" : kUndoneText)) + Quoted(L"/settings=" + a.args.settings);
                         if (!a.args.list.empty()) args += Quoted(L"/list=" + a.args.list);
                         if (StartProgram(a, Join(a.target, kLauncherName), args, pi)) {
                             CloseHandle(pi.hProcess);
@@ -2403,7 +2404,7 @@ struct Window {
                             return 0;
                         }
                     }
-                    if (s->tidied != Tidied::Failed && !HasMarker(a.target)) {
+                    if (s->tidied != Tidied::Failed && !a.running && !HasMarker(a.target)) {
                         MessageBoxW(h, L"The install had stopped half way, and what it had put here was taken away again. Run the setup once more to install FA Remastered.",
                                     L"FA Remastered", MB_OK | MB_ICONINFORMATION);
                         DestroyWindow(h);

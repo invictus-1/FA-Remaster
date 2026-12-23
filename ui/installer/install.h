@@ -149,7 +149,8 @@ bool SelfMoved();
 // left (its journal rolled back, or its leftovers cleared). kExitOk, or kExitFailed with `note`.
 int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& note);
 // The launcher's first act: puts right what an interrupted run left, and clears what a finished one could not (the
-// launcher's own old file, held while it still ran). Nothing while another setup works there. What it did, or "".
+// launcher's own old file, held while it still ran). Nothing while another setup works there, and where only leftovers are
+// held; Failed: old files still have to go back.
 enum class Tidied { Nothing, RolledBack, Failed };
 Tidied TidyFolder(const std::wstring& target);
 // install.cfg's text for a choice of files (RunInstall writes it; the launcher's switch does too).

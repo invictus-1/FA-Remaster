@@ -2714,8 +2714,10 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     t = fresh("undo", packs_="none")
     snap = snapshot(t)
     act(t, "undo", "/update", "/list=" + srv.list, "/crashat=12")
-    for n in (1, 4):
-        flags = os.path.join(L, f"undo{n}")
+    # (each time the last line of its journal is cut as well: the next line must not be joined to it, and it must not become a
+    # whole line of another meaning, "the run was complete" or "step 1 is undone", for the start after)
+    for n, cut in ((1, b"complete"), (2, b"undone\t1"), (1, b"undone\t2"), (1, b"undo\0\0")):
+        flags = os.path.join(L, "undo_" + cut.hex())
         os.makedirs(flags)
         p = subprocess.Popen([os.path.join(t, LAUNCHER), "/silent", "/switch", "/files=faf", "/faf=" + faf, "/log=" + lg(f"undo{n}")],
                              env=dict(os.environ, FAR_SETUP_TEST_PAUSE=f"undone-{n}|{flags}"))
@@ -2725,10 +2727,9 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
             time.sleep(0.05)
         there = p.poll() is None
         p.kill(), p.wait()
-        check(f"launcher: the undoing ended hard after {n} of its steps", there and snapshot(t) != snap)
-    # (the last line of its journal cut as well: the next line must not be joined to it)
-    with open(os.path.join(t, ".fa-setup-work", "journal"), "ab") as f:
-        f.write(b"undo\0\0")
+        check(f"launcher: the undoing ended hard after {n} of its steps", there and os.path.isfile(os.path.join(t, ".fa-setup-work", "journal")))
+        with open(os.path.join(t, ".fa-setup-work", "journal"), "ab") as f:
+            f.write(cut)
     c = act(t, "undo_look", "/switch", "/files=faf", "/faf=" + faf)
     check("launcher: the next start undoes the rest: exactly the version before", c == 0 and snapshot(t) == snap, f"exit {c}")
 
@@ -2753,6 +2754,20 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     c2 = act(t, "heldback_free", "/switch", "/files=faf", "/faf=" + faf)
     check("launcher: a run that could not put a held file back says so, and the next start does", len(placed) == 1 and c == 6 and "Some files could not be put back" in log_text(lg("heldback"))
           and "not all of it could be undone" in log_text(lg("heldback_still")) and c2 == 0 and snapshot(t) == snap, f"{placed} exits {c} {c1} {c2}")
+
+    # A first install ended hard at its last renames, then removed by the uninstall.exe or the launcher it had put there.
+    bad = []
+    t = fresh("first", packs_="none")
+    last = re.search(r"commit: (\d+) renames", log_text(lg("first_install")))
+    last = int(last.group(1)) if last else 0
+    for at in range(last - 4, last + 1):
+        t = os.path.join(inst, f"l_first{at}")
+        c = run(setups[1], *std, "/dir=" + t, "/faf=" + faf, "/packs=none", f"/crashat={at}", "/log=" + lg(f"first{at}"))[0]
+        exe = next((e for e in (os.path.join(t, "uninstall.exe"), os.path.join(t, LAUNCHER)) if os.path.isfile(e)), None)
+        c2 = run(exe, "/uninstall", *std, "/log=" + lg(f"first{at}_rm"))[0] if exe else run(setups[1], "/uninstall", *std, "/dir=" + t, "/log=" + lg(f"first{at}_rm"))[0]
+        if c == 0 or c2 != 0 or not gone_folder(t):
+            bad.append((at, c, c2, sorted(snapshot(t)) if os.path.exists(t) else ""))
+    check(f"launcher: a first install ended hard after each of its last renames of {last}: a removal takes all of it", last > 5 and not bad, str(bad))
 
     # The player's files put aside stay after a removal, and a new install goes into that folder.
     t = fresh("yours", packs_="none")
