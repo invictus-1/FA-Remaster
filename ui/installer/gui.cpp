@@ -271,7 +271,7 @@ struct App {
     std::string target_problem;
     TargetState tstate;
     uint64_t free_bytes = 0;
-    bool desktop = false, start_menu = true;
+    bool desktop = true, start_menu = true;  // (the Desktop's starts the launcher: Chris, 2026-12-22)
     std::string notice;  // a one-line note on the Options page (after a Cancel)
     bool unfolded = false;
     bool remove_settings = false;  // the uninstall page's check box (off by default)

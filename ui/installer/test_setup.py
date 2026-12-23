@@ -32,7 +32,11 @@ SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "ch
          "options_download_cancelled", "installing_40", "installing_downloading", "installing_checking", "done", "done_downloaded",
          "failed", "failed_part", "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
          "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "installing_add_full",
-         "installing_placing", "done_beside", "uninstall_done"]
+         "installing_placing", "done_beside", "uninstall_done",
+         "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf", "launcher_said",
+         "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",
+         "launcher_help_fine", "launcher_updating", "launcher_checking", "launcher_failed"]
+LAUNCHER = "FA Remastered Launcher.exe"  # (install.h kLauncherName)
 STRIPS = ["transition_welcome_to_checks_strip.png", "transition_options_to_installing_strip.png"]
 
 
@@ -102,7 +106,7 @@ def write(path, data):
 
 # ---- Making the inputs -------------------------------------------------------------------------------------------
 
-def make_stage(stage, files, date="2026-11-28"):
+def make_stage(stage, files, date="2026-11-28", commit="test00000000"):
     """A staged program folder with a manifest.json in package.py program's shape."""
     if os.path.exists(stage):
         shutil.rmtree(stage)
@@ -111,7 +115,7 @@ def make_stage(stage, files, date="2026-11-28"):
         write(os.path.join(stage, *rel.split("/")), data)
         entries.append({"path": rel, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
     entries.sort(key=lambda e: e["path"])
-    man = {"product": "FA Remastered", "commit": "test00000000", "commit_date": date, "made": date + " 12:00 +0000",
+    man = {"product": "FA Remastered", "commit": commit, "commit_date": date, "made": date + " 12:00 +0000",
            "program_stamp": None, "pe_subsystem": 2, "file_count": len(entries), "bytes": sum(e["bytes"] for e in entries), "files": entries}
     with open(os.path.join(stage, "manifest.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(man, f, indent=1)
@@ -631,7 +635,7 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
         still = os.path.isfile(lnk)
         rec_b = json.load(open(os.path.join(tb, "setup.json"), encoding="utf-8")).get("shortcuts", [])
         check("review 11: the second install takes the shortcut over (log), and the first one's uninstall leaves it (it starts the second)",
-              ra.returncode == 0 and rb_.returncode == 0 and took and ru.returncode == 0 and still and len(rec_b) == 1,
+              ra.returncode == 0 and rb_.returncode == 0 and took and ru.returncode == 0 and still and len(rec_b) == 2,
               f"exits {ra.returncode} {rb_.returncode} {ru.returncode}; taken over {took}; kept {still}")
         subprocess.run([setup, "/uninstall", "/silent", "/noregistry", "/dir=" + tb, "/log=" + os.path.join(logs, "r11b_uninstall.log")], env=env, timeout=300)
         check("review 11: and the second install's uninstall removes it", not os.path.isfile(lnk))
@@ -1995,7 +1999,7 @@ def pack2_tests(W, base_exe, faf, logs, inst):
         return ref, c
 
     def files_of(t):
-        return {k: v for k, v in snapshot(t).items() if not k.startswith("packs" + os.sep) and k not in ("install.cfg", "setup.json", "uninstall.exe")}
+        return {k: v for k, v in snapshot(t).items() if not k.startswith("packs" + os.sep) and k not in ("install.cfg", "setup.json", "uninstall.exe", LAUNCHER)}
 
     def records(t):
         out_ = {}
@@ -2406,7 +2410,7 @@ def round4_tests(W, setup, base_exe, faf, logs, inst):
     # build over the same install: "plan: 16 items ... commit: 32 renames"); now they are kept, byte for byte checked.
     tp = os.path.join(inst, "r4_program")
     c0, _ = run(setup, *std, "/dir=" + tp, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(rl, "prog0.log"))
-    snap = {k: v for k, v in snapshot(tp).items() if not k.startswith(("packs", "setup.json", "install.cfg", "uninstall.exe"))}
+    snap = {k: v for k, v in snapshot(tp).items() if not k.startswith(("packs", "setup.json", "install.cfg", "uninstall.exe", LAUNCHER, "previous"))}
     c1, _ = run(setup, *std, "/dir=" + tp, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(rl, "prog1.log"))
     l1 = log_text(os.path.join(rl, "prog1.log"))
     plan1 = re.search(r"plan: (\d+) items", l1)
@@ -2416,12 +2420,211 @@ def round4_tests(W, setup, base_exe, faf, logs, inst):
     c2, _ = run(setup, *std, "/dir=" + tp, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(rl, "prog2.log"))
     l2 = log_text(os.path.join(rl, "prog2.log"))
     c3, vo = package("verify", "--folder", tp)
-    snap2 = {k: v for k, v in snapshot(tp).items() if not k.startswith(("packs", "setup.json", "install.cfg", "uninstall.exe"))}
+    snap2 = {k: v for k, v in snapshot(tp).items() if not k.startswith(("packs", "setup.json", "install.cfg", "uninstall.exe", LAUNCHER, "previous"))}
     check("r4 5: a run over an install with the same program keeps every program file (no write, no rename: 'program: 12 of 12 ... kept', "
-          "only the setup's own 3 files placed: 6 renames); a file changed by hand is written again alone (11 of 12 kept); verify clean",
-          c0 == 0 and c1 == 0 and "program: 12 of 12 files already in place" in l1 and plan1 and plan1.group(1) == "3" and ren1 and ren1.group(1) == "6"
+          "only the setup's own 2 files placed: 4 renames); a file changed by hand is written again alone (11 of 12 kept); verify clean",
+          c0 == 0 and c1 == 0 and "program: 12 of 12 files already in place" in l1 and plan1 and plan1.group(1) == "2" and ren1 and ren1.group(1) == "4"
           and c2 == 0 and "program: 11 of 12 files already in place" in l2 and snap2 == snap and "missing 0, changed 0" in vo,
           f"exits {c0} {c1} {c2}; plan {plan1.group(1) if plan1 else '?'} items, {ren1.group(1) if ren1 else '?'} renames")
+
+
+def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
+    """The launcher (2026-12-22, ui/installer/launcher.h): its acts without its window, each by the launcher's own file in
+    the install, against pack_server.py on 127.0.0.1. Three versions of a small program; the list's setup as package.py
+    publish --setup writes it."""
+    std = ["/silent", "/noregistry", "/noshortcuts"]
+    L = os.path.join(W, "launcher")
+    os.makedirs(L)
+    lg = lambda n: os.path.join(L, n + ".log")
+    ping = open(os.path.join(os.environ["SystemRoot"], "System32", "PING.EXE"), "rb").read()
+    news = lambda *days: ("Entries = {\n" + "".join('  { date = "%s", lines = { "%s" } },\n' % d for d in days) + "}\n").encode()
+    v1 = {"FA Remastered.exe": ping, "README.txt": b"one\n", "data/lua/whatsnew.lua": news(("2027-01-01", "The first release.")), "data/same.bin": rb(3 << 20),
+          "data/changes.bin": rb(700000), "data/lua/old.lua": b"-- goes in two\n", "shaders_shipped/a.dxil": rb(4000)}
+    v2 = dict(v1, **{"README.txt": b"two\n", "data/changes.bin": rb(900000), "data/lua/new.lua": b"-- new in two\n",
+                     "data/lua/whatsnew.lua": news(("2027-01-09", 'Say \\"hello\\" to two.'), ("2027-01-01", "The first release."))})
+    del v2["data/lua/old.lua"]
+    v3 = dict(v2, **{"README.txt": b"three\n", "data/lua/three.lua": b"-- three\n"})
+    setups = {}
+    # (three's own program is the release build: another launcher than one's and two's)
+    for n, fs, day, exe in ((1, v1, "2027-01-01", base_exe), (2, v2, "2027-01-09", base_exe), (3, v3, "2027-01-15", rel_exe)):
+        st = os.path.join(L, f"stage{n}")
+        make_stage(st, fs, date=day, commit=f"abcdef{n:06d}")
+        os.makedirs(os.path.join(L, f"v{n}"))
+        setups[n] = os.path.join(L, f"v{n}", "FARemasteredSetup.exe")
+        build_setup.append_payload(exe, st, setups[n], W)
+    units, maps = {"units/T1/a.bin": rb(50000), "units/T1/b.bin": rb(20000)}, {"maps/M/m.bin": rb(60000)}
+    packs = {}
+    for tag, name, kind, fs in (("u1", "test-units", "units", units), ("u2", "test-units", "units", dict(units, **{"units/T1/a.bin": rb(51000)})), ("m", "test-maps", "maps", maps)):
+        os.makedirs(os.path.join(L, tag))
+        packs[tag] = os.path.join(L, tag, name + ".fapack")
+        hand_pack(packs[tag], name, kind, fs)
+    pubs = {}
+    for n, u in ((1, "u1"), (2, "u2"), (3, "u2")):
+        pubs[n] = os.path.join(L, f"pub{n}")
+        c, out = publish("--packs", packs[u], packs["m"], "--setup", setups[n], "--out", pubs[n])
+        core = json.load(open(os.path.join(pubs[n], "packs.json"), encoding="utf-8")).get("core", {}) if c == 0 else {}
+        check(f"launcher: publish --setup names version {n} in the list", c == 0 and core.get("commit") == f"abcdef{n:06d}" and core.get("news") and
+              os.path.isfile(os.path.join(pubs[n], "FARemasteredSetup.exe")), out.strip().splitlines()[-1][:160] if c else "")
+    is_v = lambda t, fs: all(os.path.isfile(os.path.join(t, *r.split("/"))) and open(os.path.join(t, *r.split("/")), "rb").read() == d for r, d in fs.items())
+    gone = lambda t, *rels: not any(os.path.exists(os.path.join(t, *r.split("/"))) for r in rels)
+    clean = lambda t: not os.path.exists(os.path.join(t, ".fa-setup-work")) and not os.path.exists(os.path.join(t, "packs", "download"))
+    verified = lambda t: "missing 0, changed 0, not listed 0" in package("verify", "--folder", t)[1]
+
+    def fresh(name, n=1, packs_="all"):
+        t = os.path.join(inst, "l_" + name)
+        c, _ = run(setups[n], *std, "/dir=" + t, "/faf=" + faf, "/list=" + os.path.join(pubs[n], "packs.json"), "/packs=" + packs_, "/log=" + lg(name + "_install"))
+        if c:
+            check(f"launcher: the install for '{name}'", False, f"exit {c}")
+        return t
+
+    def act(t, name, *args, exe=None):
+        return run(exe or os.path.join(t, LAUNCHER), "/silent", *args, "/log=" + lg(name))[0]
+
+    # The install: the launcher beside the program, nothing kept yet.
+    t = fresh("main")
+    plain = open(base_exe, "rb").read()
+    check("launcher: installed as the setup without its payload; no version kept yet", os.path.isfile(os.path.join(t, LAUNCHER)) and
+          open(os.path.join(t, LAUNCHER), "rb").read() == plain and not os.path.exists(os.path.join(t, "previous")) and verified(t))
+    check("launcher: nothing to go back to: said, nothing changed", act(t, "back_none", "/goback") == 6 and "No earlier version is kept" in log_text(lg("back_none")))
+
+    # The update: only what changed is fetched, a newer part with it, the version before kept.
+    srv = PackServer(pubs[2], os.path.join(L, "srv2.log"))
+    whole = os.path.getsize(setups[2])
+    c = act(t, "update", "/update", "/list=" + srv.list)
+    sent = sum(int(m.group(1)) for l in srv.lines() if "FARemasteredSetup.exe" in l for m in [re.search(r"sent=(\d+)", l)] if m)
+    check("launcher: an update: version two in place, the older part renewed, what version two dropped is gone, verifies", c == 0 and is_v(t, v2) and gone(t, "data/lua/old.lua")
+          and os.path.getsize(os.path.join(t, "units", "T1", "a.bin")) == 51000 and clean(t) and verified(t), f"exit {c}")
+    check("launcher: and it fetched the changed files alone", 0 < sent < whole - (3 << 20) + 200000, f"{sent} of {whole} bytes")
+    prev = {k.replace("\\", "/"): v for k, v in snapshot(os.path.join(t, "previous")).items()}
+    check("launcher: the version before is kept: its changed files and its manifest, no more", sorted(prev) == ["README.txt", "data/changes.bin", "data/lua/old.lua",
+          "data/lua/whatsnew.lua", "manifest.json"], str(sorted(prev)))
+    n0 = len(srv.lines())
+    c = act(t, "update_again", "/update", "/list=" + srv.list)
+    check("launcher: again: nothing to do, only the list is read", c == 0 and "nothing to do" in log_text(lg("update_again")) and len(srv.lines()) == n0 + 1, f"exit {c}")
+
+    # Back, and forth again; the parts stay.
+    c = act(t, "back", "/goback")
+    check("launcher: back to version one, without the net; version two is kept", c == 0 and is_v(t, v1) and gone(t, "data/lua/new.lua") and clean(t) and verified(t)
+          and json.load(open(os.path.join(t, "previous", "manifest.json")))["commit"] == "abcdef000002"
+          and json.load(open(os.path.join(t, "setup.json"), encoding="utf-8")).get("commit") == "abcdef000001", f"exit {c}")
+    c = act(t, "forth", "/goback")
+    check("launcher: and forth to version two", c == 0 and is_v(t, v2) and gone(t, "data/lua/old.lua") and verified(t), f"exit {c}")
+    with open(os.path.join(t, "previous", "README.txt"), "wb") as f:
+        f.write(b"six")
+    snap = snapshot(t)
+    c = act(t, "back_damaged", "/goback")
+    check("launcher: a damaged kept version is refused, nothing changed", c == 6 and snapshot(t) == snap, f"exit {c}")
+
+    # Files damaged, one gone: found and put right, the rest left alone.
+    write(os.path.join(t, "data", "changes.bin"), b"damaged")
+    os.remove(os.path.join(t, "README.txt"))
+    write(os.path.join(t, "units", "T1", "b.bin"), rb(20000))
+    write(os.path.join(t, "mine.txt"), b"the player's\n")
+    c = act(t, "repair", "/repair", "/list=" + srv.list)
+    check("launcher: three damaged files found and put right; the player's own file stays", c == 0 and is_v(t, v2) and "3 not as installed" in log_text(lg("repair"))
+          and open(os.path.join(t, "units", "T1", "b.bin"), "rb").read() == units["units/T1/b.bin"] and os.path.isfile(os.path.join(t, "mine.txt")), f"exit {c}")
+    os.remove(os.path.join(t, "mine.txt"))
+    c = act(t, "repair_fine", "/repair", "/list=" + srv.list)
+    check("launcher: a check of a good install finds nothing", c == 0 and "0 not as installed" in log_text(lg("repair_fine")) and verified(t), f"exit {c}")
+
+    # A part taken away and added again.
+    c = act(t, "remove", "/remove=test-units")
+    check("launcher: a part taken away: its files and its record gone, the other part and the program stay", c == 0 and gone(t, "units", "packs/test-units.json")
+          and os.path.isfile(os.path.join(t, "maps", "M", "m.bin")) and is_v(t, v2) and verified(t), f"exit {c}")
+    snap = snapshot(t)
+    c = act(t, "remove_none", "/remove=test-units")
+    check("launcher: one that is not there: refused, nothing changed", c == 5 and snapshot(t) == snap, f"exit {c}")
+
+    # With FAF, without it, and back.
+    cfg = lambda: open(os.path.join(t, "install.cfg"), encoding="utf-8").read()
+    was = cfg()
+    c1 = act(t, "plain", "/switch", "/files=plain", "/game=" + game)
+    now = cfg()
+    c2 = act(t, "plain_bad", "/switch", "/files=plain", "/game=" + os.path.join(W, "nowhere"))
+    same = cfg() == now
+    c3 = act(t, "faf", "/switch", "/files=faf", "/faf=" + faf)
+    check("launcher: the switch to the plain game and back, a folder without the game refused", c1 == 0 and "files = plain" in now and c2 == 2 and same and c3 == 0 and cfg() == was,
+          f"exits {c1} {c2} {c3}")
+
+    # The game runs: nothing is changed. (ping stands in for it)
+    srv3 = PackServer(pubs[3], os.path.join(L, "srv3.log"))
+    snap = snapshot(t)
+    g = subprocess.Popen([os.path.join(t, "FA Remastered.exe"), "-n", "600", "127.0.0.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.5)
+    c = act(t, "running", "/update", "/list=" + srv3.list)
+    g.kill(), g.wait()
+    after = {k: v for k, v in snapshot(t).items() if not k.startswith(os.path.join("packs", "download"))}
+    check("launcher: an update while the game runs changes nothing and says to close it", c == 6 and after == snap and "is running from this folder" in log_text(lg("running")), f"exit {c}")
+
+    # A version with another launcher: the running one replaces its own file, and the new one clears the old away.
+    c = act(t, "third", "/update", "/list=" + srv3.list)
+    new = open(os.path.join(t, LAUNCHER), "rb").read() == open(rel_exe, "rb").read()
+    c2 = act(t, "third_after", "/update", "/list=" + srv3.list)
+    check("launcher: an update of the launcher itself, from the running launcher; the next start leaves nothing of the old one", c == 0 and new and is_v(t, v3) and c2 == 0
+          and clean(t) and verified(t), f"exits {c} {c2}, new {new}")
+    c = run(os.path.join(t, "uninstall.exe"), *std, "/log=" + lg("uninstall"))[0]
+    for _ in range(40):
+        if not os.path.exists(t):
+            break
+        time.sleep(0.25)
+    check("launcher: the uninstall takes all of it: the launcher, the kept version, the folder", c == 0 and not os.path.exists(t), f"exit {c}")
+    srv3.stop()
+
+    # Without a net, with a list that names nothing of the program, and an install that is newer than the list.
+    t = fresh("nonet")
+    snap = snapshot(t)
+    c = act(t, "nonet", "/update", "/list=http://127.0.0.1:9/packs.json")
+    c2 = act(t, "older", "/update", "/list=" + os.path.join(pubs[1], "packs.json"))
+    doc = json.load(open(os.path.join(pubs[2], "packs.json"), encoding="utf-8"))
+    doc["core"]["head_sha256"] = "none"
+    os.makedirs(os.path.join(L, "badcore"))
+    json.dump(doc, open(os.path.join(L, "badcore", "packs.json"), "w", encoding="utf-8"))
+    os.link(packs["u2"], os.path.join(L, "badcore", "x.fapack"))
+    c3 = act(t, "badcore", "/update", "/list=" + os.path.join(L, "badcore", "packs.json"), "/testfree=1")
+    check("launcher: no net, the same version, a list whose program cannot be read: nothing changed, each said", c == 11 and c2 == 0 and c3 != 0 and snapshot(t) == snap
+          and "nothing to do" in log_text(lg("older")) and "the list's program is passed over" in log_text(lg("badcore")), f"exits {c} {c2} {c3}")
+
+    # A server that knows no ranges; one that redirects and cuts the line; one that sends a wrong byte once, and always.
+    for name, flags, good in (("noranges", ["--no-range"], True), ("cut", ["--redirect", "--drop-after", "20000:3"], True),
+                              ("wrong_once", ["--corrupt", "FARemasteredSetup.exe:once", "--no-range"], True), ("wrong_always", ["--corrupt", "FARemasteredSetup.exe:always", "--no-range"], False)):
+        t = fresh(name, packs_="none")
+        # (the wrong byte lies in the setup's middle: a file that is to be fetched must lie there)
+        if name.startswith("wrong"):
+            write(os.path.join(t, "data", "same.bin"), b"damaged")
+        snap = snapshot(t)
+        s = PackServer(pubs[2], os.path.join(L, f"srv_{name}.log"), *flags)
+        c = act(t, name, "/update", "/list=" + s.list)
+        s.stop()
+        if good:
+            check(f"launcher: an update over a bad line ({name})", c == 0 and is_v(t, v2) and clean(t) and verified(t), f"exit {c}")
+        else:
+            left = {k: v for k, v in snapshot(t).items() if not k.startswith("packs")}
+            check(f"launcher: an update over a bad line ({name}): refused, the program as it was", c == 12 and left == snap, f"exit {c}")
+
+    # Stopped at each point of the commit, then the update again; a full drive; a cancel, and on from what was fetched.
+    for at in (1, 4, 9, 14):
+        t = fresh(f"crash{at}", packs_="none")
+        c = act(t, f"crash{at}", "/update", "/list=" + srv.list, f"/crashat={at}")
+        exe = os.path.join(t, LAUNCHER)
+        c2 = act(t, f"crash{at}_again", "/update", "/list=" + srv.list, exe=exe if os.path.isfile(exe) else setups[1])
+        check(f"launcher: an update ended hard after {at} renames: the next one puts it right and finishes", c != 0 and c2 == 0 and is_v(t, v2) and gone(t, "data/lua/old.lua")
+              and clean(t) and verified(t), f"exits {c} {c2}")
+    t = fresh("full", packs_="none")
+    snap = snapshot(t)
+    c = act(t, "full", "/update", "/list=" + srv.list, "/testfree=100000")
+    left = {k: v for k, v in snapshot(t).items() if not k.startswith("packs")}
+    check("launcher: too little room: said before anything is changed", c == 4 and left == snap, f"exit {c}")
+    c = act(t, "cancel", "/update", "/list=" + srv.list, "/cancelafter=700000")
+    left = {k: v for k, v in snapshot(t).items() if not k.startswith("packs")}
+    kept = os.path.isfile(os.path.join(t, "packs", "download", "program-update.bin"))
+    c2 = act(t, "cancel_again", "/update", "/list=" + srv.list)
+    check("launcher: a cancel while it downloads changes nothing; the next update finishes", c == 7 and left == snap and kept and c2 == 0 and is_v(t, v2) and clean(t), f"exits {c} {c2}")
+    # An install changed by hand before the update is not kept as a version to go back to.
+    t = fresh("byhand", packs_="none")
+    write(os.path.join(t, "README.txt"), b"by hand\n")
+    c = act(t, "byhand", "/update", "/list=" + srv.list)
+    check("launcher: a version changed by hand is updated and not kept", c == 0 and is_v(t, v2) and not os.path.exists(os.path.join(t, "previous")), f"exit {c}")
+    srv.stop()
 
 
 def real2_run(set_dir, rel_exe, out):
@@ -2546,6 +2749,7 @@ def main():
     ap.add_argument("--real-faf", default=r"C:\ProgramData\FAForever", help="FAF's folder for --real-pack (read only)")
     ap.add_argument("--review2-only", action="store_true", help="only the second review's cases and the release build's set")
     ap.add_argument("--pack2-only", action="store_true", help="only the fapack 2 cases (base, hd, both, damage, fuzz, downloads)")
+    ap.add_argument("--launcher-only", action="store_true", help="only the launcher's cases")
     ap.add_argument("--round4-only", action="store_true", help="only the cases of Chris's first real install (2026-12-04)")
     ap.add_argument("--downloads-only", action="store_true", help="only the download cases (against pack_server.py on 127.0.0.1)")
     ap.add_argument("--safety-only", action="store_true", help="only the three cases of what the setup deletes (safe against an older exe)")
@@ -2709,6 +2913,11 @@ def main():
         return 1 if FAILED else 0
     if a.round4_only:
         round4_tests(W, setup, base_exe, faf, logs, inst)
+        print(f"TEST done: {len(FAILED)} failed ({len(OK)} ok)")
+        return 1 if FAILED else 0
+    if a.launcher_only:
+        launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb)
+        stop_servers()
         print(f"TEST done: {len(FAILED)} failed ({len(OK)} ok)")
         return 1 if FAILED else 0
     if a.pack2_only:
@@ -2952,9 +3161,9 @@ def main():
     check("rollback: a failed install into a new folder leaves no folder at all", c == 6 and not os.path.exists(t_fresh), f"exit {c}")
 
     # ---- 5. Cancel (the same path as the Cancel button), over an install and into a new folder.
-    # (100 KB: the program is unchanged and kept since 2026-12-04, so a run over this install writes only the setup's own
-    # files, uninstall.exe the largest)
-    c, _ = run(setup, *std, "/dir=" + t1, "/faf=" + faf, "/packs=all", "/cancelafter=100000", "/log=" + os.path.join(logs, "cancel.log"))
+    # (100 bytes: the program is unchanged and kept since 2026-12-04, uninstall.exe and the launcher since 12-22, so a run
+    # over this install writes only install.cfg and setup.json)
+    c, _ = run(setup, *std, "/dir=" + t1, "/faf=" + faf, "/packs=all", "/cancelafter=100", "/log=" + os.path.join(logs, "cancel.log"))
     check("cancel: exit 7 and the existing install is exactly as before", c == 7 and snapshot(t1) == snap1, f"exit {c}")
     t_fc = os.path.join(inst, "fresh_cancel")
     c, _ = run(setup, *std, "/dir=" + t_fc, "/faf=" + faf, "/packs=all", "/cancelafter=8000000", "/log=" + os.path.join(logs, "fresh_cancel.log"))
@@ -3058,6 +3267,10 @@ def main():
     # ---- 7g. Chris's first real install (2026-12-04): titles, the label, "beside the setup", the program kept.
     round4_tests(W, setup, base_exe, faf, logs, inst)
 
+    # ---- 7h. The launcher (2026-12-22).
+    launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb)
+    stop_servers()
+
     # ---- 8. A setup without payload (a development build) installs the packs and its own files only.
     t3 = os.path.join(inst, "nopayload")
     dist4 = os.path.join(W, "dist4")
@@ -3066,7 +3279,7 @@ def main():
     shutil.copy(os.path.join(dist, "units-test.fapack"), dist4)
     c, _ = run(os.path.join(dist4, os.path.basename(base_exe)), *std, "/dir=" + t3, "/faf=" + faf, "/packs=units-test", "/log=" + os.path.join(logs, "nopayload.log"))
     got = sorted(os.listdir(t3)) if os.path.exists(t3) else []
-    check("no payload: exit 0, only the pack and the setup's own files", c == 0 and got == ["install.cfg", "packs", "setup.json", "uninstall.exe", "units"],
+    check("no payload: exit 0, only the pack and the setup's own files", c == 0 and got == [LAUNCHER, "install.cfg", "packs", "setup.json", "uninstall.exe", "units"],
           f"exit {c}; {got}")
 
     # ---- 9. ZIP64: a pack over 4 GB, sparse on disk.

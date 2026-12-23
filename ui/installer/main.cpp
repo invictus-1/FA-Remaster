@@ -25,9 +25,10 @@
 //   /shot=<folder> [/films=<folder>]   every page drawn offscreen into PNG files; no window
 //   /launcher [/dir=<folder>]          the launcher (launcher.h) of the install in /dir=, or of this exe's own folder; what
 //                           an exe named "FA Remastered Launcher.exe" does without being told
-//   /update /repair /goback /remove=<name>,<name>   (with /silent, on the install in /dir=, or this exe's own folder)
+//   /update /repair /goback /remove=<name>,<name> /switch   (with /silent, on the install in /dir=, or this exe's folder)
 //                           the launcher's acts: the newest version and parts of the list; every file checked and the
-//                           damaged ones fetched again; back to the version kept by the last update; parts taken away
+//                           damaged ones fetched again; back to the version kept by the last update; parts taken away;
+//                           the install's choice of files changed to /files= (with /faf=, /game=)
 //   /after=<pid> /said=<text>          (the launcher's start of its own new self) waits for the old one's end first
 // FAR_SETUP_NO_NET=1 in the environment: only this PC's own addresses, and no network path (\\server\share or a mapped
 // network drive) for /list=, /dir=, /faf=, /log=, /settings= or the setup's own folder (refused, logged, exit 1).
@@ -69,9 +70,9 @@ struct Args {
     bool has_packs = false;
     Files files = Files::Auto;
     std::wstring dir, game, faf, packs, log, settings, shot, films, remove, said;
-    bool launcher = false, update = false, repair = false, goback = false, noprevious = false;
+    bool launcher = false, update = false, repair = false, goback = false, change = false, noprevious = false;
     DWORD after = 0;
-    bool Act() const { return update || repair || goback || !remove.empty(); }
+    bool Act() const { return update || repair || goback || change || !remove.empty(); }
     uint64_t testfree = 0, cancelafter = 0;
     uint64_t cancelin = 0;  // (test build: a Cancel this many ms after the start, from another thread, as the window's)
     std::wstring bad;
@@ -117,6 +118,7 @@ Args Parse() {
         else if (key == L"/update") a.update = true;
         else if (key == L"/repair") a.repair = true;
         else if (key == L"/goback") a.goback = true;
+        else if (key == L"/switch") a.change = true;
         else if (key == L"/remove" && !val.empty()) a.remove = val;
         else if (key == L"/noprevious") a.noprevious = true;
         else if (key == L"/after") a.after = wcstoul(val.c_str(), nullptr, 10);
@@ -236,6 +238,12 @@ int SilentAct(const Args& a) {
     tests.test_cancel_after = a.cancelafter;
     tests.test_crash_at = a.crashat;
     if (std::string note = TidyFolder(target); !note.empty()) Log("launcher: %s", note.c_str());
+    if (a.change) {
+        const std::string why = WriteFilesChoice(target, CheckFiles(AskFor(a, target)));
+        if (!why.empty()) Log("switch: %s", why.c_str());
+        Log("exit %d", why.empty() ? kExitOk : kExitChecksFailed);
+        return why.empty() ? kExitOk : kExitChecksFailed;
+    }
     Progress prog;
     PackList list;
     if (!a.offline && (a.update || a.repair)) {

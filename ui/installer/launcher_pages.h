@@ -179,7 +179,9 @@ void PageParts(Draw& d) {
             const D2D1_RECT_F b = row(c.title, c.group == "ultra" ? L"Ultra ground" : KindTag(c),
                                       newer ? L"a newer one is here" : c.textures == "full" ? L"full textures" : L"", newer ? C(kWarn) : C(kGrey),
                                       there && !newer ? HumanBytesW(c.installed_bytes) + L" on disk" : HumanBytesW(c.download_bytes) + L" to download", there);
-            if (a.sure == id) Button(d, id, b, L"Really?", Btn::Primary, can);
+            // (parts of mods share one file: they go only with the whole install, install.cpp)
+            if (there && !newer && c.kind == "units-mods") {}
+            else if (a.sure == id) Button(d, id, b, L"Really?", Btn::Primary, can);
             else Button(d, id, b, newer ? L"Update" : there ? L"Remove" : L"Add", there && !newer ? Btn::Ghost : Btn::Secondary, can);
         }
         y += kPartRow;
