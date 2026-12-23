@@ -268,6 +268,7 @@ bool WriteSmallFile(const std::wstring& p, std::string_view data) {
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD put = 0;
     bool ok = data.empty() || (WriteFile(h, data.data(), (DWORD)data.size(), &put, nullptr) && put == data.size());
+    ok = ok && FlushFileBuffers(h);  // (on the disk before it takes the name: the power gone now leaves the one before)
     CloseHandle(h);
     if (ok) ok = MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
     if (!ok) DeleteFileW(tmp.c_str());
@@ -293,6 +294,15 @@ bool RemoveTree(const std::wstring& p) {
         FindClose(f);
     }
     return RemoveDirectoryW(p.c_str()) != 0 && ok;
+}
+
+bool RunsNow(const std::wstring& p) {
+    // Windows opens no program or library for writing while it runs. (Nothing is written. A read-only file is not taken
+    // for a running one; one that another program holds without sharing it is: it could not be replaced either.)
+    HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return false; }
+    const DWORD e = GetLastError();
+    return e == ERROR_SHARING_VIOLATION || e == ERROR_USER_MAPPED_FILE;
 }
 
 std::string HumanBytes(uint64_t b) {

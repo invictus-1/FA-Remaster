@@ -469,14 +469,14 @@ bool WriteVerdicts(std::string* why) {
     section(title, rows);
   }
   const std::string tmp = g_verdictsFile + ".tmp";
-  const auto back = hostfs::WriteFile(tmp, out) ? hostfs::ReadFile(tmp) : std::nullopt;
+  const auto back = hostfs::WriteFile(tmp, out, true) ? hostfs::ReadFile(tmp) : std::nullopt;
   if (!back || *back != out) {
     *why = tmp + " could not be written whole (the file before is kept)";
     return false;
   }
   if (hostfs::RenameOver(tmp, g_verdictsFile)) return true;
   // (the name could not be changed, a file held open by another program: written in place, so that no verdict is lost)
-  if (hostfs::WriteFile(g_verdictsFile, out)) return true;
+  if (hostfs::WriteFile(g_verdictsFile, out, true)) return true;
   *why = g_verdictsFile + " could not be written";
   return false;
 }

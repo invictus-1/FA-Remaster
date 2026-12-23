@@ -166,5 +166,17 @@ ForkThread(function()
         check("a width far beyond any screen: drawn where the screen is", moho64ui_PixelAt(720, 810), "ffff0000")
         lost:Destroy()
     end
+    -- places in the texture past its end (a mod's SetUV): read inside the picture (the renderer's read, 2026-12-22: the
+    -- software drawing read past its last row)
+    do
+        local past = place(Bitmap(GetFrame(0)), 900, 800)
+        past:SetTexture(four[1])
+        for _, uv in {{0, 3, 1, 4}, {3, 0, 4, 1}, {50, 50, 51, 51}, {-4, -4, -3, -3}} do
+            past:SetUV(uv[1], uv[2], uv[3], uv[4])
+            local color = moho64ui_PixelAt(920, 810)
+            check(string.format("SetUV(%d, %d, %d, %d): drawn, the program goes on", uv[1], uv[2], uv[3], uv[4]), string.len(color or ""), 8)
+        end
+        past:Destroy()
+    end
     LOG("TEST done: " .. failed .. " failed")
 end)

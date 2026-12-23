@@ -63,8 +63,8 @@ class SoundDesk {
   // `change` is put to every take of every one of these sounds: one step of undo. `again`: part of the step before (a drag).
   // False: it changed nothing.
   bool Change(const std::vector<std::string>& sounds, const std::function<void(Recipe&)>& change, bool again = false);
-  // Stars, note, variety, versions. Not in the steps of undo.
-  void Say(const std::string& sound, const std::function<void(moho::ui::sound::SoundBook::Sound&)>& change);
+  // Stars, note, variety, versions. Not in the steps of undo. `keep` false: Keep() is the caller's, once (a drag, several sounds).
+  void Say(const std::string& sound, const std::function<void(moho::ui::sound::SoundBook::Sound&)>& change, bool keep = true);
   void KeepRecipe(const std::string& name, const Recipe* recipe);  // null: away with it
   void Keep() const;  // (after a drag; the others keep by themselves)
   bool CanUndo() const { return !undo_.empty(); }
@@ -116,6 +116,7 @@ class SoundDesk {
   std::map<std::string, std::string> byWave_;  // a wave's first sound
   std::map<std::string, std::shared_ptr<const Samples>> layers_;  // read already
   moho::ui::sound::SoundBook book_;
+  bool noKeep_ = false;  // (sounds.json is there, cannot be read, and no copy of it could be made: never written over)
   std::vector<Step> undo_, redo_;
 };
 

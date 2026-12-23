@@ -2326,6 +2326,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2422,6 +2423,7 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2600,6 +2602,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   aheadable_ = false;
   playData_ = std::move(*data);
   play_.reset();
@@ -2938,6 +2941,7 @@ bool GameSession::LaunchSaved(lua_State* L, std::string* why) {
   proofOn_ = false;  // (the replay proof's file begins with the game's first beat)
   proofOffWhy_ = "a saved game was loaded";
   LogTallyClear();
+  tallyKept_ = false;
   aheadable_ = false;
   playData_.clear();
   play_.reset();
@@ -3252,8 +3256,8 @@ void GameSession::End() {
   loaded_.reset();
   orders_.clear();
   EndProof(sim_ ? sim_.get() : loadSim_.get(), relaunching_);
-  // (the warnings by kind of the game that ends, kept for a report made after it: the menu's background runs a
-  // simulation of its own afterwards, and its lines are counted too; GameWarnings)
+  // (the warnings by kind of the game that ends, kept for a report made after it: what comes in the menus is counted too,
+  // but for the lines of the background's own simulation; GameWarnings)
   if ((sim_ || loadSim_) && !relaunching_) lastTally_ = LogTallyEntries(), tallyKept_ = true;
   loadAhead_.reset();
   recordsOpen_ = false;
@@ -3263,6 +3267,7 @@ void GameSession::End() {
   loadSim_.reset();
   loadSession_.reset();
   stream_.reset();
+  g_crashTick = -1;  // (a crash in the menus names no beat of the game before)
   recordReplay_.reset();
   if (fp_) fp_->End(fpBeats_), fp_.reset();
   CloseReplayFile();
@@ -3715,7 +3720,7 @@ void GameSession::RunLoadAhead(Sim* sim) {
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - tb).count();
     if (ms > a.longestMs) a.longestMs = ms, a.longestTick = sim->tick();
     ObservePlayed(*sim);
-    g_crashTick = sim->tick();
+    if (LogTallyChannelNow() == 0) g_crashTick = sim->tick();
     Record(CommandWriter::AdvanceMessage(1));
     if (fp_) fp_->Beat(*sim, ++fpBeats_);
     ProofBeat(*sim);
@@ -6972,7 +6977,7 @@ void GameSession::NoteBeat() {
 int GameSession::OwnArmy() const { return sim_ && !sim_->isReplay ? sim_->focusArmy : -1; }
 
 void GameSession::NotePictureBeat() {
-  g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
+  if (LogTallyChannelNow() == 0) g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
   ObservePlayed(*sim_);
   if (played_) played_->listsTaken = true;  // (below, either way)
 #ifdef MOHO64UI_WORLD_PICTURE

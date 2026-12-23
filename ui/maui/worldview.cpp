@@ -3503,6 +3503,7 @@ PhotoSaver& Saver() {
 // The pixels handed to the saver's thread (not while it is busy: ask Saver().busy first).
 void SavePhotoOnThread(std::string path, std::vector<uint32_t> pixels, int width, int height, const char* command) {
   PhotoSaver& saver = Saver();
+  if (saver.worker.joinable()) saver.worker.join();  // (never a new thread over one that runs: that ends the program)
   saver.busy = true, saver.ok = false, saver.written = false;
   saver.path = std::move(path), saver.width = width, saver.height = height, saver.command = command;
   saver.worker = std::thread([&saver, pixels = std::move(pixels)] {
@@ -3814,7 +3815,9 @@ void PhotoModeFrame(lua_State* L, float seconds) {
       ConsolePrintf(L, "%s: cannot write %s", saver.command, saver.path.c_str());
     }
   }
-  if (p.taking && source) {
+  // (only while the saver is free: a screenshot, Ctrl-F, may still be on its way to the disk. Giving its thread a second
+  // picture then ended the program: the renderer's read, 2026-12-22. The renderer keeps the photo until it is taken.)
+  if (p.taking && source && !saver.busy) {
     if (!source->DrawsToWindow())
       if (WorldView* v = MainView(user->ui().GetFrame(0))) v->EnsurePicture(L);
     const float progress = source->PhotoProgress();

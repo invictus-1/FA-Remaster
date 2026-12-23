@@ -9,6 +9,8 @@
 
 #include "../../render/bp_reader.h"
 #include "../../render/maptool/map_units.h"
+#include "core/hostfs.h"
+#include "core/log.h"
 #include "core/vfs.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -127,7 +129,14 @@ SoundDesk& SoundDesk::Of(const moho::Vfs* vfs, const std::string& work, const st
       d.sounds_[cue.key] = std::move(cue);
     }
   }
-  d.book_.Read(FileText(work + "/sounds.json"));
+  std::error_code none;
+  if (!d.book_.Read(FileText(work + "/sounds.json")) && std::filesystem::exists(work + "/sounds.json", none)) {
+    // (a book that cannot be read, a slip of a hand in it: set aside, or the next change would write an empty one over it)
+    std::error_code wrong;
+    std::filesystem::copy_file(work + "/sounds.json", work + "/sounds.json.damaged", std::filesystem::copy_options::overwrite_existing, wrong);
+    d.noKeep_ = static_cast<bool>(wrong);
+    Logf(LogLevel::Warning, "the sound desk: %s/sounds.json cannot be read: %s", work.c_str(), wrong ? "no copy of it could be made, so nothing is kept of what is changed now" : "a copy of it is kept as sounds.json.damaged");
+  }
   for (auto& [wave, w] : d.book_.waves)
     if (w.source.empty()) w.source = d.HashOf(wave);
   return d;
@@ -192,14 +201,11 @@ bool SoundDesk::Changed(const Sound& s) const {
 // --- what is kept ---
 
 void SoundDesk::Keep() const {
+  if (noKeep_) return Logf(LogLevel::Warning, "the sound desk: the last change is not kept (sounds.json could not be read at the start)");
   const std::string file = work_ + "/sounds.json";
-  {
-    std::ofstream out(file + ".new", std::ios::binary);
-    out << book_.Text();
-    if (!out.flush()) return;
-  }
-  std::error_code wrong;
-  std::filesystem::rename(file + ".new", file, wrong);
+  // (on the disk before it takes the name: a power cut leaves the book before or this one)
+  if (!moho::hostfs::WriteFile(file + ".new", book_.Text(), true) || !moho::hostfs::RenameOver(file + ".new", file))
+    Logf(LogLevel::Warning, "the sound desk: %s cannot be written: the last change is not kept", file.c_str());
 }
 SoundDesk::Recipe SoundDesk::RecipeOf(const Take& t) const {
   const auto at = book_.waves.find(t.Key());
@@ -256,10 +262,10 @@ std::vector<std::string> SoundDesk::Back(std::vector<Step>& from, std::vector<St
   Keep();
   return to.back().sounds;
 }
-void SoundDesk::Say(const std::string& sound, const std::function<void(SoundBook::Sound&)>& change) {
+void SoundDesk::Say(const std::string& sound, const std::function<void(SoundBook::Sound&)>& change, bool keep) {
   change(book_.sounds[sound]);
   if (book_.sounds[sound].Empty()) book_.sounds.erase(sound);
-  Keep();
+  if (keep) Keep();
 }
 void SoundDesk::KeepRecipe(const std::string& name, const Recipe* recipe) {
   if (recipe) book_.recipes[name] = *recipe;

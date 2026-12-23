@@ -188,13 +188,15 @@ void AddSoundCommands(maptool::MapCommands* commands, const moho::Vfs* vfs, cons
                      if (whole) r = first;
                      for (const NamedValue<SoundChain>& c : ChainValues()) r.chain.*c.value = static_cast<float>(v[c.name].NumberOr(r.chain.*c.value));
                    });
-                   if (v["variety_pitch"].kind == JsonValue::Number || v["variety_level"].kind == JsonValue::Number || v["note"].kind == JsonValue::String)
+                   if (v["variety_pitch"].kind == JsonValue::Number || v["variety_level"].kind == JsonValue::Number || v["note"].kind == JsonValue::String) {
                      for (const std::string& s : named)
                        d.Say(s, [&](SoundBook::Sound& b) {
                          b.variety.pitch = static_cast<float>(v["variety_pitch"].NumberOr(b.variety.pitch));
                          b.variety.level = static_cast<float>(v["variety_level"].NumberOr(b.variety.level));
                          b.note = v["note"].StringOr(b.note);
-                       });
+                       }, false);
+                     d.Keep();
+                   }
                    *json = Told(d, named);
                    return true;
                  }});

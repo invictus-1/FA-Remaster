@@ -60,6 +60,7 @@ class MenuFlight::Worker {
 
  private:
   void Run() {
+    LogTallyChannel(1);  // (not the player's game: its beats and warnings are no part of what a crash's line and a report say; core/log.h)
     for (;;) {
       std::function<void()> job;
       {
@@ -231,7 +232,9 @@ void MenuFlight::Begin() {
     Logf(LogLevel::Warning, "moho64ui: the menu's flight: %s could not be set", kGamePrefsPath);
   {
     ThreadsOverride threads(simThreads);  // (the pool is made with the Sim: one or two for the menu)
+    LogTallyChannel(1);  // (as its thread, Worker::Run)
     sim_ = std::make_unique<Sim>(vfs_, hookDirs_, std::vector<std::string>{});
+    LogTallyChannel(0);
   }
   sim_->sessionMods = session_->header.mods;
   loadOk_ = false;
