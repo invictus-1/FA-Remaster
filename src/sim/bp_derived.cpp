@@ -355,7 +355,7 @@ void DeriveMesh(lua_State* L, int mesh, const SimBlueprints& bps) {
 
 void DeriveBlueprint(lua_State* L, int t, const BlueprintInfo& bp, const SimBlueprints& bps) {
   if (t < 0) t = lua_gettop(L) + t + 1;
-  lua_checkstack(L, 20);
+  luaL_checkstack(L, 20, "too many arguments");
   if (bp.kind == BpKind::Mesh) {
     DeriveMesh(L, t, bps);
     return;

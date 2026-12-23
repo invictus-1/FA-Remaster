@@ -11,6 +11,16 @@ writers. Newest first.
 own coordinates at rest) where its middle is not the bone's. Radius in world units, about 1 % more than the model's ball; Color the granules', Edge the
 lanes' and the glow's round it. Not drawn on a unit being built, dead, unseen or cloaked, nor in the original look; dimmed at night as every glowing thing.
 The effect stand does not show it (it draws its unit past the unit list); a session does. render/plasma_ball.h.
+## 2026-12-23: the land outside takes the map's own ground over the border as the map loads (visuals, terrain)
+
+`<map>_surround.json`, a new key beside `masks` and `masks2`: `"ground_from_map": 70` (how far out in world units, held between 25 and 110). With it
+the program reads the masks of the map the player has, mirrors what they lay near the border outward and hands over to the surround's own masks along
+a wavy line, land to land and sea floor to sea floor. So the surround's files need to hold nothing of the game's painted ground. Without the key nothing
+changes; older programs ignore it. A layer the map shows near its border and the masks have no place for gets a free place of the second masks (made in
+memory where the map has none). The map's own second masks count where its shader is TTerrainXP, as its ground is drawn. The log says how long it took
+(29 to 126 ms on the first four operations).
+
+A commander who warps in burns no plants, whenever they come (it was: in the first 15 seconds alone; the third operation's comes at 0:40).
 
 ## 2026-12-20 — the engine's Linux requests 1-3 (branch `linuxview`)
 

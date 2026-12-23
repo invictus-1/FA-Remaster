@@ -6181,7 +6181,7 @@ void World::PreparePlants() {
     for (int i = 0; i < PlantLife::kMostBoxes; ++i) std::copy_n(&boxes[order[i].second * 8], 8, &kept[static_cast<size_t>(i) * 8]);
     boxes.swap(kept);
   }
-  plantLife.WatchBlasts(blasts, clock_, decals.groundHeight);
+  plantLife.WatchBlasts(blasts, clock_, decals.groundHeight, [this](Vec3 at, double born) { return effects.WarpInNear(at, born); });  // [latewarp]
   particles.HotEmitters(camera.target, 64, &plantFires_);
   plantLife.WatchFires(plantFires_, clock_, decals.groundHeight);
   plantLife.Prepare(view, camera, boxes, clock_);

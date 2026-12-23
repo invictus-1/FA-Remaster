@@ -178,7 +178,7 @@ const ProjBp& GetProjBp(Sim& sim, lua_State* L, const BlueprintInfo& bp) {
 Projectile* Sim::CreateProjectile(lua_State* L, const BlueprintInfo& bp, Army* army, Entity* launcher, Vec3 pos,
                                   Quat q, float damage, float damageRadius, const std::string& damageType,
                                   const AiTarget& target, bool ignoresAlly) {
-  lua_checkstack(L, 20);
+  luaL_checkstack(L, 20, "too many arguments");
   int top = lua_gettop(L);
   const ProjBp& b = GetProjBp(*this, L, bp);
   auto owned = std::make_unique<Projectile>();
@@ -251,7 +251,8 @@ Projectile* Sim::CreateProjectile(lua_State* L, const BlueprintInfo& bp, Army* a
   // bounce limit: always one draw (0x69b540), Min + (u * (Max - Min)) >> 32
   p->bounceLimit = b.minBounce + static_cast<int>(IntRange(static_cast<uint32_t>(b.maxBounce - b.minBounce)));
   // initial velocity
-  if (b.realisticOrdinance && p->launcher) {
+  // (a deleted unit is no launcher: the original's link is empty by then. Ours keeps the pointer, for the picture too)
+  if (b.realisticOrdinance && p->launcher && (p->launcher->kind != Entity::Kind::Unit || p->launcher->HasLuaObject())) {
     Vec3 v = Mul(EntityVelocity(p->launcher), 10);
     if (HasTarget(*this, target) && p->launcher->kind == Entity::Kind::Unit) {
       Vec3 T = TargetPos(*this, target, false);
@@ -805,8 +806,10 @@ void CheckCollision(Sim& sim, Projectile* p, Vec3 p0, Vec3 p1) {
         if (!GetWorldShape(e, &ws) || !SphereOverlap(ws, p0, 1.0f)) continue;
         // 0x69d905..0x69d930: the candidate's unit part against the launcher; a candidate that is no unit gives
         // null, so with no launcher at all every such candidate is passed over too
+        // (a deleted launcher's link is empty; ours keeps the pointer, its script object is gone: l_GetLauncher)
         const Entity* asUnit = e->kind == Entity::Kind::Unit ? e : nullptr;
-        if (asUnit == p->launcher || e == p) continue;
+        const Entity* launcher = p->launcher && p->launcher->HasLuaObject() ? p->launcher : nullptr;
+        if (asUnit == launcher || e == p) continue;
         if (p->hitFraction >= 0) break;
         PushObject(L, p);
         if (CallMethodBool(sim, L, e, "OnCollisionCheck", 1) == 1) {

@@ -114,7 +114,7 @@ bool ParseId(lua_State* L, int idx, uint64_t* id) {
 int FullCellTotals(lua_State* L) {
   if (lua_type(L, 1) != LUA_TTABLE) return 0;
   lua_settop(L, 1);
-  lua_checkstack(L, 8);
+  luaL_checkstack(L, 8, "too many arguments");
   lua_pushstring(L, "ReclaimLeft");       // 2
   lua_pushstring(L, "MaxMassReclaim");    // 3
   lua_pushstring(L, "MaxEnergyReclaim");  // 4

@@ -196,6 +196,7 @@ class Surround {
     Vec3 lo, hi;
     uint32_t first = 0, count = 0;
   };
+  void CarryGround(const MapData& map, float reach);  // [groundcarry] (Open: the map's own ground out over the border)
   void Make(bool astraSeams = false);  // [setonsastra] (astraSeams: Astra's SETONS_R, its seams joined)
   gfx::Device* device_ = nullptr;
   gfx::Pipeline pipeline_;

@@ -134,7 +134,7 @@ float WaterLevel(const Sim& sim) {
 
 // obj:method(args) with nargs args pushed: -1 missing function or error, else 0/1.
 int CallMethodBool(Sim& sim, lua_State* L, ScriptObject* obj, const char* method, int nargs) {
-  lua_checkstack(L, 10);
+  luaL_checkstack(L, 10, "too many arguments");
   int base = lua_gettop(L) - nargs;
   if (!obj->HasLuaObject()) {
     lua_settop(L, base);
@@ -160,7 +160,7 @@ int CallMethodBool(Sim& sim, lua_State* L, ScriptObject* obj, const char* method
   return r;
 }
 bool CallMethodNumber(Sim& sim, lua_State* L, ScriptObject* obj, const char* method, int nargs, float* out) {
-  lua_checkstack(L, 10);
+  luaL_checkstack(L, 10, "too many arguments");
   int base = lua_gettop(L) - nargs;
   if (!obj->HasLuaObject()) {
     lua_settop(L, base);

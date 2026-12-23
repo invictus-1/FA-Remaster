@@ -369,7 +369,7 @@ int l_GetMovieDuration(lua_State* L) {
 
 int l_STR_xtoi(lua_State* L) {
   const char* s = luaL_checkstring(L, 1);
-  lua_pushnumber(L, static_cast<lua_Number>(static_cast<int>(std::strtoul(s, nullptr, 16))));
+  lua_pushnumber(L, static_cast<lua_Number>(static_cast<int>(lua_gpg_strtoul32(s, nullptr, 16))));
   return 1;
 }
 
