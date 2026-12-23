@@ -8,6 +8,7 @@
 
 #include "beyond_land.h"
 #include "dds.h"
+#include "held_off.h"           // [lean]
 #include "json.h"
 #include "lighting.h"
 #include "png.h"
@@ -1223,35 +1224,58 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   terrain_ = &terrain;
   detailNow_ = false;
   if (!masks_.empty() && !blockOut && masksTexture_) {
-    if (!detailTried_) {
-      detailTried_ = true;
-      const std::string source = DetailSource(false, astraMap, V123Look(*this));  // [setonsastra] [setonsv123]
-      gfx::PipelineDesc pd;
-      pd.name = "the map's surround, in the map's layers";
-      pd.vertexSource = pd.pixelSource = source;
-      pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}};
-      pd.stride = sizeof(float) * 3;
-      pd.cull = gfx::Cull::None;
-      pd.colorFormat = kSceneFormat;
-      pd.samples = gSceneSamples;
-      std::string error;
-      detail_ = device_->CreatePipeline(pd, &error);
-      if (!detail_) fprintf(stderr, "render: the map's surround cannot be drawn in the map's layers (the block-out is drawn): %s\n", error.c_str());
-    }
-    if (detail_ && !upperAsked_) {
+    const bool have = static_cast<bool>(DetailPipeline(false, lean));  // [lean] (the one that will draw)
+    if (have && !upperAsked_) {
       upperAsked_ = true;
       const auto started = std::chrono::steady_clock::now();
-      const bool have = terrain.UpperByLayer(upperOf_);
-      printf("render: the map's surround: the map's upper layer by its layers %s (%.0f ms)\n", have ? "read" : "not there",
+      const bool read = terrain.UpperByLayer(upperOf_);
+      printf("render: the map's surround: the map's upper layer by its layers %s (%.0f ms)\n", read ? "read" : "not there",
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
     }
-    detailNow_ = static_cast<bool>(detail_);
+    detailNow_ = have;
   }
   if (!detailNow_) {
     palette_ = colours.Palette(device, terrain);
     ground_ = terrain.GroundColours();
   }
   now_ = !parts_.empty() && vertices_ && indices_ && texture_;
+}
+
+// [lean] The detail look's pipeline for what is drawn now (`snow`: the variant that holds the ground's snow), made the first time:
+// by the settings the full shader or the one without what they have off (held_off.h), each the other's stand-in where it cannot be
+// made. After a switch in a game the one drawn so far goes on until the new one is ready; at the start the picture waits for it.
+gfx::Pipeline Surround::DetailPipeline(bool snow, bool leanNow) {
+  auto made = [&](gfx::Pipeline p) { return p && device_->PipelineReady(p) && device_->PipelineMade(p); };
+  auto make = [&](bool thin) {
+    gfx::Pipeline& p = detail_[snow][thin];
+    if (detailTried_[snow][thin]) return p;
+    detailTried_[snow][thin] = true;
+    static const char* const kNames[2][2] = {{"the map's surround, in the map's layers", "the map's surround, in the map's layers, lean"},
+                                             {"the map's surround, in the map's layers, under snow", "the map's surround, in the map's layers, under snow, lean"}};
+    std::string source = DetailSource(snow, astraMap, V123Look(*this));  // [setonsastra] [setonsv123]
+    if (thin) source = WithHeldOff(std::move(source));
+    gfx::PipelineDesc pd;
+    pd.name = kNames[snow][thin];
+    pd.vertexSource = pd.pixelSource = source;
+    pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}};
+    pd.stride = sizeof(float) * 3;
+    pd.cull = gfx::Cull::None;
+    pd.colorFormat = kSceneFormat;
+    pd.samples = gSceneSamples;
+    std::string error;
+    p = device_->CreatePipeline(pd, &error);
+    if (!p) fprintf(stderr, "render: %s cannot be drawn (%s): %s\n", kNames[snow][thin],
+                    thin ? "its full shader draws" : snow ? "the plain snow lies on it" : "the block-out is drawn", error.c_str());
+    return p;
+  };
+  const gfx::Pipeline other = detail_[snow][!leanNow];
+  const bool beside = made(other);
+  if (beside) device_->BeginBackgroundPipelines();
+  const gfx::Pipeline want = make(leanNow);
+  if (beside) device_->EndBackgroundPipelines();
+  if (want && beside && !device_->PipelineReady(want)) return other;
+  if (want && (!device_->PipelineReady(want) || device_->PipelineMade(want))) return want;
+  return leanNow ? make(false) : want;
 }
 
 // What is drawn, made for the surround read (Open) the first time it is wanted: its heights as a texture with smaller
@@ -1483,31 +1507,23 @@ void Surround::Draw(const View& view) {
   // first time; the snow's normals and shelter at the two slots of the ground's mud, let go of after the drawing)
   Terrain::SnowLook snow;
   bool snowed = false;
+  const bool leanNow = lean && HeldOff(view.constants);  // [lean]
+  gfx::Pipeline drawWith;
   if (detailed && view.constants.weather[1] > 0 && terrain_->BindSnow(&snow, kMudSlot, kMudSlot + 1)) {
-    if (!detailSnowTried_) {
-      detailSnowTried_ = true;
-      const std::string source = DetailSource(true, astraMap, V123Look(*this));  // [setonsastra] [setonsv123]
-      gfx::PipelineDesc pd;
-      pd.name = "the map's surround, in the map's layers, under snow";
-      pd.vertexSource = pd.pixelSource = source;
-      pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}};
-      pd.stride = sizeof(float) * 3;
-      pd.cull = gfx::Cull::None;
-      pd.colorFormat = kSceneFormat;
-      pd.samples = gSceneSamples;
-      std::string error;
-      detailSnow_ = device_->CreatePipeline(pd, &error);
-      if (!detailSnow_) fprintf(stderr, "render: the map's surround cannot hold snow as the ground does (the plain snow lies on it): %s\n", error.c_str());
-    }
-    snowed = static_cast<bool>(detailSnow_);
+    drawWith = DetailPipeline(true, leanNow);
+    snowed = static_cast<bool>(drawWith);
     if (!snowed) {
       device_->SetTexture(kMudSlot, {});
       device_->SetTexture(kMudSlot + 1, {});
     }
   }
   bool rock = false;  // [setonsv123]
+  if (detailed && !snowed) drawWith = DetailPipeline(false, leanNow), detailed = static_cast<bool>(drawWith);
+  const bool thin = detailed && drawWith.id == detail_[snowed][1].id;
+  if (thin && !leanShown_) printf("render: the land beyond the map's edge is drawn by its lean shader\n");
+  leanShown_ = thin;
   if (detailed) {
-    device_->SetPipeline(snowed ? detailSnow_ : detail_);
+    device_->SetPipeline(drawWith);
     detailed = terrain_->BindLayers(&tiles);
   }
   if (detailed) {
