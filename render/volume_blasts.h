@@ -8,7 +8,7 @@
 // the clouds from below), its shock ring runs out through the volumetric clouds and clears them, the ground glows
 // under it, and its mushroom cloud rises and lingers.
 //
-// Each frame, per blast drawn (at most `most`, and one nuke):
+// Each frame, per blast drawn (at most `most`, and four nukes):
 //  - Fill (compute): the volume at this moment, from the two frames of the file round it, each read where this
 //    moment's box lies in that frame's box, into a field of the file's grid (density, temperature);
 //  - DrawShadow: the volume as the sun sees it, into the smoke's shadow map (smoke.h), so that the ground, the units,
@@ -99,6 +99,12 @@ class VolumeBlasts {
   bool Made() const { return made_; }  // (its own pipelines are made: a volume has been drawn or is about to be)
 
   // --- a nuke, for the world's other looks ---
+  // [nukeball] The game's own ball of fire (an effect entity's mesh) under a nuke's volume: how much of its size is left at
+  // `clock`, `age` seconds after it was made: from 1 down to 0 between ballFrom and ballGone seconds after the flash. A ball comes
+  // with its own flash (an earlier nuke's volume over the same place is not its). 1 where no volume has been drawn for that nuke
+  // (no file, or no room on the card): the ball is then all there is of it.
+  float BallLeft(Vec3 at, double clock, float age) const;
+  float ballFrom = 1.5f, ballGone = 4;
   // What its flash adds to the sky's light now (linear, as the sky's colours are; 0: none). World::Begin.
   Vec3 SkyFlash(double clock) const;
   // Its flash in the clouds (the volumetric clouds lit from within over it, as by lightning): where, how far, how
@@ -113,7 +119,7 @@ class VolumeBlasts {
   bool tryHidden = false;
 
   // --- tuning ---
-  int most = 4;                // blasts drawn at once (besides one nuke)
+  int most = 4;                // blasts drawn at once (besides the nukes)
   float smallest = 5;          // a flash's size (its glow's) from which it is a blast
   float smallestArea = 3;      // the radius of harm to an area from which it is a blast
   float nukeFlash = 100;       // a flash's size from which it is a nuke
@@ -170,6 +176,7 @@ class VolumeBlasts {
     bool colored = false;
     mutable const Sequence* sequence = nullptr;  // (its file, chosen the first time it is wanted)
     mutable bool chosen = false;
+    bool shown = false;   // [nukeball] (a nuke: its volume was drawn when it was last in view)
   };
   // What one drawn blast is this frame, and its volumes on the card (kept from frame to frame per place).
   struct Slot {
@@ -205,7 +212,7 @@ class VolumeBlasts {
   std::vector<Vec4> rings_;  // harm to an area as large as a nuke's lately: x, z, radius, when
   std::vector<Vec4> quiet_;  // another faction's strategic missiles lately (no volume): x, z, radius, when
   std::unordered_map<std::string, Sequence> sequences_;
-  Slot slots_[8];
+  Slot slots_[11];  // (four nukes' and seven blasts')
   int slotCount_ = 0;
   gfx::Pipeline fill_, light_, noise_, draw_, shadow_;
   gfx::Pipeline mirrorDraw_;  // [fxmirror] (made the first time: MirrorReady)
