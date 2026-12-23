@@ -103,9 +103,9 @@ FilmPlayer::~FilmPlayer() {
   if (thread_.joinable()) thread_.join();
 }
 
-void FilmPlayer::Open(const std::string& video, const std::string& still) {
+void FilmPlayer::Open(const std::string& video, const std::string& still, std::string stillData) {
   if (thread_.joinable()) return;
-  video_ = video, still_ = still;
+  video_ = video, still_ = still, stillData_ = std::move(stillData);
   thread_ = std::thread([this] { Run(); });
 }
 
@@ -187,9 +187,9 @@ const uint32_t* FilmPlayer::Shown(int* width, int* height) const {
 
 void FilmPlayer::Run() {
   // The still: read and decoded here (a 4K JPG takes some 50-100 ms), handed over once.
-  if (!still_.empty()) {
+  if (!still_.empty() || !stillData_.empty()) {
     Image image;
-    if (auto bytes = hostfs::ReadFile(still_); bytes && DecodeImage(*bytes, image) && image.valid()) {
+    if (auto bytes = stillData_.empty() ? hostfs::ReadFile(still_) : std::optional<std::string>(std::move(stillData_)); bytes && DecodeImage(*bytes, image) && image.valid()) {
       for (uint32_t& c : image.pixels) c |= 0xff000000u;
       std::lock_guard<std::mutex> g(lock_);
       stillFrame_.pixels = std::move(image.pixels), stillFrame_.width = image.width, stillFrame_.height = image.height;

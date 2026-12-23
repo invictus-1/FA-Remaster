@@ -23,6 +23,7 @@ local pic = (GetCommandLineArg("/pic", 1) or {})[1] or "none"
 local function up(control) return control and not IsDestroyed(control) and true or false end
 local function saved() return Prefs.GetFromCurrentProfile('options') or {} end
 local function three(t) return tostring(t.remaster_preset) .. " " .. tostring(t.texture_level) .. " " .. tostring(t.shadow_quality) end
+local function own(t) return tostring(t.antialiasing) .. " " .. tostring(t.fidelity) .. " " .. tostring(t.level_of_detail) end
 local kind = nil
 local function profile(options)
     Prefs.SetToCurrentProfile('options', options)
@@ -42,7 +43,7 @@ ForkThread(function()
         check("the options in force", logic.GetCurrent().remaster_preset, low and 1 or 4)
         local rays = moho64ui_Looks().rayTracing
         check("the looks themselves: ray tracing asked for", rays == true or rays == 1, not low)
-        check("no longer counted as untouched once lowered", tostring(saved().remaster_untouched), low and "nil" or "3")
+        check("no longer counted as untouched once lowered", tostring(saved().remaster_untouched), low and "nil" or "31")
         check("noted in the profile", tostring(saved().remaster_first_start_low), menuRun == "low" and "2" or low and "3" or "nil")
         LOG("TEST done: " .. failed .. " failed")
         return
@@ -61,6 +62,8 @@ ForkThread(function()
     check("built-in graphics, a fresh profile: lowered", Advice.StartLow(), true)
     check("Low, Medium textures, the small shadow map, saved", three(saved()), "1 1 1")
     check("and in force", three(logic.GetCurrent()), "1 1 1")
+    check("no anti-aliasing of the scene, Fidelity and Level of Detail as the original's Low", own(saved()), "0 1 1")
+    check("the renderer has them", tostring(moho64ui_Looks().sceneSamples) .. " " .. tostring(moho64ui_Looks().fidelity), "1 1")
     local same = true
     for key, value in import("/lua/options/options.lua").RemasterPresetValues(1) do
         if saved()[key] ~= value then
@@ -84,6 +87,17 @@ ForkThread(function()
     -- a profile taken over from the original game: its own Texture Detail and Shadow Fidelity stay
     profile({ texture_level = 0, shadow_quality = 3, primary_adapter = 'windowed' })
     check("a profile of the original game: Low, but its own textures and shadows", tostring(Advice.StartLow()) .. " " .. three(saved()), "true 1 0 3")
+    check("what it had not goes down with it", own(saved()), "0 1 1")
+    profile({ antialiasing = 2, level_of_detail = 0 })
+    logic.GetCurrent()
+    check("the original game's own Anti-Aliasing and Level of Detail stay, the rest goes down", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. own(saved()), "true 1 1 1 2 1 0")
+    profile({})
+    local smooth = logic.GetCurrent()
+    smooth.antialiasing = 2
+    logic.SetCurrent(smooth)
+    check("Anti-Aliasing changed first is a choice: untouched", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. own(saved()), "false 4 0 3 2 2 2")
+    profile({})
+    logic.GetCurrent()
     -- the program's own way: the defaults are filled in and saved before anyone asks for the kind of the graphics
     profile({})
     kind = 1

@@ -6,8 +6,10 @@
 -- early is still a first start at the next one, and it goes with the first choice of a look (SetCurrent with the preset,
 -- a look it holds, the textures or the shadows changed: the Options' OK, a settings file taken in, "Use recommended"; the
 -- profile dialog's OK hands the options over as they are; a volume or a key set there first says nothing about the picture).
--- Its value: 0, +1 where the profile had a Texture Detail already, +2 a Shadow Fidelity (taken over from the original game).
+-- Its value: 0, +1 where the profile had a Texture Detail already, +2 a Shadow Fidelity, +4 an Anti-Aliasing, +8 a Fidelity, +16 a
+-- Level of Detail (taken over from the original game).
 local kUntouched = 'remaster_untouched'
+local kGamesOwn = { 'texture_level', 'shadow_quality', 'antialiasing', 'fidelity', 'level_of_detail' }
 
 local baseGetCurrent = GetCurrent
 function GetCurrent()
@@ -19,7 +21,12 @@ function GetCurrent()
         for key, _ in options do  -- (What's new's own note is no choice)
             if type(key) == 'string' and string.sub(key, 1, 9) == 'remaster_' and key ~= 'remaster_whatsnew_seen' then return end
         end
-        options[kUntouched] = (options.texture_level ~= nil and 1 or 0) + (options.shadow_quality ~= nil and 2 or 0)
+        local had, bit = 0, 1
+        for _, key in kGamesOwn do
+            if options[key] ~= nil then had = had + bit end
+            bit = bit * 2
+        end
+        options[kUntouched] = had
         Prefs.SetToCurrentProfile('options', options)
     end)
     if not marked then WARN("FA Remastered: the options' first look: " .. tostring(why)) end
@@ -47,7 +54,8 @@ function SetCurrent(newOptions, compareOptions)
     if newOptions and newOptions[kUntouched] ~= nil then
         local saved = import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}
         local looks = import("/lua/options/options.lua").RemasterPresetValues(4) or {}
-        looks.remaster_preset, looks.texture_level, looks.shadow_quality = true, true, true
+        looks.remaster_preset = true
+        for _, key in kGamesOwn do looks[key] = true end
         for key, _ in looks do
             if saved[key] ~= newOptions[key] then
                 newOptions[kUntouched] = nil

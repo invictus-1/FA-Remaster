@@ -41,6 +41,10 @@ local kKey = 'remaster_first_start_advice'
 local kKeys = { 'remaster_preset', 'texture_level', 'shadow_quality' }
 local kLowKey = 'remaster_first_start_low'  -- (this profile was started at Low: the kind of its graphics then, 2 or 3)
 local kUntouchedKey = 'remaster_untouched'  -- (nothing chosen yet: /lua/options/optionslogic.lua's hook)
+-- What of the game's own graphics settings goes down with Low there, in the order of the mark's bits (1, 2, 4 ...): as the
+-- original's own "Low", but for its textures and shadows. A match on the Linux laptop's UHD 630: 252 ms a picture with the last
+-- three at their defaults, 141 with these.
+local kLowOwn = { { 'texture_level', 1 }, { 'shadow_quality', 1 }, { 'antialiasing', 0 }, { 'fidelity', 1 }, { 'level_of_detail', 1 } }
 local kCheckKey = 'remaster_first_start_check'  -- (the first match's check: the hook of /lua/ui/game/gamemain.lua)
 kSpeedKey = 'remaster_card_speed'  -- (all profiles: one result per card and driver)
 local kBudgetMs = 1000 / 60
@@ -74,8 +78,8 @@ end
 -- [builtin] The first start on graphics built into the processor: Low, Medium textures. Returns true when it was done now.
 -- Only for a profile that has never chosen anything (remaster_untouched, set by the hook of optionslogic.lua before the
 -- defaults are filled in and gone with the first choice; and neither the box nor the first match's check has asked), so no
--- player's own setting is ever changed; the Texture Detail and Shadow Fidelity stay too where the profile had them already
--- (taken over from the original game). Tried again and again until the graphics device is known.
+-- player's own setting is ever changed; each of kLowOwn stays too where the profile had it already (taken over from the
+-- original game). Tried again and again until the graphics device is known.
 -- An error in it is said once and it is not tried again in this run.
 local failed = false
 local forced = false  -- (Low's looks as ForceLow put them in force, by option; false: nothing of it)
@@ -120,7 +124,7 @@ end
 local function ForceLow()
     if forced then return end
     local values = import("/lua/options/options.lua").RemasterPresetValues(1) or {}
-    values.texture_level, values.shadow_quality = 1, 1
+    for _, own in kLowOwn do values[own[1]] = own[2] end
     forced = values
     for _, section in import("/lua/options/optionslogic.lua").GetOptionsData() do
         for _, item in section.items do
@@ -157,11 +161,11 @@ function StartLowNow()
         SavePreferences()
         return false
     end
-    local want = {
-        remaster_preset = 1,
-        texture_level = (had == 1 or had == 3) and saved.texture_level or 1,
-        shadow_quality = had >= 2 and saved.shadow_quality or 1,
-    }
+    local want = { remaster_preset = 1 }
+    for _, own in kLowOwn do
+        want[own[1]] = math.mod(had, 2) == 1 and saved[own[1]] or own[2]
+        had = math.floor(had / 2)
+    end
     Use(want)
     local options = Prefs.GetFromCurrentProfile('options') or {}
     options[kLowKey] = kind
@@ -314,7 +318,9 @@ function Use(want)
         for key, value in import("/lua/options/options.lua").RemasterPresetValues(want.remaster_preset) or {} do current[key] = value end
         current.remaster_preset = want.remaster_preset
     end
-    current.texture_level, current.shadow_quality = want.texture_level, want.shadow_quality
+    for _, own in kLowOwn do
+        if want[own[1]] ~= nil then current[own[1]] = want[own[1]] end
+    end
     logic.SetCurrent(current)
 end
 
