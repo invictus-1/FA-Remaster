@@ -247,7 +247,14 @@ std::vector<std::string> ListDirectory(std::string_view dir) {
   std::string r = Resolve(dir);
   if (r.empty()) return names;
   std::error_code ec;
-  for (auto& e : fs::directory_iterator(fs::u8path(r), ec)) { auto u = e.path().filename().u8string(); names.emplace_back(u.begin(), u.end()); }
+  // (step by step with the error code: a read error on the way ends the list instead of throwing)
+  for (auto it = fs::directory_iterator(fs::u8path(r), ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+    try {
+      auto u = it->path().filename().u8string();
+      names.emplace_back(u.begin(), u.end());
+    } catch (const std::exception&) {  // (a name that is no Unicode text: no script and no list of ours could name it)
+    }
+  }
   std::sort(names.begin(), names.end(), NtfsLess);
   return names;
 }

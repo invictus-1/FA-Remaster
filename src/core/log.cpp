@@ -127,8 +127,13 @@ std::string LogOpenDefault(const std::string& folder, const std::string& program
   };
   std::vector<std::string> old;
   for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-    const auto u = it->path().filename().u8string();
-    std::string n(u.begin(), u.end());
+    std::string n;
+    try {
+      const auto u = it->path().filename().u8string();
+      n.assign(u.begin(), u.end());
+    } catch (const std::exception&) {  // (a name that is no Unicode text: none of ours)
+      continue;
+    }
     if (ours(n)) old.push_back(std::move(n));
   }
   std::sort(old.begin(), old.end());
