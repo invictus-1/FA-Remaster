@@ -881,7 +881,7 @@ void PageWelcome(Draw& d) {
     static const wchar_t* lines[] = {
         L"Reads your own Forged Alliance (and FAF, if you use it), and changes nothing of theirs.",
         L"Installs into a folder of its own, which you choose.",
-        L"Keeps its settings and replays in a folder of its own.",
+        L"Keeps its settings, saved games and replays in a folder of its own.",
         L"Can be removed again, from Windows' Apps list or its uninstall.exe.",
     };
     for (int i = 0; i < 4; ++i) {
@@ -1264,8 +1264,11 @@ void PageDone(Draw& d) {
             rows.push_back({L"Settings", L"kept, not removed: " + Widen(a.uresult.settings_note), false});
         else
             rows.push_back({L"Settings", a.uresult.settings_removed ? L"removed" : L"kept in " + a.args.settings, !a.uresult.settings_removed});
-        if (!ok) rows.push_back({L"Problem", Widen(a.uresult.error), false});
         FactRows(d, 160, rows, t0);
+        if (!ok) {  // (whole sentences: over as many lines as they need)
+            const float y = 172 + 30.f * rows.size(), h = d.Height(Widen(a.uresult.error), F_Body, kR - kL);
+            d.Text(Widen(a.uresult.error), D2D1::RectF(kL, y, kR, y + h + 4), F_Body, C(kText));
+        }
         Primary(d, kIdUninstallClose, L"Close", Btn::Primary, true, 140);
         return;
     }
@@ -1363,7 +1366,7 @@ void PageUninstall(Draw& d) {
     // Only a folder with the setup's marker holds an install: anything else is not touched, and Remove stays off.
     bool ours = a.tstate.ours;
     if (!ours) d.Text(L"No install of FA Remastered was found in this folder: nothing here will be touched.", D2D1::RectF(kL, 276, 640, 296), F_Small, C(kBad));
-    CheckBox(d, kIdRemoveSettings, kL, 300, L"Also remove my settings and replays", a.remove_settings, ours);
+    CheckBox(d, kIdRemoveSettings, kL, 300, L"Also remove my settings, saved games and replays", a.remove_settings, ours);
     PathLine(d, L"", a.args.settings, L"", D2D1::RectF(kL + 28, 326, 640, 346), F_PathSmall, C(kDim));
     Button(d, kIdKeep, SecondaryRect(150, 120), L"Keep it", Btn::Secondary);
     Primary(d, kIdRemove, L"Remove", Btn::Primary, ours, 150);

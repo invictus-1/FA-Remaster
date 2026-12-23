@@ -18,5 +18,8 @@ bool CardMemoryUsedByAll(uint32_t luidLow, int32_t luidHigh, uint64_t* used);
 // Makes the counters ready on a thread of its own (once; at once where they are, or on other systems), so that the first
 // CardMemoryUsedByAll does not wait: called when a photo may soon be asked for (the photo mode's calls).
 void CardMemoryWarmUp();
+// [cardkind] What graphics built into the processor may use beside `used`, bytes, of the memory they share with the computer: what is
+// free of it now, but for two gigabytes left to the system and to this program's own work. UINT64_MAX where that is not known.
+uint64_t SharedMemoryRoom(uint64_t used);
 
 }  // namespace render::gfx

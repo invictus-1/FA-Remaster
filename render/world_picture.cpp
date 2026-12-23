@@ -266,6 +266,10 @@ struct WorldPicture::Impl {
   std::vector<uint32_t> pixels;
   double lastTick = 0;
   bool prepared = false;  // LifeBarAnchors has begun the frame the next RenderWorld draws
+  void DropPrepared() {   // [lightcheck] (that frame ended unseen; the next Draw prepares its own)
+    if (prepared && device) device->EndFrame(nullptr, false);
+    prepared = false;
+  }
   bool worldShown = true;  // SetWorldShown
   float mapRect[4] = {0, 0, 0, 0};  // the playable part the minimap's ground was last drawn for
   WorldPicture::Stats stats;  // LastStats
@@ -1951,6 +1955,7 @@ void WorldPicture::DrawToWindow(const Camera& camera, int width, int height, dou
   // [head2] (the second window's swap chain at its layer's size: between frames)
   if (m.head2.window && m.head2.layerWidth > 0 && m.head2.layerHeight > 0 &&
       (m.head2.layerWidth != m.head2.width || m.head2.layerHeight != m.head2.height)) {
+    m.DropPrepared();  // [lightcheck] (no chain is made anew within a frame: the new size was lost)
     m.head2.width = m.head2.layerWidth;
     m.head2.height = m.head2.layerHeight;
     m.device->ResizeWindow(m.head2.window, m.head2.width, m.head2.height);
@@ -2455,6 +2460,7 @@ void WorldPicture::SetLightPrototype(int which) {  // [lightproto]
   impl_->ApplyBundles();
 }
 
+int WorldPicture::CardKind() const { return impl_->device ? impl_->device->CardKind() : 0; }  // [cardkind]
 bool WorldPicture::RayTracingSupported() const { return impl_->device && impl_->device->RayTracing(); }
 
 // [req102] SINCE 2026-12-18 (SuggestedByMemory) the thresholds are the late game's NEED without what is made ahead, against the room with a tenth
@@ -2505,6 +2511,14 @@ bool WorldPicture::SetSpeedTest(const std::string& text) {
 WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int streamingSide) const {
   PresetSuggestion s = SuggestedByMemory(streamingSide);
   if (s.preset < 0) return s;
+  // [cardkind] graphics in the processor: the computer's memory is no measure of them. Without their speed Low, with it what it
+  // allows (below); the textures Medium at most, and at Low the smallest shadow map
+  const bool builtIn = impl_->device->CardKind() == 2;
+  auto modest = [&] {
+    if (!builtIn) return;
+    s.textureLevel = std::max(s.textureLevel, 1);
+    if (s.preset <= 1) s.shadowQuality = std::min(s.shadowQuality, 1);
+  };
   // [speedtest] the preset that the card's speed allows too, from the one its memory allows downwards
   s.pending = impl_->speedTest.Running();
   const CardSpeed& speed = impl_->cardSpeed;
@@ -2514,11 +2528,16 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int 
   auto takes = [&](int preset) { return static_cast<float>(speed.PresetMs(preset, megapixels)); };
   s.cardMsNow = takes(presetNow);
   s.cardMs = takes(s.preset);
-  if (s.cardMs < 0) return s;  // (its speed not known)
+  if (s.cardMs < 0) {  // (its speed not known)
+    if (builtIn && s.preset > 1) s.preset = 1, s.reason += "; but graphics in the processor, their speed not known: Low";
+    modest();
+    return s;
+  }
   constexpr float kTarget = 16.7f, kNear = 1.15f;  // (an estimate this near is fast enough: the first match measures it)
   const int byMemory = s.preset;
   const float first = s.cardMs;
   while (s.preset > 1 && s.cardMs > kTarget * kNear) s.cardMs = takes(--s.preset);
+  modest();
   char why[240];
   if (s.preset != byMemory || s.cardMs > kTarget * kNear)
     snprintf(why, sizeof why, "; by its speed (about %.1f ms a frame with preset %d at %.1f megapixels drawn) preset %d, about %.1f ms%s", first, byMemory, megapixels,
@@ -2805,7 +2824,12 @@ void WorldPicture::SetSelectionMarks(bool on) {
   if (impl_->world) impl_->world->selectionMarks = on;
 }
 
-void WorldPicture::SetWorldShown(bool on) { impl_->worldShown = on; }
+void WorldPicture::SetWorldShown(bool on) {
+  // [lightcheck] (a frame LifeBarAnchors began was prepared for the world as it was shown then: with it not shown nothing was
+  // listed, and what the models kept of the frame before may point at beats let go of since, a replay's jump back)
+  if (impl_->worldShown != on) impl_->DropPrepared();
+  impl_->worldShown = on;
+}
 
 void WorldPicture::SetIconColors(const std::vector<uint32_t>& argbByArmy) {
   if (!impl_->world) return;
@@ -3715,6 +3739,25 @@ float WorldPicture::PhotoProgress() const {
   return static_cast<float>(0.95 * done / frames);
 }
 
+void WorldPicture::DropPhoto() {  // [lightcheck]
+  Impl& m = *impl_;
+  Impl::Photo& p = m.photo;
+  if (!PhotoAtWork()) return;
+  m.DropPrepared();  // (the photo's window is not let go of within a frame)
+  if (p.worker.joinable()) p.worker.join();
+  if (p.on && m.device) {
+    m.device->SetPhotoWindow(-1, -1);
+    if (m.world && p.lens.on && p.lens.strength > 0.001f) m.world->dof.Release();
+  }
+  if (p.heldPicture && m.device) m.device->Destroy(p.heldPicture);
+  p.heldPicture = {};
+  p.on = p.assembling = p.done = p.held = p.frameKept = false;
+  p.ready = false;
+  std::vector<uint32_t>().swap(p.pixels);
+  p.drawn.clear();
+  p.drawn.shrink_to_fit();
+}
+
 bool WorldPicture::PhotoAtWork() const { return impl_->photo.on || impl_->photo.assembling || impl_->photo.done; }
 
 WorldPicture::PhotoNumbers WorldPicture::LastPhotoNumbers() const {
@@ -4116,6 +4159,7 @@ bool WorldPicture::UseSecondHostSurface(std::function<uint64_t(void* vkInstance)
 void WorldPicture::CloseSecondWindow() {
   Impl& m = *impl_;
   if (m.device) {
+    m.DropPrepared();  // [lightcheck] (no window goes or comes within a frame)
     if (m.head2.window) m.device->RemoveWindow(m.head2.window);
     if (m.head2.picture) m.device->Destroy(m.head2.picture);
     if (m.head2.layer) m.device->Destroy(m.head2.layer);

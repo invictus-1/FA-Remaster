@@ -21,6 +21,7 @@
 #include <set>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <vector>
 
 #include "core/log.h"
@@ -259,14 +260,15 @@ struct UnitStore : UserState::Extra {
   // or the one after it while a beat begun on its thread still owes its sync: what is written then goes with the
   // beat after it; GameSession::SyncsOwed).
   struct QueueChange {
-    uint32_t unit = 0xffffffffu;
     bool factory = false;  // the factory's rally queue (IssueFactoryCommand), else the unit's own
     bool reset = false;    // 1: empty the queue; else 0: the order goes in
     CommandView order;
     uint32_t insertBefore = 0xffffffffu;
     uint64_t firstSync = 0;
   };
-  std::vector<QueueChange> queueChanges;
+  // By unit, each unit's in the order made (one list for all of them was walked once for each unit asked about: an order
+  // to 1,000 units took the square of that; the renderer's read, 2026-12-22).
+  std::unordered_map<uint32_t, std::vector<QueueChange>> queueChanges;
   // In a test run (TestFileWritesAllowed): the messages of the batches handed to the simulation, {type, payload},
   // for moho64ui_SentMessages.
   std::vector<std::pair<int, std::string>> sentForTests;
@@ -1472,6 +1474,10 @@ void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssu
   // queue's icon flickered).
   const int owed = user->config().syncsOwed ? user->config().syncsOwed() : 0;
   const uint64_t firstSync = user->syncCount + static_cast<uint64_t>(owed) + 1;
+  for (auto it = store.queueChanges.begin(); it != store.queueChanges.end();) {  // (units nobody asked about since)
+    const bool shown = std::all_of(it->second.begin(), it->second.end(), [&](const UnitStore::QueueChange& c) { return c.firstSync <= user->syncCount; });
+    it = shown ? store.queueChanges.erase(it) : std::next(it);
+  }
   for (uint32_t unit : ids) {
     auto it = store.units.find(unit);
     if (it == store.units.end() || it->second->gone) continue;
@@ -1480,19 +1486,18 @@ void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssu
     if (factory && !s.hasFactoryQueue) continue;  // (no rally queue: the unit's slot 0x20 gives none)
     const size_t held = (factory ? s.factoryQueue : s.queue).size();
     if (held > 500 && !clear) continue;
+    std::vector<UnitStore::QueueChange>& changes = store.queueChanges[unit];
     if (clear) {
-      auto& changes = store.queueChanges;
-      changes.erase(std::remove_if(changes.begin(), changes.end(),
-                                   [&](const UnitStore::QueueChange& c) { return c.unit == unit && c.factory == factory; }),
+      changes.erase(std::remove_if(changes.begin(), changes.end(), [&](const UnitStore::QueueChange& c) { return c.factory == factory; }),
                     changes.end());
       UnitStore::QueueChange reset;
-      reset.unit = unit, reset.factory = factory, reset.reset = true, reset.firstSync = firstSync;
+      reset.factory = factory, reset.reset = true, reset.firstSync = firstSync;
       changes.push_back(reset);
     }
     UnitStore::QueueChange add;
-    add.unit = unit, add.factory = factory, add.order = order, add.firstSync = firstSync;
+    add.factory = factory, add.order = order, add.firstSync = firstSync;
     add.insertBefore = static_cast<uint32_t>(d.insertBefore);
-    store.queueChanges.push_back(add);
+    changes.push_back(add);
   }
   store.orderedTick = 0xffffffffu;  // (the ordered buildings' ghosts again from the changed copies: SelectionForWorld)
   // (The original then marks its order lines to be made again, CWldSession::DirtyCommandGraph 0x8b05a5 -> 0x895f70:
@@ -3096,13 +3101,15 @@ int l_ToggleScriptBit(lua_State* L) {
 // message names (none such there: it does not go in; an id whose top byte is 0xff names none). The changes whose
 // orders the simulation's queues include by now are dropped first (0x8b7350).
 void ApplyQueueChanges(lua_State* L, const UserUnit* u, UnitStateView* out) {
-  std::vector<UnitStore::QueueChange>& changes = Store(L).queueChanges;
-  if (changes.empty()) return;
+  auto& all = Store(L).queueChanges;
+  const auto found = all.find(u->view.id);
+  if (found == all.end()) return;
+  std::vector<UnitStore::QueueChange>& changes = found->second;
   const uint64_t sync = UserState::From(L)->syncCount;
   changes.erase(std::remove_if(changes.begin(), changes.end(), [&](const UnitStore::QueueChange& c) { return c.firstSync <= sync; }),
                 changes.end());
+  if (changes.empty()) return void(all.erase(found));
   for (const UnitStore::QueueChange& c : changes) {
-    if (c.unit != u->view.id) continue;
     std::vector<CommandView>& q = c.factory ? out->factoryQueue : out->queue;
     if (c.reset) {
       q.clear();
@@ -3121,8 +3128,11 @@ void ApplyQueueChanges(lua_State* L, const UserUnit* u, UnitStateView* out) {
 // sent since the last sync: its queue may be empty there still).
 bool QueueChangesFor(lua_State* L, uint32_t unit) {
   const uint64_t sync = UserState::From(L)->syncCount;
-  for (const UnitStore::QueueChange& c : Store(L).queueChanges)
-    if (c.unit == unit && !c.factory && c.firstSync > sync) return true;
+  const auto& all = Store(L).queueChanges;
+  const auto found = all.find(unit);
+  if (found == all.end()) return false;
+  for (const UnitStore::QueueChange& c : found->second)
+    if (!c.factory && c.firstSync > sync) return true;
   return false;
 }
 

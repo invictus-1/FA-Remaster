@@ -577,6 +577,9 @@ class WorldPicture {
   // After Open (of any picture, the menu's too): whether this device has ray tracing (Direct3D 12 with DXR 1.1,
   // Vulkan with ray queries; never on the Mac), for greying SetRayTracing out where it would do nothing.
   bool RayTracingSupported() const;
+  // [cardkind] After Open (of any picture, the menu's too): what the device this picture runs on is: 0 not known (no device yet; always on
+  // the Mac), 1 a card of its own, 2 graphics built into the processor, 3 the processor itself (software).
+  int CardKind() const;
   // [gtx1080] After Open (of any picture, the menu's too): the settings this card is suggested for a first start, by ray
   // tracing, the memory the system grants the program (its budget now, no more than the card's own; [req102]) and the window's size: `preset` the interface's remastered looks' level
   // (remaster_preset: 0 Off, 1 Low, 2 Medium, 3 High, 4 Ultra), `textureLevel` the game's Texture Detail (texture_level: 0
@@ -1078,6 +1081,10 @@ class WorldPicture {
   bool PhotoAtWork() const;
   // Once the photo is done: its pixels (0xAARRGGBB, rows from the top) and size, handed over (true once). Ask once a frame.
   bool TakeDonePhoto(std::vector<uint32_t>* pixels, int* width, int* height);
+  // [lightcheck] A photo being made, or done and not taken, is given up: nothing of it is handed over, its memory goes, and the window
+  // shows the world again. For a host whose game ends meanwhile (the photo's frames held the left game's picture under the menu, and
+  // nobody took it). Between frames; waits for one being put together (well under a second). Nothing without a photo.
+  void DropPhoto();
   // What the last photo took, for a host's numbers: the seconds its frames took (from StartPhoto to the last read back)
   // and putting it together took, the card's memory at most meanwhile (as the device counts it), how it was drawn (tiles
   // across and down, each one's size, drawn larger by) and its frames.

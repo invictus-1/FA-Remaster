@@ -42,13 +42,23 @@ struct Copier {
   int seen;  // index of a table in `to`: lightuserdata(source table) -> copy
   int sounds = 0;  // index in `from` of the tables made by Sound{} (0: none)
   int dropped = 0;
+  int depth = 0;  // the tables open now
 
   void Copy(int idx) {
     switch (lua_type(from, idx)) {
       case LUA_TNUMBER: lua_pushnumber(to, lua_tonumber(from, idx)); break;
       case LUA_TBOOLEAN: lua_pushboolean(to, lua_toboolean(from, idx)); break;
       case LUA_TSTRING: lua_pushlstring(to, lua_tostring(from, idx), lua_strlen(from, idx)); break;
-      case LUA_TTABLE: CopyTable(idx); break;
+      case LUA_TTABLE:  // (each open table takes a few places on both stacks, 2,048 in all: 200 deep is none of a blueprint's)
+        if (depth >= 200) {
+          ++dropped;
+          lua_pushnil(to);
+          break;
+        }
+        ++depth;
+        CopyTable(idx);
+        --depth;
+        break;
       case LUA_TNIL: lua_pushnil(to); break;
       default:
         ++dropped;

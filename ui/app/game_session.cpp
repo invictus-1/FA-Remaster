@@ -81,6 +81,13 @@ extern const char kBuildCommit[];
 
 #ifdef MOHO64UI_WORLD_PICTURE
 namespace {
+// What the device a picture runs on is (WorldPicture::CardKind: 1 a card of its own, 2 graphics built into the processor, 3 the
+// processor itself, 0 not known), for a renderer that has the question (its answer to the interface's asking of 2026-12-22).
+template <class P>
+int CardKindOf(const P& picture) {
+  if constexpr (requires { picture.CardKind(); }) return static_cast<int>(picture.CardKind());
+  else return 0;
+}
 // The water's four looks of 2026-12-16, each with the picture of before as Off (the renderer's requests 98 and [clearwater]):
 // all the pieces of one, or none. Switched in a running game, Clear Water makes its pipelines anew in one frame, Clear Streams
 // four (a map with streams only), Ship Waves three the first time it is on, Ship Motion none.
@@ -1539,6 +1546,7 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
   if (!why.empty()) Logf(LogLevel::Info, "moho64ui: %s kept in %s are not used: %s", name.c_str(), hostfs::DisplayPath(keep).c_str(), why.c_str());
   t.scanning = t.running = true;
   t.scan = std::thread([&t, args, name, keep, digest] {
+    LogTallyChannel(1);  // (this second simulation's warnings are not the game's: core/log.h; nor its beat, the crash line's)
     if (!AlwaysScan()) ThreadGivesWay();
     const auto t0 = std::chrono::steady_clock::now();
     const bool through = moho::ScanReplayMoments(args, &t.found, &t.scanned, &t.cancel);
@@ -2318,6 +2326,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2414,6 +2423,7 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2592,6 +2602,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   aheadable_ = false;
   playData_ = std::move(*data);
   play_.reset();
@@ -2930,6 +2941,7 @@ bool GameSession::LaunchSaved(lua_State* L, std::string* why) {
   proofOn_ = false;  // (the replay proof's file begins with the game's first beat)
   proofOffWhy_ = "a saved game was loaded";
   LogTallyClear();
+  tallyKept_ = false;
   aheadable_ = false;
   playData_.clear();
   play_.reset();
@@ -3244,8 +3256,8 @@ void GameSession::End() {
   loaded_.reset();
   orders_.clear();
   EndProof(sim_ ? sim_.get() : loadSim_.get(), relaunching_);
-  // (the warnings by kind of the game that ends, kept for a report made after it: the menu's background runs a
-  // simulation of its own afterwards, and its lines are counted too; GameWarnings)
+  // (the warnings by kind of the game that ends, kept for a report made after it: what comes in the menus is counted too,
+  // but for the lines of the background's own simulation; GameWarnings)
   if ((sim_ || loadSim_) && !relaunching_) lastTally_ = LogTallyEntries(), tallyKept_ = true;
   loadAhead_.reset();
   recordsOpen_ = false;
@@ -3255,6 +3267,7 @@ void GameSession::End() {
   loadSim_.reset();
   loadSession_.reset();
   stream_.reset();
+  g_crashTick = -1;  // (a crash in the menus names no beat of the game before)
   recordReplay_.reset();
   if (fp_) fp_->End(fpBeats_), fp_.reset();
   CloseReplayFile();
@@ -3707,7 +3720,7 @@ void GameSession::RunLoadAhead(Sim* sim) {
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - tb).count();
     if (ms > a.longestMs) a.longestMs = ms, a.longestTick = sim->tick();
     ObservePlayed(*sim);
-    g_crashTick = sim->tick();
+    if (LogTallyChannelNow() == 0) g_crashTick = sim->tick();
     Record(CommandWriter::AdvanceMessage(1));
     if (fp_) fp_->Beat(*sim, ++fpBeats_);
     ProofBeat(*sim);
@@ -4233,6 +4246,7 @@ bool GameSession::EnsureWindowPicture(bool remake) {
     Logf(LogLevel::Warning, "moho64ui: the renderer's second window did not open (%s): head 1's interface is shown by the plain copy, its world black",
          made->picture.SecondWindowError().c_str());
   Looks().rayTracingSupported = made->picture.RayTracingSupported() ? 1 : 0;  // (the Remastered tab's Ray Tracing)
+  Looks().cardKind = CardKindOf(made->picture);  // (a first start on built-in graphics begins at Low)
   windowPicture_ = std::move(made);
   Logf(LogLevel::Info, "moho64ui: the window's picture (no map yet) opened in %.2f s",
        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
@@ -4336,9 +4350,10 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
 
 // The window's picture at the program's start, before the window shows (its device, no map: the interface shows at
 // once), and the menus' background's map begun behind it when the background asks for one.
-void GameSession::OpenWindowPicture() {
+void GameSession::OpenWindowPicture(const std::function<void()>& deviceKnown) {
 #ifdef MOHO64UI_WORLD_PICTURE
   if (!EnsureWindowPicture(false)) return;
+  if (deviceKnown) deviceKnown();  // (before any world is begun: a first start on built-in graphics goes to Low here)
   FollowMenuMode();
   if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && menuBackdrop->WantsWindowMap() &&
       menuBackdrop->map() != failedMenuMap_)
@@ -5845,6 +5860,7 @@ void GameSession::OpenPicture() {
   std::string error;
   if (pic->picture.Open(vfs_, map_, &error)) {
     Looks().rayTracingSupported = pic->picture.RayTracingSupported() ? 1 : 0;  // (the Remastered tab's Ray Tracing)
+    Looks().cardKind = CardKindOf(pic->picture);
     DressGamePicture(*pic);
     picture_ = std::move(pic);
     Logf(LogLevel::Info, "moho64ui: session: the world's picture is open, %.2f s", secs(t3, std::chrono::steady_clock::now()));
@@ -6961,7 +6977,7 @@ void GameSession::NoteBeat() {
 int GameSession::OwnArmy() const { return sim_ && !sim_->isReplay ? sim_->focusArmy : -1; }
 
 void GameSession::NotePictureBeat() {
-  g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
+  if (LogTallyChannelNow() == 0) g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
   ObservePlayed(*sim_);
   if (played_) played_->listsTaken = true;  // (below, either way)
 #ifdef MOHO64UI_WORLD_PICTURE

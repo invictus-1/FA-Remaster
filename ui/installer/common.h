@@ -94,6 +94,8 @@ bool WriteSmallFile(const std::wstring& p, std::string_view data);
 
 // Removes a folder and everything in it (used for the setup's own work folder and the settings folder).
 bool RemoveTree(const std::wstring& p);
+// Whether the program or library at `p` is running now, or held by another program so that it cannot be replaced.
+bool RunsNow(const std::wstring& p);
 
 // "2.1 GB", "640 MB", "12 KB".
 std::string HumanBytes(uint64_t b);

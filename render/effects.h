@@ -316,6 +316,21 @@ class Effects {
   // a teleport's own effect (UnitTeleport01..03) or on a prop (one a new structure clears away, one reclaimed, a tree
   // catching fire) is not: it burns nothing, pushes nothing and makes no volume explosion.
   bool Explosion(const FrameEffectEvent& event, const Frame& frame) const;
+  // [latewarp] Whether a warp-in's (or a teleport's) own effect stands within a few units of `at` around that moment: its
+  // flashes and its scorch are no explosion, whenever it comes (a campaign's commander arrives after the opening film). By
+  // the effect's own object in the frame, seen some beats after its first flash, which can come before it is listed.
+ public:
+  bool WarpInNear(Vec3 at, double born) const;
+
+ private:
+  struct WarpIn {
+    Vec3 at;
+    double first = 0, last = 0;  // the effects' clock, seconds
+  };
+  void SeeWarpIns(double now, const Frame& frame);
+  std::vector<WarpIn> warpIns_;
+  std::vector<uint8_t> warpKind_;                       // by blueprint: 0 not asked yet, 1 none, 2 a warp-in's effect
+  const std::vector<std::string>* warpNames_ = nullptr;  // (of which list)
   // (volume explosions) Half the width of the unit a flash is made on, when that unit is dying (its model's, the larger of
   // across and along, in world units); 0 otherwise.
   float DyingWidth(const FrameEffectEvent& event, const Frame& frame);

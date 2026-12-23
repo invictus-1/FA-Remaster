@@ -180,7 +180,7 @@ bool SaveMoments(const std::string& file, const std::string& digest, int rules, 
   const std::string folder = file.substr(0, slash), part = file + ".part";
   std::error_code ec;
   fs::create_directories(path(folder), ec);
-  if (!hostfs::WriteFile(part, FormatMoments(digest, rules, mods, kept)) || !hostfs::RenameOver(part, file)) {
+  if (!hostfs::WriteFile(part, FormatMoments(digest, rules, mods, kept), true) || !hostfs::RenameOver(part, file)) {
     fs::remove(path(part), ec);
     return *why = "cannot write " + hostfs::DisplayPath(file), false;
   }

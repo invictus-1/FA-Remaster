@@ -304,6 +304,10 @@ struct FrameSlot {
   std::unordered_map<TableKey, uint32_t, TableHash> tables;
   std::vector<Com<IUnknown>> garbage;
   std::vector<std::array<uint64_t, 3>> freedRanges;  // static buffers let go of: block, offset, size
+  // [lightcheck] what is let go of BETWEEN frames, `cur_` still being the frame that ended: its copy may stand in the open batch of
+  // uploads, which goes out with the next frame. Kept until the slot's next frame, then garbage of that one (as Vulkan's)
+  std::vector<Com<IUnknown>> later;
+  std::vector<std::array<uint64_t, 3>> laterRanges;
   std::vector<const char*> marks;  // the stages whose times this frame's queries take
   // [mcrec] recording on several threads (Device::BeginParallel): the allocators of the frame's further lists (its own
   // list again after each parallel section, and the recorders'), taken in turn each frame; each recorder's pages of
@@ -391,8 +395,11 @@ class D3D12Device final : public Device {
   bool MemoryBudget(uint64_t* budget, uint64_t* used) override;  // (photofix2)
   uint64_t CardMemory() override {  // [gtx1080]
     DXGI_ADAPTER_DESC1 d = {};
-    return cardMemory_ > 0 ? cardMemory_ : adapter3_ && SUCCEEDED(adapter3_->GetDesc1(&d)) ? static_cast<uint64_t>(d.DedicatedVideoMemory) : 0;
+    return cardMemory_ > 0 ? cardMemory_ : adapter3_ && SUCCEEDED(adapter3_->GetDesc1(&d)) ? OwnMemory(d) : 0;
   }
+  int CardKind() override { return cardKind_; }  // [cardkind]
+  // (graphics in the processor call only the part the BIOS sets aside their own, often 128 MB, and use the computer's as well)
+  uint64_t OwnMemory(const DXGI_ADAPTER_DESC1& d) const { return static_cast<uint64_t>(d.DedicatedVideoMemory) + (cardKind_ == 2 ? static_cast<uint64_t>(d.SharedSystemMemory) : 0); }
   void TakeTimes(std::vector<std::pair<const char*, double>>* out) override;
 
   void BeginFrame(const float clearColor[4]) override;
@@ -557,7 +564,8 @@ class D3D12Device final : public Device {
   void BuildGeometry();
   StructureRec* Find(Structure s) { return s.id && s.id <= structures_.size() && structures_[s.id - 1].used ? &structures_[s.id - 1] : nullptr; }
   // Direct3D's own compiler (FXC), the shader kept from an earlier run when its source has not changed
-  bool CompileFxc(std::string_view source, const char* entry, const char* target, const char* name, Com<ID3DBlob>& out, std::string* error);
+  bool CompileFxc(std::string_view source, const char* entry, const char* target, const char* name, Com<ID3DBlob>& out, std::string* error, bool anew = false);
+  bool RefusedKept(const char* name, HRESULT hr, std::initializer_list<ShaderJob> shaders);  // [lightcheck]
   bool CreateTargets();
   void WaitFence(uint64_t value);
   void WaitIdle();
@@ -606,6 +614,7 @@ class D3D12Device final : public Device {
     return h;
   }
   void Retire(IUnknown* object);
+  void ForgetTables(uint32_t a, uint32_t b);  // (texture numbers)
   uint32_t NewTextureIndex();
   void ReleasePassTargets();
   void SetViewport(int width, int height);
@@ -642,8 +651,8 @@ class D3D12Device final : public Device {
   bool MakeCompute(const ComputeDesc& desc, PipelineRec* out, std::string* error);
   // ([snowhitch] the two above, also on the device's own thread: `background` takes the shaders from the cache alone,
   // compiling there what it lacks with a compiler of its own; the driver's time and whether the pipeline was kept go out)
-  bool MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept);
-  bool MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept);
+  bool MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept, bool again = false);
+  bool MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept, bool again = false);
   Pipeline Keep(PipelineRec rec);
   bool Realize(uint32_t index, std::string* error);
   // [snowhitch] pipelines made on a thread of the device's own (BeginBackgroundPipelines): asked for, made there in turn,
@@ -663,6 +672,7 @@ class D3D12Device final : public Device {
 
   Com<IDXGIFactory4> factory_;
   Com<IDXGIAdapter3> adapter3_;  // (what the system counts of the card's memory this program uses)
+  int cardKind_ = 0;             // [cardkind]
   Com<ID3D12Device> device_;
   D3D12PipelineStore pipelineStore_;  // [hitches] the driver's pipelines kept from run to run (gfx_d3d12_pipelines.h)
   Com<ID3D12InfoQueue> infoQueue_;
@@ -1060,13 +1070,16 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
   HRESULT hr = CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(factory_.Put()));
   if (FAILED(hr)) return fail("CreateDXGIFactory2", hr);
 
-  // the fastest adapter that can do Direct3D 12 (a laptop or a CPU with graphics lists the slow one first)
+  // the fastest adapter that can do Direct3D 12 (a laptop or a CPU with graphics lists the slow one first; [cardkind] for tests,
+  // MOHO64_DEBUG_BUILTIN=1: the thriftiest, which is the one in the processor)
+  const char* const builtin = getenv("MOHO64_DEBUG_BUILTIN");
+  const DXGI_GPU_PREFERENCE wanted = builtin && *builtin == '1' ? DXGI_GPU_PREFERENCE_MINIMUM_POWER : DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
   Com<IDXGIAdapter1> adapter;
   Com<IDXGIFactory6> factory6;
   if (SUCCEEDED(factory_->QueryInterface(IID_PPV_ARGS(factory6.Put())))) {
     for (UINT i = 0;; ++i) {
       Com<IDXGIAdapter1> a;
-      if (factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
+      if (factory6->EnumAdapterByGpuPreference(i, wanted, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
       DXGI_ADAPTER_DESC1 d;
       a->GetDesc1(&d);
       if (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
@@ -1096,6 +1109,14 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
     listed_ = true;
   }
   if (adapter) adapter->QueryInterface(IID_PPV_ARGS(adapter3_.Put()));
+  {  // [cardkind] (of the adapter the device was really made on; the software one only where Windows falls back to it by itself)
+    Com<IDXGIAdapter1> on;
+    DXGI_ADAPTER_DESC1 d = {};
+    D3D12_FEATURE_DATA_ARCHITECTURE built = {};
+    if (SUCCEEDED(factory_->EnumAdapterByLuid(device_->GetAdapterLuid(), IID_PPV_ARGS(on.Put()))) && SUCCEEDED(on->GetDesc1(&d)) &&
+        SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &built, sizeof built)))
+      cardKind_ = d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE ? 3 : built.UMA ? 2 : 1;
+  }
   if (factoryFlags & DXGI_CREATE_FACTORY_DEBUG) device_->QueryInterface(IID_PPV_ARGS(infoQueue_.Put()));
   if (adapter) {
     DXGI_ADAPTER_DESC1 d;
@@ -1926,6 +1947,9 @@ void D3D12Device::Resize(int width, int height) {
     f.garbage.clear();
     for (const auto& r : f.freedRanges) FreeRange(static_cast<int>(r[0]), r[1], r[2]);
     f.freedRanges.clear();
+    f.later.clear();  // [lightcheck] (WaitIdle sent the uploads too)
+    for (const auto& r : f.laterRanges) FreeRange(static_cast<int>(r[0]), r[1], r[2]);
+    f.laterRanges.clear();
   }
   depth_.Reset();
   width_ = width;
@@ -2137,7 +2161,7 @@ void D3D12Device::Retire(IUnknown* object) {
   Com<IUnknown> keep;
   object->AddRef();
   *keep.Put() = object;
-  frames_[cur_].garbage.push_back(std::move(keep));
+  (inFrame_ ? frames_[cur_].garbage : frames_[cur_].later).push_back(std::move(keep));
 }
 
 Span D3D12Device::Allocate(size_t size, size_t align) {
@@ -2862,7 +2886,7 @@ Texture D3D12Device::MakeTarget(const TargetDesc& desc, Com<ID3D12Resource> made
 }
 
 bool D3D12Device::CompileFxc(std::string_view source, const char* entry, const char* target, const char* name, Com<ID3DBlob>& out,
-                             std::string* error) {
+                             std::string* error, bool anew) {
   constexpr UINT kFlags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
   // (kept from an earlier run when the same source was compiled the same way: by a hash of all of it)
   std::string cached;
@@ -2880,7 +2904,7 @@ bool D3D12Device::CompileFxc(std::string_view source, const char* entry, const c
     char file[32];
     snprintf(file, sizeof file, "%016llx.cso", static_cast<unsigned long long>(h));
     cached = shaderCache_ + "\\" + file;
-    if (FILE* f = fopen(cached.c_str(), "rb")) {
+    if (FILE* f = anew ? nullptr : fopen(cached.c_str(), "rb")) {
       fseek(f, 0, SEEK_END);
       const long size = ftell(f);
       fseek(f, 0, SEEK_SET);
@@ -2909,11 +2933,23 @@ bool D3D12Device::CompileFxc(std::string_view source, const char* entry, const c
   return true;
 }
 
+// [lightcheck] Direct3D refused a pipeline: were its shaders kept ones, a file may be damaged (the end of it nought after a power cut: the
+// name and the size are there), and it would be refused at every start. They are let go of, to be compiled anew, once.
+bool D3D12Device::RefusedKept(const char* name, HRESULT hr, std::initializer_list<ShaderJob> shaders) {
+  if (shaderCache_.empty() || hr == E_OUTOFMEMORY || device_->GetDeviceRemovedReason() != S_OK) return false;
+  bool anew = false;
+  for (const ShaderJob& s : shaders)
+    if (!s.entry.empty() && ForgetDxil(s.source, s.entry.c_str(), s.stage.c_str(), shaderCache_)) anew = true;
+  if (anew) fprintf(stderr, "render: Direct3D 12: %s: refused (0x%08lx): its kept shaders are compiled anew\n", name ? name : "", static_cast<unsigned long>(hr));
+  return true;
+}
+
 bool D3D12Device::MakePipeline(const PipelineDesc& desc, PipelineRec* out, std::string* error) {
   return MakePipelineWith(desc, out, error, false, &driverMs_, &driverKept_);
 }
 
-bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept) {
+bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept,
+                                   bool again) {
   Com<ID3DBlob> vs, ps;
   const bool hasPixelShader = !desc.pixelSource.empty();
   auto blob = [](const std::vector<uint8_t>& code, Com<ID3DBlob>& out) {
@@ -2962,8 +2998,8 @@ bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, s
     }
   }
   if (!compiled) {
-    if (!CompileFxc(desc.vertexSource, desc.vertexEntry, "vs_5_1", desc.name, vs, error)) return false;
-    if (hasPixelShader && !CompileFxc(desc.pixelSource, desc.pixelEntry, "ps_5_1", desc.name, ps, error)) return false;
+    if (!CompileFxc(desc.vertexSource, desc.vertexEntry, "vs_5_1", desc.name, vs, error, again)) return false;
+    if (hasPixelShader && !CompileFxc(desc.pixelSource, desc.pixelEntry, "ps_5_1", desc.name, ps, error, again)) return false;
   }
 
   std::vector<D3D12_INPUT_ELEMENT_DESC> elements;
@@ -3050,6 +3086,9 @@ bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, s
   HRESULT hr = pipelineStore_.Graphics(device_.Get(), pd, rec.state.Put(), &keptNow);
   *driverMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - driverStart).count();
   *kept = keptNow;
+  if (FAILED(hr) && !again &&
+      RefusedKept(desc.name, hr, {{std::string(desc.vertexSource), desc.vertexEntry, "vs"}, {std::string(desc.pixelSource), hasPixelShader ? desc.pixelEntry : "", "ps"}}))
+    return MakePipelineWith(desc, out, error, background, driverMs, kept, true);
   if (FAILED(hr)) {
     char buf[160];
     snprintf(buf, sizeof buf, "%s: CreateGraphicsPipelineState failed (0x%08lx)", desc.name, static_cast<unsigned long>(hr));
@@ -3064,7 +3103,8 @@ bool D3D12Device::MakeCompute(const ComputeDesc& desc, PipelineRec* out, std::st
   return MakeComputeWith(desc, out, error, false, &driverMs_, &driverKept_);
 }
 
-bool D3D12Device::MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept) {
+bool D3D12Device::MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std::string* error, bool background, double* driverMs, bool* kept,
+                                  bool again) {
   Com<ID3DBlob> cs;
   bool compiled = false;
   if (background) {  // [snowhitch] (as MakePipelineWith's)
@@ -3094,7 +3134,7 @@ bool D3D12Device::MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std
       cs.Reset();
     }
   }
-  if (!compiled && !CompileFxc(desc.source, desc.entry, "cs_5_1", desc.name, cs, error)) return false;
+  if (!compiled && !CompileFxc(desc.source, desc.entry, "cs_5_1", desc.name, cs, error, again)) return false;
   D3D12_COMPUTE_PIPELINE_STATE_DESC cd = {};
   cd.pRootSignature = rootSignature_.Get();
   cd.CS = {cs->GetBufferPointer(), cs->GetBufferSize()};
@@ -3105,6 +3145,8 @@ bool D3D12Device::MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std
   HRESULT hr = pipelineStore_.Compute(device_.Get(), cd, rec.state.Put(), &keptNow);
   *driverMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - driverStart).count();
   *kept = keptNow;
+  if (FAILED(hr) && !again && RefusedKept(desc.name, hr, {{std::string(desc.source), desc.entry, "cs"}}))
+    return MakeComputeWith(desc, out, error, background, driverMs, kept, true);
   if (FAILED(hr)) {
     char buf[160];
     snprintf(buf, sizeof buf, "%s: CreateComputePipelineState failed (0x%08lx)", desc.name, static_cast<unsigned long>(hr));
@@ -3302,7 +3344,7 @@ bool D3D12Device::EndPipelineBatch(std::string* error) {
 void D3D12Device::Destroy(Buffer buffer) {
   BufferRec* rec = Find(buffer);
   if (!rec) return;
-  if (rec->block >= 0) frames_[cur_].freedRanges.push_back({static_cast<uint64_t>(rec->block), rec->offset, rec->size});
+  if (rec->block >= 0) (inFrame_ ? frames_[cur_].freedRanges : frames_[cur_].laterRanges).push_back({static_cast<uint64_t>(rec->block), rec->offset, rec->size});
   if (rec->card) {  // [gpuscenery] (let go of once the frames that use it are done)
     Retire(rec->card.Get());
     cardBuffers_.erase(std::remove(cardBuffers_.begin(), cardBuffers_.end(), buffer.id), cardBuffers_.end());
@@ -3327,6 +3369,11 @@ void D3D12Device::Destroy(Texture texture) {
       if (s.first == texture.id) s = {};
   }
   Retire(rec->resource.Get());
+  if (inFrame_ && !parallel_) {  // [lightcheck] (its number may be another texture's before the frame ends: no set of the old one is found then)
+    ForgetTables(texture.id, texture.id);
+    for (uint32_t& bound : boundTextures_.t)
+      if (bound == texture.id) bound = 0;
+  }
   *rec = TextureRec{};
   device_->CopyDescriptorsSimple(1, StagingHandle(texture.id), StagingHandle(0), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
   freeTextures_.push_back(texture.id);
@@ -3355,12 +3402,17 @@ bool D3D12Device::SwapTextures(Texture a, Texture b) {
   copy(spare, 0);
   freeTextures_.push_back(spare);
   std::swap(textures_[a.id], textures_[b.id]);
-  // the sets made this frame that hold either (the frame's own, and each recorder's): made again when next bound; the rest
-  // kept, so that the frame's share of the ring is not taken twice over
+  ForgetTables(a.id, b.id);
+  return true;
+}
+
+// The sets made this frame that hold either (the frame's own, and each recorder's): made again when next bound; the rest
+// kept, so that the frame's share of the ring is not taken twice over.
+void D3D12Device::ForgetTables(uint32_t a, uint32_t b) {
   auto forget = [&](std::unordered_map<TableKey, uint32_t, TableHash>& tables) {
     for (auto it = tables.begin(); it != tables.end();) {
       const auto& t = it->first.t;
-      if (std::find(t.begin(), t.end(), a.id) != t.end() || std::find(t.begin(), t.end(), b.id) != t.end()) it = tables.erase(it);
+      if (std::find(t.begin(), t.end(), a) != t.end() || std::find(t.begin(), t.end(), b) != t.end()) it = tables.erase(it);
       else ++it;
     }
   };
@@ -3368,7 +3420,6 @@ bool D3D12Device::SwapTextures(Texture a, Texture b) {
   forget(f.tables);
   for (auto& r : f.recorders) forget(r.tables);
   texturesDirty_ = true;
-  return true;
 }
 
 void D3D12Device::Destroy(Pipeline pipeline) {
@@ -3424,6 +3475,8 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
   LetGo(&f.garbage);  // [bgload] (was f.garbage.clear(): on the releaser's thread now)
   for (const auto& r : f.freedRanges) FreeRange(static_cast<int>(r[0]), r[1], r[2]);
   f.freedRanges.clear();
+  std::swap(f.garbage, f.later);  // [lightcheck]
+  std::swap(f.freedRanges, f.laterRanges);
   // [framepages] (the slot's frame is done: its pages free again, those long idle let go of on the releaser's thread)
   std::vector<Com<ID3D12Resource>> idle;
   f.pages.Begin([&](Page& p) { idle.push_back(std::move(p.resource)); });
@@ -4142,6 +4195,7 @@ void D3D12Device::Destroy(Structure structure) {
       if (t == rec->texture) t = 0;
     textures_[rec->texture] = TextureRec{};
     device_->CopyDescriptorsSimple(1, StagingHandle(rec->texture), StagingHandle(0), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    if (inFrame_ && !parallel_) ForgetTables(rec->texture, rec->texture);  // [lightcheck]
     freeTextures_.push_back(rec->texture);
     texturesDirty_ = true;
   }
@@ -4588,13 +4642,15 @@ bool D3D12Device::MemoryBudget(uint64_t* budget, uint64_t* used) {
   // [gtx1080] (DeviceDesc::cardMemoryMB) a smaller card imitated: the system's budget scaled by the two cards' sizes (the
   // share of its own memory the system grants a program kept). What other programs hold of this card is not taken off it:
   // they are this machine's (other windows of the lab's), not the imitated machine's.
-  const bool described = SUCCEEDED(adapter3_->GetDesc1(&desc)) && desc.DedicatedVideoMemory > 0;
+  const bool described = SUCCEEDED(adapter3_->GetDesc1(&desc)) && OwnMemory(desc) > 0;
   if (described && cardMemory_ > 0) {
     *budget = std::min<uint64_t>(*budget, static_cast<uint64_t>(static_cast<double>(*budget) * static_cast<double>(cardMemory_) /
-                                                                static_cast<double>(desc.DedicatedVideoMemory)));
+                                                                static_cast<double>(OwnMemory(desc))));
     return true;
   }
-  if (described && CardMemoryUsedByAll(desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart, &all)) {
+  // ([cardkind] on graphics in the processor: what is free of the computer's memory)
+  if (cardKind_ == 2) *budget = std::min<uint64_t>(*budget, SharedMemoryRoom(info.CurrentUsage));
+  if (described && cardKind_ != 2 && CardMemoryUsedByAll(desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart, &all)) {
     const uint64_t card = desc.DedicatedVideoMemory, left = card > all ? card - all : 0;
     *budget = std::min<uint64_t>(*budget, info.CurrentUsage + left);
   }
@@ -4619,10 +4675,12 @@ std::vector<std::string> D3D12Device::Report() {
   DXGI_ADAPTER_DESC1 d = {};
   const bool described = adapter3_ && SUCCEEDED(adapter3_->GetDesc1(&d));
   if (described) {
+    const char* const kinds[4] = {"of a kind not known", "a card of its own", "graphics in the processor", "the processor itself (software)"};
     const char* maker = d.VendorId == 0x10de ? "NVIDIA" : d.VendorId == 0x1002 || d.VendorId == 0x1022 ? "AMD" : d.VendorId == 0x8086 ? "Intel"
                         : d.VendorId == 0x5143 ? "Qualcomm" : d.VendorId == 0x1414 ? "Microsoft" : "another maker";
-    snprintf(buf, sizeof buf, "adapter: %s, vendor 0x%04x (%s), device 0x%04x, subsystem 0x%08x, revision 0x%02x, adapter LUID %08lx:%08lx", adapterName_.c_str(),
-             d.VendorId, maker, d.DeviceId, d.SubSysId, d.Revision, static_cast<long>(d.AdapterLuid.HighPart), d.AdapterLuid.LowPart);
+    snprintf(buf, sizeof buf, "adapter: %s, vendor 0x%04x (%s), device 0x%04x, subsystem 0x%08x, revision 0x%02x, adapter LUID %08lx:%08lx, %s", adapterName_.c_str(),
+             d.VendorId, maker, d.DeviceId, d.SubSysId, d.Revision, static_cast<long>(d.AdapterLuid.HighPart), d.AdapterLuid.LowPart,
+             kinds[cardKind_]);
     out.push_back(buf);
     if (cardMemory_ > 0)
       snprintf(buf, sizeof buf, "memory: its own %.0f MB IMITATED (--card-memory; the card's real own memory %.0f MB), the computer's it may use %.0f MB, "
@@ -4639,8 +4697,8 @@ std::vector<std::string> D3D12Device::Report() {
   if (adapter3_ && SUCCEEDED(adapter3_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)) &&
       SUCCEEDED(adapter3_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared))) {
     uint64_t budget = local.Budget, used = local.CurrentUsage;
-    if (cardMemory_ > 0 && described && d.DedicatedVideoMemory > 0)  // (as MemoryBudget scales it; without its look at the other programs)
-      budget = std::min<uint64_t>(budget, static_cast<uint64_t>(static_cast<double>(budget) * static_cast<double>(cardMemory_) / static_cast<double>(d.DedicatedVideoMemory)));
+    if (cardMemory_ > 0 && described && OwnMemory(d) > 0)  // (as MemoryBudget scales it; without its look at the other programs)
+      budget = std::min<uint64_t>(budget, static_cast<uint64_t>(static_cast<double>(budget) * static_cast<double>(cardMemory_) / static_cast<double>(OwnMemory(d))));
     snprintf(buf, sizeof buf, "memory now: of the card's own, the system's budget for this program %.0f MB%s, used %.0f MB (reserved %.0f MB); of the "
              "computer's, budget %.0f MB, used %.0f MB", mb(budget), budget != local.Budget ? " (scaled from the real one by --card-memory)" : "", mb(used),
              mb(local.CurrentReservation), mb(shared.Budget), mb(shared.CurrentUsage));
@@ -4877,7 +4935,14 @@ uint64_t D3D12AdapterMemory() {
     if (factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
     DXGI_ADAPTER_DESC1 d;
     if (FAILED(a->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
-    if (SUCCEEDED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) return static_cast<uint64_t>(d.DedicatedVideoMemory);
+    // ([cardkind] a small one may be graphics in the processor, whose memory is the computer's too, as D3D12Device::OwnMemory: only a
+    // device says so)
+    Com<ID3D12Device> device;
+    const bool small = d.DedicatedVideoMemory < (uint64_t{9} << 29);
+    if (FAILED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), small ? reinterpret_cast<void**>(device.Put()) : nullptr))) continue;
+    D3D12_FEATURE_DATA_ARCHITECTURE built = {};
+    const bool shared = device && SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &built, sizeof built)) && built.UMA;
+    return static_cast<uint64_t>(d.DedicatedVideoMemory) + (shared ? static_cast<uint64_t>(d.SharedSystemMemory) : 0);
   }
   return 0;
 }

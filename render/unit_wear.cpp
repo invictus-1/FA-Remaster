@@ -452,7 +452,9 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
   for (const FrameUnit& f : frame.units) {
     if (f.dead) continue;
     Unit& u = units_[f.id];
-    const bool fresh = u.blueprint != f.blueprint;
+    // [lightcheck] (the simulation gives a dead unit's number out again after some ten seconds, the lowest first: the same kind under
+    // it is another unit where this one was seen dead, or was finished and is now being built)
+    const bool fresh = u.blueprint != f.blueprint || u.died || (u.finished && (f.fractionComplete < 1 || f.beingBuilt));
     if (fresh) {  // (first seen, or another unit under the id: a new one)
       u = Unit{};
       u.blueprint = f.blueprint;
@@ -461,6 +463,7 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
       u.health = f.health;
       u.most = f.maxHealth;
     }
+    u.finished = f.fractionComplete >= 1 && !f.beingBuilt;
     if (const Model* made = modelOf(f.blueprint, false)) u.model = made;  // (made already; else when it is hit)
     u.seen = clock;
     Here h{};
@@ -791,7 +794,9 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
   for (const FrameUnit& f : frame.units)
     if (f.dead) {
       auto it = units_.find(f.id);
-      if (it != units_.end() && clock - it->second.seen > 10) units_.erase(it);
+      if (it == units_.end()) continue;
+      it->second.died = true;  // [lightcheck]
+      if (clock - it->second.seen > 10) units_.erase(it);
     }
   if (frame.tick % 50 == 0)
     for (auto it = units_.begin(); it != units_.end();) it = clock - it->second.seen > 60 || clock < it->second.seen - 1 ? units_.erase(it) : std::next(it);
@@ -945,12 +950,17 @@ void UnitWear::Dirt(const Frame& frame, double clock, const DirtWeather& weather
   const float sun = std::clamp(weather.sun, 0.0f, 1.0f), lying = std::clamp(weather.snowLying, 0.0f, 1.0f);
   const float pace = std::max(weather.pace, 0.0f);
   for (const FrameUnit& f : frame.units) {
-    if (f.dead) continue;  // (a dying unit keeps what it had)
+    if (f.dead) {  // (a dying unit keeps what it had; [lightcheck] what comes under its number next is another)
+      if (const auto it = units_.find(f.id); it != units_.end()) it->second.dirtGone = true;
+      continue;
+    }
     Unit& u = units_[f.id];
     const Vec3 at{f.position[0], f.position[1], f.position[2]};
     const bool built = f.fractionComplete >= 1 && !f.beingBuilt;
     u.seen = clock;
-    if (u.dirtBlueprint != f.blueprint || clock < u.dirtClock - 1) {
+    const bool another = u.dirtGone || (u.dirtBuilt && !built);
+    u.dirtGone = false, u.dirtBuilt = built;
+    if (another || u.dirtBlueprint != f.blueprint || clock < u.dirtClock - 1) {
       // first seen, another unit under its id, or the game played again from earlier: a unit fresh from the factory
       // is dry and clean, one there from the start as wet as the ground
       u.dirtBlueprint = f.blueprint;

@@ -1,3 +1,4 @@
+#include "held_off.h"  // [lean]
 #include "world.h"
 
 #include "cinematic.h"  // [setons77]
@@ -332,6 +333,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     terrain.mapPath = mapPath;  // (by which the remastered ground's remap.json is looked up)
     terrain.season = season;    // [seasons] (its materials, cover and mud read for it; its props below)
     seasonOpen_ = season;
+    terrain.lean = LeanSettings();  // [lean] (before their pipelines are made)
+    water.lean = !terrain.lean ? 0 : waterDetail || waterFxMirror ? 1 : 2;
     if (!terrain.Load(&map, &why)) {
       *error = "terrain: " + why;
       return false;
@@ -686,6 +689,7 @@ float World::AeonPoolLeft(Vec3 at, float* off) const {  // [aeonbuild] (Chris, 2
 // forgotten.
 void World::RestartGame() {
   if (!haveMap_) return;
+  meshes.Begin();  // [lightcheck] (what it lists points into the beats of the game before)
   // the ground: the heights as the map was opened (the simulation laid some flat under its structures: ChangeGround), drawn
   // so by the next Begin (the height texture is written within a frame); the ray tracing scene's ground made again from them
   if (heightsAtOpen_.size() == map.heights.size()) {
@@ -926,6 +930,8 @@ void World::Keep(Kept* out, uint32_t tick) const {
   out->workBars = workBars;
   out->unexplored = unexplored;
   out->iconsOn = iconsOn;
+  out->remembered = remembered_;  // [lightcheck]
+  out->rememberedFor = rememberedFor_;
   out->selectionMarks = selectionMarks;
 }
 
@@ -939,6 +945,9 @@ void World::Give(const Kept& kept) {
     raysGround_ = false, ceilingOf_ = 0;
   }
   lift.Give(kept.lift);
+  remembered_ = kept.remembered;  // [lightcheck] (none of them of a frame of this world yet)
+  for (auto& r : remembered_) r.second.stamp = 0xffffffffu;
+  rememberedFor_ = kept.rememberedFor;
   // the scenery: each prop as the simulation last had it, laid at once (not at its beat: those are long past); a wreck
   // keeps the beat it was made at, by which it cools
   for (const Kept::Prop& p : kept.props) {
@@ -2425,6 +2434,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (!sidePicture) water.ClearAfloat();  // [floatfoam] (what floats listed anew for each view, AddFrame; a side picture drawn
                                             // without its own AddFrame keeps the frame's)
     water.ownEdgeBand = surroundEdgeBandWater > 0;  // [edgesea] (built into the water's pipelines: Water::KeepVariants)
+    if (haveMap_ && !sidePicture && !photoTiled) {  // [lean]
+      terrain.lean = LeanSettings() && !leanRefused_;
+      water.lean = !terrain.lean ? 0 : waterDetail || waterFxMirror ? 1 : 2;
+    }
+    if (!LeanSettings()) leanRefused_ = false;
     if (look == Look::Modern && haveMap_ && !sidePicture && !photoTiled) water.KeepLooks();  // [lookswap]
     if (ripplesOn) water.PrepareRipples();
     // (winter water's pipeline made while the option is on, before the first snow needs it)
@@ -4982,8 +4996,11 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   PushShips(frame);  // [shipmotion]
   // [fogglow] who died and whether the army saw them (its own side's always; another's seen now or at some time)
   if (sight.On() && !extraView) {
+    // ([lightcheck] a number living again is another unit's: its death is one to be told)
     for (const FrameUnit& u : frame.units)
-      if (u.dead && deathsTold_.insert(u.id).second)
+      if (!u.dead) {
+        if (!deathsTold_.empty()) deathsTold_.erase(u.id);
+      } else if (deathsTold_.insert(u.id).second)
         deaths_.push_back({{u.position[0], u.position[1], u.position[2]}, clock_, u.recon == 0xff || u.Seen() || (u.recon & 0x10) != 0});
     // (a clock that went back - a replay run again from an earlier moment: the units that died after it live again, and
     // die again to be told)
@@ -5573,7 +5590,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       ++it;
       continue;
     }
-    const bool seenNow = !haveMap_ || !sight.On() || sight.SeenAt(r.position.x / static_cast<float>(map.width), r.position.z / static_cast<float>(map.height));
+    const bool seenNow = !warmAll && (!haveMap_ || !sight.On() || sight.SeenAt(r.position.x / static_cast<float>(map.width), r.position.z / static_cast<float>(map.height)));  // [lightcheck] (a warm frame knows no sight yet: nothing is found gone by it)
     if (seenNow || r.blueprint >= frame.blueprints->size()) {
       it = remembered_.erase(it);
       continue;
@@ -5929,6 +5946,16 @@ void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string&
 // [hitches] (readAhead, world.h) Each frame: the next tiers' models and the pads' materials a step on (at most a texture or
 // a model each), and the pipelines a game wants later made the first frame their looks are on (each made once: after
 // that these are checks alone). As each look draws, so its pipeline is made here: with the same settings.
+bool World::LeanSettings() const {
+  static const bool never = [] {
+    const char* v = std::getenv("MOHO64_LEAN");
+    return v && *v == '0';
+  }();
+  const bool rays = RayShadersOn();
+  return !never && look == Look::Modern && inspect == 0 && !softShadows && !bounceLight && !bounceSoft && !(rays && (rayReflections || rayLightShadows)) &&
+         !leafLight && !smokeShadows && !volumetricFog && !driftingShadows && !screenLight && !volumetricClouds && !shadowMask && !skyTables;
+}
+
 void World::PrepareAhead() {
   decals.tarmacs.readAhead = readAhead;
   models.readAhead = readAhead && haveMap_ && !sidePicture;
@@ -6130,7 +6157,7 @@ void World::PreparePlants() {
     for (int i = 0; i < PlantLife::kMostBoxes; ++i) std::copy_n(&boxes[order[i].second * 8], 8, &kept[static_cast<size_t>(i) * 8]);
     boxes.swap(kept);
   }
-  plantLife.WatchBlasts(blasts, clock_, decals.groundHeight);
+  plantLife.WatchBlasts(blasts, clock_, decals.groundHeight, [this](Vec3 at, double born) { return effects.WarpInNear(at, born); });  // [latewarp]
   particles.HotEmitters(camera.target, 64, &plantFires_);
   plantLife.WatchFires(plantFires_, clock_, decals.groundHeight);
   plantLife.Prepare(view, camera, boxes, clock_);
@@ -6723,6 +6750,11 @@ void World::Render() {
   lights.Bind();
   if (haveMap_) {
     Stage("ground");
+    if (terrain.lean && !sidePicture && !HeldOff(view.constants)) {  // [lean] (the options said so and the numbers do not)
+      fprintf(stderr, "render: the lean ground is not used any more (the water until its full one is made): something they leave out is on\n");
+      leanRefused_ = true;
+      terrain.lean = false;
+    }
     terrain.Draw(view);
     surround.Draw(view);  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
     Stage("marks on the ground");

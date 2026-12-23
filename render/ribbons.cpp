@@ -647,8 +647,13 @@ int Ribbons::LayRun(const View& view, size_t from, size_t to, std::vector<std::v
     const Kind& k = *beam.kind;
     const float length = Length(beam.end - beam.start);
     // v runs along the beam and slides with time
-    const float v0 = k.vShift * now, v1 = v0 + (k.repeatRate > 0 ? length * k.repeatRate : 1.0f);
-    const float uvA[2] = {k.uShift * now, v0}, uvB[2] = {k.uShift * now, v1};
+    // ([lightcheck] after hours the slide is so far along that a float has no small steps left: its whole pictures left out then)
+    auto slid = [&](float shift) {
+      const double s = static_cast<double>(shift) * now_;
+      return std::fabs(s) < 1024 ? shift * now : static_cast<float>(std::fmod(s, 1.0));
+    };
+    const float u0 = slid(k.uShift), v0 = slid(k.vShift), v1 = v0 + (k.repeatRate > 0 ? length * k.repeatRate : 1.0f);
+    const float uvA[2] = {u0, v0}, uvB[2] = {u0, v1};
     uint32_t colorA, colorB;
     if (&k == &plain_) {
       const float c[4] = {beam.color.x, beam.color.y, beam.color.z, 1};

@@ -743,6 +743,90 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
     lt = log_text(os.path.join(logs, "r15_held.log"))
     check("review 15: a file in use stops the commit after other files were placed (exit 6); the rollback puts the folder back exactly",
           c0 == 0 and c1 == 6 and "rollback complete" in lt and snapshot(t) == snap and "Could not replace" in lt, f"exits {c0} {c1}")
+    # 12-22 (the renderer's read): the setup and the uninstall while the game runs, and while a file is held that only
+    # shows at the very end. A running program can be renamed and not deleted: ping stands in for the game, copied into the
+    # install as an .exe (seen before anything is begun) and under another ending (met only when it is to be cleared).
+    ping = open(os.path.join(os.environ["SystemRoot"], "System32", "PING.EXE"), "rb").read()
+
+    def runs(p):
+        r = subprocess.Popen([p, "-n", "600", "127.0.0.1"], executable=p, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.5)
+        return r
+
+    def held_setup(tag, extra):
+        st = os.path.join(R, "stage_" + tag)
+        make_stage(st, {"FA Remastered.exe": ping, "data/x.lua": b"x " + tag.encode(), "data/tool.bin": ping + extra, "data/z.lua": b"z"})
+        ex = os.path.join(R, "exe_" + tag, "FARemasteredSetup.exe")
+        os.makedirs(os.path.dirname(ex))
+        shutil.copy(os.path.join(dist, "units-test.fapack"), os.path.dirname(ex))
+        build_setup.append_payload(base_exe, st, ex, W)
+        return ex
+
+    h1, h2 = held_setup("run1", b""), held_setup("run2", b"2")
+    t = os.path.join(inst, "running")
+    lg = lambda n: os.path.join(logs, "running_" + n + ".log")
+    c0, _ = run(h1, *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("first"))
+    snap = snapshot(t)
+    g = runs(os.path.join(t, "FA Remastered.exe"))
+    c1, _ = run(h2, *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("update"))
+    same1 = snapshot(t) == snap
+    c2, _ = run(h2, "/uninstall", *std, "/dir=" + t, "/log=" + lg("remove"))
+    same2 = snapshot(t) == snap
+    alive = g.poll() is None
+    g.kill(), g.wait()
+    check("running: a setup while the game runs changes nothing and says to close it", c0 == 0 and alive and c1 == 6 and same1
+          and "is running from this folder (FA Remastered.exe)" in log_text(lg("update")), f"exits {c0} {c1}, same {same1}, alive {alive}")
+    check("running: an uninstall while the game runs removes nothing and says to close it", c2 == 8 and same2
+          and "is running (FA Remastered.exe)" in log_text(lg("remove")), f"exit {c2}, same {same2}")
+    g = runs(os.path.join(t, "data", "tool.bin"))
+    c1, _ = run(h2, *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("held"))
+    new = open(os.path.join(t, "data", "x.lua"), "rb").read() == b"x run2"
+    work = os.path.join(t, ".fa-setup-work")
+    kept = os.path.exists(os.path.join(work, "journal")) and any(n.endswith(".marker") for n in os.listdir(work)) if os.path.isdir(work) else False
+    c2, _ = run(h1, *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("held_again"))
+    alive = g.poll() is None
+    g.kill(), g.wait()
+    c3, _ = run(h1, *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("held_after"))
+    check("running: a file held to the end of an install leaves the work folder known as the setup's own", c1 == 0 and new and kept and alive,
+          f"exit {c1}, new {new}, kept {kept}, alive {alive}")
+    check("running: the next setup says what holds it, and works once it is let go", c2 == 6 and "still held by another program" in log_text(lg("held_again"))
+          and c3 == 0 and not os.path.exists(work) and snapshot(t) == snap, f"exits {c2} {c3}")
+    g = runs(os.path.join(t, "data", "tool.bin"))
+    c1, _ = run(h1, "/uninstall", *std, "/dir=" + t, "/log=" + lg("remove_held"))
+    left = sorted(snapshot(t))
+    g.kill(), g.wait()
+    c2, _ = run(h1, "/uninstall", *std, "/dir=" + t, "/log=" + lg("remove_after"))
+    names = [n.replace("\\", "/").lower() for n in left]
+    check("running: an uninstall with a file held keeps the folder an install (setup.json, uninstall.exe), and the next one finishes it",
+          c1 == 8 and all(n in names for n in ("setup.json", "uninstall.exe", "install.cfg", "data/tool.bin")) and c2 == 0 and not os.path.exists(t),
+          f"exits {c1} {c2}, left {left}")
+
+    # The same with a pack (the independent read of 12-22): an uninstall stopped by a held file has taken the pack's files
+    # away; installing again must not take the pack for installed, and leaves nothing of the old install behind.
+    t = os.path.join(inst, "running_pack")
+    c0, _ = run(h1, *std, "/dir=" + t, "/faf=" + faf, "/packs=units-test", "/log=" + lg("pack"))
+    snap = snapshot(t)
+    g = runs(os.path.join(t, "data", "tool.bin"))
+    c1, _ = run(h1, "/uninstall", *std, "/dir=" + t, "/log=" + lg("pack_remove"))
+    g.kill(), g.wait()
+    rec = json.load(open(os.path.join(t, "setup.json"), encoding="utf-8"))
+    gone = not any(n.lower().startswith("units") for n in snapshot(t))
+    cfg = os.path.exists(os.path.join(t, "install.cfg"))
+    c2, _ = run(h1, *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("pack_again_none"))
+    after = snapshot(t)
+    clean = not any(n.lower().replace("\\", "/").startswith(("units", "packs/")) for n in after) and not json.load(open(os.path.join(t, "setup.json"), encoding="utf-8")).get("removing")
+    c3, _ = run(h1, *std, "/dir=" + t, "/faf=" + faf, "/packs=units-test", "/log=" + lg("pack_again"))
+    strip = lambda s: {k: v for k, v in s.items() if not k.lower().endswith(".json")}  # (the records hold times)
+    check("running: an uninstall stopped by a held file: setup.json says so and lists every file, install.cfg stays", c0 == 0 and c1 == 8 and gone and cfg
+          and rec.get("removing") is True and any("UEL0101" in f for f in rec["files"]), f"exits {c0} {c1}, gone {gone}, cfg {cfg}, {len(rec['files'])} files")
+    check("running: installing again without the pack: nothing of it counts as installed or is left", c2 == 0 and clean, f"exit {c2}, clean {clean}")
+    check("running: and with the pack: the folder as at first", c3 == 0 and strip(snapshot(t)) == strip(snap) and set(snapshot(t)) == set(snap), f"exit {c3}")
+    # an empty work folder (the power went between its marker's end and its own) is no other thing in a folder
+    t = os.path.join(inst, "running_empty")
+    os.makedirs(os.path.join(t, ".fa-setup-work"))
+    c1, _ = run(h1, *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("empty"))
+    check("running: a folder with nothing but an empty work folder is installed into", c1 == 0 and not os.path.exists(os.path.join(t, ".fa-setup-work")), f"exit {c1}")
+
     # A damaged deflated payload entry (the text file compresses: its data is real deflate codes) and a bad trailer.
     import io
     raw = bytearray(open(setup, "rb").read())
@@ -2820,8 +2904,8 @@ def main():
     c, out = package("verify", "--folder", t1)
     vline = re.search(r"missing (\d+), changed (\d+), not listed (\d+)", out)
     not_listed = sorted(re.findall(r"not listed  (.*)", out))
-    check("install: package.py verify finds missing 0, changed 0; not listed only the setup's own setup.json and uninstall.exe",
-          vline and vline.group(1) == "0" and vline.group(2) == "0" and not_listed == ["setup.json", "uninstall.exe"],
+    check("install: package.py verify finds missing 0, changed 0, not listed 0 (it knows the setup's own setup.json and uninstall.exe)",
+          vline and vline.group(1) == "0" and vline.group(2) == "0" and vline.group(3) == "0" and not not_listed,
           (vline.group(0) if vline else out.strip()[-200:]) + "; not listed: " + ", ".join(not_listed))
     un = os.path.join(t1, "uninstall.exe")
     check("install: uninstall.exe is the setup without its payload (byte-equal to the plain exe)",
