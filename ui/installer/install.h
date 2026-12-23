@@ -63,9 +63,30 @@ struct Payload {
     uint64_t bytes = 0, count = 0;
     std::vector<ManifestFile> files;
     std::string problem;     // set when a payload is there but damaged
+    // The kept version (<install>\previous): the files lie in this folder, not in a zip; those that are not there are in
+    // the install as they were (KeptVersion).
+    std::wstring folder;
+    std::string made;        // the manifest's "made", as package.py writes it
+    // What an install of it writes at most, where that is known (an update: the changed files); 0: `bytes`.
+    uint64_t to_write = 0;
 };
 
 bool ReadPayload(const std::wstring& exe, Payload& p);
+
+// The launcher's file in the install folder: a copy of the setup without its payload, as uninstall.exe is.
+inline constexpr wchar_t kLauncherName[] = L"FA Remastered Launcher.exe";
+inline constexpr char kPrevious[] = "previous/";
+// Where a file goes that was the player's own at a place the install writes: nothing ever clears this folder.
+inline constexpr char kYours[] = "your files/";
+bool IsPrevious(const std::string& key);  // whether a FoldKey lies in kPrevious
+
+// What the folder's manifest.json says is installed (its files too); false when there is none of ours.
+bool InstalledVersion(const std::wstring& target, Payload& out);
+// The version kept in <target>\previous by the last update, ready for RunInstall. False: none is kept; `why` is set when
+// one is there and cannot be used.
+bool KeptVersion(const std::wstring& target, Payload& out, std::string& why);
+// Whether the file at `p` is there with this size and sha256 (a link never is).
+bool SameFile(const std::wstring& p, uint64_t size, const std::string& sha256);
 
 // ---- Art packs ---------------------------------------------------------------------------------------------------
 
@@ -120,9 +141,22 @@ struct TargetState {
     std::string old_date;
 };
 TargetState LookAtTarget(const std::wstring& target);
+// An install, or a folder where an interrupted run may have an install's setup.json in its work folder (TidyFolder tells).
+bool MayHoldInstall(const std::wstring& target);
+// Putting things right, this program had to move its own running file out of the way: the one now under its name is another.
+bool SelfMoved();
 // Before a run that downloads first (the caller holds the folder's lock): puts right what an interrupted earlier run
 // left (its journal rolled back, or its leftovers cleared). kExitOk, or kExitFailed with `note`.
 int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& note);
+// The launcher's first act: puts right what an interrupted run left, and clears what a finished one could not (the
+// launcher's own old file, held while it still ran). Nothing while another setup works there, and where only leftovers are
+// held; Failed: old files still have to go back.
+enum class Tidied { Nothing, RolledBack, Failed };
+Tidied TidyFolder(const std::wstring& target);
+// install.cfg's text for a choice of files (RunInstall writes it; the launcher's switch does too).
+std::string ConfigText(const std::wstring& faf, bool plain, const std::wstring& game);
+// The files the player chose, written into an install's install.cfg. Empty: done; else why not.
+std::string WriteFilesChoice(const std::wstring& target, const FafCheck& faf);
 // Whether the folder holds an install of FA Remastered: its setup.json with the setup's marker.
 bool HasMarker(const std::wstring& target, std::string* date = nullptr);
 // Free bytes on the drive of the folder (or of its nearest existing parent).
@@ -155,6 +189,10 @@ struct InstallOptions {
     std::wstring game;
     FilesAsk Ask() const { return {files, faf, game}; }
     std::vector<PackInfo> packs;      // the packs chosen
+    std::vector<std::string> remove;  // installed packs to take away (their files, their records; full textures with theirs)
+    // The version that is replaced stays in <target>\previous: its files that change or go, and its manifest. Another
+    // version kept there before goes.
+    bool keep_previous = false;
     bool start_menu = false, desktop = false, registry = false;
     uint64_t test_free = 0;           // a test's stand-in for the drive's free bytes (0: the real figure)
     uint64_t test_cancel_after = 0;   // a test's cancel once this many bytes are written (0: never)
@@ -190,6 +228,7 @@ private:
 struct InstallResult {
     int code = kExitOk;
     bool cancelled = false;
+    bool restored = true;              // a run that failed left the folder as it was (false: a file could not be put back)
     std::string error;                 // one plain sentence when it failed
     uint64_t files = 0, bytes = 0;
     uint64_t payload_files = 0, payload_bytes = 0;
@@ -204,8 +243,12 @@ struct InstallResult {
         uint64_t rebuilt = 0, already = 0;
     };
     std::vector<PackDone> packs;
-    uint64_t foreign_replaced = 0;     // files that were in the folder but not written by this setup
+    uint64_t foreign_replaced = 0;     // files that were in the folder but not written by this setup: each kept in kYours
     uint64_t stale_removed = 0;        // files of an older install the new one no longer has
+    std::vector<std::string> removed;  // the packs taken away
+    std::string kept_version;          // the date of the version kept in <target>\previous by this run ("": none)
+    std::string not_kept;              // why the version that was replaced is not kept ("": it is, or there was none)
+    bool launcher_changed = false;     // the launcher's own file was replaced: a running one is the old one
     std::vector<std::wstring> shortcuts;
     bool registry = false;
     double seconds = 0;
@@ -242,9 +285,9 @@ struct UninstallResult {
 
 UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog);
 
-// The two folders the setup writes its shortcuts into (the Start menu's Programs and the Desktop), and the one name
-// it gives them. In the test build only, a test may point both elsewhere with FAR_SETUP_TEST_SHORTCUT_DIRS=
-// <start menu>|<desktop>; that is logged loudly. Uninstall deletes a shortcut only when it is exactly one of these two.
+// The shortcuts the setup makes: the Start menu's and the Desktop's "FA Remastered" (the launcher), and the Start menu's
+// "FA Remastered (without the launcher)" (the game alone). In the test build only, a test may point both elsewhere with FAR_SETUP_TEST_SHORTCUT_DIRS=
+// <start menu>|<desktop>; that is logged loudly. Uninstall deletes a shortcut only when it is exactly one of these.
 std::vector<std::wstring> ShortcutPaths();
 // Empty when the settings folder may be removed whole; otherwise why not. Only a folder named exactly
 // "FA Remastered" that is not the install folder, not a parent of it, not a drive root and not one of Windows' known

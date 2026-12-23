@@ -21,7 +21,15 @@
 //   /log=<file>             the log, appended to (default %TEMP%\FARemasteredSetup.log)
 //   /uninstall [/removesettings] [/settings=<folder>]   remove an install (the folder: /dir=, or this exe's own folder
 //                           when it holds an install); /removesettings removes only a folder named "FA Remastered"
-//   /shot=<folder>          every page drawn offscreen into PNG files; no window
+//   /noprevious             the version an update replaces is not kept in <install>\previous
+//   /shot=<folder> [/films=<folder>]   every page drawn offscreen into PNG files; no window
+//   /launcher [/dir=<folder>]          the launcher (launcher.h) of the install in /dir=, or of this exe's own folder; what
+//                           an exe named "FA Remastered Launcher.exe" does without being told
+//   /update /repair /goback /remove=<name>,<name> /switch   (with /silent, on the install in /dir=, or this exe's folder)
+//                           the launcher's acts: the newest version and parts of the list; every file checked and the
+//                           damaged ones fetched again; back to the version kept by the last update; parts taken away;
+//                           the install's choice of files changed to /files= (with /faf=, /game=)
+//   /after=<pid> /said=<text>          (the launcher's start of its own new self) waits for the old one's end first
 // FAR_SETUP_NO_NET=1 in the environment: only this PC's own addresses, and no network path (\\server\share or a mapped
 // network drive) for /list=, /dir=, /faf=, /log=, /settings= or the setup's own folder (refused, logged, exit 1).
 // Only in the test build (FARemasteredSetup-test.exe, compiled with FAS_TEST_HOOKS; the release build has none of
@@ -34,6 +42,7 @@
 #include "gui.h"
 #include "download.h"
 #include "install.h"
+#include "launcher.h"
 #include "sysdll.h"
 
 #include <atomic>
@@ -60,7 +69,10 @@ struct Args {
     uint64_t crashat = 0;
     bool has_packs = false;
     Files files = Files::Auto;
-    std::wstring dir, game, faf, packs, log, settings, shot;
+    std::wstring dir, game, faf, packs, log, settings, shot, films, remove, said;
+    bool launcher = false, update = false, repair = false, goback = false, change = false, noprevious = false;
+    DWORD after = 0;
+    bool Act() const { return update || repair || goback || change || !remove.empty(); }
     uint64_t testfree = 0, cancelafter = 0;
     uint64_t cancelin = 0;  // (test build: a Cancel this many ms after the start, from another thread, as the window's)
     std::wstring bad;
@@ -101,6 +113,16 @@ Args Parse() {
         else if (key == L"/log") a.log = val;
         else if (key == L"/settings") a.settings = val;
         else if (key == L"/shot") a.shot = val;
+        else if (key == L"/films") a.films = val;
+        else if (key == L"/launcher") a.launcher = true;
+        else if (key == L"/update") a.update = true;
+        else if (key == L"/repair") a.repair = true;
+        else if (key == L"/goback") a.goback = true;
+        else if (key == L"/switch") a.change = true;
+        else if (key == L"/remove" && !val.empty()) a.remove = val;
+        else if (key == L"/noprevious") a.noprevious = true;
+        else if (key == L"/after") a.after = wcstoul(val.c_str(), nullptr, 10);
+        else if (key == L"/said") a.said = val;
         else a.bad = s;  // (the release build knows no test switch: /crashat=, /testfree=, /cancelafter= are unknown there)
     }
     LocalFree(v);
@@ -196,6 +218,7 @@ int SilentInstall(const Args& a) {
     Selection sel = Select(choices, a.has_packs ? Narrow(a.packs) : "all", lp, so);
     for (auto& l : sel.lines) Log("%s", l.c_str());
     if (!sel.error.empty()) { Log("packs: %s", sel.error.c_str()); return sel.code; }
+    o.keep_previous = !a.noprevious;
     o.start_menu = !a.noshortcuts;
     o.desktop = false;
     o.registry = !a.noregistry;
@@ -205,6 +228,51 @@ int SilentInstall(const Args& a) {
     InstallResult r = RunWithDownloads(pay, o, choices, sel.order, a.keepparts, prog);
     Log("exit %d", r.code);
     return r.code;
+}
+
+// The launcher's acts without its window.
+int SilentAct(const Args& a) {
+    const std::wstring target = FullPath(a.dir.empty() ? Parent(ExePath()) : a.dir);
+    InstallOptions tests;
+    tests.test_free = a.testfree;
+    tests.test_cancel_after = a.cancelafter;
+    tests.test_crash_at = a.crashat;
+    TidyFolder(target);
+    if (a.change) {
+        const std::string why = WriteFilesChoice(target, CheckFiles(AskFor(a, target)));
+        if (!why.empty()) Log("switch: %s", why.c_str());
+        Log("exit %d", why.empty() ? kExitOk : kExitChecksFailed);
+        return why.empty() ? kExitOk : kExitChecksFailed;
+    }
+    Progress prog;
+    PackList list;
+    if (!a.offline && (a.update || a.repair)) {
+        Http http;
+        list = ReadPackList(a.list.empty() ? std::wstring(kDefaultListUrl) : a.list, http);
+        if (!list.ok) Log("the list could not be read: %s", list.error.c_str());
+    }
+    const std::vector<Choice> choices = LauncherChoices(list.ok ? &list : nullptr, target);
+    Act act;
+    act.kind = a.update ? Act::Update : a.repair ? Act::Repair : a.goback ? Act::GoBack : Act::Remove;
+    if (act.kind == Act::Remove)
+        for (size_t p = 0; p <= a.remove.size();) {
+            size_t e = std::min(a.remove.find(L',', p), a.remove.size());
+            if (e > p) act.names.push_back(Narrow(a.remove.substr(p, e - p)));
+            p = e + 1;
+        }
+    if (act.kind == Act::Repair) {
+        act.damage = CheckInstall(target, prog);
+        if (!act.damage.Count()) { Log("exit 0"); return kExitOk; }
+    }
+    InstallResult r = RunAct(act, target, &list, choices, tests, prog);
+    Log("exit %d", r.code);
+    return r.code;
+}
+
+// Whether this program is one of the two an install holds of the setup itself, by its name.
+bool InstallsOwnExe() {
+    const std::wstring n = Lower(LeafName(ExePath()));
+    return n == L"uninstall.exe" || n == Lower(kLauncherName);
 }
 
 int SilentUninstall(const Args& a) {
@@ -218,7 +286,7 @@ int SilentUninstall(const Args& a) {
     UninstallResult r = RunUninstall(o, prog);
     // The installed uninstall.exe goes with its install, after this process ends: only when an install was really
     // removed and this exe is that install's own uninstall.exe (never a setup lying elsewhere).
-    if (r.code == kExitOk && r.self_delete && Lower(LeafName(ExePath())) == L"uninstall.exe" && IsInside(ExePath(), o.target))
+    if (r.code == kExitOk && r.self_delete && InstallsOwnExe() && IsInside(ExePath(), o.target))
         ScheduleSelfDelete(ExePath(), o.target);
     Log("exit %d", r.code);
     return r.code;
@@ -234,12 +302,14 @@ static int Main() {
     // The installed uninstall.exe is the setup without its payload: by its name it starts as the uninstaller.
     bool as_uninstaller = Lower(LeafName(ExePath())) == L"uninstall.exe";
     if (as_uninstaller) a.uninstall = true;
+    // (and the launcher by its own; told to uninstall or to install, it is the setup it is a copy of)
+    if (Lower(LeafName(ExePath())) == Lower(kLauncherName) && !a.uninstall && !a.silent && a.shot.empty()) a.launcher = true;
     std::wstring log = a.log;
-    if (log.empty()) log = a.shot.empty() ? Join(TempFolder(), L"FARemasteredSetup.log") : Join(FullPath(a.shot), L"shot.log");
+    if (log.empty()) log = a.shot.empty() ? Join(TempFolder(), a.launcher ? L"FARemasteredLauncher.log" : L"FARemasteredSetup.log") : Join(FullPath(a.shot), L"shot.log");
     // Under FAR_SETUP_NO_NET no path may reach another machine either (SMB is the network too): each path the command
     // line gives, and the setup's own folder (its packs are read there), refused before anything opens it.
     std::vector<std::pair<const char*, std::wstring>> paths = {{"/log=", a.log}, {"/list=", IsUrl(a.list) ? L"" : a.list}, {"/dir=", a.dir},
-                                                               {"/faf=", a.faf}, {"/game=", a.game}, {"/settings=", a.settings}, {"/shot=", a.shot},
+                                                               {"/faf=", a.faf}, {"/game=", a.game}, {"/settings=", a.settings}, {"/shot=", a.shot}, {"/films=", a.films},
                                                                {"the setup's own folder", Parent(ExePath())}};
     std::string net_refused;
     if (NoNetSwitch())
@@ -273,12 +343,16 @@ static int Main() {
     HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     int code;
     if (!a.shot.empty()) {
-        code = RunShots(FullPath(a.shot));
+        code = RunShots(FullPath(a.shot), a.films.empty() ? std::wstring() : FullPath(a.films));
     } else if (a.silent) {
-        code = a.uninstall ? SilentUninstall(a) : SilentInstall(a);
+        code = a.uninstall ? SilentUninstall(a) : a.Act() ? SilentAct(a) : SilentInstall(a);
     } else {
         GuiArgs g;
-        g.dir = a.dir.empty() ? (a.uninstall ? Parent(ExePath()) : std::wstring()) : FullPath(a.dir);
+        if (a.after)  // (the launcher that was replaced: gone first, so that its old file can go too)
+            if (HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, a.after)) { WaitForSingleObject(h, 15000); CloseHandle(h); }
+        g.launcher = a.launcher && !a.uninstall;
+        g.said = a.said;
+        g.dir = a.dir.empty() ? (a.uninstall || g.launcher ? Parent(ExePath()) : std::wstring()) : FullPath(a.dir);
         g.ask = AskFor(a, g.dir.empty() ? DefaultInstallFolder() : g.dir);
         g.ask_given = a.files != Files::Auto || !a.faf.empty() || !a.game.empty();
         g.settings = a.settings.empty() ? DefaultSettingsFolder() : FullPath(a.settings);
@@ -290,7 +364,7 @@ static int Main() {
         code = RunGui(g);
         // After the window really removed an install, and this exe is that install's own uninstall.exe: the exe and its
         // folder go once this process ends. Never after "Keep it", a failed removal, or for a setup lying elsewhere.
-        if (a.uninstall && GuiRemovedOwnInstall() && Lower(LeafName(ExePath())) == L"uninstall.exe" && IsInside(ExePath(), g.dir))
+        if (a.uninstall && GuiRemovedOwnInstall() && InstallsOwnExe() && IsInside(ExePath(), g.dir))
             ScheduleSelfDelete(ExePath(), g.dir);
     }
     if (SUCCEEDED(co)) CoUninitialize();

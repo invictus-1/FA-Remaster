@@ -82,7 +82,7 @@ What never goes into a package: anything of the original game's or of FAF's file
 unit named "mitsurugi", or listed under it in MODS.json); the remasters of other people's mods that MODS.json marks
 "NEVER ships"; tests, object files and debug files.
 """
-import argparse, datetime, fnmatch, hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile, time
+import argparse, datetime, fnmatch, hashlib, io, json, os, re, shutil, struct, subprocess, sys, tempfile, time
 import urllib.parse, zipfile, zlib
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
@@ -96,6 +96,7 @@ UI = os.path.dirname(TOOLS)
 ROOT = os.path.dirname(UI)
 
 PRODUCT_EXE = "FA Remastered.exe"
+SETUP_NAME = "FARemasteredSetup.exe"  # (the release's setup beside its packs: the list's "core")
 PRIVATE = "mitsurugi"    # (Chris's own faction: never in any package)
 # (bought Fab / Quixel grounds and the map made with them: never in any package; docs/engine-distribution.md 3.6, retired 2026-12-08)
 BOUGHT = re.compile(r"setonsr_fab_|setons_?q(?![a-z])", re.I)
@@ -1829,6 +1830,66 @@ def name_pairs(values, what):
     return out
 
 
+def news_entries(lua, most=12):
+    """The newest entries of whatsnew.lua ("What's new" of the main menu): [{"date", "lines"}]. The file is plain: a list
+    of { date = "2026-12-22", lines = { "...", } }, newest first."""
+    at = lua.find("Entries = {")
+    body = lua[at:lua.find("\n}", at)] if at >= 0 else ""
+    out = []
+    for m in re.finditer(r'--[^\n]*|"((?:[^"\\]|\\.)*)"', body):
+        if m.group(1) is None:
+            continue
+        s = re.sub(r"\\(.)", r"\1", m.group(1))
+        if re.fullmatch(r"\d{4}-\d\d-\d\d", s):
+            out.append({"date": s, "lines": []})
+        elif out:
+            out[-1]["lines"].append(s)
+    return [e for e in out if e["lines"]][:most]
+
+
+def core_entry(path, name, base_url):
+    """The list's "core": the release's setup, so that the launcher fetches of it only what a player's install lacks
+    (ui/installer/download.h): its beginning (the setup's own program and the payload's manifest.json, the payload's first
+    entry) and its end (the payload's directory and the trailer) with their sha256, and each program file's size, sha256
+    and bytes in the payload."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        f.seek(size - 16)
+        tail = f.read(16)
+        if tail[:8] != b"FARSETUP":
+            fail(f"--setup {path}: holds no program (make it with ui/installer/build_setup.py --payload)")
+        off = int.from_bytes(tail[8:], "little")
+        f.seek(off)
+        blob = f.read(size - 16 - off)
+        with zipfile.ZipFile(io.BytesIO(blob)) as z:
+            infos = sorted(z.infolist(), key=lambda i: i.header_offset)
+            cd = z.start_dir
+            if not infos or infos[0].filename != "manifest.json" or infos[0].header_offset != 0:
+                fail(f"--setup {path}: manifest.json is not its payload's first entry")
+            man = json.loads(z.read("manifest.json"))
+            ends = {i.filename: n - i.header_offset for i, n in zip(infos, [i.header_offset for i in infos[1:]] + [cd])}
+            head = infos[1].header_offset if len(infos) > 1 else cd
+            lua = z.read("data/lua/whatsnew.lua").decode("utf-8") if "data/lua/whatsnew.lua" in ends else ""
+        if "-dirty" in man.get("commit", ""):
+            fail(f"--setup {path}: made from changed files ({man['commit']}); never published")
+
+        def sha(a_, b_):
+            f.seek(a_)
+            h = hashlib.sha256()
+            left = b_ - a_
+            while left:
+                d = f.read(min(CHUNK, left))
+                h.update(d)
+                left -= len(d)
+            return h.hexdigest()
+
+        return {"date": man.get("commit_date", ""), "commit": man["commit"], "made": man["made"],
+                "url": (base_url.rstrip("/") + "/" + urllib.parse.quote(name)) if base_url else name, "bytes": size, "sha256": sha(0, size),
+                "head_bytes": off + head, "head_sha256": sha(0, off + head), "tail_at": off + cd, "tail_sha256": sha(off + cd, size),
+                "files": [{"path": x["path"], "bytes": x["bytes"], "zipped": ends[x["path"]], "sha256": x["sha256"]} for x in man["files"]],
+                "news": news_entries(lua)}
+
+
 def cmd_publish(a):
     pb = a.part_bytes
     if pb >= RELEASE_MAX_BYTES:
@@ -1904,7 +1965,10 @@ def cmd_publish(a):
                 fail(f"--requires: {n} requires itself")
             if r not in packs:
                 fail(f"--requires: {n} requires {r}, which is not one of the packs given (a list names only its own release's packs)")
-    nfiles = sum(p["nparts"] for p in packs.values()) + 1
+    setup = os.path.abspath(a.setup) if a.setup else None
+    if setup and not os.path.isfile(setup):
+        fail(f"--setup {setup}: no such file")
+    nfiles = sum(p["nparts"] for p in packs.values()) + 1 + bool(setup)
     if nfiles > RELEASE_MAX_FILES:
         fail(f"the release would hold {nfiles} files ({nfiles - 1} parts and {LIST_NAME}): GitHub takes at most "
              f"{RELEASE_MAX_FILES} a release; give a larger --part-bytes (now {pb}) or fewer packs. Nothing written.")
@@ -1954,17 +2018,25 @@ def cmd_publish(a):
         states.append((name, state, parts))
         say(f"{name}: {state} ({len(parts)} parts, {p['size'] / 1e6:.1f} MB, sha256 {whole[:16]}...)")
     doc = {"format": LIST_FORMAT, "product": "FA Remastered", "made": utc_text(), "commit": commit, "packs": entries}
+    if setup:
+        doc["core"] = core_entry(setup, SETUP_NAME, a.base_url)
+        there = os.path.join(out, SETUP_NAME)
+        if not os.path.samefile(setup, there) if os.path.isfile(there) else True:
+            shutil.copyfile(setup, there + ".new")
+            os.replace(there + ".new", there)
+        say(f"{SETUP_NAME}: the program of {doc['core']['date']} ({doc['core']['commit']}), {doc['core']['bytes'] / 1e6:.1f} MB, "
+            f"{len(doc['core']['files'])} files, news of {len(doc['core']['news'])} days")
     with open(list_path + ".new", "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
     os.replace(list_path + ".new", list_path)
-    listed = {LIST_NAME} | {q["name"] for e in entries for q in e["parts"]}
+    listed = {LIST_NAME} | {q["name"] for e in entries for q in e["parts"]} | ({SETUP_NAME} if setup else set())
     for n in sorted(os.listdir(out)):
         if n not in listed and os.path.isfile(os.path.join(out, n)):
             say(f"not in the list any more (left in place, nothing deleted): {n} ({os.path.getsize(os.path.join(out, n))} bytes)")
     upload = [q["name"] for _, s, parts in states if s != "unchanged" for q in parts]
     total = sum(e["bytes"] for e in entries)
-    say(f"published {out}: {len(entries)} packs, {len(listed) - 1} parts and {LIST_NAME}, {total / 1e6:.1f} MB, "
-        f"{time.time() - t0:.1f} s. Nothing was uploaded: the upload is a separate, manual step ({LIST_NAME} and the "
+    say(f"published {out}: {len(entries)} packs, {sum(len(p) for _, _, p in states)} parts and {LIST_NAME}, {total / 1e6:.1f} MB, "
+        f"{time.time() - t0:.1f} s. Nothing was uploaded: the upload is a separate, manual step ({LIST_NAME}{' and ' + SETUP_NAME + ', both together,' if setup else ''} and the "
         f"{len(upload)} new or changed parts{': ' + ', '.join(upload) if 0 < len(upload) <= 12 else ''})")
 
 
@@ -2185,6 +2257,8 @@ def main():
                                    "separate, manual step. Nothing in --out is deleted; an unchanged pack's parts are not written again.")
     p.add_argument("--packs", required=True, nargs="+", help="the pack files (.fapack)")
     p.add_argument("--out", required=True, help="the folder of the release's files")
+    p.add_argument("--setup", help="the release's setup (build_setup.py --payload): copied into --out as " + SETUP_NAME +
+                                   " and named in the list, so that the launcher can update the program from it")
     p.add_argument("--part-bytes", type=int, default=PART_BYTES,
                    help=f"the size of a part (default {PART_BYTES} = 1 GiB; under {RELEASE_MAX_BYTES} = 2 GiB, GitHub's limit)")
     p.add_argument("--base-url", help="the release's download address; each part's url is <base>/<part> (without: the bare "
