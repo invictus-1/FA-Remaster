@@ -1192,8 +1192,8 @@ void Particles::Emit(Emitter* emitter, int tick) {
     else pool = 0;
   }
   const float wanted = std::max(0.0f, read(bp.emitRate)) * share * pool * pool + emitter->carry;
-  const int count = static_cast<int>(wanted);
-  emitter->carry = wanted - static_cast<float>(count);
+  const int count = static_cast<int>(std::min(wanted, 100000.0f));  // ([lightcheck] a mod's rate of millions would stop the game)
+  emitter->carry = wanted < 100000 ? wanted - static_cast<float>(count) : 0;
   const double tickStart = emitter->started + static_cast<double>(tick) * kTick;
   const float scale = emitter->scale * emitter->trySize;
   const Vec3 forward = Rotate(emitter->orientation, {0, 0, 1});

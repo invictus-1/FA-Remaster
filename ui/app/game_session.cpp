@@ -3342,6 +3342,8 @@ void GameSession::End() {
     WindowPicture& wp = *windowPicture_;
     if (wp.pending == Kind::Game) LetGoOfGameMap(wp.picture), wp.pending = Kind::None;  // (the menus' map, if it shows, keeps its looks)
     if (wp.shows == Kind::Game) wp.shows = Kind::Left;
+    // (a photo of the game that ends: its frames held that game's picture under the menu, and nobody took it)
+    if (wp.picture.PhotoAtWork()) wp.picture.DropPhoto(), LogWrite(LogLevel::Info, "moho64ui: a photo was still being made as the game ended: given up");
   }
 #endif
   sim_.reset();

@@ -776,6 +776,7 @@
 //           for a loss), to try what notices it and what is done then; no driver is reset and no other program touched.
 //           Here, in the viewer's own loop (a world of its own, dressed from the command line), the loss is noticed and
 //           said once and the viewer ends with exit code 3: this path is not made again. The game's path is:
+// --fault-test  [lightcheck] the faults of the light bug check brought about on purpose (fault_test.h); options as --recover-test's
 // --recover-test  [devicelost] with --map, or --session (with --init, --maps, --seed, --tick as there): the picture as
 //           the interface's game has it (WorldPicture on a window, recover_test.h), its device lost at
 //           --lose-device-at <frame>[,<frame>...] (counted from --tick, each frame a third of a beat on) and made again
@@ -1154,6 +1155,7 @@
 #include "world_picture.h"
 #include "load_test.h"  // [bgload]
 #include "recover_test.h"  // [devicelost]
+#include "fault_test.h"  // [lightcheck]
 #include "cinematic.h"  // [cinematic]
 #include "core/trace.h"  // [tracy]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -1508,6 +1510,7 @@ struct Options {
   bool windowCycle = false;             // --window-cycle
   std::string loadTest;                 // [bgload] --load-test
   bool recoverTest = false;             // [devicelost] --recover-test
+  bool faultTest = false;               // [lightcheck] --fault-test
   int loseDeviceAt = -1;                // [devicelost] --lose-device-at (the first frame given)
   std::vector<int> loseDeviceAts;       // (all of them: --recover-test's)
   int loseDeviceIgnore = 0;             // [devicelost] --lose-device-ignore
@@ -1744,6 +1747,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--fx-death-unseen") o->fx.deathUnseen = true;  // [debrispile]
     else if (a == "--vulkan") o->vulkan = true;
     else if (a == "--recover-test") o->recoverTest = true;  // [devicelost]
+    else if (a == "--fault-test") o->recoverTest = o->faultTest = true;  // [lightcheck]
     else if (a == "--lose-in-recovery") o->loseInRecovery = true;  // [notice]
     else if (a == "--fxc") o->fxc = true;
     else if (a == "--no-ray-tracing") o->noRayTracing = true;  // [gtx1080]
@@ -2945,7 +2949,7 @@ int main(int argc, char** argv) {
     // the picture made its new one, which the interface's program, with its one device, never has. With it held the
     // picture's new device hung within a few frames of a game: DXGI_ERROR_DEVICE_HUNG, three times of three.)
     device.reset();
-    return RecoverTest(vfs, t);
+    return opt.faultTest ? FaultTest(vfs, t) : RecoverTest(vfs, t);
   }
   if (opt.windowCycle) {  // --window-cycle
     std::string error;

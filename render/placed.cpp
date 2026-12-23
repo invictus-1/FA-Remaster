@@ -406,7 +406,8 @@ void MinimapStamps::Fill(const Look& look, const Mat4& place, const View& view, 
         float u = wa * ua[0] + wb * ub[0] + wc * uc[0], v = wa * ua[1] + wb * ub[1] + wc * uc[1];
         u -= std::floor(u);
         v -= std::floor(v);
-        const int tx = std::min(static_cast<int>(u * static_cast<float>(lw)), lw - 1), ty = std::min(static_cast<int>(v * static_cast<float>(lh)), lh - 1);
+        // ([lightcheck] at 0 too: a mesh's coordinate that is no number becomes a large negative one)
+        const int tx = std::clamp(static_cast<int>(u * static_cast<float>(lw)), 0, lw - 1), ty = std::clamp(static_cast<int>(v * static_cast<float>(lh)), 0, lh - 1);
         const uint8_t* rgb = &level[(static_cast<size_t>(ty) * static_cast<size_t>(lw) + static_cast<size_t>(tx)) * 3];
         pixels[pixel] = 0xff000000u | static_cast<uint32_t>(rgb[0]) << 16 | static_cast<uint32_t>(rgb[1]) << 8 | rgb[2];
       }

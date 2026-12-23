@@ -169,7 +169,7 @@ class StrategicIcons {
   gfx::Pipeline pipeline_;
   gfx::Buffer buffer_;
   // the shared texture: symbols are added in rows as they are first asked for
-  static constexpr int kAtlasSize = 512;
+  static constexpr int kAtlasSize = 1024;  // ([lightcheck] was 512: an icon pack with a symbol for each unit ran out of room, and the units after it had none)
   std::vector<uint8_t> atlasPixels_;
   gfx::Texture atlas_;
   bool atlasChanged_ = false;
