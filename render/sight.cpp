@@ -202,8 +202,8 @@ void SightShade::Constants(const View& view, const Camera& camera, float mapWidt
 
 void SightShade::Bind(const View& view, const Camera& camera, float mapWidth, float mapHeight, int constantSlot, int textureSlot) {  // [nukefog]
   float constants[28] = {};
-  const bool on = texture_ && shown && mapWidth > 0 && mapHeight > 0 && view.height > 0;
-  if (on) Constants(view, camera, mapWidth, mapHeight, constants), constants[27] = 1;
+  const bool on = texture_ && mapWidth > 0 && mapHeight > 0 && view.height > 0;
+  if (on) Constants(view, camera, mapWidth, mapHeight, constants);
   device_->SetConstants(constantSlot, constants, sizeof constants);
   device_->SetTexture(textureSlot, on ? texture_ : gfx::Texture{});
 }

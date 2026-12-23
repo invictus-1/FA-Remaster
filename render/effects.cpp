@@ -627,7 +627,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   const bool onThing = (f == "CreateEmitterAtBone" || f == "CreateEmitterAtEntity") && Listed(frame, event.entity);
   // [nukefog] (an explosion's flash is there whether seen or not: the original asks for sight, at the place, only in
   // CreateLightParticleIntel, 0x66fea0; the plain one, 0x66fae0, asks nothing. A script's light on a living unit stays hidden with it)
-  const bool openFlash = f == "CreateLightParticle" && Explosion(event, frame);
+  const bool openFlash = f == "CreateLightParticle" && !entityAt_.count(event.entity) && Explosion(event, frame);
   if (!event.seen && !deposit && !onThing && !openFlash &&
       (f == "CreateEmitterAtBone" || f == "CreateEmitterAtEntity" || f.compare(0, 19, "CreateLightParticle") == 0 ||
        f == "CreateDecal" || f == "CreateSplat" || f == "CreateSplatOnBone"))

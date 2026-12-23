@@ -7155,10 +7155,7 @@ void World::Render() {
     post.BeginColorOnly();
     if (volumesDrawn_) {  // (volume explosions) the volumes, before the particles: a blast's sparks and smoke over them
       Stage("volume blasts");
-      sight.shown = haveMap_ && sight.On() && sightShown;  // [nukefog] (as the fog of war is laid below)
-      sight.neverSeen = unexplored ? 0.04f : sight.darkness;
-      sight.waterLevel = map.water.present ? map.water.elevation : -1e9f;
-      volumes.Draw(view, post.Depth(), camera.zNear, &sight, camera, static_cast<float>(map.width), static_cast<float>(map.height));
+      volumes.Draw(view, post.Depth(), camera.zNear);
     }
     if (buildNow_ && hide.find("particles") == std::string::npos) build.Draw(view, post.Depth(), camera);  // (buildfx: the sparks)
     if ((planetMist_ > 0 || planetSteam_ > 0) && planetWeather && look == Look::Modern && view.constants.skyZenith[3] > 0.5f)
@@ -7276,6 +7273,11 @@ void World::Render() {
     sight.Draw(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height));
     // (the same over the picture the temporal upscaler's reactive mask compares with: the fog of war stands still)
     if (temporalNow_ && post.BeginKept()) sight.Draw(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height));
+    // [nukefog] what it took of the volumes by what lies behind them, given back
+    if (volumesDrawn_ && volumes.DrawFog(view, post.Depth(), camera.zNear, &sight, camera, static_cast<float>(map.width), static_cast<float>(map.height))) {
+      post.BeginColorOnly();
+      volumes.FogLay();
+    }
   }
   if (haveMap_ && playable[2] > playable[0]) {  // what lies beyond the part of the map that can be played now
     post.BeginColorOnly();
