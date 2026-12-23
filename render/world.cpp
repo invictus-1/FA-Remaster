@@ -337,7 +337,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       return false;
     }
     if (!propLooksGiven.by.empty()) SetPropLooks(propLooksGiven);  // [texedit] (the season's props are known now)
-    if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels;
+    if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels, terrain.finerRidges = false;  // ([ridges] as asked for)
     distantLand.Forget(map, mapPath);  // (beyondland: read from this map as opened; the land far off made when it is wanted)
     if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of first)
     surround.Forget();                 // (surround: looked for when it is first wanted)

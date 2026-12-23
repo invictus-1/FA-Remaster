@@ -2994,6 +2994,42 @@ bool Terrain::CoverDensity(gfx::Texture trees, gfx::Texture* a, gfx::Texture* b)
   return true;
 }
 
+namespace {
+// [ridges] How far below the true ground the grids of every 2nd, 4th and 8th point lie where one in a thousand points is cut off
+// more, on the screen: grid s takes over where a unit is 2 * quadPixels / s pixels, so its cut is counted as cut * 12 / s pixels
+// (quadPixels 6). Up to kCalm pixels a map is drawn as ever (SETONS_R: 3.7; a map of the sharpest rock: 11).
+float RidgeShare(const std::vector<uint16_t>& heights, int w, int h, float scale) {
+  constexpr float kCalm = 4, kBin = 0.05f;
+  constexpr int kBins = 1024;
+  const size_t row = static_cast<size_t>(w) + 1;
+  if (w < 16 || h < 16 || heights.size() < row * (static_cast<size_t>(h) + 1)) return 1;
+  const auto at = [&](int x, int z) { return static_cast<float>(heights[static_cast<size_t>(z) * row + static_cast<size_t>(x)]) * scale; };
+  float worst = 0;
+  for (int s = 2; s <= 8; s *= 2) {
+    std::vector<uint32_t> bins(kBins, 0);
+    uint64_t points = 0;
+    const float inv = 1.0f / static_cast<float>(s);
+    for (int z0 = 0; z0 + s <= h; z0 += s)
+      for (int x0 = 0; x0 + s <= w; x0 += s) {
+        const float a = at(x0, z0), b = at(x0 + s, z0), c = at(x0, z0 + s), d = at(x0 + s, z0 + s);
+        for (int z = 0; z < s; ++z)
+          for (int x = 0; x < s; ++x) {
+            const float fx = static_cast<float>(x) * inv, fz = static_cast<float>(z) * inv;
+            const float cut = at(x0 + x, z0 + z) - ((a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz);
+            ++bins[static_cast<size_t>(std::clamp(static_cast<int>(cut / kBin), 0, kBins - 1))];
+            ++points;
+          }
+      }
+    uint64_t over = 0;
+    int bin = kBins - 1;
+    for (; bin > 0 && (over += bins[static_cast<size_t>(bin)]) * 1000 < points; --bin) {
+    }
+    worst = std::max(worst, static_cast<float>(bin) * kBin * 12 * inv);
+  }
+  return worst <= kCalm ? 1.0f : std::max(kCalm / worst, 1.0f / 3);
+}
+}  // namespace
+
 bool Terrain::Load(const MapData* map, std::string* error) {
   map_ = map;
   hasCover_ = false;  // (the map's cover read again by Remaster, its pictures made again when asked for)
@@ -3228,6 +3264,8 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     levels_.push_back(std::move(level));
     if (levels_.back().nx == 1 && levels_.back().nz == 1) break;
   }
+  ridgeShare_ = RidgeShare(map->heights, w, h, map->heightScale);  // [ridges]
+  if (ridgeShare_ < 1) printf("render: the ground's sharp ridges: its grid is drawn %.2f times as fine\n", 1 / ridgeShare_);
   return true;
 }
 
@@ -4254,7 +4292,7 @@ void Terrain::Draw(const View& view, bool shadowPass, bool beyondToo) {
   if (!map_ || levels_.empty()) return;
 
   // level k is used up to the distance where its quads (2^k cells) shrink to quadPixels on screen
-  const float base = static_cast<float>(view.height) / (2 * std::tan(view.fovY * 0.5f) * std::max(1.0f, quadPixels));
+  const float base = static_cast<float>(view.height) / (2 * std::tan(view.fovY * 0.5f) * std::max(1.0f, quadPixels * RidgeShareNow()));
   const int top = static_cast<int>(levels_.size()) - 1;
   ranges_.resize(levels_.size());
   for (int k = 0; k <= top; ++k) ranges_[static_cast<size_t>(k)] = k == top ? std::numeric_limits<float>::max() : base * static_cast<float>(1 << k);
