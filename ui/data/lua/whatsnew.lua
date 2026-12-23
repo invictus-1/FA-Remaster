@@ -12,6 +12,7 @@ Entries = {
         "An installed FA Remastered now starts from a launcher of its own: Play, updates (it looks for them, and downloads only when you say so), the parts you want, a check that mends damaged files, and a way back to the version before.",
         "On a PC whose picture comes from the processor's own graphics, the very first start now begins at the Low preset, which is about four times as fast there. Options > Remastered has more, if your PC can do it.",
         "An order for a very large group is given at once: the click no longer holds the picture up.",
+        "A replay or a saved game whose map or mods are not installed, or only in another version, is no longer started into a different game: a message says which one is missing.",
     } },
     { date = "2026-12-22", lines = {
         "FA Remastered now plays without FAF too: the Steam game alone is enough. The installer asks which you want. M28AI, the Remastered AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",
