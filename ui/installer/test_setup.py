@@ -2465,6 +2465,11 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         core = json.load(open(os.path.join(pubs[n], "packs.json"), encoding="utf-8")).get("core", {}) if c == 0 else {}
         check(f"launcher: publish --setup names version {n} in the list", c == 0 and core.get("commit") == f"abcdef{n:06d}" and core.get("news") and
               os.path.isfile(os.path.join(pubs[n], "FARemasteredSetup.exe")), out.strip().splitlines()[-1][:160] if c else "")
+    # (the reference client takes the parts of a list that names the program too, and leaves the program alone)
+    ft = os.path.join(L, "fetched")
+    c, out = package("fetch", "--list", os.path.join(pubs[2], "packs.json"), "--into", ft)
+    check("launcher: package.py fetch over a list with the program in it: the parts alone", c == 0 and os.path.isfile(os.path.join(ft, "maps", "M", "m.bin"))
+          and not os.path.exists(os.path.join(ft, "FA Remastered.exe")), out.strip()[-160:] if c else "")
     is_v = lambda t, fs: all(os.path.isfile(os.path.join(t, *r.split("/"))) and open(os.path.join(t, *r.split("/")), "rb").read() == d for r, d in fs.items())
     gone = lambda t, *rels: not any(os.path.exists(os.path.join(t, *r.split("/"))) for r in rels)
     clean = lambda t: not os.path.exists(os.path.join(t, ".fa-setup-work")) and not os.path.exists(os.path.join(t, "packs", "download"))
@@ -3268,8 +3273,8 @@ def main():
         time.sleep(0.25)
     check("uninstall.exe: exit 0, /removesettings removes the (test) settings folder", c == 0 and not os.path.exists(settings2), f"exit {c}")
     check("uninstall.exe: deletes itself after it exits (hidden cmd, within 10 s)", gone)
-    check("uninstall.exe: the foreign keep.txt stays, everything of ours is gone",
-          os.path.exists(t2) and sorted(os.listdir(t2)) == ["keep.txt"], ", ".join(os.listdir(t2)) if os.path.exists(t2) else "folder gone")
+    check("uninstall.exe: the foreign keep.txt and the player's file kept aside stay, everything of ours is gone",
+          os.path.exists(t2) and sorted(os.listdir(t2)) == ["keep.txt", "your files"], ", ".join(os.listdir(t2)) if os.path.exists(t2) else "folder gone")
     # The self-delete with a folder name full of what cmd would read as syntax.
     odd = os.path.join(inst, "odd 100% & ^x !y (z) %PATH%")
     c, _ = run(setup, *std, "/dir=" + odd, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(logs, "odd.log"))

@@ -92,7 +92,9 @@ def publish(folder, packs, part=20000):
 
 def write_list(folder, entries):
     with open(os.path.join(folder, "packs.json"), "w", encoding="utf-8") as f:
-        json.dump({"format": "fapack-list 1", "made": "2026-12-22T18:00:00Z", "packs": entries}, f)
+        json.dump({"format": "fapack-list 1", "made": "2026-12-22T18:00:00Z", "packs": entries,
+                   # (the release's program, for the launcher on Windows: package.py publish --setup; nothing here asks for it)
+                   "core": {"setup": "FARemasteredSetup.exe", "commit": "abcdef000002", "date": "2027-01-09", "bytes": 1 << 40, "files": []}}, f)
 
 
 COUNT = [0]
