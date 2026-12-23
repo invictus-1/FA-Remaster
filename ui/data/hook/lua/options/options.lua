@@ -64,7 +64,7 @@ local remasterPresets = {
             remaster_ground_detail = 0, remaster_atmosphere = 0, remaster_weather_effects = 0,
             remaster_water_ripples = 0, remaster_ray_tracing = 0, remaster_hidden_outlines = 0,
             remaster_battle_effects = 0, remaster_energy_shields = 0,
-            remaster_ocean_glitter = 0, remaster_sea_sparkle = 0, remaster_unit_detail = 0, remaster_fine_metal = 0, remaster_deep_clouds = 0, remaster_effects_light = 0, remaster_shallow_light = 0, remaster_cloud_layout = 0, remaster_storm_clouds = 0, remaster_night_sky = 0, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 2, remaster_unit_glow = 100,
+            remaster_ocean_glitter = 0, remaster_sea_sparkle = 0, remaster_unit_detail = 0, remaster_fine_metal = 0, remaster_deep_clouds = 0, remaster_effects_light = 0, remaster_shallow_light = 0, remaster_open_sea = 0, remaster_cloud_layout = 0, remaster_storm_clouds = 0, remaster_night_sky = 0, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 2, remaster_unit_glow = 100,
             remaster_sharpen = 0, remaster_gateway = 0, remaster_warpin_colours = 0, remaster_ghost_look = 1, remaster_guide = 0,
             remaster_cloak_look = 1, remaster_stealth_veil = 0 },
     [1] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 0.5,
@@ -72,7 +72,7 @@ local remasterPresets = {
             remaster_ground_detail = 0, remaster_atmosphere = 0, remaster_weather_effects = 0,
             remaster_water_ripples = 0, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
             remaster_battle_effects = 0, remaster_energy_shields = 0,
-            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 1, remaster_effects_light = 0, remaster_shallow_light = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 1, remaster_unit_glow = 75,
+            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 1, remaster_effects_light = 0, remaster_shallow_light = 1, remaster_open_sea = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 0, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
     [2] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 0.75,
@@ -80,7 +80,7 @@ local remasterPresets = {
             remaster_ground_detail = 1, remaster_atmosphere = 0, remaster_weather_effects = 0,
             remaster_water_ripples = 0, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
             remaster_battle_effects = 1, remaster_energy_shields = 1,
-            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 1, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
+            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 1, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_open_sea = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 0, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
     [3] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 1,
@@ -88,7 +88,7 @@ local remasterPresets = {
             remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1,
             remaster_water_ripples = 1, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
             remaster_battle_effects = 1, remaster_energy_shields = 1,
-            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 2, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
+            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 2, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_open_sea = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 50, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
     [4] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 1,
@@ -96,7 +96,7 @@ local remasterPresets = {
             remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1,
             remaster_water_ripples = 1, remaster_ray_tracing = 1, remaster_hidden_outlines = 1,
             remaster_battle_effects = 1, remaster_energy_shields = 1,
-            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 2, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
+            remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 2, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_open_sea = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
             remaster_sharpen = 50, remaster_gateway = 1, remaster_warpin_colours = 1, remaster_ghost_look = 1, remaster_guide = 1,
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
 }
@@ -977,6 +977,22 @@ local looks = {
         },
     },
     {
+        -- the renderer's WorldPicture::NewLook::kDeepSea (its request 107; Chris, 2026-12-23, of its film: "Yes, turn it on"):
+        -- built into the water as a map opens
+        title = "Open Sea",
+        key = 'remaster_open_sea',
+        tip = "Gusts of wind, smooth streaks and light through the wave crests on open water; it shows most from high up. Only with Weather Effects on. A change shows from the next map.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_open_sea"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
         -- the renderer's World::shipMotion (its request 98; Chris, 2026-12-16: on by default, with a switch back)
         title = "Ship Motion",
         key = 'remaster_ship_motion',
@@ -1291,7 +1307,8 @@ end
 -- light). optionslogic.GetCurrent reads `default` once for each key the profile lacks and saves it; from then on, and
 -- without a level, it is the row's own.
 for _, item in looks do
-    if item.key == 'remaster_deep_clouds' or item.key == 'remaster_effects_light' or item.key == 'remaster_shallow_light' then
+    if item.key == 'remaster_deep_clouds' or item.key == 'remaster_effects_light' or item.key == 'remaster_shallow_light' or
+        item.key == 'remaster_open_sea' then
         local key, own = item.key, item.default
         item.default = nil
         setmetatable(item, { __index = function(t, k)
@@ -1320,7 +1337,7 @@ local remasterSections = {  -- [texts]
                        'remaster_light_prototype' } },
     { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks', 'remaster_snow_bake',
                             'remaster_weather_effects', 'remaster_season', 'remaster_legacy_campaign' } },
-    { "Water", { 'remaster_clear_water', 'remaster_shallow_light', 'remaster_ship_motion', 'remaster_ship_waves', 'remaster_clear_streams',
+    { "Water", { 'remaster_clear_water', 'remaster_shallow_light', 'remaster_open_sea', 'remaster_ship_motion', 'remaster_ship_waves', 'remaster_clear_streams',
                  'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
                  'remaster_land_mirror', 'remaster_water_mirror' } },
     { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',

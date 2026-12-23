@@ -312,7 +312,7 @@ ForkThread(function()
         local wrong = {}
         for _, k in { "originalLook", "tracers", "snowTracks", "bloom", "waterRipples", "battleEffects", "energyShields", "lampsTeamColour",
                       "stormCells", "starryNight", "remasteredGate", "waterFxMirror", "wreckPoses", "strongWaterMirror", "clearWater", "shipMotion", "clearStreams", "shipWaves",
-                      "deepClouds", "effectsLight", "shallowLight", "aeonBuild",
+                      "deepClouds", "effectsLight", "shallowLight", "openSea", "aeonBuild",
                       "contrailVapour", "outsideShadows", "snowBake" } do
             if world[k] ~= looks[k] then table.insert(wrong, k .. " " .. tostring(world[k]) .. "/" .. tostring(looks[k])) end
         end
@@ -370,13 +370,16 @@ ForkThread(function()
     check("and Deeper Clouds at Light and no Light of Fires and Shots, the world's own (World::deepClouds, World::glowLight)",
         tostring(world0 and world0.deepClouds) .. " " .. tostring(world0 and world0.effectsLight), "1 false")
     check("and Aeon Construction in gold, the world's own (World::aeonBuild, meshes.aeonTint)", world0 and world0.aeonBuild, 2)
-    -- (Light in the Shallows is built into the water as a map opens: switched off, this map keeps it)
+    -- (Light in the Shallows and Open Sea are built into the water as a map opens: switched off, this map keeps them)
     ConExecute("remaster_shallow_light 0")
+    ConExecute("remaster_open_sea 0")
     WaitFrames(2)
     draw()
     WaitFrames(2)
-    check("Light in the Shallows, switched off in a game, waits for the next map", tostring((state().world or {}).shallowLight), "true")
+    check("Light in the Shallows and Open Sea, switched off in a game, wait for the next map",
+        tostring((state().world or {}).shallowLight) .. " " .. tostring((state().world or {}).openSea), "true true")
     ConExecute("remaster_shallow_light 1")
+    ConExecute("remaster_open_sea 1")
     WaitFrames(2)
     draw()
     WaitFrames(2)

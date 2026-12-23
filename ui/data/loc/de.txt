@@ -1973,3 +1973,9 @@ tr: Das wurde auf einer Karte gespielt, die hier nicht installiert ist: %s
 
 en: This was played with mods that are not installed here, or only in another version: %s
 tr: Das wurde mit Mods gespielt, die hier nicht oder nur in einer anderen Version installiert sind: %s
+
+en: Open Sea
+tr: Offene See
+
+en: Gusts of wind, smooth streaks and light through the wave crests on open water; it shows most from high up. Only with Weather Effects on. A change shows from the next map.
+tr: Windböen, glatte Streifen und Licht, das durch die Wellenkämme scheint, auf offenem Wasser; am deutlichsten aus großer Höhe. Nur wenn „Wettereffekte“ an ist. Eine Änderung ist ab der nächsten Karte zu sehen.

@@ -9,6 +9,7 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-23", lines = {
+        "The open sea looks alive: gusts of wind run over it, smooth streaks lie between them, and light comes through the wave crests. The earlier sea: Options > Remastered > Open Sea, Off.",
         "An installed FA Remastered now starts from a launcher of its own: Play, updates (it looks for them, and downloads only when you say so), the parts you want, a check that mends damaged files, and a way back to the version before.",
         "On a PC whose picture comes from the processor's own graphics, the very first start now begins at the Low preset, which is about four times as fast there. Options > Remastered has more, if your PC can do it.",
         "An order for a very large group is given at once: the click no longer holds the picture up.",

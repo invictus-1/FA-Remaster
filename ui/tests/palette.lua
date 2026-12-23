@@ -132,8 +132,8 @@ ForkThread(function()
         "", "Options > Remastered > Water", 1, true) ~= nil, true)
     query("water")
     local found = false
-    for _, row in Palette.State.rows do if row.optionKey == 'remaster_ship_waves' then found = true end end
-    check("a section's name finds its options (water: Ship Waves; the list holds twelve)", found, true)
+    for _, row in Palette.State.rows do if row.optionKey == 'remaster_open_sea' then found = true end end
+    check("a section's name finds its options (water: Open Sea; the list holds twelve)", found, true)
     query("go to section")
     found = false
     for _, row in Palette.State.rows do if row.optionKey == 'remaster_goto_section' then found = true end end

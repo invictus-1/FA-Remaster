@@ -319,7 +319,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_palette", "remaster_timeline", "remaster_step", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
         "remaster_ocean_glitter", "remaster_shore_soak", "remaster_shield_bend", "remaster_unit_glow", "remaster_sharpen",
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
-        "remaster_sea_sparkle", "remaster_clear_water", "remaster_ship_motion", "remaster_clear_streams", "remaster_ship_waves", "remaster_unit_detail", "remaster_fine_metal", "remaster_cloud_layout", "remaster_aeon_build", "remaster_deep_clouds", "remaster_effects_light", "remaster_shallow_light", "remaster_storm_clouds", "remaster_night_sky",
+        "remaster_sea_sparkle", "remaster_clear_water", "remaster_ship_motion", "remaster_clear_streams", "remaster_ship_waves", "remaster_unit_detail", "remaster_fine_metal", "remaster_cloud_layout", "remaster_aeon_build", "remaster_deep_clouds", "remaster_effects_light", "remaster_shallow_light", "remaster_open_sea", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
         "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
         "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds", "remaster_place_echo", "remaster_dense_shields", "remaster_light_prototype", "remaster_legacy_campaign", "remaster_texture_streaming", "remaster_snow_bake"};
@@ -428,6 +428,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "shallowLight");
   lua_pushboolean(L, looks.shallowLight);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "openSea");
+  lua_pushboolean(L, looks.openSea);
   lua_rawset(L, -3);
   lua_pushstring(L, "clearWater");
   lua_pushboolean(L, looks.clearWater);
@@ -1662,7 +1665,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
         key == "REMASTER_STORM_CLOUDS" || key == "REMASTER_WRECKS_ONCE_SEEN" || key == "REMASTER_ALLIES_PAUSE_MARKS" ||
         key == "REMASTER_WRECK_POSES" || key == "REMASTER_LAND_MIRROR" || key == "REMASTER_CONTRAIL_VAPOUR" ||
         key == "REMASTER_OUTSIDE_SHADOWS" || key == "REMASTER_DENSE_SHIELDS" || key == "REMASTER_LEGACY_CAMPAIGN" || key == "REMASTER_TEXTURE_STREAMING" ||
-        key == "REMASTER_EFFECTS_LIGHT" || key == "REMASTER_SHALLOW_LIGHT" ||
+        key == "REMASTER_EFFECTS_LIGHT" || key == "REMASTER_SHALLOW_LIGHT" || key == "REMASTER_OPEN_SEA" ||
         key == "REMASTER_SNOW_BAKE" || key == "REMASTER_NIGHT_SKY") {  // (the renderer's switches: 0 off, 1 on)
       bool& on = key == "REMASTER_ATMOSPHERE"         ? looks.atmosphere
                  : key == "REMASTER_SOFT_SHADOWS"     ? looks.softShadows
@@ -1703,6 +1706,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
                  : key == "REMASTER_TEXTURE_STREAMING" ? looks.textureStreaming
                  : key == "REMASTER_EFFECTS_LIGHT"    ? looks.effectsLight
                  : key == "REMASTER_SHALLOW_LIGHT"    ? looks.shallowLight
+                 : key == "REMASTER_OPEN_SEA"         ? looks.openSea
                  : key == "REMASTER_SNOW_BAKE"        ? looks.snowBake
                                                       : looks.weatherEffects;
       if (!value.empty()) on = value[0] == '1' || Upper(value).rfind("ON", 0) == 0 || Upper(value).rfind("TRUE", 0) == 0;
