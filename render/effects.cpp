@@ -625,7 +625,11 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
   // whatever the place, and shown or hidden at every frame by what the army sees of the thing now, Update; Chris's big
   // test, 2026-11-01: glows of Cybran units in the fog of war. By the place, as before, when the thing is in no list)
   const bool onThing = (f == "CreateEmitterAtBone" || f == "CreateEmitterAtEntity") && Listed(frame, event.entity);
-  if (!event.seen && !deposit && !onThing &&
+  // [nukefog] (a nuke's flash is there whether seen or not: the original asks for sight, at the place, only in
+  // CreateLightParticleIntel, 0x66fea0; the plain one, 0x66fae0, asks nothing. It would show every small shot's flash in the fog of
+  // war too: those stay hidden, as Chris has played it - glows in the fog were a fault to him, big test 2026-11-01)
+  const bool openFlash = f == "CreateLightParticle" && !event.numbers.empty() && event.numbers[0] >= 100 && !entityAt_.count(event.entity) && Explosion(event, frame);
+  if (!event.seen && !deposit && !onThing && !openFlash &&
       (f == "CreateEmitterAtBone" || f == "CreateEmitterAtEntity" || f.compare(0, 19, "CreateLightParticle") == 0 ||
        f == "CreateDecal" || f == "CreateSplat" || f == "CreateSplatOnBone"))
     return;
@@ -817,9 +821,11 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       }
     }
     // the modern look gets a light; the original look the glow on the ground the original draws
-    if (n.size() >= 2 && !event.blueprint.empty() && !Hidden(frame, event.entity)) {
+    const bool seen = event.seen && !Hidden(frame, event.entity);
+    if (n.size() >= 2 && !event.blueprint.empty() && (seen || openFlash)) {
       FlashFrom from;  // (for the volume explosions: whose it is, and how large a unit it is that dies)
       from.explosion = explosion;
+      from.seen = seen;
       if (explosion && lights_->onFlash && n[0] >= 5) {
         from.faction = FactionOf(event, frame);
         from.dyingWidth = DyingWidth(event, frame);
@@ -828,8 +834,8 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
     }
     if (VolfxLog* log = VolfxLog::Get()) log->ClearOrigin();
     // (a blast, blasts.h)
-    if (blasts_ && n.size() >= 2 && !Hidden(frame, event.entity) && explosion) blasts_->FromFlash(e.position, n[0], at, event.entity);
-    if (n.size() >= 2 && !event.blueprint.empty() && !Hidden(frame, event.entity))  // ([fogwar] as the flash: not on an unseen thing)
+    if (blasts_ && n.size() >= 2 && seen && explosion) blasts_->FromFlash(e.position, n[0], at, event.entity);
+    if (n.size() >= 2 && !event.blueprint.empty() && (seen || openFlash))  // ([fogwar] as the flash)
       decals_->AddLight("/textures/particles/" + event.blueprint + ".dds", ramp, e.position, n[0], at, n[1] * 0.1f);
     return;
   } else if (f == "CreateDecal" || f == "CreateSplat") {

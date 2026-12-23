@@ -55,6 +55,8 @@ class Lights;
 class TextureCache;
 class FxMirror;  // [fxmirror] fx_mirror.h
 
+class SightShade;
+
 class VolumeBlasts {
  public:
   VolumeBlasts(gfx::Device* device, const moho::Vfs* vfs, TextureCache* textures);
@@ -91,6 +93,10 @@ class VolumeBlasts {
   void Light(const View& view, gfx::Texture sunShadows, gfx::Texture cloudShadows, gfx::Texture smokeShadows, Lights* lights);
   // Into the scene's colour (a pass of colour alone, as the particles'), before the particles.
   void Draw(const View& view, gfx::Texture sceneDepth, float zNear);
+  // [nukefog] What the fog of war takes of them, into `into` (Post::Behind; a pass of its own: begin another after it); true: FogLay,
+  // in a pass of colour alone after the fog of war's, gives it back.
+  bool DrawFog(gfx::Texture into, const View& view, gfx::Texture sceneDepth, float zNear, SightShade* sight, const Camera& camera, float mapWidth, float mapHeight);
+  void FogLay(gfx::Texture from);
   // [fxmirror] The drawn blasts as the water mirrors them (World::waterFxMirror; fx_mirror.h): into the mirrored
   // picture's pass (FxMirror::Begin), with the view it gave, once they are filled and lit. MirrorReady: its pipeline
   // made now (false: it cannot be).
@@ -123,6 +129,7 @@ class VolumeBlasts {
   float smallest = 5;          // a flash's size (its glow's) from which it is a blast
   float smallestArea = 3;      // the radius of harm to an area from which it is a blast
   float nukeFlash = 100;       // a flash's size from which it is a nuke
+  bool nukeUnseen = true;      // [nukefog] a nuke's cloud stands over ground the army does not see too (false: its flash alone)
   float blastPerFlash = 0.32f; // a blast's radius (the file's unit) per size of its flash
   float blastPerArea = 0.9f;   // ... per radius of its harm
   float largest = 10;          // the largest a blast is (world units; a strategic bomb's) but for a dying unit's
@@ -212,6 +219,8 @@ class VolumeBlasts {
   std::vector<Vec4> rings_;  // harm to an area as large as a nuke's lately: x, z, radius, when
   std::vector<Vec4> quiet_;  // another faction's strategic missiles lately (no volume): x, z, radius, when
   std::unordered_map<std::string, Sequence> sequences_;
+  void DrawBoxes(gfx::Pipeline pipeline, const View& view, gfx::Texture sceneDepth, float zNear);
+  gfx::Pipeline fogDraw_, fogLay_;  // [nukefog]
   Slot slots_[11];  // (four nukes' and seven blasts')
   int slotCount_ = 0;
   gfx::Pipeline fill_, light_, noise_, draw_, shadow_;
