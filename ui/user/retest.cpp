@@ -469,7 +469,7 @@ bool WriteVerdicts(std::string* why) {
     section(title, rows);
   }
   const std::string tmp = g_verdictsFile + ".tmp";
-  const auto back = hostfs::WriteFile(tmp, out) ? hostfs::ReadFile(tmp) : std::nullopt;
+  const auto back = hostfs::WriteFile(tmp, out, true) ? hostfs::ReadFile(tmp) : std::nullopt;
   if (!back || *back != out) {
     *why = tmp + " could not be written whole (the file before is kept)";
     return false;

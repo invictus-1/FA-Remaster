@@ -3711,7 +3711,7 @@ void GameSession::RunLoadAhead(Sim* sim) {
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - tb).count();
     if (ms > a.longestMs) a.longestMs = ms, a.longestTick = sim->tick();
     ObservePlayed(*sim);
-    g_crashTick = sim->tick();
+    if (LogTallyChannelNow() == 0) g_crashTick = sim->tick();
     Record(CommandWriter::AdvanceMessage(1));
     if (fp_) fp_->Beat(*sim, ++fpBeats_);
     ProofBeat(*sim);
@@ -6965,7 +6965,7 @@ void GameSession::NoteBeat() {
 int GameSession::OwnArmy() const { return sim_ && !sim_->isReplay ? sim_->focusArmy : -1; }
 
 void GameSession::NotePictureBeat() {
-  g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
+  if (LogTallyChannelNow() == 0) g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
   ObservePlayed(*sim_);
   if (played_) played_->listsTaken = true;  // (below, either way)
 #ifdef MOHO64UI_WORLD_PICTURE

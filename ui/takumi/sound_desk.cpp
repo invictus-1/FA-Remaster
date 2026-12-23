@@ -9,6 +9,7 @@
 
 #include "../../render/bp_reader.h"
 #include "../../render/maptool/map_units.h"
+#include "core/hostfs.h"
 #include "core/log.h"
 #include "core/vfs.h"
 
@@ -202,14 +203,9 @@ bool SoundDesk::Changed(const Sound& s) const {
 void SoundDesk::Keep() const {
   if (noKeep_) return Logf(LogLevel::Warning, "the sound desk: the last change is not kept (sounds.json could not be read at the start)");
   const std::string file = work_ + "/sounds.json";
-  {
-    std::ofstream out(file + ".new", std::ios::binary);
-    out << book_.Text();
-    if (!out.flush()) return Logf(LogLevel::Warning, "the sound desk: %s cannot be written: the last change is not kept", file.c_str());
-  }
-  std::error_code wrong;
-  std::filesystem::rename(file + ".new", file, wrong);
-  if (wrong) Logf(LogLevel::Warning, "the sound desk: %s cannot be written (%s): the last change is not kept", file.c_str(), wrong.message().c_str());
+  // (on the disk before it takes the name: a power cut leaves the book before or this one)
+  if (!moho::hostfs::WriteFile(file + ".new", book_.Text(), true) || !moho::hostfs::RenameOver(file + ".new", file))
+    Logf(LogLevel::Warning, "the sound desk: %s cannot be written: the last change is not kept", file.c_str());
 }
 SoundDesk::Recipe SoundDesk::RecipeOf(const Take& t) const {
   const auto at = book_.waves.find(t.Key());

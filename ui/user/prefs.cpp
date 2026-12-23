@@ -445,10 +445,11 @@ void SavePreferencesOf(lua_State* L) {
   // Never in place (the review of 2026-11-09: a write cut by a crash, the power or a full disk left a file the next
   // start could not read; that start began from nothing and wrote nothing over it: options, key bindings and
   // profiles gone). The text goes to <file>.tmp and is read back; only when every byte is there does the file
-  // before become <file>.bak and the new one take its name. A start that finds the file gone between the two
+  // before become <file>.bak and the new one take its name; and they are on the disk by then, not in the system's
+  // memory (a power cut just after the renames left a file of zeros under the good name). A start that finds the file gone between the two
   // renames, or unreadable, is CheckPrefsFile's.
   const std::string tmp = file + ".tmp";
-  const auto back = hostfs::WriteFile(tmp, out) ? hostfs::ReadFile(tmp) : std::nullopt;
+  const auto back = hostfs::WriteFile(tmp, out, true) ? hostfs::ReadFile(tmp) : std::nullopt;
   if (!back || *back != out) {
     Logf(LogLevel::Warning, "moho64ui: preferences NOT saved: %s could not be written whole (the file before is kept)", tmp.c_str());
     return;
