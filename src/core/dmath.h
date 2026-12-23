@@ -41,7 +41,7 @@ inline void SinCos(double x, double* s, double* c) {
               r2 * (-1.0 / 39916800 + r2 * (1.0 / 6227020800.0 + r2 * (-1.0 / 1307674368000.0))))))));
   double cp = 1.0 + r2 * (-0.5 + r2 * (1.0 / 24 + r2 * (-1.0 / 720 + r2 * (1.0 / 40320 + r2 * (-1.0 / 3628800 +
               r2 * (1.0 / 479001600 + r2 * (-1.0 / 87178291200.0 + r2 * (1.0 / 20922789888000.0))))))));
-  long q = static_cast<long>(k) & 3;
+  const int32_t q = std::fabs(k) < 2147483648.0 ? static_cast<int32_t>(k) & 3 : 0;  // (past an int: 0, as x86 converts it)
   switch (q) {
     case 0: *s = sp; *c = cp; break;
     case 1: *s = cp; *c = -sp; break;

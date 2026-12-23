@@ -462,7 +462,7 @@ void DestroyIfUnused(Sim& sim, ReconBlip* b) {
   Unit* u = b->source;
   if (u && !u->dead) return;
   if (u)
-    for (int a = 0; a < 16; ++a)
+    for (int a = 0; a < kReconArmies; ++a)
       if (u->recon[a] & kReconInUse) return;
   if (u) u->blip = nullptr;
   b->source = nullptr;
@@ -481,7 +481,7 @@ bool HoldsFake(const Unit* u, int a) {
 
 // DestroyIfUnused 0x5bf6f0 for a fake: it goes once no army holds it
 void DestroyFakeIfUnused(Sim& sim, ReconBlip* b) {
-  for (int k = 0; k < 16; ++k)
+  for (int k = 0; k < kReconArmies; ++k)
     if (b->rflags[k] & kReconInUse) return;
   if (Unit* u = b->source) u->fakeBlips.erase(std::remove(u->fakeBlips.begin(), u->fakeBlips.end(), b), u->fakeBlips.end());
   b->source = nullptr;
@@ -627,7 +627,7 @@ void ReconTick(Sim& sim, lua_State* L, int a) {
   }
   goneUnits.erase(std::remove_if(goneUnits.begin(), goneUnits.end(),
                                    [](Unit* u) {
-                                     for (int k = 0; k < 16; ++k)
+                                     for (int k = 0; k < kReconArmies; ++k)
                                        if ((u->recon[k] & kReconInUse) || HoldsFake(u, k)) return false;
                                      return true;
                                    }),
@@ -810,7 +810,7 @@ void ReconTick(Sim& sim, lua_State* L, int a) {
 
 }  // namespace
 
-bool ArmyHasBlip(const Unit* u, int a) { return a >= 0 && a < 16 && (u->recon[a] & kReconInUse) != 0; }
+bool ArmyHasBlip(const Unit* u, int a) { return a >= 0 && a < kReconArmies && (u->recon[a] & kReconInUse) != 0; }
 
 namespace {
 // What one army's grids say of a point (ReconAtPoint's rules below; vis(grid): the grid is set there).
@@ -1010,7 +1010,7 @@ bool FogOfWarOn(const Sim& sim) {
 
 uint32_t ReconOfEntity(const Sim& sim, int a, const Entity* e) {
   const auto& armies = sim.armies();
-  if (!e || a < 0 || static_cast<size_t>(a) >= armies.size() || a >= 16) return 0;
+  if (!e || a < 0 || static_cast<size_t>(a) >= armies.size() || a >= kReconArmies) return 0;
   const Army* us = armies[static_cast<size_t>(a)].get();
   if (e->army && (e->army == us || combat::Relation(e->army, us) == 2)) return 0xF;
   if (e->kind == Entity::Kind::Unit) return static_cast<const Unit*>(e)->recon[a];
@@ -1115,7 +1115,7 @@ void ReleaseEntityIntel(Sim& sim, Entity* e) {
   if (e->kind == Entity::Kind::Unit) {
     Unit* u = static_cast<Unit*>(e);
     bool any = !u->fakeBlips.empty();
-    for (int a = 0; a < 16; ++a) any = any || (u->recon[a] & kReconInUse);
+    for (int a = 0; a < kReconArmies; ++a) any = any || (u->recon[a] & kReconInUse);
     if (any) {
       st.goneUnits.push_back(u);
     } else if (u->blip) {
@@ -1432,7 +1432,7 @@ int l_FlushIntelInRect(lua_State* L) {
   const int r[4] = {v[1], v[2], v[3], v[4]};
   Sim& sim = *S(L);
   if (IS(sim).armies.size() != sim.armies().size()) return 0;
-  for (size_t a = 0; a < sim.armies().size() && a < 16; ++a) FlushBlipsInRect(sim, L, static_cast<int>(a), r);
+  for (size_t a = 0; a < sim.armies().size() && a < static_cast<size_t>(kReconArmies); ++a) FlushBlipsInRect(sim, L, static_cast<int>(a), r);
   return 0;
 }
 
@@ -1602,7 +1602,7 @@ uint8_t BlipFlags(lua_State* L) {
   Army* army = S(L)->GetArmy(L, 2);
   int a = ArmyIdx(army);
   Unit* u = b->source;
-  if (a < 0 || a >= 16) return 0;
+  if (a < 0 || a >= kReconArmies) return 0;
   if (b->fake) return b->rflags[a] & 0x7f;
   if (!u) return 0;
   return u->recon[a] & 0x7f;

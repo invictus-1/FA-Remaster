@@ -168,12 +168,11 @@ const GlyphMask& Glyph(GdiFont& f, wchar_t ch) {
   if (cellW > 0 && cellH > 0 && f.font) {
     if (!dc) dc = CreateCompatibleDC(nullptr);
     if (dc && (cellW > dibW || cellH > dibH)) {
-      dibW = std::max(dibW, std::max(cellW, 256));
-      dibH = std::max(dibH, std::max(cellH, 128));
+      const int wantW = std::max(dibW, std::max(cellW, 256)), wantH = std::max(dibH, std::max(cellH, 128));
       BITMAPINFO bi{};
       bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-      bi.bmiHeader.biWidth = dibW;
-      bi.bmiHeader.biHeight = -dibH;  // rows from the top
+      bi.bmiHeader.biWidth = wantW;
+      bi.bmiHeader.biHeight = -wantH;  // rows from the top
       bi.bmiHeader.biPlanes = 1;
       bi.bmiHeader.biBitCount = 32;
       void* p = nullptr;
@@ -183,9 +182,10 @@ const GlyphMask& Glyph(GdiFont& f, wchar_t ch) {
         if (dib) DeleteObject(dib);
         dib = fresh;
         bits = static_cast<uint32_t*>(p);
+        dibW = wantW, dibH = wantH;  // (only once it is there: the old one is smaller)
       }
     }
-    if (dc && bits) {
+    if (dc && bits && cellW <= dibW && cellH <= dibH) {
       SelectObject(dc, f.font);
       RECT cell{0, 0, cellW, cellH};
       FillRect(dc, &cell, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));

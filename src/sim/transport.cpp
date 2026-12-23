@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <cstring>
 #include <limits>
 #include <map>
@@ -74,7 +75,7 @@ struct TransportTaskData {
   uint32_t P = 0, factory = 0;       // ctor B: +0x48 the guarded unit, +0x50 the factory whose rally queue is the route
   bool followGuard = false;          // +0x38
   bool childMove = false;            // a pushed move task runs (ends when the motion has no goal)
-  std::unique_ptr<BuildTask> child;  // a pushed load / unload / call-transport task
+  std::shared_ptr<BuildTask> child;  // a pushed load / unload / call-transport task
   uint32_t childFrom = 0;            // the child's first tick
   // refuel (CUnitRefuel): the platform is `transport`
   bool slotHeld = false;             // +0x38
@@ -1259,8 +1260,9 @@ void FollowAttachBone(Sim& sim, Unit* u, Entity* p, int pass) {
 }
 
 void AttachedUnitsTick(Sim& sim) {
+  const std::vector<Unit*> now = sim.units();  // (a copy: OnLayerChange is a script's, and a unit it makes is put in by its id)
   for (int pass = 0; pass < 2; ++pass)  // (cargo of cargo follows on the second pass)
-    for (Unit* u : sim.units()) {
+    for (Unit* u : now) {
       if (u->destroyQueued || !u->parentId) continue;
       Entity* p = sim.FindEntity(u->parentId);
       if (!p || p->destroyQueued) {
@@ -2000,7 +2002,7 @@ std::string BeaconName(lua_State* L, const BlueprintInfo& bp) {  // AI.BeaconNam
 int TickTask(Sim& sim, Unit* u, BuildTask& t, const BuildTask* owner);
 
 void PushChild(Sim& sim, TransportTaskData& d, std::shared_ptr<TransportTaskData> cd, int state, const char* order) {
-  d.child = std::make_unique<BuildTask>();
+  d.child = std::make_shared<BuildTask>();
   d.child->type = CommandType::TransportLoadUnits;
   d.child->state = state;
   d.child->order = order;
@@ -2012,9 +2014,18 @@ void PushChild(Sim& sim, TransportTaskData& d, std::shared_ptr<TransportTaskData
 bool RunChild(Sim& sim, Unit* u, BuildTask& parent, TransportTaskData& d) {
   if (d.child) {
     if (sim.tick() < d.childFrom) return true;
-    int r = TickTask(sim, u, *d.child, &parent);
-    if (r == kTaskRunning) return true;
-    EndTransportTask(sim, u, *d.child, r == kTaskDone);
+    // (a script this tick calls, OnTransportDetach for one, may clear the unit's orders, which ends the parent and with it
+    // this child: it is kept until its tick is over, and then nothing is left to do)
+    const std::shared_ptr<BuildTask> child = d.child;
+    int r = TickTask(sim, u, *child, &parent);
+    if (d.child != child || r == kTaskRunning) return true;
+    // (its end calls scripts too, OnStopTransportLoading and OnTransportAborted: the same holds, and it ends once)
+    child->ended = true;
+    EndTransportTask(sim, u, *child, r == kTaskDone);
+    if (parent.ended || d.child != child) {
+      u->headAgain = true;
+      return true;
+    }
     d.child.reset();
     return false;
   }
@@ -2039,10 +2050,11 @@ bool RunChild(Sim& sim, Unit* u, BuildTask& parent, TransportTaskData& d) {
   return false;
 }
 void EndChild(Sim& sim, Unit* u, TransportTaskData& d) {
-  if (d.child) {
-    EndTransportTask(sim, u, *d.child, false);
-    d.child.reset();
-  }
+  const std::shared_ptr<BuildTask> child = std::move(d.child);
+  d.child.reset();
+  if (!child || child->ended) return;
+  child->ended = true;
+  EndTransportTask(sim, u, *child, false);
 }
 
 // FilterTransportableUnits 0x60e3a0: the army's land units waiting for this ferry's beacon (or factory).
@@ -2375,7 +2387,7 @@ void EndWaitFerry(Sim& sim, Unit* u, TransportTaskData& d) {
 // --- air staging: CUnitRefuel (air_staging.md 1) --------------------------------------------------
 
 enum { kRefuel = 6 };
-bool HasAvailableStorage(const TransportObj& T);
+bool HasAvailableStorage(Sim& sim, const TransportObj& T);
 void ResetReservation(TransportObj& T);
 void RemoveFromStorage(Sim& sim, TransportObj& T, Unit* u, Vec3* pos, Quat* q);
 void Launch(Sim& sim, Unit* u, const Vec3& pos, const Quat& q);
@@ -2431,7 +2443,7 @@ int TickRefuelCarrier(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d, Uni
   for (int guard = 0; guard < 4; ++guard) {
     switch (t.state) {
       case 0:
-        if (HasAvailableStorage(T)) {
+        if (HasAvailableStorage(sim, T)) {
           SetState(u, US("ForceSpeedThrough"), false);
           auto cd = std::make_shared<TransportTaskData>();
           cd->kind = 7;  // kCarrierLand
@@ -2648,8 +2660,11 @@ enum { kCarrierLand = 7, kCarrierRetrieve = 8, kCarrierLaunch = 9 };
 // CUnitMotion::SetNewTargetLayer 0x6b8920 (surfacing). Diving is not carried out yet: the layer changes at once.
 void SetNewTargetLayer(Sim& sim, Unit* u, const char* layer) { SetUnitLayer(sim, u, layer); }
 
-bool HasAvailableStorage(const TransportObj& T) {
-  return static_cast<int>(T.stored.size() + T.storageReserved.size()) < T.storageSlots;
+bool HasAvailableStorage(Sim& sim, const TransportObj& T) {
+  // (one that is gone holds no place: the original's sets lose an entity when it is purged)
+  size_t n = T.storageReserved.size();
+  for (uint32_t ref : T.stored) n += sim.FindEntity(ref) != nullptr;
+  return static_cast<int>(n) < T.storageSlots;
 }
 void ResetReservation(TransportObj& T) { T.resIdx = T.launchIdx = T.stagger = 0; }  // the reserved set stays
 void ClearReservation(TransportObj& T, const Unit* u) {
@@ -2739,7 +2754,7 @@ int TickCarrierLand(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d) {
   for (int guard = 0; guard < 4; ++guard) {
     switch (t.state) {
       case 0: {
-        if (!HasAvailableStorage(T)) {
+        if (!HasAvailableStorage(sim, T)) {
           if (u->army && u->army->brain) sim.CallMethod(sim.L(), u->army->brain, "OnTransportFull", 0);
           return kTaskFailed;
         }
@@ -2878,7 +2893,10 @@ int TickCarrierLaunch(Sim& sim, Unit* C, BuildTask& t, TransportTaskData& d) {
     switch (t.state) {
       case 0:
         if (d.specific && d.which.empty()) return kTaskDone;
-        if (!d.specific) d.which = T.stored;
+        if (!d.specific) {
+          T.stored.erase(std::remove_if(T.stored.begin(), T.stored.end(), [&sim](uint32_t r) { return !sim.FindEntity(r); }), T.stored.end());
+          d.which = T.stored;
+        }
         std::sort(d.which.begin(), d.which.end(), [&sim](uint32_t a, uint32_t b) { return IdOfRef(sim, a) < IdOfRef(sim, b); });
         PushChild(sim, d, NewRetrieve(sim, C, {}), 0, "CarrierRetrieve");
         t.state = 1;
@@ -3082,6 +3100,10 @@ int TickPod(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d) {
   if (d.work) {  // the assist task it started runs above it; when that ends this one goes on in the same beat
     if (sim.tick() < d.workFrom) return kTaskRunning;
     if (TickBuildTask(sim, u, *d.work) == kTaskRunning) return kTaskRunning;
+    if (t.ended) {  // by a script the work's end called
+      u->headAgain = true;
+      return kTaskRunning;
+    }
     d.work = nullptr;
   }
   if (t.waitUntil > sim.tick()) return kTaskRunning;
@@ -3206,6 +3228,10 @@ int TickCallTeleport(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d) {
   if (d.work) {  // the teleport runs above this task; when it ends this one runs again in the same beat
     if (sim.tick() < d.workFrom) return kTaskRunning;
     if (TickBuildTask(sim, u, *d.work) == kTaskRunning) return kTaskRunning;
+    if (t.ended) {  // (as the pod's)
+      u->headAgain = true;
+      return kTaskRunning;
+    }
     d.work = nullptr;
   }
   if (RunChild(sim, u, t, d)) return kTaskRunning;  // a walk
@@ -3751,14 +3777,14 @@ int l_TransportHasSpaceFor(lua_State* L) {
 }
 int l_TransportHasAvailableStorage(lua_State* L) {  // 0x6d13a0
   Unit* u = CheckObject<Unit>(L, 1);
-  lua_pushboolean(L, u->transport && HasAvailableStorage(*u->transport));
+  lua_pushboolean(L, u->transport && HasAvailableStorage(*S(L), *u->transport));
   return 1;
 }
 int l_AddUnitToStorage(lua_State* L) {  // 0x6cd9d0
   Unit* u = CheckObject<Unit>(L, 1);
   Unit* s = ToObject<Unit>(L, 2);
   if (!s) return 0;
-  if (u->transport && HasAvailableStorage(*u->transport)) AddToStorage(*S(L), *u->transport, s);
+  if (u->transport && HasAvailableStorage(*S(L), *u->transport)) AddToStorage(*S(L), *u->transport, s);
   else Logf(LogLevel::Warning, "No more room available in carrier for unit to be stored");
   return 0;
 }
@@ -4266,7 +4292,8 @@ BuildTask* MakeGuardFerryTask(Sim& sim, Unit* T, Unit* G) {
   } else if (State(G, US("Ferrying"))) {
     d->followGuard = true;
     Unit* X = G;
-    while (X && !InCat(sim, X, "FACTORY")) X = UnitRef(sim, X->guardedId);
+    std::set<const Unit*> visited;  // (units that guard each other)
+    while (X && !InCat(sim, X, "FACTORY")) X = visited.insert(X).second ? UnitRef(sim, X->guardedId) : nullptr;
     d->factory = X ? EntityRef(X) : 0;
   } else if (InCat(sim, G, "FERRYBEACON")) {
     d->followGuard = true;
@@ -4350,7 +4377,7 @@ Unit* FindPlatform(Sim& sim, Unit* plane) {
     if (!sim.IsWithin(P->position.x, P->position.z, 1.0f, Sim::UseWholeMap(plane->army))) continue;
     if (!P->commands.empty()) continue;  // IsIdle
     if (P->layer == "Seabed" || P->layer == "Sub") continue;
-    bool ok = !InCat(sim, P, "CARRIER") ? HasSpaceFor(sim, *P->transport, *plane->blueprint) : HasAvailableStorage(*P->transport);
+    bool ok = !InCat(sim, P, "CARRIER") ? HasSpaceFor(sim, *P->transport, *plane->blueprint) : HasAvailableStorage(sim, *P->transport);
     if (ok) return P;
   }
   return nullptr;

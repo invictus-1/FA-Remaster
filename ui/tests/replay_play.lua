@@ -81,7 +81,26 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
         local launched = pcall(function() import("/lua/ui/dialogs/replay.lua").DoReplayLaunch(badFile) end)
         UIUtil.ShowInfoDialog = realInfo
         LOG("TEST note the dialog's message: " .. tostring(said))
-        check("the game's Replay dialog tells the player that it cannot be launched", launched and type(said) == 'string' and string.find(said, "moho64_test_nomod", 1, true) ~= nil, true)
+        check("the game's Replay dialog tells the player that it cannot be launched", launched and type(said) == 'string' and string.find(said, "No Such Mod", 1, true) ~= nil, true)
+        -- (a mod that is here, but in another version than the recorded one: its uid is another. Without a mod installed: no check)
+        local installed = DiskFindFiles("/mods", "mod_info.lua")
+        local info, here = nil, {}
+        for _, f in installed do
+            here = {}
+            if pcall(doscript, f, here) and type(here.uid) == 'string' and not here.ui_only then info = f break end
+        end
+        LOG("TEST note a mod to ask for in another version: " .. tostring(info))
+        if info then
+            local function modded(uid)
+                local list = char(4) .. char(0, 0, 0, 128, 63) .. char(4) .. text("name") .. text("Test Mod Name") .. text("uid") .. text(uid)
+                    .. text("location") .. text(string.gsub(info, "/mod_info%.lua$", "")) .. text("ui_only") .. char(3, 0) .. char(5) .. char(5)
+                return string.sub(data, 1, at - 1) .. bytes(string.len(list)) .. list .. string.sub(data, scenarioAt)
+            end
+            check("a mod of its game in another version: refused", refused("othermod", modded("00000000-test-another-version")), true)
+            local why = import("/moho64ui/lua/otherfiles.lua").Reason()
+            check("the reason names the mod", why ~= nil and string.find(why, "Test Mod Name", 1, true) ~= nil, true)
+            check("and is told once", import("/moho64ui/lua/otherfiles.lua").Reason(), nil)
+        end
     end
     local started = LaunchReplaySession(file)
     LOG((started and "TEST ok   " or "TEST FAIL ") .. "LaunchReplaySession starts the kept replay")

@@ -3,6 +3,29 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-22: engine, renderer, Linux: a first start on built-in graphics begins at Low
+
+The first start of a profile, and only that one, takes the preset Low (textures Medium) when the card the game really runs on is built
+into the processor, or is no card at all (software). The renderer says which (`WorldPicture::CardKind`); an older program without that
+answer, or a kind it does not know, changes nothing: Ultra, as before. Settings of the player's own, from any version, are never touched:
+the profile carries the mark `remaster_untouched` from the moment it is made to the first choice in it. The speed test's box still comes,
+says why the game began low, and offers more where the card can do more. `MOHO64UI_CARD_KIND=1|2|3` imitates a kind for the tests
+(`ui/tests/builtin_low.lua`, suite jobs `builtin_low`, `builtin_menu`).
+
+## 2026-12-23: visuals and terrain: no pack with the game's own ground in it
+
+`package.py pack` and `packset` hold every map surround that goes into a pack against the player's installed original
+(`ui/tools/game_in_maps.py`, the terrain track's), as packed and whatever its LICENCES.json says. Found, or not to be checked (no original,
+a file missing, no numpy): no pack. pack.json then says `game_ground_checked`, and `publish` takes no pack with a surround in it that does
+not. `--maps-instead <folder>` (`<map>/<file>` and a LICENCES.json for each map) puts files into the pack in place of the map's own: the
+release's set is made with the clean masks of missions 2, 3 and 4 that way. `--game <folder>` where the original is not at Steam's place.
+
+## 2026-12-22: engine and Linux: the campaign maps' looks are a pack, and a pack set is checked for the names its maps ask for
+
+`maps-campaign` (about 100 MB) holds the looks of the campaign's maps, beside `maps-setons_r`. Both ask for the pack `shared`, since some
+models only drawn on a map (Mission 1's far edge) lie there. `package.py packset` reads the maps' files for every model and texture they
+name and refuses to make a set in which no pack holds one, with the list of names.
+
 ## 2026-12-22: engine and Linux, how a Linux player gets our maps and units: `get-art.sh`
 
 The same packs, list and sums as the Windows installer's; nothing new to publish. The Linux package holds `get-art.sh` (sh; it looks

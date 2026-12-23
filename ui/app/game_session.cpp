@@ -81,6 +81,13 @@ extern const char kBuildCommit[];
 
 #ifdef MOHO64UI_WORLD_PICTURE
 namespace {
+// What the device a picture runs on is (WorldPicture::CardKind: 1 a card of its own, 2 graphics built into the processor, 3 the
+// processor itself, 0 not known), for a renderer that has the question (its answer to the interface's asking of 2026-12-22).
+template <class P>
+int CardKindOf(const P& picture) {
+  if constexpr (requires { picture.CardKind(); }) return static_cast<int>(picture.CardKind());
+  else return 0;
+}
 // The water's four looks of 2026-12-16, each with the picture of before as Off (the renderer's requests 98 and [clearwater]):
 // all the pieces of one, or none. Switched in a running game, Clear Water makes its pipelines anew in one frame, Clear Streams
 // four (a map with streams only), Ship Waves three the first time it is on, Ship Motion none.
@@ -1539,6 +1546,7 @@ std::unique_ptr<GameSession::Timeline> GameSession::NewScan(const std::string& f
   if (!why.empty()) Logf(LogLevel::Info, "moho64ui: %s kept in %s are not used: %s", name.c_str(), hostfs::DisplayPath(keep).c_str(), why.c_str());
   t.scanning = t.running = true;
   t.scan = std::thread([&t, args, name, keep, digest] {
+    LogTallyChannel(1);  // (this second simulation's warnings are not the game's: core/log.h; nor its beat, the crash line's)
     if (!AlwaysScan()) ThreadGivesWay();
     const auto t0 = std::chrono::steady_clock::now();
     const bool through = moho::ScanReplayMoments(args, &t.found, &t.scanned, &t.cancel);
@@ -2318,6 +2326,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2414,6 +2423,7 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   playData_.clear();
   play_.reset();
   PrepareSession(session, uids);
@@ -2487,7 +2497,25 @@ std::string OtherFilesText(const std::string& whose) {
          : whose == "plain" ? "it was made without FAF, and this game runs with FAF's game files" : "it was recorded with the original game";
 }
 
-std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& h) {
+// The uid a mod's mod_info.lua gives now, run as the game's mod manager runs it; "" when it gives none or cannot be run.
+// (its environment has the folder, as there: a file may build its icon's path from it. No uid in it: one without stays "".)
+std::string ModUid(lua_State* L, const std::string& location) {
+  static const char kCode[] =
+      "return function(location) local file = location .. '/mod_info.lua' "
+      "local env = { location = location, name = file, description = '', author = '', copyright = '', icon = '' } "
+      "doscript(file, env) return env.uid end";  // (Lua 5.0: `...` is no expression)
+  const int top = lua_gettop(L);
+  std::string uid;
+  if (luaL_loadbuffer(L, kCode, sizeof kCode - 1, "=moduid") == 0 && lua_pcall(L, 0, 1, 0) == 0) {
+    lua_pushstring(L, location.c_str());
+    if (lua_pcall(L, 1, 1, 0) == 0 && lua_type(L, -1) == LUA_TSTRING) uid = lua_tostring(L, -1);
+  }
+  lua_settop(L, top);
+  return uid;
+}
+
+// (`told`: what the player can do something about, for TakeOtherFiles: "map:" and the map's folder, "mods:" and the names)
+std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& h, std::string* told) {
   if (h.replayVersion != "Replay v1.9")
     return "it is a recording of another format (\"" + h.replayVersion + "\"; this game plays \"Replay v1.9\")";
   const int top = lua_gettop(L);
@@ -2505,7 +2533,11 @@ std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& 
   const std::string save = text(top + 1, "save"), script = text(top + 1, "script");
   lua_settop(L, top);
   if (h.map.empty()) return "it names no map";
-  if (!vfs.Exists(h.map)) return "its map " + h.map + " is not installed";
+  if (!vfs.Exists(h.map)) {
+    const size_t end = h.map.rfind('/'), from = end == std::string::npos || !end ? std::string::npos : h.map.rfind('/', end - 1);
+    *told = "map:" + (from == std::string::npos ? h.map : h.map.substr(from + 1, end - from - 1));
+    return "its map " + h.map + " is not installed";
+  }
   for (const std::string& part : {save, script})
     if (!part.empty() && !vfs.Exists(part)) return "its map's file " + part + " is missing";
   // (the mods: each one's table as the launch had it, with the folder its files are read from; a game without mods
@@ -2515,8 +2547,9 @@ std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& 
     lua_settop(L, top);
     return "its list of mods cannot be read (the file is damaged)";
   }
-  std::string missing;
-  int count = 0;
+  // (a mod updated since in its folder has another uid: its files of today would play another game than the one recorded)
+  std::string missing, changed, names;
+  int count = 0, changes = 0;
   for (int i = 1;; ++i) {
     lua_rawgeti(L, top + 1, i);
     if (!lua_istable(L, -1)) break;
@@ -2525,16 +2558,26 @@ std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& 
     const bool uiOnly = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
     const std::string location = text(mod, "location");
-    if (!uiOnly && !location.empty() && !vfs.Exists(location + "/mod_info.lua")) {
-      std::string name = text(mod, "name");
-      if (name.empty()) name = text(mod, "uid");
-      missing += (count++ ? ", " : "") + name + " (" + location + ")";
+    if (!uiOnly && !location.empty()) {
+      const std::string uid = text(mod, "uid");
+      std::string name = text(mod, "name"), now;
+      if (name.empty()) name = uid;
+      const bool gone = !vfs.Exists(location + "/mod_info.lua");
+      if (!gone && !uid.empty()) now = ModUid(L, location);
+      const bool other = !now.empty() && hostfs::ToLower(now) != hostfs::ToLower(uid);
+      if (gone) missing += (count++ ? ", " : "") + name + " (" + location + ")";
+      if (other) changed += (changes++ ? ", " : "") + name + " (" + location + ": uid " + now + ", not " + uid + ")";
+      if (gone || other) names += (names.empty() ? "" : ", ") + name;
     }
     lua_pop(L, 1);
   }
   lua_settop(L, top);
-  if (count) return std::string(count == 1 ? "its mod " : "its mods ") + missing + (count == 1 ? " is" : " are") + " not installed";
-  return "";
+  if (!names.empty()) *told = "mods:" + names;
+  std::string why;
+  if (count) why = std::string(count == 1 ? "its mod " : "its mods ") + missing + (count == 1 ? " is" : " are") + " not installed";
+  if (changes)
+    why += std::string(count ? "; " : "") + (changes == 1 ? "its mod " : "its mods ") + changed + (changes == 1 ? " is" : " are") + " installed in another version";
+  return why;
 }
 }  // namespace
 
@@ -2552,7 +2595,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   auto h = ReadReplayHeader(*data, why);
   if (!h) return false;
   if (otherFiles_ = OtherFiles(*vfs_, *h); !otherFiles_.empty()) return *why = "the replay cannot start: " + OtherFilesText(otherFiles_), false;
-  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h); !cannot.empty()) {
+  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h, &otherFiles_); !cannot.empty()) {
     *why = "the replay cannot start: " + cannot;
     return false;
   }
@@ -2592,6 +2635,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   profile_ = ProfileName(L);
   ReadProofOption(L);  // (the replay proof: the option and the switch, for this game)
   LogTallyClear();  // (the warnings by kind for a report: this game's from here, its loading's at tick -1; core/log.h)
+  tallyKept_ = false;  // (and no longer the game's before, also where this launch fails)
   aheadable_ = false;
   playData_ = std::move(*data);
   play_.reset();
@@ -2818,6 +2862,7 @@ std::string GameSession::SaveBlocked() const {
 
 bool GameSession::AskSave(const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
                           std::string* why) {
+  otherFiles_.clear();  // (a load refused before, whose reason nobody asked for: not this save's)
   if (*why = SaveBlocked(); !why->empty()) return false;
   if (save_) return *why = "A save is being written already.", false;
   save_ = std::make_shared<Saving>();
@@ -2893,6 +2938,9 @@ bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* co
     return false;
   }
   if (otherFiles_ = OtherFiles(*vfs_, *header); !otherFiles_.empty()) return *code = "WrongVersion", *why = OtherFilesText(otherFiles_), false;
+  // (its map and its mods too, while the running game is still there)
+  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *header, &otherFiles_); !cannot.empty())
+    return *code = otherFiles_.empty() ? "InvalidFormat" : "WrongVersion", *why = cannot, false;
   SessionDescription& s = info->session;
   s.header = *header;
   s.header.streamOffset = 0;
@@ -2930,6 +2978,7 @@ bool GameSession::LaunchSaved(lua_State* L, std::string* why) {
   proofOn_ = false;  // (the replay proof's file begins with the game's first beat)
   proofOffWhy_ = "a saved game was loaded";
   LogTallyClear();
+  tallyKept_ = false;
   aheadable_ = false;
   playData_.clear();
   play_.reset();
@@ -3244,8 +3293,8 @@ void GameSession::End() {
   loaded_.reset();
   orders_.clear();
   EndProof(sim_ ? sim_.get() : loadSim_.get(), relaunching_);
-  // (the warnings by kind of the game that ends, kept for a report made after it: the menu's background runs a
-  // simulation of its own afterwards, and its lines are counted too; GameWarnings)
+  // (the warnings by kind of the game that ends, kept for a report made after it: what comes in the menus is counted too,
+  // but for the lines of the background's own simulation; GameWarnings)
   if ((sim_ || loadSim_) && !relaunching_) lastTally_ = LogTallyEntries(), tallyKept_ = true;
   loadAhead_.reset();
   recordsOpen_ = false;
@@ -3255,6 +3304,7 @@ void GameSession::End() {
   loadSim_.reset();
   loadSession_.reset();
   stream_.reset();
+  g_crashTick = -1;  // (a crash in the menus names no beat of the game before)
   recordReplay_.reset();
   if (fp_) fp_->End(fpBeats_), fp_.reset();
   CloseReplayFile();
@@ -3292,6 +3342,8 @@ void GameSession::End() {
     WindowPicture& wp = *windowPicture_;
     if (wp.pending == Kind::Game) LetGoOfGameMap(wp.picture), wp.pending = Kind::None;  // (the menus' map, if it shows, keeps its looks)
     if (wp.shows == Kind::Game) wp.shows = Kind::Left;
+    // (a photo of the game that ends: its frames held that game's picture under the menu, and nobody took it)
+    if (wp.picture.PhotoAtWork()) wp.picture.DropPhoto(), LogWrite(LogLevel::Info, "moho64ui: a photo was still being made as the game ended: given up");
   }
 #endif
   sim_.reset();
@@ -3707,7 +3759,7 @@ void GameSession::RunLoadAhead(Sim* sim) {
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - tb).count();
     if (ms > a.longestMs) a.longestMs = ms, a.longestTick = sim->tick();
     ObservePlayed(*sim);
-    g_crashTick = sim->tick();
+    if (LogTallyChannelNow() == 0) g_crashTick = sim->tick();
     Record(CommandWriter::AdvanceMessage(1));
     if (fp_) fp_->Beat(*sim, ++fpBeats_);
     ProofBeat(*sim);
@@ -4233,6 +4285,7 @@ bool GameSession::EnsureWindowPicture(bool remake) {
     Logf(LogLevel::Warning, "moho64ui: the renderer's second window did not open (%s): head 1's interface is shown by the plain copy, its world black",
          made->picture.SecondWindowError().c_str());
   Looks().rayTracingSupported = made->picture.RayTracingSupported() ? 1 : 0;  // (the Remastered tab's Ray Tracing)
+  Looks().cardKind = CardKindOf(made->picture);  // (a first start on built-in graphics begins at Low)
   windowPicture_ = std::move(made);
   Logf(LogLevel::Info, "moho64ui: the window's picture (no map yet) opened in %.2f s",
        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
@@ -4336,9 +4389,10 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
 
 // The window's picture at the program's start, before the window shows (its device, no map: the interface shows at
 // once), and the menus' background's map begun behind it when the background asks for one.
-void GameSession::OpenWindowPicture() {
+void GameSession::OpenWindowPicture(const std::function<void()>& deviceKnown) {
 #ifdef MOHO64UI_WORLD_PICTURE
   if (!EnsureWindowPicture(false)) return;
+  if (deviceKnown) deviceKnown();  // (before any world is begun: a first start on built-in graphics goes to Low here)
   FollowMenuMode();
   if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && menuBackdrop->WantsWindowMap() &&
       menuBackdrop->map() != failedMenuMap_)
@@ -5845,6 +5899,7 @@ void GameSession::OpenPicture() {
   std::string error;
   if (pic->picture.Open(vfs_, map_, &error)) {
     Looks().rayTracingSupported = pic->picture.RayTracingSupported() ? 1 : 0;  // (the Remastered tab's Ray Tracing)
+    Looks().cardKind = CardKindOf(pic->picture);
     DressGamePicture(*pic);
     picture_ = std::move(pic);
     Logf(LogLevel::Info, "moho64ui: session: the world's picture is open, %.2f s", secs(t3, std::chrono::steady_clock::now()));
@@ -6961,7 +7016,7 @@ void GameSession::NoteBeat() {
 int GameSession::OwnArmy() const { return sim_ && !sim_->isReplay ? sim_->focusArmy : -1; }
 
 void GameSession::NotePictureBeat() {
-  g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
+  if (LogTallyChannelNow() == 0) g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)
   ObservePlayed(*sim_);
   if (played_) played_->listsTaken = true;  // (below, either way)
 #ifdef MOHO64UI_WORLD_PICTURE

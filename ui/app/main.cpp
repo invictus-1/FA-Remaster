@@ -1919,7 +1919,11 @@ int main(int argc, char** argv) {
     if (directWindow) {
       hooks.opened = [&](void* handle) {
         session.window = handle;
-        session.OpenWindowPicture();  // (the window's picture, the window still hidden: the menus' map begun behind it)
+        // (the window's picture, the window still hidden: the menus' map begun behind it. The main menu was made before the
+        // graphics device was known: a first start on graphics built into the processor is put on Low here, before any world)
+        session.OpenWindowPicture([&] {
+          if (front) front->RunString("pcall(function() import('/moho64ui/lua/firstadvice.lua').StartLow() end)", "=(first start)");
+        });
         session.OpenPictureIfDue();   // (a game loaded before the window: its map begun behind it too)
       };
       hooks.direct = [&]() { return session.DrawsToWindow(); };

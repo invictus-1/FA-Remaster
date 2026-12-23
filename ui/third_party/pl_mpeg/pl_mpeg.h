@@ -3189,7 +3189,8 @@ void plm_video_decode_macroblock(plm_video_t *self) {
 	self->mb_row = self->macroblock_address / self->mb_width;
 	self->mb_col = self->macroblock_address % self->mb_width;
 
-	if (self->mb_col >= self->mb_width || self->mb_row >= self->mb_height) {
+	// (FA Remastered: a slice that begins with a code that is none leaves the address at -1)
+	if (self->macroblock_address < 0 || self->mb_col >= self->mb_width || self->mb_row >= self->mb_height) {
 		return; // corrupt stream;
 	}
 
@@ -3357,7 +3358,9 @@ void plm_video_process_macroblock(
 	unsigned int di = (self->mb_row * dw + self->mb_col) * block_size;
 	
 	unsigned int max_address = (dw * (self->mb_height * block_size - block_size + 1) - block_size);
-	if (si > max_address || di > max_address) {
+	// (FA Remastered: between two rows or columns the source's next row and column are read too)
+	unsigned int source_more = (odd_v ? dw : 0) + (odd_h ? 1 : 0);
+	if (si > max_address || si + source_more > max_address || di > max_address) {
 		return; // corrupt video
 	}
 

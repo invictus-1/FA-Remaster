@@ -79,6 +79,7 @@ bool PushValue(lua_State* L, Reader& r, int depth) {
         if (!PushValue(L, r, depth + 1)) return false;
         if (!PushValue(L, r, depth + 1)) return false;
         if (lua_isnil(L, -2)) lua_pop(L, 2);
+        else if (lua_type(L, -2) == LUA_TNUMBER && lua_tonumber(L, -2) != lua_tonumber(L, -2)) return false;  // (NaN is no key)
         else lua_rawset(L, -3);
       }
       if (!r.Need(1)) return false;

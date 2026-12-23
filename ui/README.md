@@ -176,6 +176,14 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   there (its README.md). M28AI and our Remastered AI need FAF. Replays and saved games of the other kind are refused
   with whose they are (`GameSession`'s OtherFiles, `data/lua/otherfiles.lua`); mods, keys and the lobby's options are
   kept apart (`tests/plain_names.py`, `plain_windows.lua`, `plain_lobby.lua`, `other_files.lua`).
+- The launcher (ours; Chris, 2026-12-17 and 2026-12-22): `installer/launcher.h`. The setup without its payload, installed
+  beside the game as "FA Remastered Launcher.exe" and by that name the launcher: Play (it closes once the game's window
+  shows), the update of the program and its parts (it looks by itself, unless told not to; it downloads on a click only,
+  and of the program only the files that changed), the version before kept in `previous/` to go back to, parts added and
+  taken away, every file checked and put right, the choice of install.cfg's files. What it updates from is the release's
+  own list: `tools/package.py publish --setup <the release's setup>` names the program there. Every act is one
+  transaction of `installer/install.cpp`; without a window: `/silent /update`, `/repair`, `/goback`, `/remove=`,
+  `/switch` (`installer/main.cpp`; `installer/test_setup.py --launcher-only`). The game never needs it.
 - The mods manager's note on shared units (ours; Chris's ideas of 2026-11-27, number 8): which mod's version of a
   unit is used where two mods define it, from the fix mod's own `duplicates.lua` (`data/lua/modduplicates.lua`,
   `data/hook/lua/ui/lobby/ModsManager.lua`; `tests/modduplicates.lua`).

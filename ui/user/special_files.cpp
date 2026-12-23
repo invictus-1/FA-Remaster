@@ -290,7 +290,9 @@ int l_CopyCurrentReplay(lua_State* L) {
   }
   std::error_code ec;
   fs::create_directories(PathOf(to).parent_path(), ec);
-  if (!hostfs::WriteFile(to, *data)) {
+  // (beside it and then in its place: a full drive leaves the replay kept under that name before)
+  if (!hostfs::WriteFile(to + ".new", *data, true) || !hostfs::RenameOver(to + ".new", to)) {
+    fs::remove(PathOf(to + ".new"), ec);
     Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: cannot write %s", to.c_str());
     return 0;
   }
@@ -306,7 +308,7 @@ int l_CopyCurrentReplay(lua_State* L) {
   // (ours: its replay proof goes with it, <replay>.gfp, as far as it is written: app/game_session.h ReplayProof; a
   // .gfp of the replay written over goes when this one has none)
   if (auto proof = hostfs::ReadFile(from + ".gfp"); proof && !proof->empty()) {
-    if (!hostfs::WriteFile(to + ".gfp", *proof)) Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: cannot write %s.gfp", to.c_str());
+    if (!hostfs::WriteFile(to + ".gfp", *proof, true)) Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: cannot write %s.gfp", to.c_str());
   } else if (hostfs::IsFile(to + ".gfp")) {
     std::error_code gone;
     fs::remove(PathOf(to + ".gfp"), gone);
@@ -468,7 +470,8 @@ int l_SaveBlocked(lua_State* L) {
 }
 
 // moho64ui_OtherFiles() -> "faf" / "plain" / "original" when the replay or saved game just refused was made with other game
-// files than the ones played now, once; else nil (ours: ui/data/lua/otherfiles.lua).
+// files than the ones played now, "map:<name>" / "mods:<names>" when its map or mods are not here as they were, once; else
+// nil (ours: ui/data/lua/otherfiles.lua).
 int l_OtherFiles(lua_State* L) {
   const auto& other = UserState::From(L)->config().otherFiles;
   const std::string whose = other ? other() : std::string();

@@ -17,8 +17,17 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <io.h>
 #elif defined(__APPLE__)
+#include <fcntl.h>
 #include <mach-o/dyld.h>
+#endif
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/syscall.h>
 #endif
 
 namespace fs = std::filesystem;
@@ -166,7 +175,11 @@ std::string Resolve(std::string_view path) {
   std::string clean = CleanPath(path);
 #ifdef _WIN32
   std::error_code ec;
-  return fs::exists(fs::u8path(clean), ec) ? clean : std::string();
+  try {
+    return fs::exists(fs::u8path(clean), ec) ? clean : std::string();
+  } catch (const std::exception&) {  // (a name that is no UTF-8, from a script for one: no such file)
+    return std::string();
+  }
 #else
   std::string key = ToLower(clean);
   {
@@ -234,7 +247,14 @@ std::vector<std::string> ListDirectory(std::string_view dir) {
   std::string r = Resolve(dir);
   if (r.empty()) return names;
   std::error_code ec;
-  for (auto& e : fs::directory_iterator(fs::u8path(r), ec)) { auto u = e.path().filename().u8string(); names.emplace_back(u.begin(), u.end()); }
+  // (step by step with the error code: a read error on the way ends the list instead of throwing)
+  for (auto it = fs::directory_iterator(fs::u8path(r), ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+    try {
+      auto u = it->path().filename().u8string();
+      names.emplace_back(u.begin(), u.end());
+    } catch (const std::exception&) {  // (a name that is no Unicode text: no script and no list of ours could name it)
+    }
+  }
   std::sort(names.begin(), names.end(), NtfsLess);
   return names;
 }
@@ -323,7 +343,7 @@ std::string ProgramFolder() {
   return std::string(dir.begin(), dir.end());
 }
 
-bool WriteFile(std::string_view path, std::string_view data) {
+bool WriteFile(std::string_view path, std::string_view data, bool onDisk) {
   std::string clean = CleanPath(path);
 #ifndef _WIN32
   {
@@ -334,9 +354,37 @@ bool WriteFile(std::string_view path, std::string_view data) {
   FILE* f = std::fopen(clean.c_str(), "wb");
   if (!f) return false;
   // a full disk shows as a short write or as a failed close (the last block is written there): both are a failure
-  const bool wrote = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+  const bool wrote = std::fwrite(data.data(), 1, data.size(), f) == data.size() && (!onDisk || FlushToDisk(f));
   const bool closed = std::fclose(f) == 0;
   return wrote && closed;
+}
+
+bool FlushToDisk(std::FILE* f) {
+  if (std::fflush(f) != 0) return false;
+#ifdef _WIN32
+  return _commit(_fileno(f)) == 0;
+#elif defined(__APPLE__)
+  return fcntl(fileno(f), F_FULLFSYNC) != -1 || fsync(fileno(f)) == 0;  // (fsync alone leaves it in the drive's own memory there)
+#else
+  return fsync(fileno(f)) == 0;
+#endif
+}
+
+bool MoveNew(const std::filesystem::path& from, const std::filesystem::path& to) {
+#ifdef _WIN32
+  if (MoveFileExW(from.c_str(), to.c_str(), 0)) return true;  // (without REPLACE_EXISTING: fails when `to` exists)
+#elif defined(__APPLE__)
+  if (renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) == 0) return true;
+#elif defined(__linux__) && defined(SYS_renameat2)
+  if (syscall(SYS_renameat2, AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), 1u /* RENAME_NOREPLACE */) == 0) return true;
+#endif
+  // a file system or a kernel without it: a hard link never replaces a file either
+  std::error_code ec;
+  if (std::filesystem::exists(to, ec)) return false;
+  std::filesystem::create_hard_link(from, to, ec);
+  if (ec) return false;
+  std::filesystem::remove(from, ec);
+  return true;
 }
 
 bool RenameOver(std::string_view from, std::string_view to) {

@@ -549,6 +549,11 @@ void CommandStream::Apply(Sim& sim, int type, const std::string& payload) {
       StreamTarget t = in.Target();
       auto c = StreamCommand(sim, id);
       if (!c || !OkayCommand(sim, *c)) break;
+      if (c->type == CommandType::Guard && t.type == 1) {  // (a dragged assist order that would close a ring keeps its target)
+        const Entity* e = sim.FindEntityById(t.entity);
+        const Unit* g = e && e->kind == Entity::Kind::Unit ? static_cast<const Unit*>(e) : nullptr;
+        if (std::any_of(c->units.begin(), c->units.end(), [&](const Unit* h) { return h && FactoryAssistRing(sim, h, g); })) break;
+      }
       SetCommandTargetFromStream(sim, *c, t);
       // CUnitCommand::SetTarget 0x6e8820: a command with a formation (+0x118) moves it to the target's point
       // (GetTargetPosGun 0x5e2a90 with the flag clear, then the formation's vt+0x08 SetCentre(x, z)) before it tells
@@ -576,6 +581,7 @@ void CommandStream::Apply(Sim& sim, int type, const std::string& payload) {
       uint32_t id = in.U32();
       uint32_t t = in.U32();
       auto c = StreamCommand(sim, id);
+      if (t >= 40) break;  // (no such order: a damaged stream; as CmdData's test)
       if (c && OkayCommand(sim, *c)) c->type = static_cast<CommandType>(t);
       break;
     }

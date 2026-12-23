@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <string>
 #include <string_view>
 
 #include "core/hostfs.h"
@@ -67,20 +68,46 @@ bool InstallKey(const std::filesystem::path& file, bool make, Key* out, SaveErro
     if (std::fread(key->data(), 1, key->size(), f.get()) == key->size() && std::fread(&more, 1, 1, f.get()) == 0 && !std::ferror(f.get()))
       return true;
     pack::Wipe(key->data(), key->size());
-    return Fail(why, SaveError::CantOpen, "this install's key cannot be read");
+    const bool readError = std::ferror(f.get()) != 0;
+    f.reset();
+    // (a file shorter than a key is none, as a power cut can leave one: it is set aside and a new one made, or no game
+    // could be saved any more. A longer one may hold the key: left as it is.)
+    std::error_code ec;
+    if (!make || readError || std::filesystem::file_size(file, ec) >= key->size() || ec)
+      return Fail(why, SaveError::CantOpen, "this install's key (savegames.key) cannot be read");
+    std::filesystem::path aside = file;
+    aside += ".broken";
+    for (int k = 2; std::filesystem::exists(aside, ec) && k < 100; ++k) (aside = file) += ".broken" + std::to_string(k);
+    std::filesystem::rename(file, aside, ec);
+    if (std::error_code gone; ec && !std::filesystem::exists(file, gone) && !gone) return InstallKey(file, true, out, why);  // (another program has just set it aside)
+    if (ec) return Fail(why, SaveError::CantOpen, "this install's key (savegames.key) cannot be read");
+    if (std::filesystem::file_size(aside, ec) >= key->size() && !ec) {  // (another program made its key in between: back)
+      hostfs::MoveNew(aside, file);
+      return InstallKey(file, false, out, why);
+    }
+    Logf(LogLevel::Warning, "saved game: savegames.key was cut short: set aside beside it, a new one is made");
   }
   std::error_code ec;
-  if (std::filesystem::exists(file, ec) || ec) return Fail(why, SaveError::CantOpen, "this install's key cannot be read");
+  if (std::filesystem::exists(file, ec) || ec) {
+    if (make && !ec) return InstallKey(file, false, out, why);  // (another program has just made it)
+    return Fail(why, SaveError::CantOpen, "this install's key (savegames.key) cannot be read");
+  }
   if (!make) return Fail(why, SaveError::NotOurs, "this install has no key yet, so the file is another one's");
   std::random_device random;  // (the system's own source: rand_s, getrandom)
   for (size_t i = 0; i < key->size(); ++i) (*key)[i] = static_cast<uint8_t>(random());
-  auto f = OpenKeyFile(file, true);
-  const bool wrote = f && std::fwrite(key->data(), 1, key->size(), f.get()) == key->size();
-  if (!(f && std::fclose(f.release()) == 0 && wrote)) {
-    std::filesystem::remove(file, ec);  // (a key written in part would be "cannot be read" for good)
-    return Fail(why, SaveError::CantOpen, "this install's key cannot be written");
-  }
-  return true;
+  // Written whole under a name of its own, then moved to the key's place only if that is free: of two programs that save
+  // their first game at once the first one's key stays, and both go on with what the file holds then. (Only a disk without
+  // such a move and without hard links leaves a moment open.)
+  std::filesystem::path made = file;
+  made += ".new" + std::to_string(random());
+  auto f = OpenKeyFile(made, true);
+  const bool wrote = f && std::fwrite(key->data(), 1, key->size(), f.get()) == key->size() && hostfs::FlushToDisk(f.get());
+  const bool whole = f && std::fclose(f.release()) == 0 && wrote;
+  pack::Wipe(key->data(), key->size());
+  if (whole && !hostfs::MoveNew(made, file) && !std::filesystem::exists(file, ec) && !ec) std::filesystem::rename(made, file, ec);
+  std::filesystem::remove(made, ec);
+  if (!whole) return Fail(why, SaveError::CantOpen, "this install's key (savegames.key) cannot be written");
+  return InstallKey(file, false, out, why);
 }
 
 // The block given back, when no game lies in it.

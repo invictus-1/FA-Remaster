@@ -364,9 +364,9 @@ void SoftwareTarget::DrawImage(const Image& img, const Rect& s, const Rect& d, u
   // The four texels around a sample point stay inside the source rectangle, so a texture's border ring does not
   // leak in. (A source given right to left or bottom to top is the picture mirrored: a turned bitmap,
   // maui/bitmap.cpp.)
-  const int minX = std::max(0, static_cast<int>(std::floor(std::min(s.x0, s.x1))));
+  const int minX = std::min(lastX, std::max(0, static_cast<int>(std::floor(std::min(s.x0, s.x1)))));  // (a script's SetUV may lie past the picture)
   const int maxX = std::min(lastX, static_cast<int>(std::ceil(std::max(s.x0, s.x1))) - 1);
-  const int minY = std::max(0, static_cast<int>(std::floor(std::min(s.y0, s.y1))));
+  const int minY = std::min(lastY, std::max(0, static_cast<int>(std::floor(std::min(s.y0, s.y1)))));
   const int maxY = std::min(lastY, static_cast<int>(std::ceil(std::max(s.y0, s.y1))) - 1);
   // A big stretched picture drawn before: its kept texels, made over all its pixels in the target (not the clip's).
   std::shared_ptr<Stretched> kept;

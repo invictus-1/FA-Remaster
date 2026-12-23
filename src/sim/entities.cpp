@@ -444,7 +444,7 @@ int l_GenerateArmyStart(lua_State* L) {
 }
 
 Entity* EntityFromId(lua_State* L, int idx) {
-  uint32_t id = static_cast<uint32_t>(std::strtoul(luaL_checkstring(L, idx), nullptr, 10));
+  uint32_t id = lua_gpg_strtoul32(luaL_checkstring(L, idx), nullptr, 10);
   return S(L)->FindEntityById(id);
 }
 
@@ -1552,7 +1552,7 @@ void RegisterEntityBindings(lua_State* L) {
 // ---- Sim: creation ---------------------------------------------------------------------------
 
 bool Sim::PushImport(lua_State* L, const std::string& module) {
-  lua_checkstack(L, 10);
+  luaL_checkstack(L, 10, "too many arguments");
   int top = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);
   lua_getglobal(L, "import");
@@ -1737,7 +1737,7 @@ bool Sim::CallMethod(lua_State* L, ScriptObject* obj, const char* method, int na
     for (int i = 1; i < n; ++i) where += " +0x" + [&] { char b[24]; snprintf(b, sizeof b, "%llx", static_cast<unsigned long long>(ImageOffset(fr[i]))); return std::string(b); }();
     Logf(LogLevel::Info, "moho64: parallel order: %s called at once inside the entity pass's phases, first at beat %u from%s", method, tick_, where.c_str());
   }
-  lua_checkstack(L, 10);
+  luaL_checkstack(L, 10, "too many arguments");
   int base = lua_gettop(L) - nargs;
   PushObject(L, obj);
   int self = lua_gettop(L);
@@ -1840,7 +1840,7 @@ Unit* Sim::CreateUnit(lua_State* L, const BlueprintInfo& bp, Army* army, Vec3 po
                       Unit* builder, bool keepY, uint8_t wantLayer, bool ownHeading) {
   prof::SectionTimer secAll(prof::kSecCreateUnit);  // (MOHO64_PROFILE_HITCH only: the parts' times, core/profile.h)
   prof::SectionTimer sec(prof::kSecCuHeading);
-  lua_checkstack(L, 40);
+  luaL_checkstack(L, 40, "too many arguments");
   int top = lua_gettop(L);
   if (ownHeading) {
     // Unit ctor 0x6a5924, construction params +0x24 == 0: the given orientation is not used. A mobile unit
@@ -1974,6 +1974,11 @@ Unit* Sim::CreateUnit(lua_State* L, const BlueprintInfo& bp, Army* army, Vec3 po
   if (lua_pcall(L, 0, 1, cls + 1) != 0 || !lua_istable(L, -1)) {
     LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "unit script class did not create an object");
     lua_settop(L, top);
+    // (a mod's broken class: the unit goes again, out of all that holds it by now)
+    GridRemove(*this, u);
+    ReleaseEntityIntel(*this, u);
+    if (army) army->unitCost -= u->capCost;
+    ReleaseId(u->id);
     return nullptr;
   }
   BindObject(L, -1, u);
@@ -2191,7 +2196,7 @@ void Sim::WarpUnit(lua_State* L, Unit* u, Vec3 pos, Quat q) {
 }
 
 Prop* Sim::CreateProp(lua_State* L, const BlueprintInfo& bp, Vec3 pos, Quat q, Vec3 scale) {
-  lua_checkstack(L, 20);
+  luaL_checkstack(L, 20, "too many arguments");
   int top = lua_gettop(L);
   auto owned = std::make_unique<Prop>();
   Prop* p = owned.get();
@@ -2219,6 +2224,10 @@ Prop* Sim::CreateProp(lua_State* L, const BlueprintInfo& bp, Vec3 pos, Quat q, V
   if (lua_pcall(L, 0, 1, cls + 1) != 0 || !lua_istable(L, -1)) {
     LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "prop script class did not create an object");
     lua_settop(L, top);
+    GridRemove(*this, p);  // (a mod's broken class: the prop goes again, out of all that holds it by now)
+    props.erase(std::find(props.begin(), props.end(), p));
+    propGridDirty_ = true;
+    ReleaseId(p->id);
     return nullptr;
   }
   BindObject(L, -1, p);

@@ -16,6 +16,8 @@
 #include <map>
 #include <set>
 
+#include <winioctl.h>
+
 namespace fas {
 
 namespace {
@@ -44,12 +46,12 @@ double RetryWait() {
 
 uint64_t SatAdd(uint64_t a, uint64_t b) { return a > UINT64_MAX - b ? UINT64_MAX : a + b; }
 
-// A list's title as a page may draw it: at most 80 characters, no control or format characters (bidirectional marks,
-// zero-width ones, tags); the pack's name when nothing is left.
-std::string CleanTitle(const std::string& t, const std::string& name) {
+// A list's text as a page may draw it: at most `max` characters, no control or format characters (bidirectional marks,
+// zero-width ones, tags); `name` when nothing is left.
+std::string CleanText(const std::string& t, const std::string& name, size_t max) {
     std::wstring w = Widen(t), o;
     size_t chars = 0;
-    for (size_t i = 0; i < w.size() && chars < 80; ++i) {
+    for (size_t i = 0; i < w.size() && chars < max; ++i) {
         uint32_t c = w[i];
         size_t len = 1;
         if (c >= 0xD800 && c <= 0xDBFF && i + 1 < w.size() && w[i + 1] >= 0xDC00 && w[i + 1] <= 0xDFFF) {
@@ -69,6 +71,7 @@ std::string CleanTitle(const std::string& t, const std::string& name) {
     while (!o.empty() && o.front() == L' ') o.erase(o.begin());
     return o.empty() ? name : Narrow(o);
 }
+std::string CleanTitle(const std::string& t, const std::string& name) { return CleanText(t, name, 80); }
 
 // A wait that a Cancel ends at once.
 bool WaitOrCancel(double seconds, const std::atomic<bool>& cancel) {
@@ -81,15 +84,6 @@ bool WaitOrCancel(double seconds, const std::atomic<bool>& cancel) {
 }
 
 bool Alnum(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'); }
-
-// A pack's name (pack.json's), by unpack's rule: letters, digits, '.', '_', '-' and space, 1 to 80, not beginning or
-// ending with a space or a dot. It may hold spaces ("Maps SETONS_R").
-bool PackName(const std::string& n) {
-    if (n.empty() || n.size() > 80 || n.front() == ' ' || n.front() == '.' || n.back() == ' ' || n.back() == '.') return false;
-    for (char c : n) if (!Alnum(c) && c != '.' && c != '_' && c != '-' && c != ' ') return false;
-    // (packs/CON.json would be the console)
-    return !IsDeviceName(n) && !HasShortAlias(n);
-}
 
 // A part's file name: ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.fapack\.\d{3}$ (after the pack FILE's name, not the pack's).
 // `file` receives the part before ".fapack.NNN", `num` the number.
@@ -192,9 +186,99 @@ bool BareFileName(const std::string& url, std::string& name) {
     return !IsDeviceName(name);
 }
 
+// The list's "core": the release's setup. A field that is not as it must be leaves it out (the art packs of the list
+// stand all the same), with the reason in the log.
+CoreEntry ReadCore(const Json& c, bool list_is_url) {
+    CoreEntry e;
+    auto bad = [](const std::string& why) { Log("the list's program is passed over: %s", Printable(why, 160).c_str()); return CoreEntry{}; };
+    e.date = Printable(c.Str("date"), 24);
+    e.commit = Printable(c.Str("commit"), 48);
+    e.made = Printable(c.Str("made"), 40);
+    e.url = c.Str("url");
+    std::string plain;
+    if (e.url.empty() || HasControl(e.url) || (!list_is_url && !IsUrl(Widen(e.url)) && !BareFileName(e.url, plain))) return bad("its url");
+    e.head_sha256 = c.Str("head_sha256");
+    e.tail_sha256 = c.Str("tail_sha256");
+    const int64_t n = c.Int("bytes", -1), h = c.Int("head_bytes", -1), t = c.Int("tail_at", -1);
+    if (n <= 0 || h <= 0 || t < h || t >= n || n > (4ll << 30) || h > (64ll << 20) || n - t > (64ll << 20)) return bad("its sizes");
+    if (!Sha256Text(e.head_sha256) || !Sha256Text(e.tail_sha256)) return bad("a sha256 is not 64 hex digits");
+    e.bytes = (uint64_t)n, e.head_bytes = (uint64_t)h, e.tail_at = (uint64_t)t;
+    const Json* files = c.Find("files");
+    if (!files || files->type != Json::Array) return bad("no files");
+    for (auto& f : files->arr) {
+        CoreFile q;
+        std::string norm, why;
+        const int64_t b = f.Int("bytes", -1), z = f.Int("zipped", -1);
+        q.sha256 = f.Str("sha256");
+        if (b < 0 || z < 0 || !Sha256Text(q.sha256) || !SafeRelPath(f.Str("path"), {}, norm, why)) return bad("a file of it (" + f.Str("path") + ")");
+        q.path = norm, q.bytes = (uint64_t)b, q.zipped = (uint64_t)z;
+        e.files.push_back(std::move(q));
+    }
+    if (const Json* news = c.Find("news"); news && news->type == Json::Array)
+        for (auto& d : news->arr) {
+            NewsEntry w;
+            w.date = Printable(d.Str("date"), 24);
+            if (const Json* ls = d.Find("lines"); ls && ls->type == Json::Array)
+                for (auto& l : ls->arr) if (l.type == Json::String && w.lines.size() < 20) w.lines.push_back(CleanText(l.str, "", 600));
+            if (!w.lines.empty() && e.news.size() < 30) e.news.push_back(std::move(w));
+        }
+    e.ok = true;
+    return e;
+}
+
 }  // namespace
 
+bool CoreIsNewer(const CoreEntry& core, const Payload& installed) {
+    // (both "2026-12-22 15:14 -0700", package.py's clock; the zone is the one PC's that makes the releases)
+    return core.ok && core.commit != installed.commit && core.made > installed.made;
+}
+
+uint64_t CoreDownload(const CoreEntry& core, const Payload& installed) {
+    std::map<std::string, std::string> have;
+    for (auto& f : installed.files) have[FoldKey(f.path)] = f.sha256;
+    uint64_t n = core.head_bytes + (core.bytes - core.tail_at);
+    for (auto& f : core.files)
+        if (auto h = have.find(FoldKey(f.path)); h == have.end() || h->second != f.sha256) n = SatAdd(n, f.zipped);
+    return n;
+}
+
+std::vector<NewsEntry> ReadNews(const std::wstring& path) {
+    // The list there is plain: { date = "2026-12-22", lines = { "...", "...", } }, one after another, newest first.
+    std::vector<NewsEntry> out;
+    std::string t;
+    if (!ReadSmallFile(path, t, 4u << 20)) return out;
+    size_t p = t.find("Entries = {");
+    if (p == std::string::npos) return out;
+    for (p += 11; p < t.size();) {
+        const char c = t[p];
+        if (c == '-' && p + 1 < t.size() && t[p + 1] == '-') {
+            p = std::min(t.find('\n', p), t.size());
+        } else if (c == '}' && (p == 0 || t[p - 1] == '\n')) {
+            break;  // (the list's own end stands at a line's start)
+        } else if (c == '"') {
+            std::string s;
+            for (++p; p < t.size() && t[p] != '"'; ++p) {
+                if (t[p] == '\\' && p + 1 < t.size()) ++p;
+                s += t[p];
+            }
+            ++p;
+            const bool date = s.size() == 10 && s[4] == '-' && s[7] == '-';
+            if (date) out.push_back({s, {}});
+            else if (!out.empty()) out.back().lines.push_back(CleanText(s, "", 600));
+        } else {
+            ++p;
+        }
+    }
+    return out;
+}
+
 // ---- The list ----------------------------------------------------------------------------------------------------
+
+std::wstring ListSource(const std::wstring& given, bool offline, const std::wstring& setup_dir) {
+    if (!given.empty()) return given;
+    if (IsFile(Join(setup_dir, L"packs.json"))) Log("list: the packs.json beside the setup is not used (name it with /list= to use it)");
+    return offline ? std::wstring() : std::wstring(kDefaultListUrl);
+}
 
 PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<bool>* cancel) {
     PackList L;
@@ -215,9 +299,11 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
                                         body.append((const char*)d, n);
                                         return true;
                                     });
-            if (r.refused) { L.error = "the list " + Narrow(src) + " was not asked for: " + r.error; return L; }
+            if (r.refused) { L.brief = "its address was refused"; L.error = "the list " + Narrow(src) + " was not asked for: " + r.error; return L; }
             if (stop) { L.error = "the list was not read: cancelled"; L.cancelled = true; return L; }
-            if (too_big) { L.error = "the list " + Narrow(src) + " is larger than 16 MB"; return L; }
+            if (too_big) { L.brief = "what is there is no list"; L.error = "the list " + Narrow(src) + " is larger than 16 MB"; return L; }
+            // (an answer, or none at all: only the second may be the player's line)
+            L.brief = r.status && r.status != 200 ? "the server answered " + std::to_string(r.status) : "no connection?";
             bool retry = r.broken || r.status >= 500 || r.status == 429;
             if (!retry && r.status != 200) {
                 L.error = "the list " + Narrow(src) + ": " + (r.error.empty() ? "the server answered " + std::to_string(r.status) : r.error);
@@ -234,9 +320,11 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
             wait *= 2;
         }
     } else if (!ReadSmallFile(L.source, body, kListMax)) {
+        L.brief = "the file cannot be read";
         L.error = "the list " + Narrow(L.source) + " cannot be read";
         return L;
     }
+    L.brief = "the list there is damaged";
     Json j;
     if (!ParseJson(body, j, err) || j.type != Json::Object) { L.error = "the list is not JSON (" + err + ")"; return L; }
     // (what the list says goes into a page and the log only as printable ASCII, cut short)
@@ -318,8 +406,11 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
         if (!lp.base.empty() && std::find(lp.needs.begin(), lp.needs.end(), lp.base) == lp.needs.end())
             return bad(lp.name + ": its base " + lp.base + " is not among its requires");
     }
+    if (const Json* c = j.Find("core"); c && c->type == Json::Object) L.core = ReadCore(*c, IsUrl(L.source));
     L.ok = true;
-    Log("list %s: %zu pack(s) (made %s, commit %s)", Narrow(L.source).c_str(), L.packs.size(), L.made.c_str(), L.commit.c_str());
+    L.brief.clear();
+    Log("list %s: %zu pack(s) (made %s, commit %s)%s", Narrow(L.source).c_str(), L.packs.size(), L.made.c_str(), L.commit.c_str(),
+        L.core.ok ? (", the program of " + L.core.date + " (" + L.core.commit + ")").c_str() : "");
     return L;
 }
 
@@ -336,12 +427,22 @@ std::wstring PartSource(const std::wstring& list_source, const std::string& url)
 
 void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir, const std::wstring& target) {
     const std::wstring work = Join(target, L"packs\\download");
+    // (an uninstall that stopped half way: its packs' records may still be there, their files are not)
+    bool removing = false;
+    {
+        std::string text, err;
+        Json j;
+        if (!target.empty() && ReadSmallFile(Join(target, L"setup.json"), text, 16u << 20) && ParseJson(text, j, err))
+            if (const Json* r = j.Find("removing"); r && r->type == Json::Bool) removing = r->b;
+    }
     for (auto& c : choices) {
         std::string text, err;
         Json rec;
-        bool have_rec = !target.empty() && ReadSmallFile(Join(target, L"packs\\" + Widen(c.name) + L".json"), text, 256u << 20) && ParseJson(text, rec, err);
+        bool have_rec = !target.empty() && !removing && ReadSmallFile(Join(target, L"packs\\" + Widen(c.name) + L".json"), text, 256u << 20) && ParseJson(text, rec, err);
         std::string rec_sha = have_rec ? rec.Str("pack_sha256") : "";
-        if (c.listed) c.state = rec_sha == c.lp.sha256 ? Choice::Installed : have_rec ? Choice::Update : Choice::New;
+        // (as CoreIsNewer: a list that names an older one, of an earlier release, does not take the newer one here back)
+        c.newer_here = have_rec && c.listed && rec_sha != c.lp.sha256 && !c.lp.pack_made.empty() && c.lp.pack_made < rec.Str("made");
+        if (c.listed) c.state = rec_sha == c.lp.sha256 || c.newer_here ? Choice::Installed : have_rec ? Choice::Update : Choice::New;
         else c.state = have_rec ? Choice::Update : Choice::New;
         c.textures = have_rec ? rec.Str("textures") : "";
         if (c.group == "hd" && c.state == Choice::Installed) {
@@ -367,9 +468,14 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
             c.download_bytes += have != UINT64_MAX && have <= q.bytes ? q.bytes - have : q.bytes;
         }
     }
+    for (auto& c : choices) {
+        c.old_hd = c.group == "hd" && c.listed && std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.newer_here; });
+        if (c.old_hd && c.state == Choice::Update) c.state = Choice::Installed;
+    }
 }
 
-std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target) {
+std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target,
+                                 const std::atomic<bool>* stop) {
     std::vector<Choice> out;
     for (auto& p : beside) {
         Choice c;
@@ -388,7 +494,7 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
         out.push_back(std::move(c));
     }
     if (list && list->ok) {
-        std::atomic<bool> never{false};
+        static const std::atomic<bool> never{false};
         for (auto& lp : list->packs) {
             Choice* same = nullptr;
             for (auto& c : out) if (c.beside && c.disk.ok && c.disk.name == lp.name) same = &c;
@@ -405,7 +511,7 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
             } else if (same->disk.file_size == lp.bytes) {
                 // The pack beside the setup is the listed one only if it is the same file: its sha256 decides.
                 Sha256 h;
-                same->beside_matches = HashFile(same->disk.path, lp.bytes, &h, nullptr, never) && h.Hex() == lp.sha256;
+                same->beside_matches = HashFile(same->disk.path, lp.bytes, &h, nullptr, stop ? *stop : never) && h.Hex() == lp.sha256;
                 Log("pack %s beside the setup %s the listed one", lp.name.c_str(), same->beside_matches ? "is" : "is NOT");
             } else {
                 Log("pack %s beside the setup is not the listed one (another size): the listed one is downloaded", lp.name.c_str());
@@ -431,7 +537,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
     Selection s;
     std::string want = LowerA(want_in);
     std::vector<size_t> asked;
-    auto usable = [](const Choice& c) { return c.listed || (c.beside && c.disk.ok); };
+    auto usable = [](const Choice& c) { return !c.old_hd && (c.listed || (c.beside && c.disk.ok)); };
     if (want == "all") {
         // "all" is every pack of the list that is not optional. A pack beside the setup that the list does not name
         // (or with no list at all) is installed only when it is named: a file lying in a Downloads folder is not
@@ -462,6 +568,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
                 else { s.error = "the pack " + n + " is neither beside the setup nor in the list"; s.code = kExitPackRefused; }
                 return s;
             }
+            if (choices[hit].old_hd) { s.error = "the pack " + n + " belongs to an older " + choices[hit].base + " than the one installed here"; s.code = kExitPackRefused; return s; }
             if (!usable(choices[hit])) { s.error = "the pack " + n + " is refused: " + choices[hit].disk.problem; s.code = kExitPackRefused; return s; }
             asked.push_back(hit);
         }
@@ -533,7 +640,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
         // (an hd pack whose base is installed again in this run is installed again with it: the base's new files are
         // standard until their tops are put back)
         bool base_again = c.group == "hd" && installing.count(c.base);
-        if (c.state == Choice::Installed && !base_again) { s.lines.push_back(c.name + ": up to date (its record has the list's sha256): not fetched again"); continue; }
+        if (c.state == Choice::Installed && !base_again) { s.lines.push_back(c.name + (c.newer_here ? ": the one installed is newer than the list's: kept" : ": up to date (its record has the list's sha256): not fetched again")); continue; }
         s.order.push_back(i);
         installing.insert(c.name);
     }
@@ -771,12 +878,250 @@ Fetched FetchPack(Http& http, const Choice& c, const std::wstring& work, Progres
     return out;
 }
 
+// ---- The program from the release's setup ------------------------------------------------------------------------
+
+// [from, to) of `src` (an address or a file) into the same place of `f`, tried again as a pack's part is. A server that
+// sends the whole file instead of the piece: all of it is taken (`whole`). Empty when it is there; else the error; ""
+// with prog.cancel set on a Cancel.
+std::string FetchSpan(Http& http, const std::wstring& src, HANDLE f, uint64_t from, uint64_t to, uint64_t total, Progress& prog,
+                      uint64_t cancel_after, bool& whole) {
+    uint64_t at = from, end = to;
+    std::string fatal;
+    bool write_failed = false, full = false;
+    auto put = [&](const uint8_t* d, size_t got) {
+        const DWORD n = (DWORD)std::min<uint64_t>(got, end - at);
+        OVERLAPPED ov{};
+        ov.Offset = (DWORD)at;
+        ov.OffsetHigh = (DWORD)(at >> 32);
+        DWORD w = 0;
+        if (n && (!WriteFile(f, d, n, &w, &ov) || w != n)) { write_failed = true; return false; }
+        at += n;
+        const uint64_t now = prog.dl_done.fetch_add(n) + n;
+        prog.dl_pack_done += n;
+        if (cancel_after && now >= cancel_after) prog.cancel = true;
+        if (at >= end) { full = true; return false; }
+        return !prog.cancel.load();
+    };
+    double wait = RetryWait();
+    for (int tries = 0, restarts = 0; at < end;) {
+        if (prog.cancel) return {};
+        const uint64_t before = at;
+        if (!IsUrl(src)) {
+            HANDLE in = CreateFileW(src.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            if (in == INVALID_HANDLE_VALUE) return "cannot read " + Narrow(src);
+            std::vector<uint8_t> buf(1u << 20);
+            while (at < end) {
+                OVERLAPPED ov{};
+                ov.Offset = (DWORD)at;
+                ov.OffsetHigh = (DWORD)(at >> 32);
+                DWORD got = 0;
+                if (!ReadFile(in, buf.data(), (DWORD)std::min<uint64_t>(buf.size(), end - at), &got, &ov) || got == 0 || !put(buf.data(), got)) break;
+            }
+            CloseHandle(in);
+            if (full || prog.cancel) return {};
+            return write_failed ? "the download cannot be written (the drive full?)" : Narrow(src) + " holds fewer bytes than the list says";
+        }
+        HttpResult r = http.Get(src, at, [&](const HttpResult& h) {
+            if (h.status >= 500 || h.status == 429) return false;
+            if (h.status == 200) {
+                if (at == 0 && end == total) return true;
+                Log("program: the server sent the whole setup, not a piece of it: all of it is taken");
+                if (++restarts > 3) { fatal = "the server sends the setup only whole, and the line breaks each time"; return false; }
+                whole = true;
+                at = 0, end = total;
+                prog.dl_total = prog.dl_done + total;
+                return true;
+            }
+            if (h.status == 206) {
+                unsigned long long a = 0, b = 0;
+                if (sscanf(h.content_range.c_str(), "bytes %llu-%llu", &a, &b) == 2 && a == at) return true;
+                fatal = "the server sent the range \"" + Printable(h.content_range, 80) + "\", asked for " + std::to_string(at) + "-";
+                return false;
+            }
+            fatal = "the server answered " + std::to_string(h.status);
+            return false;
+        }, put, end - 1);
+        if (r.refused) return r.error;
+        if (full) return {};
+        if (r.cancelled && prog.cancel) return {};
+        if (write_failed) return "the download cannot be written (the drive full?)";
+        if (!fatal.empty()) return fatal;
+        if (at >= before + (1u << 20)) tries = 0, wait = RetryWait();
+        const std::string why = !r.error.empty() ? r.error : r.status == 200 || r.status == 206 ? "the answer ended early" : "the server answered " + std::to_string(r.status);
+        if (++tries > kRetries) return why + "; gave up after " + std::to_string(tries) + " attempts";
+        Log("program: %s at %llu; again in %.1f s (attempt %d of %d)", why.c_str(), (unsigned long long)at, wait, tries + 1, kRetries + 1);
+        if (!WaitOrCancel(wait, prog.cancel)) return {};
+        wait *= 2;
+    }
+    return {};
+}
+
+// The setup of the list's core, filled as far as this install needs it.
+struct CoreFetch {
+    const CoreEntry& core;
+    std::wstring src, file;     // where it is; <install>\packs\download\program-update.bin
+    Http& http;
+    Progress& prog;
+    uint64_t cancel_after;
+    Payload pay;                // the new version, read out of `file`
+    std::vector<size_t> need;   // pay.files not in the install folder as they are to be
+    uint64_t to_fetch = 0;
+    std::string error;
+    HANDLE f = INVALID_HANDLE_VALUE;
+
+    CoreFetch(const CoreEntry& c, const std::wstring& list, const std::wstring& work, Http& h, Progress& p, uint64_t ca)
+        : core(c), src(PartSource(list, c.url)), file(Join(work, kCoreFile)), http(h), prog(p), cancel_after(ca) {}
+    ~CoreFetch() { Close(); }
+    void Close() {
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        f = INVALID_HANDLE_VALUE;
+    }
+    bool Fail(const std::string& e) { Close(); if (!prog.cancel) error = e; return false; }
+
+    // The file of the setup's size, sparse where the drive can (a piece not fetched takes no room).
+    bool Open() {
+        if (!DropForeignName(file)) return Fail("cannot remove " + Narrow(file) + ", which is not a file of the setup's");
+        f = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (f == INVALID_HANDLE_VALUE) return Fail("cannot write " + Narrow(file) + " (error " + std::to_string(GetLastError()) + ")");
+        BY_HANDLE_FILE_INFORMATION bi{};
+        if (!GetFileInformationByHandle(f, &bi) || (bi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) || bi.nNumberOfLinks > 1)
+            return Fail(Narrow(file) + " is a link or a second name of another file: not written");
+        if (((uint64_t)bi.nFileSizeHigh << 32 | bi.nFileSizeLow) != core.bytes) return Size();
+        return true;
+    }
+    bool Size() {
+        LARGE_INTEGER at{};
+        DWORD n = 0;
+        bool ok = SetFilePointerEx(f, at, nullptr, FILE_BEGIN) && SetEndOfFile(f);
+        DeviceIoControl(f, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &n, nullptr);
+        at.QuadPart = (LONGLONG)core.bytes;
+        ok = ok && SetFilePointerEx(f, at, nullptr, FILE_BEGIN) && SetEndOfFile(f);
+        return ok || Fail("cannot write " + Narrow(file) + " (error " + std::to_string(GetLastError()) + ")");
+    }
+    std::string Hash(uint64_t from, uint64_t to) {
+        Sha256 h;
+        std::vector<uint8_t> b(1u << 20);
+        for (; from < to;) {
+            OVERLAPPED ov{};
+            ov.Offset = (DWORD)from;
+            ov.OffsetHigh = (DWORD)(from >> 32);
+            DWORD got = 0;
+            if (!ReadFile(f, b.data(), (DWORD)std::min<uint64_t>(b.size(), to - from), &got, &ov) || !got) return {};
+            h.Update(b.data(), got);
+            from += got;
+        }
+        return h.Hex();
+    }
+    // The setup's beginning and end, each checked; then what the payload holds and what of it this install lacks.
+    bool Begin(const std::wstring& target) {
+        if (src.empty()) return Fail("its address is neither http(s) nor a file beside the list");
+        if (!Open()) return false;
+        prog.dl_state = 1;
+        prog.dl_total = core.head_bytes + (core.bytes - core.tail_at);
+        const struct { uint64_t from, to; const std::string& sha; } ends[] = {{0, core.head_bytes, core.head_sha256}, {core.tail_at, core.bytes, core.tail_sha256}};
+        for (auto& e : ends)
+            for (int wrong = 0; Hash(e.from, e.to) != e.sha; ++wrong) {
+                if (prog.cancel) return Fail("");
+                if (wrong == 2) return Fail("what the server sent of the setup is not what the list names (sha256), twice");
+                bool whole = false;
+                if (std::string w = FetchSpan(http, src, f, e.from, e.to, core.bytes, prog, cancel_after, whole); !w.empty()) return Fail(w);
+            }
+        Close();
+        const bool read = ReadPayload(file, pay);
+        // (the setup's own program is copied from what lies before the payload: all of it has to be checked)
+        if (pay.present && pay.offset > core.head_bytes) return Fail("the list checks too little of the release's setup");
+        if (!read || !pay.present) return Fail("the release's setup holds no program: " + pay.problem);
+        if (pay.commit != core.commit) return Fail("the release's setup holds another version than the list says");
+        need.clear();
+        pay.to_write = 0;
+        ZipReader z;
+        std::string err;
+        if (!z.Open(file, pay.offset, pay.exe_size - 16, err)) return Fail("the release's setup " + err);
+        std::map<std::string, const ZipEntry*> by;
+        for (auto& e : z.Entries()) by[FoldKey(e.name)] = &e;
+        for (size_t i = 0; i < pay.files.size(); ++i) {
+            const ManifestFile& m = pay.files[i];
+            if (prog.cancel) return Fail("");
+            if (SameFile(Join(target, Widen(m.path)), m.bytes, m.sha256)) continue;
+            pay.to_write += m.bytes;
+            if (Good(z, *by.at(FoldKey(m.path)), m)) continue;  // (fetched by an earlier run)
+            need.push_back(i);
+        }
+        to_fetch = 0;
+        for (auto& s : Spans(z)) to_fetch += s.second - s.first;
+        prog.dl_total = prog.dl_done + to_fetch;
+        Log("program: the version of %s (%s): %zu file(s) to fetch, %s of the setup's %s", pay.date.c_str(), pay.commit.c_str(), need.size(),
+            HumanBytes(to_fetch).c_str(), HumanBytes(core.bytes).c_str());
+        return true;
+    }
+    static bool Good(ZipReader& z, const ZipEntry& e, const ManifestFile& m) {
+        Sha256 h;
+        std::string err;
+        return z.Extract(e, [&](const uint8_t* d, size_t n) { h.Update(d, n); return true; }, err) && h.Hex() == m.sha256;
+    }
+    // Where the needed entries lie in the setup (each up to the next one's start), those close together as one piece.
+    std::vector<std::pair<uint64_t, uint64_t>> Spans(const ZipReader& z) const {
+        std::vector<uint64_t> starts;
+        for (auto& e : z.Entries()) starts.push_back(e.local);
+        std::sort(starts.begin(), starts.end());
+        std::set<std::string> want;
+        for (size_t i : need) want.insert(FoldKey(pay.files[i].path));
+        std::vector<std::pair<uint64_t, uint64_t>> out;
+        for (auto& e : z.Entries()) {
+            if (!want.count(FoldKey(e.name))) continue;
+            auto next = std::upper_bound(starts.begin(), starts.end(), e.local);
+            out.push_back({pay.offset + e.local, next == starts.end() ? core.tail_at : pay.offset + *next});
+        }
+        std::sort(out.begin(), out.end());
+        std::vector<std::pair<uint64_t, uint64_t>> joined;
+        for (auto& s : out)
+            if (!joined.empty() && s.first <= joined.back().second + (64u << 10)) joined.back().second = std::max(joined.back().second, s.second);
+            else joined.push_back(s);
+        return joined;
+    }
+    // The needed entries fetched and each checked against the manifest (a wrong one fetched again, once).
+    bool Rest() {
+        for (int round = 0;; ++round) {
+            ZipReader z;
+            std::string err;
+            if (!z.Open(file, pay.offset, pay.exe_size - 16, err)) return Fail("the release's setup " + err);
+            if (round) {
+                std::vector<size_t> bad;
+                for (size_t i : need) {
+                    if (prog.cancel) return Fail("");
+                    for (auto& e : z.Entries())
+                        if (FoldKey(e.name) == FoldKey(pay.files[i].path) && !Good(z, e, pay.files[i])) bad.push_back(i);
+                }
+                need = bad;
+            }
+            if (need.empty()) break;
+            if (round == 2) return Fail(pay.files[need[0]].path + " was wrong twice (its sha256 is not the manifest's)");
+            if (round) Log("program: %zu file(s) came wrong: fetched again", need.size());
+            const auto spans = Spans(z);
+            z.Close();
+            if (!Open()) return false;
+            bool whole = false;
+            for (auto& s : spans) {
+                if (std::string w = FetchSpan(http, src, f, s.first, s.second, core.bytes, prog, cancel_after, whole); !w.empty()) return Fail(w);
+                if (prog.cancel) return Fail("");
+                if (whole) break;
+            }
+            Close();
+        }
+        // Held from here to the install's end without write sharing, its beginning checked once more: the setup's own
+        // program (uninstall.exe, the launcher) is copied out of it. Every file of the payload is checked as it is read.
+        f = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE || Hash(0, core.head_bytes) != core.head_sha256) return Fail("the download changed after it was checked");
+        return true;
+    }
+};
+
 }  // namespace
 
 // ---- The run -----------------------------------------------------------------------------------------------------
 
-InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std::vector<Choice>& choices, const std::vector<size_t>& order,
-                               bool keep_parts, Progress& prog) {
+InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const std::vector<Choice>& choices, const std::vector<size_t>& order,
+                               bool keep_parts, Progress& prog, const PackList* core_of) {
     InstallResult res;
     const double t0 = Now();
     auto fail = [&](int code, const std::string& msg) {
@@ -797,7 +1142,7 @@ InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std
     // The folder's lock, from here to the end of the run (the install inside it takes none of its own); what an
     // interrupted earlier run left is put right before anything else (the space check included).
     FolderLock lock;
-    if (!lock.Take(target)) return fail(kExitBusy, BusyText());
+    if (!lock.Take(target)) return fail(lock.Code(), lock.Why());
     opt.lock = &lock;
     {
         std::string note;
@@ -806,11 +1151,50 @@ InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std
         res.recovery = note;
     }
 
+    // (packs\download, made when something is to be downloaded; empty: it is there, and this run holds the folder)
+    auto work_folder = [&]() -> std::string {
+        std::function<bool(const std::wstring&)> ensure = [&](const std::wstring& d) -> bool {
+            if (IsDir(d)) return true;
+            std::wstring p = Parent(d);
+            if (p.empty() || p == d || !ensure(p)) return false;
+            return CreateDirectoryW(d.c_str(), nullptr) || IsDir(d);
+        };
+        // packs and packs\download must be real folders of the install folder: a link or junction on the way would put
+        // the downloads (and their removal) somewhere else. Checked before anything is made, and after.
+        if (!ReallyInside(work, target))
+            return "The folder " + Narrow(work) + " leads outside " + Narrow(target) + " (a link or junction on its way): nothing is downloaded there.";
+        // (the marker tells a later run that this folder is the setup's own downloads, not something of the player's)
+        if (!ensure(work) || !ReallyInside(work, target) || !WriteSmallFile(Join(work, L"FA Remastered setup work folder.marker"), "FA Remastered setup: the folder of its downloads\n"))
+            return "The folder " + Narrow(work) + " cannot be made (error " + std::to_string(GetLastError()) + ").";
+        return lock.TakeFile(target) ? std::string() : lock.Why();
+    };
+    const std::string kept_parts = " What was fetched so far is kept in " + Narrow(work) + " and the next run goes on from there; nothing was installed or changed.";
+    Http http;
+    http.SetCancel(&prog.cancel);
+    prog.dl_done = 0;
+    // The program first: what of it this install lacks is known once the setup's beginning and end are here.
+    std::unique_ptr<CoreFetch> cf;
+    if (core_of) {
+        if (!core_of->core.ok) return fail(kExitListUnreachable, "The list names no version of the program.");
+        if (std::string w = work_folder(); !w.empty()) return fail(w == lock.Why() ? lock.Code() : kExitFailed, w);
+        cf = std::make_unique<CoreFetch>(core_of->core, core_of->source, work, http, prog, opt.test_cancel_after);
+        prog.dl_index = -2;
+        prog.SetItem("FA Remastered");
+        if (!cf->Begin(target)) {
+            res.downloaded = prog.dl_done;
+            res.parts_kept_in = work;
+            if (prog.cancel) return fail(kExitCancelled, "The update was cancelled during a download." + kept_parts);
+            return fail(kExitPartFailed, "The program's download failed: " + cf->error + "." + kept_parts);
+        }
+    }
+    const Payload& pay = cf ? cf->pay : given;
+
     // The packs in order; a download for each listed one that is not on disk.
     std::vector<Choice> cs;
     for (size_t i : order) cs.push_back(choices[i]);
     RefreshChoices(cs, Parent(ExePath()), target);
-    uint64_t fetch = 0, installed = pay.present ? pay.bytes : 0;
+    uint64_t fetch = cf ? cf->to_fetch : 0, installed = !pay.present ? 0 : cf || pay.to_write ? pay.to_write : pay.bytes;
+    if (cf && opt.keep_previous) installed = SatAdd(installed, pay.to_write);  // (about: the files they replace)
     bool any_download = false;
     // (the sizes come from the list: summed so that no sum wraps past 2^64 into a small number)
     for (auto& c : cs) {
@@ -835,27 +1219,22 @@ InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std
     };
     std::vector<Hold> holds;
     std::vector<std::wstring> ours;  // parts in the work folder: removed once installed
-    prog.dl_total = fetch;
-    prog.dl_done = 0;
-    if (any_download) {
-        std::function<bool(const std::wstring&)> ensure = [&](const std::wstring& d) -> bool {
-            if (IsDir(d)) return true;
-            std::wstring p = Parent(d);
-            if (p.empty() || p == d || !ensure(p)) return false;
-            return CreateDirectoryW(d.c_str(), nullptr) || IsDir(d);
-        };
-        // packs and packs\download must be real folders of the install folder: a link or junction on the way would put
-        // the downloads (and their removal) somewhere else. Checked before anything is made, and after.
-        if (!ReallyInside(work, target))
-            return fail(kExitFailed, "The folder " + Narrow(work) + " leads outside " + Narrow(target) + " (a link or junction on its way): nothing is downloaded there.");
-        // (the marker tells a later run that this folder is the setup's own downloads, not something of the player's)
-        if (!ensure(work) || !ReallyInside(work, target) || !WriteSmallFile(Join(work, L"FA Remastered setup work folder.marker"), "FA Remastered setup: the folder of its downloads\n"))
-            return fail(kExitFailed, "The folder " + Narrow(work) + " cannot be made (error " + std::to_string(GetLastError()) + ").");
-        if (!lock.TakeFile(target)) return fail(kExitBusy, BusyText());
-    }
-    Http http;
-    http.SetCancel(&prog.cancel);
+    prog.dl_total = prog.dl_done + fetch;
+    if (any_download && !cf)
+        if (std::string w = work_folder(); !w.empty()) return fail(w == lock.Why() ? lock.Code() : kExitFailed, w);
     const double td = Now();
+    if (cf) {
+        prog.dl_pack_done = 0;
+        prog.dl_pack_total = cf->to_fetch;
+        if (!cf->Rest()) {
+            res.downloaded = prog.dl_done;
+            res.download_seconds = Now() - td;
+            res.parts_kept_in = work;
+            if (prog.cancel) return fail(kExitCancelled, "The update was cancelled during a download." + kept_parts);
+            return fail(kExitPartFailed, "The program's download failed: " + cf->error + "." + kept_parts);
+        }
+        any_download = true;
+    }
     for (size_t k = 0; k < cs.size(); ++k) {
         const Choice& c = cs[k];
         if (!c.listed || c.beside_matches) {
@@ -995,8 +1374,10 @@ InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std
     if (!ir.beside.empty()) Log("from beside the setup: %zu pack(s); downloaded: %zu pack(s)", ir.beside.size(), fetched.size());
     ir.downloaded = downloaded;
     ir.download_seconds = dl_seconds;
+    if (cf) cf->Close();
     if (ir.code == kExitOk) {
         if (!keep_parts) {
+            if (cf) DeleteFileW(cf->file.c_str());
             for (auto& p : ours) DeleteFileW(p.c_str());
             // (the folder goes only when nothing but its marker is left in it)
             bool only_marker = true;

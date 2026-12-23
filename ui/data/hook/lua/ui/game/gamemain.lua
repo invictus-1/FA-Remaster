@@ -17,6 +17,8 @@
 -- settings" there marks this check as done too (it never runs); "Use recommended" there (remaster_first_start_advice = 2):
 -- this check measures as always and, where the card is still too slow, its question says "still".
 local RemasterUIUtil = import("/lua/ui/uiutil.lua")
+-- (the quick load's box says which map or mod is not here as it was, or whose game files the save needs: otherfiles.lua)
+if UIUtil then UIUtil = import("/moho64ui/lua/otherfiles.lua").WithReason(UIUtil) end
 
 -- What the check is doing and what it showed, for the tests: state 'waiting', 'measuring', 'asking', 'lowering',
 -- 'fast' (no question), 'nothing' (slow, but nothing left to lower: no question), 'kept', 'lowered'; ms (the first
@@ -567,6 +569,14 @@ do
     local RemasterGameCreateWldUIProvider = CreateWldUIProvider
     function CreateWldUIProvider()
         RemasterGameCreateWldUIProvider()
+        -- (graphics built into the processor: a first start's Low is there before any game, however it was begun, makes its
+        -- first picture: this is the loading screen's first call, before the map is opened)
+        local start = provider.StartLoadingDialog
+        provider.StartLoadingDialog = function(self)
+            local low, why = pcall(function() import("/moho64ui/lua/firstadvice.lua").StartLow() end)
+            if not low then WARN("FA Remastered: the first start's settings: " .. tostring(why)) end
+            return start(self)
+        end
         local stop = provider.StopLoadingDialog
         provider.StopLoadingDialog = function(self)
             local picture = RemasterLoadingPicture()

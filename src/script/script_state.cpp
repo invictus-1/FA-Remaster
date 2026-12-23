@@ -26,8 +26,11 @@ FILE* ScriptFopen(const char* filename, const char* mode) {
     Logf(LogLevel::Debug, "script file write blocked: %s", filename);
     return nullptr;
   }
+  // (reading only, by the three ways to say it: the C library's own further letters are none of a script's)
+  const std::string_view how = mode;
+  if (how != "r" && how != "rb" && how != "rt") return nullptr;
   std::string host = hostfs::Resolve(filename);
-  return host.empty() ? nullptr : std::fopen(host.c_str(), mode);
+  return host.empty() ? nullptr : std::fopen(host.c_str(), how == "rb" ? "rb" : "r");
 }
 int ScriptRemove(const char* filename) {
   Logf(LogLevel::Debug, "script file remove blocked: %s", filename);

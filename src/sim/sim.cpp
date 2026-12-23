@@ -1934,6 +1934,10 @@ bool Sim::Start(const SessionDescription& session) {
 
 bool Sim::CreateArmies(const ReplayHeader& replay) {
   lua_State* L = state_->L();
+  if (replay.armies.size() > static_cast<size_t>(kReconArmies)) {  // (what each army sees of a unit is kept for so many)
+    Logf(LogLevel::Error, "sim: %zu armies in this session, at most %d can play", replay.armies.size(), kReconArmies);
+    return false;
+  }
   // Armies of the session, in session order.
   int saveArmies = lua_gettop(L) + 1;
   lua_pushnil(L);
@@ -2002,7 +2006,7 @@ bool Sim::CreateArmies(const ReplayHeader& replay) {
     lua_pushstring(L, "UnitCap");
     lua_gettable(L, -2);
     if (lua_type(L, -1) == LUA_TSTRING) {
-      const long v = std::atol(lua_tostring(L, -1));
+      const long long v = std::clamp(std::strtoll(lua_tostring(L, -1), nullptr, 10), -2147483648LL, 2147483647LL);  // (atol as Windows has it)
       if (v) cap = static_cast<float>(v);
     }
     lua_pop(L, 1);
@@ -3631,7 +3635,7 @@ void Sim::Tick() {
   if (rec_) RecorderBeat();  // labhook's AdvanceBeat entry: the state after the previous tick
   beatStarted_ = true;
   ++tick_;
-  g_crashTick = tick_;  // (named by a crash's log line, core/crash.h)
+  if (LogTallyChannelNow() == 0) g_crashTick = tick_;  // (named by a crash's log line, core/crash.h; not a second sim's beside the game)
   g_crashPlace.luaMain = L();  // (and its Lua frames: the thread that runs the beats, core/crash.h)
   {
     static const long crashAt = getenv("MOHO64_CRASH_TEST_AT") ? std::atol(getenv("MOHO64_CRASH_TEST_AT")) : -1;
@@ -4682,6 +4686,9 @@ void Sim::UpdateIdPools() {
   // 0x6e0fff): an engine id's release lands in the same ring slot as before
   commandsEmptied.clear();
   commandIds->Update();
+  // (an order that is gone leaves its entry, and with it the order's memory: taken out now and then)
+  if (tick_ % 600 == 0)
+    for (auto it = commandsById.begin(); it != commandsById.end();) it = it->second.expired() ? commandsById.erase(it) : std::next(it);
   for (auto& [key, p] : idPools_) {
     if ((p.tail + 1) % 100 == p.head) {
       for (uint32_t s : p.ring[p.head]) p.free.insert(s);

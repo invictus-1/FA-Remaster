@@ -36,6 +36,7 @@
 #include "movement_dust.h"
 #include "planet_air.h"
 #include "planet_light.h"
+#include "plasma_ball.h"  // [plasma]
 #include "ground_lift.h"
 #include "ground_props.h"
 #include "ambient_occlusion.h"
@@ -1553,6 +1554,7 @@ class World {
   // [fogwar] Is that unit kind (FrameUnit::blueprint, its id) a structure: its blueprint's Physics.MotionType none (the
   // id's third letter 'b' where the blueprint cannot be read). What the fog of war remembers as it was last seen.
   bool IsStructure(uint32_t blueprint, const std::string& id);
+  void RememberForTest(uint32_t id, uint32_t blueprint, const Vec3& at) { remembered_[id] = Remembered{blueprint, at, {1, 1, 1}, {}, 1, 0xffffffffu, {}}; }  // (--fault-test: a building gone unseen)
   int RememberedCount() const { return static_cast<int>(remembered_.size()); }  // all it keeps, gone or not
   Shafts shafts;          // lamps' beams seen in the air
   Tracks tracks;          // where lying snow is trodden away by units (tracks.on switches it)
@@ -1910,26 +1912,9 @@ class World {
   // frames' clock: its look goes by its age
   std::unordered_map<uint32_t, double> impactBorn_, impactBornNext_;
   int massIcon_[2] = {-2, -2}, hydrocarbonIcon_[2] = {-2, -2};  // the deposits' icons, small and larger (-2: not asked for yet)
-  // another army's building as the focus army last saw it: by entity id
-  struct Remembered {
-    uint32_t blueprint;  // FrameUnit::blueprint
-    Vec3 position, color;
-    Quat orientation;
-    float fractionComplete;
-    uint32_t stamp;      // the AddFrame its unit was last in
-    // [fogwar] the rest of the still photo the original keeps of it (RefreshBlip 0x5c1b90: health, max health, fraction
-    // complete, mesh, pose), taken at the last frame the focus army saw it: its posed and hidden bones (the newer beat's),
-    // its treads' scroll, its health; its scars, dirt and damage as they were (taken at the first frame it was not seen)
-    std::vector<FrameBone> bones;
-    float treads[2] = {0, 0};
-    float health = 0, maxHealth = 0;
-    bool wearKept = false, hasWear = false;
-    WearLook wear;
-  };
   // [fogwar] whether a unit kind is a structure (its blueprint's Physics.MotionType none), by FrameUnit::blueprint:
   // -1 not asked yet, 0 no, 1 yes
   std::vector<int8_t> structureKind_;
-  std::unordered_map<uint32_t, Remembered> remembered_;
   // [glitches] (finishedSlabFade) the build glow slabs with no unit under construction under them: since when (clock_), and
   // the frame they were last listed (frameStamp_; gone ones dropped)
   struct LeftSlab {
@@ -2175,6 +2160,8 @@ class World {
   std::unordered_map<int64_t, PropBeat> propBeats_;  // [plants] (by its index in the map's list, or -1 - its id)
  public:
   EnergyShields energy;  // [energy shields] (last: the other members keep their places)
+  PlasmaBalls plasma;    // [plasma] (plasma_ball.h)
+  void AddPlasma(const Model* model, Vec3 position, const Quat& orientation, const Pose& pose, uint32_t id);
   // (photolook) A photographic look (photo_look.h; the visuals session's proposal 6, Chris 2026-10-18): the eye adapts
   // to the scene's brightness, a film-like colour grade (named: film, warm, coldwar, plain) and lens touches (vignette,
   // grain, colour fringe), at the end of the finishing in place of the plain tone curve. Modern look; off by default.
@@ -2268,6 +2255,7 @@ class World {
   //   deposits' marks, scorches and craters not yet run out); [settled] with settledScars the battle scars past their
   //   time (Decals::KeepScars: where each lies, when it was laid; settled or still weathering; not the burnt plants,
   //   the holes or the debris beside them); how wet the ground is and how much snow lies; the
+  //   other armies' buildings as the focus army last saw them (also those gone since); the
   //   interface's lists and the switches WorldPicture sets (selection, hover, ghosts, shapes, ranges, order lines, meshes,
   //   decals, borders, the playable part, the icons' colours; life bars, work bars, unexplored, icons, selection marks).
   //   Not carried over, because it lives on the card or is the renderer's own doing over the frames, and begun afresh:
@@ -2277,6 +2265,22 @@ class World {
   //   from frame to frame (the temporal upscaler, the light in the air, the clouds, the bounce light: settled again
   //   within a few seconds). The hour and the weather themselves come from the game's clock and its seed: the same.
   //   A host's own switches on the world are the host's to set again, as after WorldPicture::SwapMap.
+  // another army's building as the focus army last saw it: by entity id
+  struct Remembered {
+    uint32_t blueprint;  // FrameUnit::blueprint
+    Vec3 position, color;
+    Quat orientation;
+    float fractionComplete;
+    uint32_t stamp;      // the AddFrame its unit was last in
+    // [fogwar] the rest of the still photo the original keeps of it (RefreshBlip 0x5c1b90: health, max health, fraction
+    // complete, mesh, pose), taken at the last frame the focus army saw it: its posed and hidden bones (the newer beat's),
+    // its treads' scroll, its health; its scars, dirt and damage as they were (taken at the first frame it was not seen)
+    std::vector<FrameBone> bones;
+    float treads[2] = {0, 0};
+    float health = 0, maxHealth = 0;
+    bool wearKept = false, hasWear = false;
+    WearLook wear;
+  };
   struct Kept {
     bool valid = false;
     uint32_t tick = 0;
@@ -2311,6 +2315,8 @@ class World {
     float playable[4] = {0, 0, 0, 0};
     std::vector<Vec3> iconColors;
     bool lifeBars = false, workBars = true, unexplored = false, iconsOn = true, selectionMarks = true;
+    std::unordered_map<uint32_t, Remembered> remembered;  // [lightcheck]
+    int rememberedFor = -1;
   };
   void Keep(Kept* out, uint32_t tick) const;
   void Give(const Kept& kept);
@@ -2321,6 +2327,7 @@ class World {
   // list), kept as each change takes hold
   std::vector<BlueprintLook> looksKept_;
   std::unordered_map<uint64_t, FramePropEvent> propsKept_;
+  std::unordered_map<uint32_t, Remembered> remembered_;
   // [wrecksseen] the made props held back now (each as propsKept_ has it, with who has seen it); the switch and the
   // focus army they were last judged by; propReveal_: ApplyPropEvent is laying one of propsKept_ again, not a change
   std::unordered_set<uint32_t> heldProps_;

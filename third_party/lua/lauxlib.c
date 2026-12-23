@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 
@@ -495,6 +496,31 @@ static int errfile (lua_State *L, int fnameindex) {
 }
 
 
+LUALIB_API unsigned int lua_gpg_strtoul32 (const char *s, char **end, int base) {
+  unsigned long long v, size;
+  int saved = errno, neg;
+  const char *p = s;
+  while (isspace((unsigned char)*p)) p++;
+  neg = *p == '-';
+  errno = 0;
+  v = strtoull(s, end, base);
+  if (errno == ERANGE) v = 0xffffffffu;
+  else {
+    size = neg ? 0 - v : v;
+    v = size > 0xffffffffu ? 0xffffffffu : (unsigned int)v;
+  }
+  errno = saved;
+  return (unsigned int)v;
+}
+
+
+/* moho64: a script's files open by the host's hook here too (liolib.c), and never the program's own input */
+extern FILE *(*lua_gpg_fopen_hook)(const char *filename, const char *mode);
+static FILE *gpg_fopen (const char *filename, const char *mode) {
+  return lua_gpg_fopen_hook ? lua_gpg_fopen_hook(filename, mode) : fopen(filename, mode);
+}
+
+
 LUALIB_API int luaL_loadfile (lua_State *L, const char *filename) {
   LoadF lf;
   int status, readstatus;
@@ -502,17 +528,17 @@ LUALIB_API int luaL_loadfile (lua_State *L, const char *filename) {
   int fnameindex = lua_gettop(L) + 1;  /* index of filename on the stack */
   if (filename == NULL) {
     lua_pushliteral(L, "=stdin");
-    lf.f = stdin;
+    lf.f = lua_gpg_fopen_hook ? NULL : stdin;
   }
   else {
     lua_pushfstring(L, "@%s", filename);
-    lf.f = fopen(filename, "r");
+    lf.f = gpg_fopen(filename, "r");
   }
   if (lf.f == NULL) return errfile(L, fnameindex);  /* unable to open file */
   c = ungetc(getc(lf.f), lf.f);
   if (!(isspace(c) || isprint(c)) && lf.f != stdin) {  /* binary file? */
     fclose(lf.f);
-    lf.f = fopen(filename, "rb");  /* reopen in binary mode */
+    lf.f = gpg_fopen(filename, "rb");  /* reopen in binary mode */
     if (lf.f == NULL) return errfile(L, fnameindex); /* unable to reopen file */
   }
   status = lua_load(L, getF, &lf, lua_tostring(L, -1));

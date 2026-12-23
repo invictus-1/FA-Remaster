@@ -4,6 +4,28 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-23: a ball of plasma on a unit's bone (visuals' 215)
+
+`<ID>_plasma.bp` beside a remastered unit's meshes (a file of its own: the map tool writes `_lights.bp` anew as it saves):
+`Plasma { Bone = 'Orb', Radius = 0.757, Color = { 1, 1, 1 }, Edge = { 0.24, 0.52, 1 }, Strength = 1, Speed = 1 }`, and `Position = { x, y, z }` (the mesh's
+own coordinates at rest) where its middle is not the bone's. Radius in world units, about 1 % more than the model's ball; Color the granules', Edge the
+lanes' and the glow's round it. Not drawn on a unit being built, dead, unseen or cloaked, nor in the original look; dimmed at night as every glowing thing.
+The effect stand does not show it (it draws its unit past the unit list); a session does. render/plasma_ball.h.
+## 2026-12-23: the dashed dark row where the map meets the land outside (visuals' 213)
+
+From a low camera the seam showed as a row of dark dashes (Mission 4's south edge; Mission 2 and SETONS_R had it too). It was the top of the small wall that closes the seam (surround.cpp, the curtain): it stood 5 cm over the ground of both sides, and the ground's picture runs down it as streaks. It stands half a centimetre over them now. Looked at from both sides and from above on four maps: no row, no gap.
+
+## 2026-12-23: the land outside takes the map's own ground over the border as the map loads (visuals, terrain)
+
+`<map>_surround.json`, a new key beside `masks` and `masks2`: `"ground_from_map": 70` (how far out in world units, held between 25 and 110). With it
+the program reads the masks of the map the player has, mirrors what they lay near the border outward and hands over to the surround's own masks along
+a wavy line, land to land and sea floor to sea floor. So the surround's files need to hold nothing of the game's painted ground. Without the key nothing
+changes; older programs ignore it. A layer the map shows near its border and the masks have no place for gets a free place of the second masks (made in
+memory where the map has none). The map's own second masks count where its shader is TTerrainXP, as its ground is drawn. The log says how long it took
+(29 to 126 ms on the first four operations).
+
+A commander who warps in burns no plants, whenever they come (it was: in the first 15 seconds alone; the third operation's comes at 0:40).
+
 ## 2026-12-20 — the engine's Linux requests 1-3 (branch `linuxview`)
 
 1. Shipped shaders on Linux: the file name's hash takes each character of the compiler's arguments as two bytes on every system.

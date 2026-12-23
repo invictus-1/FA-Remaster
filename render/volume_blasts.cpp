@@ -23,7 +23,7 @@ namespace {
 
 const std::string kFolder = std::string(kRemasteredEffects) + "/volumes/";  // the visuals session's files (effect_files.h)
 constexpr int kDetailCells = 64;                         // the detail noise's cells each way
-constexpr int kNukeSlot = 0;                             // slots_[0] is the nuke's, the rest the blasts'
+constexpr int kNukeSlots = 4;                            // slots_[0..3] are the nukes', the rest the blasts'
 constexpr float kNukeSeconds = 100;                      // how long a nuke's flash, ring and glow are kept at most
 
 // One constant block for all the shaders (register b1), each row four numbers.
@@ -713,7 +713,7 @@ bool VolumeBlasts::MirrorReady() {
 // A frame
 
 bool VolumeBlasts::Room(Slot* slot, const Sequence& s) {
-  if (slot->field && slot->nx == s.nx && slot->ny == s.ny && slot->nz == s.nz) return true;
+  if (slot->field && slot->light && slot->nx == s.nx && slot->ny == s.ny && slot->nz == s.nz) return true;
   for (gfx::Texture* t : {&slot->field, &slot->light}) {
     if (*t) device_->Destroy(*t);
     *t = {};
@@ -805,22 +805,28 @@ bool VolumeBlasts::Update(double clock, const Camera& camera, const View& view) 
     Place(probe, b, s, clock);
     return probe->age >= 0 && view.BoxVisible(probe->low, probe->low + probe->size);
   };
-  // the nuke: the newest one alive and in view
+  // the nukes: the newest alive and in view, at most kNukeSlots (one was drawn before 2026-12-23: a second one in view had no cloud)
   Slot probe;
   {
-    int best = -1;
+    std::vector<std::pair<double, int>> newest;
     for (size_t i = 0; i < blasts_.size(); ++i) {
       const Blast& b = blasts_[i];
       Sequence* s = b.nuke ? SequenceOf(b) : nullptr;
       if (!s || clock - b.born > s->Seconds() || !visible(b, s, &probe)) continue;
-      if (best < 0 || b.born > blasts_[static_cast<size_t>(best)].born) best = static_cast<int>(i);
+      blasts_[i].shown = false;  // [nukeball] (one in view that is not drawn below has its ball back)
+      newest.push_back({-b.born, static_cast<int>(i)});
     }
-    Sequence* s = best >= 0 ? SequenceOf(blasts_[static_cast<size_t>(best)]) : nullptr;
-    if (s && Room(&slots_[kNukeSlot], *s)) {
-      Slot& slot = slots_[kNukeSlot];
-      Place(&slot, blasts_[static_cast<size_t>(best)], s, clock);
-      slot.blast = best;
-      nukeDrawn = true;
+    std::sort(newest.begin(), newest.end());
+    for (int n = 0; n < kNukeSlots; ++n) {
+      Slot& slot = slots_[n];
+      slot.blast = -1;
+      if (n >= static_cast<int>(newest.size())) continue;
+      Blast& b = blasts_[static_cast<size_t>(newest[static_cast<size_t>(n)].second)];
+      Sequence* s = SequenceOf(b);
+      if (!Room(&slot, *s)) continue;
+      Place(&slot, b, s, clock);
+      slot.blast = newest[static_cast<size_t>(n)].second;
+      nukeDrawn = b.shown = true;
     }
   }
   // the blasts: the largest for their distance, at most `most`
@@ -837,15 +843,14 @@ bool VolumeBlasts::Update(double clock, const Camera& camera, const View& view) 
     for (int r = 0; r < room; ++r) {
       const Blast& b = blasts_[static_cast<size_t>(ranked[static_cast<size_t>(r)].second)];
       Sequence* s = SequenceOf(b);
-      Slot& slot = slots_[1 + drawn];
+      Slot& slot = slots_[kNukeSlots + drawn];
       if (!Room(&slot, *s)) continue;
       Place(&slot, b, s, clock);
       slot.blast = ranked[static_cast<size_t>(r)].second;
       ++drawn;
     }
   }
-  slotCount_ = 1 + drawn;
-  if (!nukeDrawn) slots_[kNukeSlot].blast = -1;
+  slotCount_ = kNukeSlots + drawn;
   return nukeDrawn || drawn > 0;
 }
 
@@ -900,6 +905,14 @@ Vec3 VolumeBlasts::SkyFlash(double clock) const {
     sum = sum + (b.colored ? b.flashColor : Vec3{1, 0.92f, 0.8f}) * flash;
   }
   return sum;
+}
+
+float VolumeBlasts::BallLeft(Vec3 at, double clock, float age) const {  // [nukeball]
+  float left = 1;
+  for (const Blast& b : blasts_)
+    if (b.nuke && b.shown && clock >= b.born && std::fabs(clock - age - b.born) < 3 && std::hypot(at.x - b.at.x, at.z - b.at.z) < b.radius * 0.5f)
+      left = std::min(left, 1 - Smooth(ballFrom, ballGone, static_cast<float>(clock - b.born)));
+  return left;
 }
 
 bool VolumeBlasts::CloudFlash(double clock, Vec3* at, float* reach, Vec3* light) const {

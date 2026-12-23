@@ -23,6 +23,10 @@ hunted one by one, only where they risk nothing; the time goes to the large piec
 
 | Who | What | Result |
 |---|---|---|
+| visuals | Rebuilt far levels of 25 wrecks (12-22) | heavier than the wreck's own level 1, which is used instead |
+| visuals | Colour corrections of 207 far levels (12-22) | 19 of 178 filmed came nearer, not visible in the game |
+| visuals | Lighter mid levels of 94 units (12-22, live) | nothing measurable in a battle (10.5 to 11.3 ms before and after) |
+| engine | M28 thinking less often about quiet zones (measured 12-22, not built): the time of each zone's turn by its state, M28x8 on SETONS_R, 21,000 beats | At minute 35 the zones take 9.7 ms of a beat of about 40: 0.4 where nothing is, 3.6 where only the enemy is, the rest our own bases and units. Every second turn left out there would save 0.5 %, or 5 % with the enemy's zones, for slower eyes on the enemy. Not worth it: M28 keeps its pace |
 | engine | The Lua VM remembering where a name was last found (two ways, 12-11 and 12-17) | right, 0 to 1 % slower: the time is the memory of many tables |
 | engine | A leaner main loop of the Lua VM (12-20) | no clear gain over four pairs |
 | engine | A unit's threat rated once a beat in M28 (12-18) | at most 1 % |
@@ -66,7 +70,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 |---|---|---|
 | E1 | The guards' spot search | DONE 12-11 (batch 240; 64.9 -> 50.5 ms a beat) |
 | E2 | Lua: remembered field reads | DROPPED 12-11 (correct, not faster) |
-| E3 | M28's scripts (about half of a beat), with the same decisions | DONE as far as it goes: table entries of 32, then 20 bytes, values of 8 bytes (70169ff6, 12-20: -1.5 % a beat, about 30 % less Lua memory), the lean copy of M28's variant (tools/lean_mod.py: -5 % a beat). DROPPED: name caches (twice), the threat-rating cache, a leaner VM loop. OPEN: engine helpers M28 calls, only if one shows more than 10 %. Thinking less often is the AI phase's last step (Chris, 12-19), not this row's |
+| E3 | M28's scripts (about half of a beat), with the same decisions | DONE as far as it goes: table entries of 32, then 20 bytes, values of 8 bytes (70169ff6, 12-20: -1.5 % a beat, about 30 % less Lua memory), the lean copy of M28's variant (tools/lean_mod.py: -5 % a beat). DROPPED: name caches (twice), the threat-rating cache, a leaner VM loop. OPEN: engine helpers M28 calls, only if one shows more than 10 %. Thinking less often: measured 12-22, at most 5 % of a beat, not done |
 | E4 | The entity pass, native part and Lua callbacks | DONE 12-13 (batch 243; timed with 242 to 246 on 12-15: about -10 % a beat together) |
 | E5 | More of the beat on several cores | CLOSED 12-19: the entity grid's placing on the pool landed (eb137c52); 8 threads on the largest L3 are the player's default since 12-17 (d805a23a, d574d340); the rest is bound to the original's order or too small. DROPPED: path searches shared differently, falling trees on the pool |
 | E6 | Navigators and paths, commands, destroy + sync | CLOSED for speed (what is left is a few % of a beat at most). Big groups set off together: DONE 12-20 (765831c9), on for new games |

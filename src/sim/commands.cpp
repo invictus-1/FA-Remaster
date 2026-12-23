@@ -796,6 +796,10 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
     const uint32_t chGoal = ch.goalId;
     int r = TickBuildTask(sim, u, ch);
     if (r == kTaskRunning) return kTaskRunning;
+    if (t.ended) {  // by a script the child's end called
+      u->headAgain = true;
+      return kTaskRunning;
+    }
     // the child's result into the dispatcher's +0x2c (its +0x28 points there: the patrol makes its children with the
     // dispatcher, patrol+0x50, as parent, 0x61c232 / 0x61c2b6 / 0x61c306)
     if (chType == CommandType::Repair) u->dispatchResult = r == kTaskDone ? 1 : 2;
@@ -1560,10 +1564,25 @@ void CommandStep(Sim& sim, Unit* u) {
     // 0x100000 ends its Repair with ten orders behind it (BuildMobile xsb1106 of FAF's RingWithStorages, whose sites are
     // taken, and Guards that end at once): the original's queue is down to the last Guard at 4405; ours stopped after
     // eight and kept BuildMobile x3 for a beat.
+    int anew = 0;
     for (int guard = 0; guard < 100000 && u->task && st == kRunning; ++guard) {
       BuildTask* task = u->task;
+      u->headAgain = false;
       int r = TickBuildTask(sim, u, *task);
-      if (r == kTaskRunning) break;
+      const bool cleared = u->task != task && st == kNotStarted;
+      if (r == kTaskRunning && !(cleared && u->headAgain)) break;
+      // A script the task's end called has cleared the unit's orders (the task is over and gone, the head not started) and
+      // may have given it new ones: nothing of the old order is left to remove. IAiCommandDispatchImpl::OnEvent 0x599030
+      // sets the dispatcher's byte +0x40 to 0 (0x59908d), and its TaskTick 0x598e8c then passes the whole removal by. The
+      // thread's run goes on after a task that ended (0x4092d7 -> 0x409225): the new order starts in the same beat.
+      if (cleared) {
+        if (u->dead || u->commands.empty()) break;
+        // (a script that gives an order which ends at once, whose end calls the script again: the original never comes back
+        // from that; here the rest waits a beat)
+        if (++anew > 1000) break;
+        StartHead(sim, u);
+        continue;
+      }
       u->task = nullptr;
       // a finished BuildFactory with a count builds again (CUnitCommand::DecreaseCount 0x6f16a0)
       if (r == kTaskDone && task->type == CommandType::BuildFactory && !u->commands.empty() &&
@@ -1869,7 +1888,7 @@ bool RefusesGuard(Sim& sim, lua_State* L, const Unit* u, const Entity* target) {
   if (BpInCategory(sim, g->blueprint, "FERRYBEACON") && UnitFerryBeacon(sim, u) == g) return true;
   if (BpInCategory(sim, u->blueprint, "FACTORY") && !BpInCategory(sim, g->blueprint, "FACTORY")) return true;
   if (g->guardedId && g->guardedId == EntityRef(u)) return true;
-  return false;
+  return FactoryAssistRing(sim, u, g);
 }
 
 // ProcessUnitCommand, the Move case (0x6efed4: index 0 of the type switch 0x6efdc2 (table 0x6f128c), taken by Move 2,
@@ -2091,8 +2110,13 @@ bool RemoveCommandFromUnit(Sim& sim, Unit* u, UnitCommand& c) {
       u->task = nullptr;
     }
     sim.resumeHeld = nullptr;
-    q.pop_front();
-    ReleaseCommandImpl(u, c);
+    // (what stands first NOW, if anything: a script the end called may have cleared the orders and given others; the original
+    // reads the queue again after the event, 0x6edf21..0x6edf4e)
+    if (!q.empty()) {
+      const std::shared_ptr<UnitCommand> first = q.front();
+      q.pop_front();
+      ReleaseCommandImpl(u, *first);
+    }
     u->headState = kNotStarted;
     auto& pq = sim.pathQueue;
     pq.erase(std::remove(pq.begin(), pq.end(), u), pq.end());

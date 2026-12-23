@@ -1015,6 +1015,7 @@ static Entity* HeldReclaimTarget(Sim& sim, const BuildTask& t) {
 }
 
 int TickPropReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
+  const BuildTask* const head = u->task;  // (changes when a script called below clears the unit's orders)
   // the move (state 0's NewMoveTask) sits on top of this task on the unit's thread: Execute, and so the target
   // test below, runs again only when the move has ended (mobile_build.md 8.4). Seen in the bench at 492: an
   // engineer walking to a site prop that another took away walks on to its spot in the original.
@@ -1168,10 +1169,14 @@ int TickPropReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
       // original's engineer flickers in height by a float step, so army 6's 0x6000ad's continuation path at 7186 counts
       // it as a mover (UnitIsBlocked's filter 0x62eee9) and runs through its cells (MP1 7187).
       SetArmAimTarget(sim, u, tp);
-      if (!c.reclaimStarted) {
+      if (!c.reclaimStarted && u->task == head) {
         c.reclaimStarted = true;
         PushObject(L, e);
         sim.CallMethod(L, u, "OnStartReclaim", 1);
+      }
+      if (head && u->task != head) {  // a script cleared the unit's orders: this task is over (0x61f639 answers 0)
+        u->headAgain = true;
+        return kTaskRunning;
       }
       c.state = 2;
       continue;
@@ -1271,6 +1276,10 @@ int TickPropReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
         c.reclaimStarted = true;
         PushObject(L, e);
         sim.CallMethod(L, u, "OnStartReclaim", 1);
+        if (head && u->task != head) {
+          u->headAgain = true;
+          return kTaskRunning;
+        }
       }
       // The task has no pause test of its own (no unit+0x2a0 read in 0x61f000). FAF's patch at the prop step
       // (0x61ff7b -> 0x1291916, undone at 0x620071 -> 0x129196f) does, for a PROP: with the builder paused the
@@ -1530,8 +1539,12 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   if (t.sub) {  // the reclaim child clearing the site runs on top of this task
     if (sim.tick() < t.subFrom) return kTaskRunning;
     int r = TickPropReclaim(sim, L, u, *t.sub);
-    if (r == kTaskRunning) return kTaskRunning;
+    if (r == kTaskRunning || t.ended) return kTaskRunning;  // (ended: by a script it called, and the reclaim with it)
     EndPropReclaim(sim, L, u, *t.sub);
+    if (t.ended) {  // by a script the reclaim's end called
+      u->headAgain = true;
+      return kTaskRunning;
+    }
     t.sub = nullptr;  // its result is not read; state 0 runs again now
   }
   for (;;) switch (t.state) {
@@ -1618,6 +1631,10 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       if (t.tries > 10) return kTaskFailed;  // 0x5f7a0b (tries: the "units in the way" rounds below)
       if (Unit* ex = ExistingAtSite(sim, u, *t.bp, t.site)) {  // join: no arm wait, work this beat
         SetFocus(sim, L, u, ex, t);
+        if (t.ended) {  // OnStartBuild cleared the unit's orders: this task is over (0x5f7a77 answers 0)
+          u->headAgain = true;
+          return kTaskRunning;
+        }
         t.state = 4;
         continue;
       }
@@ -1778,6 +1795,10 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       nu->fireState = u->fireState;
       SetFocus(sim, L, u, nu, t);
       u->unitStates.Insert(US("Building"));
+      // OnStartBuild cleared the unit's orders (FAF's Novax centre does, with a satellite out already): the task is over, no work
+      // step. (Ours is ready for the next order in the next beat; the original in the ninth, 0x5fa977 -> 0x5fa989 answers 10,
+      // unless the orders are cleared once more before that. Not copied.)
+      if (t.ended) return kTaskRunning;
       t.state = 1;
       [[fallthrough]];
     }
@@ -1805,6 +1826,10 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       u->unitStates.Erase(US("Building"));
       t.state = 2;
       if (target) FactoryHandOff(sim, u, target, FindUnit(sim, t.inheritFrom));
+      if (t.ended) {  // OnStopBuild cleared the unit's orders (0x5faa61 answers 0)
+        u->headAgain = true;
+        return kTaskRunning;
+      }
       // state 2 (same pass): no rebuild -> workProgress 0, state 3, return 1
       u->workProgress = 0;
       t.state = 3;
@@ -1854,6 +1879,7 @@ int TickUpgrade(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       nu->unitStates.Insert(US("BeingUpgraded"));
       if (!u->upgradeFinished) u->upgradedToId = nu->id;  // (SetUpgradedTo, 0x5f8a7c: only shown, ui request 98)
       SetFocus(sim, L, u, nu, t);
+      if (t.ended) return kTaskRunning;  // (as the factory's, and as there the original waits longer: 0x5f8b37 answers 10)
       t.state = 1;
       // CUnitUpgradeTask::TaskTick 0x5f8890 goes on to its next state in the same call (0x5f8afd -> 0x5f8b01):
       // the first work step is in the beat the unit is made. (Seen: a mex upgrade in the Upgrades replay, the new
@@ -2062,7 +2088,12 @@ int TickReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       if (!t.reclaimStarted) {
         t.reclaimStarted = true;
         PushObject(L, e);
+        const BuildTask* const head = u->task;
         sim.CallMethod(L, u, "OnStartReclaim", 1);
+        if (head && u->task != head) {
+          u->headAgain = true;
+          return kTaskRunning;
+        }
         if (!Alive(e)) return kTaskDone;
       }
       if (u->paused) return kTaskRunning;
@@ -2888,6 +2919,10 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         if (!w) return kTaskFailed;
         w->unitStates.Insert(US("NoReclaim"));
         SetFocus(sim, L, u, w, t);
+        if (t.ended) {  // (as a joined structure; 0x5f9be8 answers 0)
+          u->headAgain = true;
+          return kTaskRunning;
+        }
         u->unitStates.Insert(US("Repairing"));
         t.state = 4;
         continue;
@@ -3159,7 +3194,8 @@ int CaptureStep(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       // unit on its build bone counts (whatever attached it), not only a transport's cargo. Seen (oracle recording of FAF
       // 3840 pro replay 2v2_4): at 4412 six of army 2's engineers capture army 1's 0x10006a (2100 E over 30 s) while a
       // unit is attached to it (time 0: one tick more): the original asks 2100 / 301 = 6.9767 E a beat each, ours 7.
-      for (Unit* x : sim.units()) {
+      const std::vector<Unit*> now = sim.units();  // (a copy: GetCaptureCosts is a script's, and a unit it makes is put in by its id)
+      for (Unit* x : now) {
         if (x->parentId != EntityRef(T) || x->dead) continue;
         float cc[3];
         if (!CaptureCosts(sim, L, u, x, cc)) continue;
@@ -3179,6 +3215,10 @@ int CaptureStep(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         t.capRequest->requested[1] = t.capPerTick[1];
       }
       CaptureCallback(sim, L, u, t, true);
+      if (t.ended) {  // OnStartCapture cleared the unit's orders: this task is over (0x604c4b answers 0)
+        u->headAgain = true;
+        return kTaskRunning;
+      }
       t.state = 3;
       return kCaptureAgain;  // 0x604c4b: the first beat's payment is tested at once
     }
@@ -3262,15 +3302,16 @@ void EndCapture(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   if (u->focusId == t.goalId) u->focusId = 0;
   u->unitStates.Erase(US("Capturing"));
   u->workProgress = 0;
-  if (Alive(u)) {
-    SetArmAimTarget(sim, u, Vec3{});
-    if (t.moving) {
-      t.moving = false;
-      EndMoveChild(u);
-    }
-    GroundFreeRect(sim, u);
+  if (t.moving && Alive(u)) {
+    t.moving = false;
+    EndMoveChild(u);
   }
+  // 0x6051f1: the OnFailed... scripts, then the arm (0x605237), then 0x605239..0x60523c: the cell its walk reserved is given
+  // back with no test of the unit's life (as the repair's, 0x5f8ee7: see EndBuildTask); ours kept the cell of an engineer
+  // killed or given away on its walk to a capture for good
   CaptureCallback(sim, L, u, t, false);
+  if (Alive(u)) SetArmAimTarget(sim, u, Vec3{});
+  GroundFreeRect(sim, u);
 }
 
 // ---- sacrifice (CUnitSacrificeTask: new 0x5fb8b0, ctor 0x5fad90, TaskTick 0x5fb180, dtor 0x5fae40) ----
@@ -3374,16 +3415,15 @@ int TickSacrifice(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
 }
 
 void EndSacrifice(Sim& sim, Unit* u, BuildTask& t) {
-  if (u && !u->destroyQueued) {
-    u->unitStates.Erase(US("Repairing"));  // the dtor clears unit state 16
-    if (t.moving) {
-      t.moving = false;
-      EndMoveChild(u);
-    }
-    if (t.state == 1) GroundFreeRect(sim, u);
-    // a task that got as far as state 2 takes the unit with it, however it ends (0x5faeb1)
-    if (t.state == 2) sim.QueueDestroy(u);
+  if (!u) return;
+  u->unitStates.Erase(US("Repairing"));  // the dtor clears unit state 16
+  if (t.moving && !u->destroyQueued) {
+    t.moving = false;
+    EndMoveChild(u);
   }
+  if (t.state == 1) GroundFreeRect(sim, u);  // 0x5faea1: no test of the unit's life either
+  // a task that got as far as state 2 takes the unit with it, however it ends (0x5faeb1)
+  if (t.state == 2 && !u->destroyQueued) sim.QueueDestroy(u);
 }
 
 // ---- teleport (CUnitTeleportTask: new 0x60aac0, ctor 0x60ab20, TaskTick 0x60ac00, dtor 0x60aec0) ----
@@ -3453,6 +3493,14 @@ BuildTask* MakeReclaimChild(Sim& sim, Unit* u, Entity* target) {
   return t;
 }
 
+bool FactoryAssistRing(Sim& sim, const Unit* u, const Unit* g) {
+  if (!sim.fixes || !g || !Cat(sim, u, "FACTORY") || !Cat(sim, g, "FACTORY")) return false;
+  std::set<const Unit*> visited;
+  for (const Unit* r = g; r; r = FindUnit(sim, r->guardedId))
+    if (r == u || !visited.insert(r).second) return true;
+  return false;
+}
+
 BuildTask* StartGuardTask(Sim& sim, Unit* u, const UnitCommand& c) {
   if (!c.targetId && !c.hasPos) return nullptr;  // no target: Stop
   // An entity order whose unit is gone has no target: CAiTarget::HasTarget 0x5e2a10 asks a type-1 target for its live
@@ -3477,6 +3525,11 @@ BuildTask* StartGuardTask(Sim& sim, Unit* u, const UnitCommand& c) {
   if (c.targetId && !(FindUnitAny(sim, c.targetId) && !FindUnitAny(sim, c.targetId)->dead) &&
       !(c.targetViaBlip && c.targetBlipRef && sim.FindEntity(c.targetBlipRef)))
     return nullptr;
+  // (tested again here: the chain can have changed since the order was given, RefusesGuard; it goes the way of one without a target)
+  if (c.targetId && FactoryAssistRing(sim, u, FindUnit(sim, c.targetId))) {
+    SetGuardedUnit(sim, u, nullptr);  // (an upgrade gives the new factory the old one's link before its own Guard starts, l_NotifyUpgrade)
+    return nullptr;
+  }
   auto t = std::make_unique<BuildTask>();
   t->type = CommandType::Guard;
   t->order = "Guard";
@@ -3666,6 +3719,10 @@ int TickGuard(Sim& sim, lua_State* L, Unit* U, BuildTask& t) {
       r = TickBuildTask(sim, U, *c);
     }
     if (r == kTaskRunning) return kTaskRunning;
+    if (t.ended) {  // by a script the child's end called
+      U->headAgain = true;
+      return kTaskRunning;
+    }
     if (g.childToGuard) g.result = r == kTaskDone ? 1 : 2;
     g.child = nullptr;
     resumed = true;
@@ -4613,9 +4670,10 @@ void InheritRally(Sim& sim, Unit* f, Unit* inheritFrom, Unit* u, bool ferry) {
 // transport among its guards (the first not Moving, else the first), then the unit's orders.
 void FactoryHandOff(Sim& sim, Unit* f, Unit* u, Unit* inheritFrom) {
   Unit* R = f;
+  std::set<const Unit*> visited;  // (a ring without f in it, FactoryAssistRing: the original would walk it for ever)
   for (;;) {
     Unit* g = FindUnit(sim, R->guardedId);
-    if (!g || g == f) break;
+    if (!g || g == f || !visited.insert(g).second) break;
     R = g;
   }
   Unit* chosen = nullptr;

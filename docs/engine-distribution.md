@@ -5,10 +5,15 @@ around this. Anything in today's code that conflicts is listed in section 3 and 
 quietly.
 
 ## 1. The model
-- **One installer exe, and a launcher it installs** (decided 2026-12-17, built and tested right before the first
-  release; until then nothing of it exists). The launcher checks for updates, manages what is installed and is the
-  place everything starts from. The game itself still starts straight into its own menu: no lobby client, no
-  FAF-style loading screen.
+- **One installer exe, and a launcher it installs** (decided 2026-12-17, built 2026-12-22/23; `ui/installer`,
+  described in `ui/README.md`). The launcher is what the desktop icon opens: Play (it closes once the game's window
+  is there), the parts that are installed, updates, what is new, and help (check and repair the files, back to the
+  version before, report a problem). It looks for a new version by itself and downloads only on a click. The game
+  itself still starts straight into its own menu, and never needs the launcher: no lobby client, no FAF-style
+  loading screen.
+- **The release's list.** The setup and the launcher read `packs.json` from the newest GitHub release; a file of that
+  name beside the setup is used only when `/list=` names it. So every release marked "latest" carries `packs.json`
+  AND the setup, together. A setup tried before its release is public needs `/list=<packs.json>`.
 - **Only our own files ship**: the engine and our assets (models, textures, sounds, interface). No original Gas
   Powered Games file is shipped.
 - **The player's own game.** On first run the program finds the player's Forged Alliance install (Steam first, from
@@ -21,7 +26,9 @@ quietly.
   `Gas Powered Games` prefs or the Documents mods folder that stock FA and FAF use. Steam FA, FAF and FA Remastered
   coexist on one machine; uninstalling ours leaves the others untouched.
 - **Not FAF-compatible** (replays, multiplayer). The README says so.
-- **Releases.** For now each build ships as a new installer exe; a light updater may come later.
+- **Releases.** Each release is a new setup and the art packs that changed; the launcher takes over only what differs
+  from the installed version, checks every file by its sha256 before it changes anything, and keeps the version
+  before for the way back.
 - **README.** Once the exe ships (not before), the README gets a short how-to: what the exe is, what it does, how to
   install and use it.
 

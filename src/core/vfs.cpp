@@ -42,32 +42,43 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
   m.display = display;
   m.hostPath = resolved;
   m.mountPoint = mp;
-  uint32_t idx = static_cast<uint32_t>(mounts_.size());
   std::error_code ec;
   if (fs::is_directory(fs::u8path(resolved), ec)) {
-    mounts_.push_back(std::move(m));
     std::vector<std::pair<std::string, FileRef>> found;
     // A file's path below the folder: the walk hands out every path as the folder's own path plus the names below
     // it, so the part after the folder is the answer. fs::relative gives the same names but looks both paths up on
     // the disk first (it opened the file and the folder once per file: most of the time of mounting the mod
     // folders). It stays as the fallback for a path that does not start with the folder's.
     const fs::path root = fs::u8path(resolved);
+    size_t unnamed = 0;  // files whose name is no Unicode text (half a pair, as a broken unpacker leaves it): not in the list
     for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
          it != fs::recursive_directory_iterator(); it.increment(ec)) {
       if (ec) break;
       if (!it->is_regular_file(ec)) continue;
-      fs::path below = it->path().lexically_relative(root);
-      if (below.empty() || *below.begin() == ".." || *below.begin() == ".") below = fs::relative(it->path(), root, ec);
-      auto relu = below.generic_u8string();
-      std::string rel(relu.begin(), relu.end());
+      std::string rel;
+      try {
+        fs::path below = it->path().lexically_relative(root);
+        if (below.empty() || *below.begin() == ".." || *below.begin() == ".") below = fs::relative(it->path(), root, ec);
+        auto relu = below.generic_u8string();
+        rel.assign(relu.begin(), relu.end());
+      } catch (const std::exception&) {  // (the conversion throws: one such file kept the program from starting)
+        ++unnamed;
+        continue;
+      }
       FileRef ref;
-      ref.mount = idx;
       ref.relHost = rel;
       ref.size = it->file_size(ec);
       found.emplace_back(Normalize(mp + rel), std::move(ref));
     }
+    if (unnamed) Logf(LogLevel::Warning, "DISK: %zu file(s) in '%s' left out: their names are not Unicode text", unnamed, display.c_str());
     std::sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.first < b.first; });
-    for (auto& f : found) AddFile(f.first, std::move(f.second));
+    const std::lock_guard<std::shared_mutex> lock(listsMutex_);
+    const uint32_t idx = static_cast<uint32_t>(mounts_.size());
+    mounts_.push_back(std::move(m));
+    for (auto& f : found) {
+      f.second.mount = idx;
+      AddFile(f.first, std::move(f.second));
+    }
     if (mp != "/") dirs_.insert(mp.substr(0, mp.size() - 1));
     return true;
   }
@@ -76,6 +87,8 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
     Logf(LogLevel::Warning, "DISK: unable to open archive '%s'", display.c_str());
     return false;
   }
+  const std::lock_guard<std::shared_mutex> lock(listsMutex_);
+  const uint32_t idx = static_cast<uint32_t>(mounts_.size());
   mounts_.push_back(std::move(m));
   const auto& entries = mounts_.back().zip->Entries();
   for (uint32_t i = 0; i < entries.size(); ++i) {
@@ -93,6 +106,7 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
 bool Vfs::MountMemoryFile(std::string_view vpath, std::string text) {
   const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   const std::string p = Normalize(vpath);
+  const std::lock_guard<std::shared_mutex> lock(listsMutex_);
   if (files_.count(p)) return false;  // an earlier search path provides it: this one would not be seen
   Logf(LogLevel::Info, "DISK: AddSearchPath: a file in memory, mounted as '%s'", p.c_str());
   MountPoint m;
@@ -109,6 +123,7 @@ bool Vfs::MountMemoryFile(std::string_view vpath, std::string text) {
 
 bool Vfs::SetMemoryFile(std::string_view vpath, std::string text) {
   const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
+  const std::lock_guard<std::shared_mutex> lock(listsMutex_);
   auto it = files_.find(Normalize(vpath));
   if (it == files_.end() || !mounts_[it->second.mount].memory) return false;
   it->second.size = text.size();
@@ -124,15 +139,20 @@ bool IsRooted(std::string_view p) { return !p.empty() && (p[0] == '/' || p[0] ==
 bool Vfs::Exists(std::string_view vpath) const {
   if (!IsRooted(vpath)) return false;
   std::string p = Normalize(vpath);
+  const std::shared_lock<std::shared_mutex> lock(listsMutex_);
   return files_.count(p) || dirs_.count(p);
 }
 
-bool Vfs::IsFolder(std::string_view vpath) const { return dirs_.count(Normalize(vpath)) > 0; }
+bool Vfs::IsFolder(std::string_view vpath) const {
+  const std::shared_lock<std::shared_mutex> lock(listsMutex_);
+  return dirs_.count(Normalize(vpath)) > 0;
+}
 
 std::optional<Vfs::FileInfo> Vfs::GetFileInfo(std::string_view vpath) const {
   if (!IsRooted(vpath)) return std::nullopt;
   std::string p = Normalize(vpath);
   FileInfo info;
+  const std::shared_lock<std::shared_mutex> lock(listsMutex_);
   if (dirs_.count(p) || p == "/") {
     info.isFolder = true;
     return info;
@@ -146,18 +166,29 @@ std::optional<Vfs::FileInfo> Vfs::GetFileInfo(std::string_view vpath) const {
 }
 
 std::optional<std::string> Vfs::ReadFile(std::string_view vpath) const {
-  auto it = files_.find(Normalize(vpath));
-  if (it == files_.end()) return std::nullopt;
-  const MountPoint& m = mounts_[it->second.mount];
-  if (m.memory) return m.text;
-  if (m.zip) return m.zip->Read(m.zip->Entries()[it->second.entry]);
-  return hostfs::ReadFile(m.hostPath + "/" + it->second.relHost);
+  const std::string p = Normalize(vpath);
+  const ZipArchive* zip = nullptr;  // (an archive once mounted stays where it is: only the lists move)
+  uint32_t entry = 0;
+  std::string host;
+  {
+    const std::shared_lock<std::shared_mutex> lock(listsMutex_);
+    auto it = files_.find(p);
+    if (it == files_.end()) return std::nullopt;
+    const MountPoint& m = mounts_[it->second.mount];
+    if (m.memory) return m.text;
+    zip = m.zip.get();
+    entry = it->second.entry;
+    if (!zip) host = m.hostPath + "/" + it->second.relHost;
+  }
+  if (zip) return zip->Read(zip->Entries()[entry]);
+  return hostfs::ReadFile(host);
 }
 
 std::vector<std::string> Vfs::FindFiles(std::string_view dir, std::string_view pattern) const {
   std::vector<std::string> out;
   std::string d = Normalize(dir);
   if (d.back() != '/') d += '/';
+  const std::shared_lock<std::shared_mutex> lock(listsMutex_);
   for (auto it = files_.lower_bound(d); it != files_.end(); ++it) {
     if (it->first.compare(0, d.size(), d) != 0) break;
     size_t slash = it->first.rfind('/');
@@ -171,6 +202,7 @@ std::string Vfs::ToLocal(std::string_view path) const {
   std::string p(path);
   if (!p.empty() && p[0] == '@') p.erase(0, 1);
   std::string display = hostfs::DisplayPath(p);
+  const std::shared_lock<std::shared_mutex> lock(listsMutex_);
   for (const auto& m : mounts_) {
     if (m.memory) continue;  // (no host path)
     if (display.size() > m.display.size() && display.compare(0, m.display.size(), m.display) == 0 &&
@@ -185,6 +217,7 @@ std::string Vfs::ToLocal(std::string_view path) const {
 
 std::string Vfs::ChunkName(std::string_view vpath) const {
   std::string p = Normalize(vpath);
+  const std::shared_lock<std::shared_mutex> lock(listsMutex_);
   auto it = files_.find(p);
   if (it == files_.end()) return "@" + p;
   const MountPoint& m = mounts_[it->second.mount];

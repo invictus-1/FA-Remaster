@@ -264,10 +264,14 @@ bool ReadSmallFile(const std::wstring& p, std::string& out, size_t limit) {
 
 bool WriteSmallFile(const std::wstring& p, std::string_view data) {
     std::wstring tmp = p + L".fa-setup-new";
-    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    // (always a new file: what a stopped run left under this name goes first, and a link or a second name of another
+    // file there goes itself, never what it names)
+    DeleteFileW(tmp.c_str());
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
     DWORD put = 0;
     bool ok = data.empty() || (WriteFile(h, data.data(), (DWORD)data.size(), &put, nullptr) && put == data.size());
+    ok = ok && FlushFileBuffers(h);  // (on the disk before it takes the name: the power gone now leaves the one before)
     CloseHandle(h);
     if (ok) ok = MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
     if (!ok) DeleteFileW(tmp.c_str());
@@ -293,6 +297,15 @@ bool RemoveTree(const std::wstring& p) {
         FindClose(f);
     }
     return RemoveDirectoryW(p.c_str()) != 0 && ok;
+}
+
+bool RunsNow(const std::wstring& p) {
+    // Windows opens no program or library for writing while it runs. (Nothing is written. A read-only file is not taken
+    // for a running one; one that another program holds without sharing it is: it could not be replaced either.)
+    HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); return false; }
+    const DWORD e = GetLastError();
+    return e == ERROR_SHARING_VIOLATION || e == ERROR_USER_MAPPED_FILE;
 }
 
 std::string HumanBytes(uint64_t b) {

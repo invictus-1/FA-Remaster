@@ -661,6 +661,8 @@ class MapCommands {
   std::string propsOf_;
   bool propsOurs_ = false;                            // the map shown has our props
   bool paintOurs_ = false;                            // the map shown has our paint
+  int ridgesOld_ = 0;       // [ridges] 1: the shown ground was just sculpted, 2: since ridgesFrom_ (tenths of a second); 0: counted
+  double ridgesFrom_ = 0;
   bool heightsOurs_ = false, showProtected_ = false;  // the map shown has our heights; the protected ground is red
   Ground ground_, before_;          // as it is or is being opened; as it was, for when that fails
   int settle_ = 0;                  // frames still to draw before a map just opened counts as shown (its light settles)

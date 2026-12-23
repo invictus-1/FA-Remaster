@@ -1964,3 +1964,12 @@ tr: Früher
 
 en: FA Remastered has to close: the graphics card stopped answering three times within a minute. The picture is too much for it at these settings. Start again with a lower Remastered Preset or a smaller resolution.
 tr: FA Remastered muss beendet werden: Die Grafikkarte hat innerhalb einer Minute dreimal nicht mehr geantwortet. Das Bild ist mit diesen Einstellungen zu viel für sie. Bitte mit einer niedrigeren Remastered-Voreinstellung oder einer kleineren Auflösung neu starten.
+
+en: The graphics of this PC are built into its processor, so FA Remastered started with low settings.
+tr: Die Grafikeinheit dieses PCs ist in den Prozessor eingebaut, deshalb wurde FA Remastered mit niedrigen Einstellungen gestartet.
+
+en: This was played on a map that is not installed here: %s
+tr: Das wurde auf einer Karte gespielt, die hier nicht installiert ist: %s
+
+en: This was played with mods that are not installed here, or only in another version: %s
+tr: Das wurde mit Mods gespielt, die hier nicht oder nur in einer anderen Version installiert sind: %s

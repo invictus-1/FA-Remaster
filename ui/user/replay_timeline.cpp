@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 
 #include "core/hostfs.h"
 #include "core/log.h"
@@ -510,7 +511,10 @@ bool SaveReplayBookmarks(const std::string& replay, const std::string& digest, c
   if (list.empty() && !hostfs::IsFile(file)) return true;
   const size_t slash = replay.find_last_of("/\\");
   const std::string name = slash == std::string::npos ? replay : replay.substr(slash + 1);
-  if (!hostfs::WriteFile(file, FormatReplayBookmarks(name, digest, list))) {
+  // (beside it and then in its place: a full drive leaves the bookmarks there were)
+  if (!hostfs::WriteFile(file + ".new", FormatReplayBookmarks(name, digest, list), true) || !hostfs::RenameOver(file + ".new", file)) {
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::path(reinterpret_cast<const char8_t*>((file + ".new").c_str())), ec);
     *why = "cannot write " + hostfs::DisplayPath(file);
     return false;
   }

@@ -98,6 +98,8 @@ void Effects::Clear() {
   shotCells_.clear();
   shotKinds_.clear();  // [shotlight]
   shotHarm_.clear();
+  warpIns_.clear();  // [latewarp] (another game's list of names may lie where this one's did)
+  warpKind_.clear();
   projectileAt_.clear();
   beamAt_.clear();
   entityAt_.clear();
@@ -262,6 +264,33 @@ bool Effects::Hidden(const Frame& frame, uint32_t entity) const {
 bool Effects::Listed(const Frame& frame, uint32_t entity) const {
   if (entity == kNone) return false;
   return UnitOf(frame, entity) || projectileAt_.count(entity) || entityAt_.count(entity) || beamAt_.count(entity);
+}
+
+void Effects::SeeWarpIns(double now, const Frame& frame) {
+  // (thirty seconds after the last of it, or in a game played back from earlier: forgotten)
+  if (!warpIns_.empty())
+    warpIns_.erase(std::remove_if(warpIns_.begin(), warpIns_.end(), [&](const WarpIn& w) { return now - w.last > 30 || w.first > now + 1; }), warpIns_.end());
+  if (!frame.blueprints) return;
+  if (warpNames_ != frame.blueprints) warpNames_ = frame.blueprints, warpKind_.clear();
+  if (warpKind_.size() < frame.blueprints->size()) warpKind_.resize(frame.blueprints->size(), 0);
+  for (const FrameProjectile& p : frame.projectiles) {
+    if (p.blueprint >= warpKind_.size()) continue;
+    uint8_t& kind = warpKind_[p.blueprint];
+    if (!kind) kind = IsTeleportEffect((*frame.blueprints)[p.blueprint]) ? 2 : 1;
+    if (kind != 2) continue;
+    const Vec3 at = V(p.position);
+    WarpIn* known = nullptr;
+    for (WarpIn& w : warpIns_)
+      if (Length(w.at - at) < 4) known = &w;
+    if (known) known->last = now;
+    else warpIns_.push_back({at, now, now});
+  }
+}
+
+bool Effects::WarpInNear(Vec3 at, double born) const {
+  for (const WarpIn& w : warpIns_)
+    if (std::hypot(w.at.x - at.x, w.at.z - at.z) < 6 && born > w.first - 1.5 && born < w.last + 1.5) return true;
+  return false;
 }
 
 bool Effects::Explosion(const FrameEffectEvent& event, const Frame& frame) const {
@@ -1378,6 +1407,7 @@ void Effects::Update(double tick, const Frame& frame) {
   entityAt_.clear();
   for (uint32_t i = 0; i < frame.entities.size(); ++i) entityAt_[frame.entities[i].id] = i;
   for (uint32_t i = 0; i < frame.projectiles.size(); ++i) projectileAt_[frame.projectiles[i].id] = i;
+  SeeWarpIns(tick * 0.1, frame);  // [latewarp]
   for (uint32_t i = 0; i < frame.beams.size(); ++i) beamAt_[frame.beams[i].id] = i;
   if (VolfxLog* log = VolfxLog::Get()) log->SeeShots(frame);  // (MOHO64_DEBUG_VOLFX: an impact's shot, once it is gone)
   if (build_ && build_->On()) build_->TakeSites(frame, models_);  // (buildfx: the units under construction)

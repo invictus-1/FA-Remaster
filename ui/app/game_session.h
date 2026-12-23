@@ -125,8 +125,9 @@ class GameSession {
   // LoadSavedGame: the file is checked first (false with the dialog's code and a text). With no game running it is
   // launched; else the running game ends between two frames (TakeSessionRequest gives 4) and the host calls LaunchSaved.
   bool AskLoad(lua_State* L, const std::string& file, std::string* code, std::string* why);
-  // Whose game files the replay or saved game refused last was made with ("faf", "plain", "original"; "": it was refused
-  // for something else, or not at all); told once.
+  // Why the replay or saved game refused last cannot be opened, where the player can do something about it: whose game
+  // files it was made with ("faf", "plain", "original"), "map:<its map, which is not installed>", or "mods:<those not
+  // installed, or only in another version>"; "": it was refused for something else, or not at all. Told once.
   std::string TakeOtherFiles() { return std::exchange(otherFiles_, std::string()); }
   bool LaunchSaved(lua_State* L, std::string* why);
   // The loaded game's `state`, once, for its interface's scripts; whether the game running was loaded.
@@ -391,7 +392,8 @@ class GameSession {
   // games launched on the flight's map that took its world over or opened it again; mapsBegun, the maps begun behind;
   // keptFrame, the kept first frame shown / taken; world*, the world shown's switches now)
   void PushWindowInfo(lua_State* L) const;
-  void OpenWindowPicture();
+  // `deviceKnown`: called once the graphics device is there, before the menus' map is begun.
+  void OpenWindowPicture(const std::function<void()>& deviceKnown = {});
   bool DrawsToWindow() const;
   // Where the interface's controls hand a picture over the whole window to the graphics card (the
   // loading screen's film, the "IN TRANSIT" cover: maui/world_source.h, render request 38), for

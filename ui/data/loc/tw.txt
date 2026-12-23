@@ -1960,3 +1960,12 @@ tr: 早期
 
 en: FA Remastered has to close: the graphics card stopped answering three times within a minute. The picture is too much for it at these settings. Start again with a lower Remastered Preset or a smaller resolution.
 tr: FA 重製版必須關閉：顯示卡在一分鐘內三次停止回應。目前設定下的畫面超出了它的能力。請使用更低的重製版預設集或更小的解析度重新啟動。
+
+en: The graphics of this PC are built into its processor, so FA Remastered started with low settings.
+tr: 此電腦的顯示卡整合在處理器中，因此 FA 重製版以低設定啟動。
+
+en: This was played on a map that is not installed here: %s
+tr: 這場遊戲使用的地圖未在此處安裝：%s
+
+en: This was played with mods that are not installed here, or only in another version: %s
+tr: 這場遊戲使用的模組未在此處安裝，或安裝的是其他版本：%s
