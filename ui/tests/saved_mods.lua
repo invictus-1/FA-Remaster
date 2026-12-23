@@ -49,7 +49,10 @@ else
         -- the game's own load dialog says it
         LoadSavedGame(File("Modded"))
         local said
-        local box = other.WithReason({ShowInfoDialog = function(parent, message) said = message end})
+        local real = {ShowInfoDialog = function(parent, message) said = message end}
+        local box = other.WithReason(real)
+        box.changeLayoutFunction = 7
+        check("what a script writes into it reaches the game's own", real.changeLayoutFunction, 7)
         box.ShowInfoDialog(GetFrame(0), "Wrong version")
         check("a box after a refused load says it", said ~= nil and string.find(said, "Saved Mods Test", 1, true) ~= nil, true)
         box.ShowInfoDialog(GetFrame(0), "Saving game...")

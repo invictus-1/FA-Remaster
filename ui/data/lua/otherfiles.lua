@@ -27,5 +27,6 @@ function WithReason(UIUtil)
     function ours.ShowInfoDialog(parent, text, ...)
         return UIUtil.ShowInfoDialog(parent, Reason() or text, unpack(arg))
     end
-    return setmetatable(ours, { __index = UIUtil })
+    -- (written through as well: gamemain.lua gives uiutil its layout function that way, and without it the game has no panels)
+    return setmetatable(ours, { __index = UIUtil, __newindex = UIUtil })
 end
