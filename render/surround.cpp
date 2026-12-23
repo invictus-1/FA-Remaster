@@ -1005,7 +1005,7 @@ void Surround::CarryGround(const MapData& map, float reach) {
   }
   const float W = mapSize_[0], H = mapSize_[1];
   constexpr float kMost = 130;  // nothing changes farther out than this
-  // the shares of the map's layers 1 to 8 at a place, as its ground's shader lays them
+  // the shares of the map's layers 0 to 8 at a place, as its ground's shader lays them
   auto shares = [&](float x, float z, float* out) {
     float raw[8] = {};
     for (int k = 0; k < 2; ++k) {
@@ -1023,9 +1023,10 @@ void Surround::CarryGround(const MapData& map, float reach) {
     float left = 1;
     for (int k = 7; k >= 0; --k) {
       const float v = std::clamp(raw[k] * 2 - 1, 0.0f, 1.0f);
-      out[k] = v * left;
-      left -= out[k];
+      out[k + 1] = v * left;
+      left -= out[k + 1];
     }
+    out[0] = left;
   };
   // a slow noise over the ground, three sizes of it, about 0 in the mean and 1 in its spread
   auto hash = [](int x, int z, uint32_t seed) {
@@ -1086,36 +1087,50 @@ void Surround::CarryGround(const MapData& map, float reach) {
 
   // the masks' points lie over the surround's square as its heights' do, their own number a side
   const float side = static_cast<float>(n - 1) * step;
-  // a layer the map shows near its border and the surround's picture has no place for: a second picture for it, empty but for
-  // what is carried out (the first operation's has the layers 1 to 4 alone, and its map a little of the seventh)
-  if (masks2_.empty() && masksSamples_ >= 2) {
-    float most[8] = {};
-    for (float z = 1; z < H; z += 2)
-      for (float x = 1; x < W; x += (z < kMost || z > H - kMost || x < kMost || x > W - kMost) ? 2.0f : W - 2 * kMost) {
-        float layer[8];
-        shares(x, z, layer);
-        for (int k = 0; k < 8; ++k) most[k] = std::max(most[k], layer[k]);
-      }
-    int room = 0;
-    for (int k = 0; k < 8 && room < 4; ++k)
-      if (most[k] > 0.1f && std::find(kinds_, kinds_ + 5, k + 1) == kinds_ + 5) kinds2_[room++] = k + 1;
-    if (room) {
-      masks2Samples_ = masksSamples_;
-      masks2_.assign(masks_.size(), 0);
+  // a layer the map shows near its border and the surround's masks have no place for: a free place of the second ones, made
+  // empty where there are none (the first operation's has the layers 1 to 4 alone, and its map a little of the seventh); the
+  // most shown first. What is left over goes to the surround's ground for the rest, as everywhere.
+  float most[9] = {};
+  double sum[9] = {};
+  for (float z = 1; z < H; z += 2) {
+    const bool row = z < kMost || z > H - kMost || W < 2 * kMost;
+    for (float x = 1; x < W; x += 2) {
+      if (!row && x > kMost && x < W - kMost) x = W - kMost;
+      float layer[9];
+      shares(x, z, layer);
+      for (int k = 0; k < 9; ++k) most[k] = std::max(most[k], layer[k]), sum[k] += layer[k];
     }
   }
+  for (;;) {
+    int next = -1;
+    for (int k = 0; k < 9; ++k)
+      if (most[k] > 0.1f && std::find(kinds_, kinds_ + 5, k) == kinds_ + 5 && std::find(kinds2_, kinds2_ + 4, k) == kinds2_ + 4 && (next < 0 || sum[k] > sum[next])) next = k;
+    if (next < 0) break;
+    int* const place = std::find(kinds2_, kinds2_ + 4, -1);
+    if (place == kinds2_ + 4) {
+      fprintf(stderr, "render: the surround's masks have no place left for the map's layer %d: over the border it goes over into the layer %d\n", next, kinds_[4]);
+      break;
+    }
+    if (masks2_.empty()) masks2Samples_ = masksSamples_, masks2_.assign(masks_.size(), 0);
+    for (size_t i = static_cast<size_t>(place - kinds2_); i < masks2_.size(); i += 4) masks2_[i] = 0;
+    *place = next;
+  }
   long long changed = 0;
-  for (int second = 0; second < 2; ++second) {
-    std::vector<uint8_t>& picture = second ? masks2_ : masks_;
+  // (both pictures in one go where they are as fine)
+  const bool together = !masks2_.empty() && masks2Samples_ == masksSamples_;
+  for (int second = 0; second < (together || masks2_.empty() ? 1 : 2); ++second) {
     const int m = second ? masks2Samples_ : masksSamples_;
-    const int* kinds = second ? kinds2_ : kinds_;
-    if (picture.empty() || m < 2) continue;
+    if (m < 2) continue;
+    uint8_t* const pictures8[2] = {second ? masks2_.data() : masks_.data(), together ? masks2_.data() : nullptr};
+    const int* const kinds[2] = {second ? kinds2_ : kinds_, kinds2_};
     const float apart = side / static_cast<float>(m - 1);
     for (int j = 0; j < m; ++j) {
       const float z = origin_[1] + static_cast<float>(j) * apart, dz = std::max({-z, z - H, 0.0f});
       if (dz > kMost) continue;
       for (int i = 0; i < m; ++i) {
         const float x = origin_[0] + static_cast<float>(i) * apart, dx = std::max({-x, x - W, 0.0f});
+        // (deep inside the map nothing of the surround is drawn)
+        if (x > kMost && x < W - kMost && z > kMost && z < H - kMost) continue;
         const float d = std::sqrt(dx * dx + dz * dz);
         if (d > kMost) continue;
         float w = 1;
@@ -1132,11 +1147,14 @@ void Surround::CarryGround(const MapData& map, float reach) {
           w *= std::clamp(s * 2 - 1, 0.0f, 1.0f);
           if (w <= 0) continue;
         }
-        float layer[8];
+        float layer[9];
         shares(mirrored(x, W), mirrored(z, H), layer);
-        uint8_t* p = picture.data() + (static_cast<size_t>(j) * static_cast<size_t>(m) + static_cast<size_t>(i)) * 4;
-        for (int c = 0; c < 4; ++c)
-          if (kinds[c] >= 1) p[c] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[c]) * (1 - w) + layer[kinds[c] - 1] * 255 * w + 0.5f, 0.0f, 255.0f));
+        for (int k = 0; k < 2; ++k) {
+          if (!pictures8[k]) continue;
+          uint8_t* p = pictures8[k] + (static_cast<size_t>(j) * static_cast<size_t>(m) + static_cast<size_t>(i)) * 4;
+          for (int c = 0; c < 4; ++c)
+            if (kinds[k][c] >= 0) p[c] = static_cast<uint8_t>(std::clamp(static_cast<float>(p[c]) * (1 - w) + layer[kinds[k][c]] * 255 * w + 0.5f, 0.0f, 255.0f));
+        }
         ++changed;
       }
     }
