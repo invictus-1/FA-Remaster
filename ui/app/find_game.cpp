@@ -208,8 +208,10 @@ std::string PlainMounts(const std::string& game, const std::vector<std::string>&
       for (const std::string& name : hostfs::ListDirectory(player + kind)) {
         const std::string one = player + kind + "/" + name, place = kind + "/" + hostfs::ToLower(name);
         // (one is a folder, or a packed file that stands for the folder of its name)
-        if (hostfs::IsDirectory(one)) add(one, place);
-        else if (packed(name, ".scd") || packed(name, ".zip")) add(one, place.substr(0, place.size() - 4));
+        const bool folder = hostfs::IsDirectory(one);
+        if (!folder && !packed(name, ".scd") && !packed(name, ".zip")) continue;
+        const std::string point = folder ? place : place.substr(0, place.size() - 4);
+        if (hostfs::CleanPath(point).rfind(kind + "/", 0) == 0) add(one, point);  // (a name of dots alone is no folder's)
       }
   for (const std::string& name : hostfs::ListDirectory(game + "/gamedata"))
     if (packed(name, ".scd")) add(game + "/gamedata/" + name, "/");

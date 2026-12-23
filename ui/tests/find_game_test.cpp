@@ -195,6 +195,7 @@ int main(int argc, char** argv) {
     Write(own + "/maps/My Map.v0001/My Map_scenario.lua", "x");
     Write(own + "/maps/readme.txt", "x");
     Write(own + "/mods/Packed.SCD", "x");
+    for (const char* dots : {"/mods/...scd", "/mods/..scd", "/maps/...zip"}) Write(own + dots, "x");  // (names of dots alone: left out)
     Write(proton + "/maps/theirs/theirs_scenario.lua", "x");
     const auto folders = ui::PlayerFolders(home + "/Documents/", {home + "/empty", library});
     Check("the player's folders: the documents, and Proton's", folders.size() == 2 && folders[0] == own && folders[1] == proton, std::to_string(folders.size()));
