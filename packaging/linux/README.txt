@@ -14,6 +14,16 @@ What it needs
 FA Remastered READS the game's and FAF's files where they are, and never writes, moves or deletes any of them.
 None of them is in this folder.
 
+What to expect
+--------------
+This is a first test version for Linux. It was tried on one laptop (Zorin OS 18, X11) with an NVIDIA GTX 1050 Ti and with the
+Intel UHD 630 built into its processor.
+  * Graphics built into the processor start at the preset Low. Big battles are slow there; the presets above Low are too much
+    for such a chip, and High can fill 8 GB of memory.
+  * AMD cards have not been tried yet, nor other systems. Wayland desktops have hardly been tried.
+Something odd? Press Ctrl+F1 in the game ("Report a Problem"): it writes a zip onto your desktop and sends nothing. Put it with
+a line on what you did into https://github.com/invictus-1/FA-Remaster/issues. The logs are in ~/.local/share/FA Remastered/logs.
+
 The graphics driver (Vulkan)
 ----------------------------
 FA Remastered draws with Vulkan 1.3. See what your PC has:
