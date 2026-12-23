@@ -1269,7 +1269,7 @@ gfx::Pipeline Surround::DetailPipeline(bool snow, bool leanNow) {
     return p;
   };
   const gfx::Pipeline other = detail_[snow][!leanNow];
-  const bool beside = made(other);
+  const bool beside = made(other) && (leanNow || leanShown_);  // (the lean one stands in only where it was what was drawn)
   if (beside) device_->BeginBackgroundPipelines();
   const gfx::Pipeline want = make(leanNow);
   if (beside) device_->EndBackgroundPipelines();
