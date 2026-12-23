@@ -28,7 +28,7 @@ import build_setup  # noqa: E402  (its append_payload is the payload code under 
 
 FAILED, OK = [], []
 SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "checks_plain", "checks_plain_missing", "options_two_packs", "options_no_space",
-         "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_list_failed", "options_from_list",
+         "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_skipped", "options_list_failed", "options_from_list",
          "options_download_cancelled", "installing_40", "installing_downloading", "installing_checking", "done", "done_downloaded",
          "failed", "failed_part", "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
          "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "installing_add_full",
@@ -2686,6 +2686,10 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         doc = json.load(open(os.path.join(pubs[2], "packs.json"), encoding="utf-8"))
         for p in doc["packs"]:
             p["sha256"], p["pack_made"] = "ab" * 32, when
+        # (and full textures of the units, as that release had them)
+        u = next(p for p in doc["packs"] if p["name"] == "test-units")
+        doc["packs"].append(dict(u, name="test-units-hd", group="hd", base="test-units", requires=["test-units"], optional=True,
+                                 parts=[dict(q, name="hd" + q["name"][-11:], url="hd" + q["name"][-11:]) for q in u["parts"]]))
         doc["core"] = json.load(open(os.path.join(pubs[1], "packs.json"), encoding="utf-8"))["core"]
         d = os.path.join(L, "made" + when[:4])
         os.makedirs(d)
@@ -2693,6 +2697,21 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         said[when[:4]] = (act(t, "made" + when[:4], "/update", "/list=" + os.path.join(d, "packs.json"), "/testfree=1"), log_text(lg("made" + when[:4])))
     check("launcher: a list with older parts than the installed ones offers no update of them; with newer ones it does", names and said["2000"][0] == 0
           and "nothing to do" in said["2000"][1] and said["2100"][0] == 4 and snapshot(t) == snap, f"exits {said['2000'][0]} {said['2100'][0]}")
+
+    # With that older list: its full textures are not for the newer part here; and a damaged file of a newer part is not put
+    # right with the older one.
+    old_list = "/list=" + os.path.join(L, "made2000", "packs.json")
+    c, _ = run(setups[1], *std, "/dir=" + t, "/faf=" + faf, old_list, "/textures=full", "/log=" + lg("made_full"))
+    c2, _ = run(setups[1], *std, "/dir=" + t, "/faf=" + faf, old_list, "/packs=test-units-hd", "/log=" + lg("made_named"))
+    bin_ = os.path.join(t, "units", "T1", "b.bin")
+    was = open(bin_, "rb").read()
+    write(bin_, b"damaged")
+    c3 = act(t, "made_repair", "/repair", old_list)
+    kept = open(bin_, "rb").read()
+    write(bin_, was)
+    check("launcher: an older list: its full textures are left out for a newer part (named: refused, exit 5), and it repairs no newer part (exit 6, said)", (c, c2, c3) == (0, 5, 6)
+          and "downloaded: 1" not in log_text(lg("made_full")) and "belongs to an older" in log_text(lg("made_named")) and "is newer than the one offered" in log_text(lg("made_repair"))
+          and kept == b"damaged" and verified(t), f"exits {c} {c2} {c3}")
 
     # A list that has only a beginning of the setup checked: the launcher is copied from more than that.
     doc = json.load(open(os.path.join(pubs[2], "packs.json"), encoding="utf-8"))
@@ -2702,6 +2721,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     os.makedirs(d)
     write(os.path.join(d, "setup2.bin"), whole)
     json.dump(doc, open(os.path.join(d, "packs.json"), "w", encoding="utf-8"))
+    snap = snapshot(t)
     c = act(t, "shorthead", "/update", "/list=" + os.path.join(d, "packs.json"))
     check("launcher: a list that names too little of the setup to check: refused, nothing changed", c == 12 and "checks too little" in log_text(lg("shorthead"))
           and {k: v for k, v in snapshot(t).items() if "download" not in k} == snap, f"exit {c}")
@@ -3343,6 +3363,13 @@ def main():
             if ia.tobytes() != ib.tobytes():
                 differ.append(s + suffix)
     strips_ok = all(os.path.exists(os.path.join(shots_a, n)) and Image.open(os.path.join(shots_a, n)).size == (5760, 600) for n in STRIPS)
+    odd = []
+    for n, wh in ((144, (1440, 900)), (157, (1570, 981))):
+        for name in ("options_textures_full", "options_skipped", "launcher_new_version"):
+            f = os.path.join(shots_a, f"{name}_scale{n}.png")
+            if not os.path.isfile(f) or Image.open(f).size != wh:
+                odd.append(os.path.basename(f))
+    check("shot: the window at 150 %, and at 200 % on a screen of 1920 x 1080 as large as fits there (157 of 192)", not odd, "; ".join(odd))
     check(f"shot: all {2 * len(SHOTS)} pictures at 960x600 and 1920x1200, and the two 6-frame strips", not bad_size and strips_ok, "; ".join(bad_size))
     check("shot: no picture blank or one flat colour", not flat, "; ".join(flat))
     check("shot: the same page drawn twice is pixel-identical", not differ, "; ".join(differ))

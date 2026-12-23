@@ -159,9 +159,12 @@ Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& ch
             };
             const size_t b = at([&](const Choice& c) { return c.name == name; });
             if (b == SIZE_MAX) return fail(kExitPackRefused, "The part " + name + " is damaged, and the list does not name it any more: take it away under Parts.");
+            const size_t h = choices[b].textures == "full" ? at([&](const Choice& c) { return c.group == "hd" && c.base == name; }) : SIZE_MAX;
+            // (never the older one in its place)
+            if (choices[b].newer_here || (h != SIZE_MAX && choices[h].old_hd))
+                return fail(kExitFailed, "The part " + name + " installed here is newer than the one offered for download: run the newest setup from the project's page over it.");
             p.order.push_back(b);
-            if (choices[b].textures == "full")
-                if (const size_t h = at([&](const Choice& c) { return c.group == "hd" && c.base == name; }); h != SIZE_MAX) p.order.push_back(h);
+            if (h != SIZE_MAX) p.order.push_back(h);
         }
         return p;
     }

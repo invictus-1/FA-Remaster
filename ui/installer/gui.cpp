@@ -268,6 +268,7 @@ struct App {
     PackList list;
     int list_state = 0;                    // 0 being read, 1 read, 2 could not be read, 3 none asked (/offline, no list)
     std::string list_error;
+    int list_run = 0;                      // the read whose answer counts (WM_APP_LIST's wParam)
     bool list_skipped = false;             // the player went on without it (list_state 3)
     std::wstring list_from;                // where it was read from: the host only, or "the file beside the setup"
     // The Options page.
@@ -372,7 +373,7 @@ struct App {
             if ((i < on.size() && on[i] && !Switched(i)) || (choices[i].group == "ultra" && ultra_ground)) mark(i, (int)i);
         return nb;
     }
-    bool Usable(size_t i) const { return choices[i].listed || (choices[i].beside && choices[i].disk.ok); }
+    bool Usable(size_t i) const { return !choices[i].old_hd && (choices[i].listed || (choices[i].beside && choices[i].disk.ok)); }
     // Whether a row's pack goes into this run: ticked, or needed by a ticked one; never one installed already.
     bool ChosenRow(size_t i, const std::vector<int>& nb) const {
         return Usable(i) && ((i < on.size() && on[i]) || nb[i] >= 0) && choices[i].state != Choice::Installed;
@@ -397,7 +398,7 @@ struct App {
         for (size_t i = 0; i < choices.size(); ++i) if (!Switched(i)) r.push_back(i);
         return r;
     }
-    bool HasHd() const { for (auto& c : choices) if (c.group == "hd") return true; return false; }
+    bool HasHd() const { for (auto& c : choices) if (c.group == "hd" && !c.old_hd) return true; return false; }
     bool HasUltra() const { for (auto& c : choices) if (c.group == "ultra") return true; return false; }
     // (a listed pack whose bytes all lie beside the setup is not a download: its file, or all its parts, are there)
     bool Downloads(const Choice& c) const { return c.listed && !c.FromBeside(); }
@@ -1717,12 +1718,13 @@ void StartList(App& a) {
     if (a.list_thread.joinable()) a.list_thread.join();         // (the last read has answered or was stopped: it ends at once)
     a.list_state = 0;
     a.list_skipped = false;
+    const int run = ++a.list_run;
     HWND h = a.hwnd;
     std::wstring exe = ExePath(), target = a.target;
     std::vector<PackInfo> packs = a.packs;
     GuiArgs args = a.args;
     std::shared_ptr<std::atomic<bool>> stop = a.list_cancel;
-    a.list_thread = std::thread([h, exe, target, packs, args, stop] {
+    a.list_thread = std::thread([h, exe, target, packs, args, stop, run] {
         auto* r = new ListResult;
         if (args.launcher) {
             try {
@@ -1738,7 +1740,7 @@ void StartList(App& a) {
                 r->list = PackList{};
                 r->list.brief = r->list.error = "an unexpected error";
             }
-            if (*stop || !PostMessageW(h, WM_APP_LIST, 0, (LPARAM)r)) delete r;
+            if (*stop || !PostMessageW(h, WM_APP_LIST, (WPARAM)run, (LPARAM)r)) delete r;
             return;
         }
         try {
@@ -1760,7 +1762,7 @@ void StartList(App& a) {
             r->state = 2;
             r->list.brief = r->list.error = "an unexpected error";
         }
-        if (*stop || !PostMessageW(h, WM_APP_LIST, 0, (LPARAM)r)) delete r;
+        if (*stop || !PostMessageW(h, WM_APP_LIST, (WPARAM)run, (LPARAM)r)) delete r;
     });
 }
 
@@ -1770,6 +1772,7 @@ void SkipList(App& a) {
     *a.list_cancel = true;
     AbortNet(a.list_cancel.get());
     a.list_cancel = std::make_shared<std::atomic<bool>>(false);
+    ++a.list_run;
     a.list_state = 3;
     a.list_skipped = true;
     Log("list: not waited for: the player goes on without it");
@@ -2230,6 +2233,23 @@ struct Window {
     bool first_frame_logged = false;
     bool tracking = false;
     bool enter_held = false;
+    bool moving = false;  // the player drags the window
+
+    // The window's size for the monitor it is on, now; `inside`: also moved so that all of it is on the screen.
+    void Fit(bool inside) {
+        const HWND h = app.hwnd;
+        const RECT area = WorkArea(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST));
+        RECT r;
+        if (!h || IsIconic(h) || area.right <= area.left || !GetWindowRect(h, &r)) return;
+        const UINT d = FitDpi(GetDpiForWindow(h), area);
+        if (d == dpi && !inside) return;
+        dpi = d;
+        const int cw = MulDiv((int)kW, dpi, 96), ch = MulDiv((int)kH, dpi, 96);
+        const int x = std::max<int>(area.left, std::min<int>(area.right - cw, r.left + (r.right - r.left - cw) / 2));
+        const int y = std::max<int>(area.top, std::min<int>(area.bottom - ch, r.top));
+        SetWindowPos(h, nullptr, x, y, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (rt) rt->SetDpi((float)dpi, (float)dpi);
+    }
 
     float ToDip(int px) const { return px * 96.f / dpi; }
 
@@ -2330,7 +2350,14 @@ struct Window {
             case WM_SIZE:
                 if (rt) rt->Resize(D2D1::SizeU(LOWORD(l), HIWORD(l)));
                 return 0;
+            case WM_ENTERSIZEMOVE: moving = true; break;
+            case WM_EXITSIZEMOVE: moving = false; Fit(false); break;  // (another monitor of the same scale may have less room)
+            case WM_DISPLAYCHANGE: Fit(true); break;
+            case WM_SETTINGCHANGE:
+                if (w == SPI_SETWORKAREA) Fit(true);
+                break;
             case WM_DPICHANGED: {
+                if (!moving) { Fit(true); return 0; }
                 const RECT* r = (RECT*)l;
                 dpi = FitDpi(HIWORD(w), WorkArea(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST)));
                 const int cw = MulDiv((int)kW, dpi, 96), ch = MulDiv((int)kH, dpi, 96);
@@ -2495,7 +2522,7 @@ struct Window {
             }
             case WM_APP_LIST: {
                 std::unique_ptr<ListResult> r((ListResult*)l);
-                if (a.list_skipped) return 0;
+                if ((int)w != a.list_run) return 0;
                 a.list = std::move(r->list);
                 a.list_state = r->state;
                 a.list_error = a.list.error;

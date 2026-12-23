@@ -104,6 +104,7 @@ struct Choice {
     std::vector<std::wstring> beside_parts;  // per listed part: a file of that name and size beside the setup, else empty
     enum State { New, Installed, Update } state = New;
     bool newer_here = false;        // (Installed) the one installed is newer than the list's
+    bool old_hd = false;            // (hd) full textures of a part older than the one here: they do not fit it, never offered
     uint64_t download_bytes = 0;    // still to fetch (0: on disk already)
     uint64_t installed_bytes = 0;
     bool optional = false;

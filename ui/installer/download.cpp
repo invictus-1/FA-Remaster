@@ -468,6 +468,10 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
             c.download_bytes += have != UINT64_MAX && have <= q.bytes ? q.bytes - have : q.bytes;
         }
     }
+    for (auto& c : choices) {
+        c.old_hd = c.group == "hd" && (c.newer_here || std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.newer_here; }));
+        if (c.old_hd && c.state == Choice::Update) c.state = Choice::Installed;
+    }
 }
 
 std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target,
@@ -533,7 +537,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
     Selection s;
     std::string want = LowerA(want_in);
     std::vector<size_t> asked;
-    auto usable = [](const Choice& c) { return c.listed || (c.beside && c.disk.ok); };
+    auto usable = [](const Choice& c) { return !c.old_hd && (c.listed || (c.beside && c.disk.ok)); };
     if (want == "all") {
         // "all" is every pack of the list that is not optional. A pack beside the setup that the list does not name
         // (or with no list at all) is installed only when it is named: a file lying in a Downloads folder is not
@@ -564,6 +568,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
                 else { s.error = "the pack " + n + " is neither beside the setup nor in the list"; s.code = kExitPackRefused; }
                 return s;
             }
+            if (choices[hit].old_hd) { s.error = "the pack " + n + " belongs to an older " + choices[hit].base + " than the one installed here"; s.code = kExitPackRefused; return s; }
             if (!usable(choices[hit])) { s.error = "the pack " + n + " is refused: " + choices[hit].disk.problem; s.code = kExitPackRefused; return s; }
             asked.push_back(hit);
         }
@@ -1022,9 +1027,10 @@ struct CoreFetch {
                 if (std::string w = FetchSpan(http, src, f, e.from, e.to, core.bytes, prog, cancel_after, whole); !w.empty()) return Fail(w);
             }
         Close();
-        if (!ReadPayload(file, pay) || !pay.present) return Fail("the release's setup holds no program: " + pay.problem);
+        const bool read = ReadPayload(file, pay);
         // (the setup's own program is copied from what lies before the payload: all of it has to be checked)
-        if (pay.offset > core.head_bytes) return Fail("the list checks too little of the release's setup");
+        if (pay.present && pay.offset > core.head_bytes) return Fail("the list checks too little of the release's setup");
+        if (!read || !pay.present) return Fail("the release's setup holds no program: " + pay.problem);
         if (pay.commit != core.commit) return Fail("the release's setup holds another version than the list says");
         need.clear();
         pay.to_write = 0;

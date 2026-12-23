@@ -133,7 +133,7 @@ std::vector<std::string> FullTexturesLeft(const App& a, uint64_t& download) {
     download = 0;
     for (auto& c : a.choices) {
         const int b = c.group == "hd" && c.listed ? a.IndexOf(c.base) : -1;
-        if (b < 0 || a.choices[b].state == Choice::New || c.state == Choice::Installed) continue;
+        if (b < 0 || a.choices[b].state == Choice::New || c.state == Choice::Installed || c.old_hd) continue;
         if (a.choices[b].state == Choice::Update && a.choices[b].listed) {
             n.push_back(a.choices[b].name);
             download += a.choices[b].download_bytes;
