@@ -2394,6 +2394,33 @@ def pack2_tests(W, base_exe, faf, logs, inst):
               and vc2 == 0 and "ut2: textures full" in vo2, f"exits {c1} {c2}; asked {[l.split()[2] for l in asked][:3]}")
     finally:
         srv.stop()
+    # ---- a part that is only NEEDED by the one asked for, due for its new version, on an install with full textures: it stays full. (Until
+    # 2026-12-23 only a pack asked for by name brought its hd pack: adding a map set the shared ground back to standard.)
+    new_, pub2 = os.path.join(P2, "new_version"), os.path.join(P2, "pub2")
+    os.makedirs(new_)
+    n1, _ = package("pack", "--kind", "units", "--from", work, "--out", os.path.join(new_, "ut2.fapack"), "--made", "2027-01-05 12:00 -0800",
+                    "--split-top", os.path.join(new_, "ut2-hd.fapack"), "--mods-json", os.path.join(mods, "MODS.json"))
+    n2, o = publish("--packs", os.path.join(new_, "ut2.fapack"), os.path.join(new_, "ut2-hd.fapack"), os.path.join(out, "whole.fapack"),
+                    "--requires", "whole=ut2", "--out", pub2, "--part-bytes", str(1 << 20))
+    t3 = os.path.join(inst, "p2_needed_full")
+    c1, _ = run(sx, *std, "/dir=" + t3, "/faf=" + faf, "/offline", "/packs=ut2", "/textures=full", "/log=" + os.path.join(pl, "needed1.log"))
+    srv = PackServer(pub2, os.path.join(P2, "srv2.log"))
+    try:
+        c2, _ = run(sdx, *std, "/dir=" + t3, "/faf=" + faf, "/list=" + srv.list, "/packs=whole", "/log=" + os.path.join(pl, "needed2.log"))
+        vc, vo = verify_text(t3)
+        rec = json.load(open(os.path.join(t3, "packs", "ut2.json"), encoding="utf-8")) if c1 == 0 else {}
+        check("p2 13: a pack added that needs one due for its new version, over full textures: the needed one is updated and stays full",
+              n1 == 0 and n2 == 0 and c1 == 0 and c2 == 0 and vc == 0 and "ut2: textures full" in vo and str(rec.get("made", "")).startswith("2027")
+              and os.path.isfile(os.path.join(t3, "packs", "whole.json")), f"exits {n1} {n2} {c1} {c2}; verify {vc}; made {rec.get('made')}")
+        t4 = os.path.join(inst, "p2_needed_std")
+        c1, _ = run(sx, *std, "/dir=" + t4, "/faf=" + faf, "/offline", "/packs=ut2", "/log=" + os.path.join(pl, "needed3.log"))
+        n0 = len(srv.lines())
+        c2, _ = run(sdx, *std, "/dir=" + t4, "/faf=" + faf, "/list=" + srv.list, "/packs=whole", "/log=" + os.path.join(pl, "needed4.log"))
+        vc, vo = verify_text(t4)
+        check("p2 13: the same over standard textures: it stays standard, and no full textures are fetched",
+              c1 == 0 and c2 == 0 and vc == 0 and "ut2: textures standard" in vo and not any("ut2-hd" in l for l in srv.lines()[n0:]), f"exits {c1} {c2}; verify {vc}")
+    finally:
+        srv.stop()
 
 
 def round4_tests(W, setup, base_exe, faf, logs, inst):

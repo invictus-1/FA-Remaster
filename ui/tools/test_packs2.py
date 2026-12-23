@@ -907,6 +907,125 @@ def test_game_ground(top, out):
           and package.map_of(t[5]) is None, "which files are looked at: a map's pictures, not its materials")
 
 
+def new_maps(top):
+    """What the terrain tool hands over: maps/ (a map and the scenery it shares) and _terrain/ (a ground material, its grass)."""
+    m, t = os.path.join(top, "maps"), os.path.join(top, "_terrain")
+    env = os.path.join(t, "export", "moho64", "env", "remaster")
+    for i, role in enumerate(("albedo", "normal", "arh")):
+        put(os.path.join(env, "tx_rock", f"tx_rock_{role}_4k.dds"), dds("BC7", 4096, 4096, seed=300 + i))
+    put(os.path.join(env, "cover_tx", "cover_tx.json"), b'{"albedo": "/env/remaster/cover_tx/cover_tx_albedo.dds"}')
+    put(os.path.join(env, "cover_tx", "cover_tx_albedo.dds"), dds("BC7", 256, 256, seed=304))
+    terrain_record(t)
+    put(os.path.join(t, "remap_materials.json"), b'{"tx_rock": {"dir": "/env/remaster/tx_rock", "tiers": ["4k"]}}')
+    put(os.path.join(m, "TX_SETONS20", "TX_SETONS20.scmap"), b"\0" * 2000 + b"/maps/TX_SETONS20/env/layers/rock_albedo.dds" + b"\0" * 2000)
+    put(os.path.join(m, "TX_SETONS20", "TX_SETONS20_scenario.lua"), b"ScenarioInfo = { map = '/maps/TX_SETONS20/TX_SETONS20.scmap' }\n")
+    put(os.path.join(m, "TX_SETONS20", "ground.json"), json.dumps({
+        "/maps/tx_setons20/env/layers/rock_albedo.dds": {"material": "tx_rock", "scale": 26},
+        "mud": "tx_rock", "snow": {"fresh": "tx_rock", "thin_cover": "/env/remaster/cover_tx/cover_tx_albedo.dds"},
+        "cover": "/env/remaster/cover_tx/cover_tx.json"}).encode())
+    put(os.path.join(m, "TX_SETONS20", "env", "layers", "rock_albedo.dds"), dds("BC7", 256, 256, seed=305))
+    put(os.path.join(m, "TX_SETONS20", "env", "trees.json"), b'{"tree": "/maps/tx_scenery/env/trees/oak_prop.bp"}')
+    put(os.path.join(m, "TX_SCENERY", "env", "trees", "oak_prop.bp"), b"PropBlueprint { }")
+    put(os.path.join(m, "TX_SCENERY", "env", "trees", "oak_lod0.scm"), b"mesh")
+    for n in ("TX_SETONS20", "TX_SCENERY"):
+        terrain_record(os.path.join(m, n))
+    return m, os.path.join(env, "tx_rock")
+
+
+def test_new_maps(work, mods, maps):
+    """packset --new-maps: what it refuses, before anything is packed. (What it packs: test_packset_and_fetch.)"""
+    top = mk("new_maps_bad")
+    m, rock = new_maps(top)
+    none = mk("set_new_bad")
+
+    def refused(words, what):
+        code, text = pkg("packset", "--units", work, "--maps", maps, "--new-maps", top, "--out", none, "--workers", "4", "--made", MADE)
+        check(code != 0 and words in text and not os.listdir(none), f"packset --new-maps: {what}: refused before anything is packed ({code})")
+
+    def swapped(path, data):
+        with open(path, "rb") as f:
+            old = f.read()
+        put(path, data)
+        return old
+
+    arh = os.path.join(rock, "tx_rock_arh_4k.dds")
+    os.rename(arh, arh + ".away"), terrain_record(os.path.join(top, "_terrain"))
+    refused("/env/remaster/tx_rock/tx_rock_arh_4k.dds (named by maps/tx_setons20/ground.json)", "a ground picture that no pack holds")
+    os.rename(arh + ".away", arh), terrain_record(os.path.join(top, "_terrain"))
+    more = os.path.join(top, "_terrain", "remap_materials.json")
+    old = swapped(more, b"{}")
+    refused("the ground material tx_rock (named by", "a material no list names")
+    put(more, b'{"tx_rock": {"dir": "/env/remaster/tx_rock", "tiers": ["4k"]}, "tx_dark": {"dir": "/env/remaster/tx_rock", "tiers": ["4k"]}}')
+    ground = os.path.join(m, "TX_SETONS20", "ground.json")
+    with open(ground, "rb") as f:
+        good = f.read()
+    layer = "/maps/tx_setons20/env/layers/rock_albedo.dds"
+
+    def names(change, words, what):
+        doc = json.loads(good)
+        change(doc)
+        put(ground, json.dumps(doc).encode())
+        refused(words, what)
+        put(ground, good)
+
+    names(lambda d: d.update({layer: {"material": "tx_dark"}}), "/env/remaster/tx_rock/tx_dark_albedo_4k.dds", "a material whose pictures carry another name")
+    names(lambda d: d.update({layer: {"material": "TX_Rock"}}), "the ground material TX_Rock", "a material in capitals (the game compares them exactly)")
+    names(lambda d: d.update({layer.replace("20", "40"): {"material": "tx_rock"}}), "/maps/tx_setons40/env/layers/rock_albedo.dds", "a layer that is another map's")
+    names(lambda d: d.update({"/maps/TX_SETONS20/env/layers/rock_albedo.dds": {"material": "tx_rock"}}), "not one of the map's own, in small letters",
+          "a layer written with capitals (the game looks them up in small letters)")
+    names(lambda d: d.update({"mud": "no_mud"}), "the ground material no_mud", "a mud that is not there")
+    names(lambda d: d["snow"].update({"packed": "no_snow"}), "the ground material no_snow", "a snow that is not there")
+    names(lambda d: d["snow"].update({"thin_cover": "/env/remaster/x/no_cover.dds"}), "/env/remaster/x/no_cover.dds", "a snow cover that is not there")
+    names(lambda d: d.update({"cover": "/env/remaster/x/no_grass.json"}), "/env/remaster/x/no_grass.json", "a grass that is not there")
+    names(lambda d: d.update({"seasons": {"autumn": {"materials": {"tx_rock": "no_autumn"}}}}), "the ground material no_autumn", "an autumn ground that is not there")
+    names(lambda d: d.update({"weather": {"rain": {"materials": {"tx_rock": "no_wet"}}}}), "the ground material no_wet", "a wet ground that is not there")
+    names(lambda d: d.update({"/env/layers/rock_albedo.dds": {"material": "tx_rock"}}), "the layer /env/layers/rock_albedo.dds", "a layer that is only the end of the map's own name")
+    names(lambda d: d.update({layer: "tx_rock"}), "a material for the layer", "a layer whose value is a bare name")
+    names(lambda d: d.update({"mud_mask": layer}), "(as mud_mask)", "a mask named by a place under /maps (the game looks for it under the ground's folder)")
+    names(lambda d: d.update({"cover": "env/remaster/cover_tx/cover_tx.json"}), "(as cover)", "a grass whose name begins without a stroke")
+    put(ground, b"\xef\xbb\xbf" + good)
+    refused("begins with a byte order mark", "a ground.json with a byte order mark")
+    put(ground, good)
+    kept = swapped(more, b'{"tx_rock": {"dir": "/env/remaster/tx_rock", "tiers": ["8k"]}}')
+    refused("tx_rock's 4k set", "a material whose tiers lack the 4k one")
+    put(more, b'{"tx_rock": {"dir": "/env/remaster/tx_rock", "tiers": ["4k"]}, "tx_mud": {"dir": "/env/remaster/tx_mud", "tiers": ["4k"]}}')
+    names(lambda d: d.pop("mud", None), "/env/remaster/tx_mud/tx_mud_albedo_4k.dds", "a map that names no mud, where the game takes <first word>_mud")
+    put(more, kept)
+    look = os.path.join(m, "TX_SETONS20", "overlay", "materials.json")
+    put(look, b'{"layers": {"2": {"mix": "no_mix"}}}'), terrain_record(os.path.join(m, "TX_SETONS20"))
+    refused("the ground material no_mix", "a material of the map's overlay that is not there")
+    os.rename(look, os.path.join(top, "overlay.json")), terrain_record(os.path.join(m, "TX_SETONS20"))
+    grass = os.path.join(top, "_terrain", "export", "moho64", "env", "remaster", "cover_tx", "cover_tx.json")
+    was = swapped(grass, b'{"albedo": "/env/remaster/cover_tx/no_leaf.dds"}')
+    terrain_record(os.path.join(top, "_terrain"))
+    refused("/env/remaster/cover_tx/no_leaf.dds (named by /env/remaster/cover_tx/cover_tx.json)", "a grass whose picture is not there")
+    put(grass, was), terrain_record(os.path.join(top, "_terrain"))
+    put(more, b'{"tx_rock": {"dir": "/env/remaster/tx_rock", "tiers": ["4k"]}, "x": {"dir": "/env/remaster/setonsr_fab_moss"}}')
+    refused("made from a bought Fab file", "an entry naming a bought file")
+    put(more, old)
+    dec = os.path.join(m, "TX_SETONS20", "TX_SETONS20_decor.bin")
+    put(dec, b"\x2b\0/maps/tx_scenery/env/trees/none_prop.bpA\0/maps/x"), terrain_record(os.path.join(m, "TX_SETONS20"))
+    refused("/maps/tx_scenery/env/trees/none_prop.bp", "a prop in a .bin whose name is followed by a byte that looks like a letter")
+    os.rename(dec, os.path.join(top, "decor.bin")), terrain_record(os.path.join(m, "TX_SETONS20"))
+    shared = os.path.join(work, "_terrain", "export", "moho64", "remap.json")
+    old = swapped(shared, b'{"materials": {"tx_rock": {"dir": "/env/remaster/other"}}}')
+    refused("the ground material tx_rock is in remap.json already", "a material's name taken by another")
+    put(shared, old)
+    twice = os.path.join(work, "_terrain", "export", "moho64", "env", "remaster", "tx_rock", "tx_rock_arh_4k.dds")
+    put(twice, b"x"), terrain_record(os.path.join(work, "_terrain"))
+    refused("are in the shared ground too", "a file that the shared pack holds as well")
+    os.rename(twice, os.path.join(top, "twice.dds")), os.rmdir(os.path.dirname(twice)), terrain_record(os.path.join(work, "_terrain"))
+    put(os.path.join(m, "TX_SCENERY", "TX_SCENERY.scmap"), b"x"), terrain_record(os.path.join(m, "TX_SCENERY"))
+    refused("the shared scenery holds TX_SCENERY.scmap", "a map in the scenery's folder")
+    os.rename(os.path.join(m, "TX_SCENERY", "TX_SCENERY.scmap"), os.path.join(top, "a.scmap")), terrain_record(os.path.join(m, "TX_SCENERY"))
+    oak = os.path.join(m, "TX_SCENERY", "env", "trees", "oak_prop.bp")
+    os.rename(oak, os.path.join(top, "oak.bp")), terrain_record(os.path.join(m, "TX_SCENERY"))
+    refused("/maps/tx_scenery/env/trees/oak_prop.bp", "a tree of the scenery that is not there")
+    os.rename(os.path.join(top, "oak.bp"), oak), terrain_record(os.path.join(m, "TX_SCENERY"))
+    os.makedirs(os.path.join(m, "TX_OTHER"))
+    refused("maps/ holds TX_OTHER", "a map that is not on the list of our own")
+
+
 def test_packset_and_fetch(work, mods, maps):
     faf = os.path.join(mods, "faf_base")
     # (a campaign map's look: side files for the map the player has; and a candidate folder, which no pack takes)
@@ -924,11 +1043,12 @@ def test_packset_and_fetch(work, mods, maps):
     put(os.path.join(work, "_maps", "x1ca_002", "env", "props", "rock_prop.bp"), b"PropBlueprint { }")
     put(os.path.join(work, "_maps", "x1ca_002", "LICENCES.json"), json.dumps({"files": {
         "env/props/rock_prop.bp": {"licence": "own", "source": "x", "original_derived": False}}}).encode())
-    sout = mk("set")
-    code, text = pkg("packset", "--units", work, "--units-faf", faf, "--maps", maps, "--out", sout, "--workers", "4", "--made", MADE)
+    sout, new = mk("set"), mk("new_maps")
+    new_maps(new)
+    code, text = pkg("packset", "--units", work, "--units-faf", faf, "--maps", maps, "--new-maps", new, "--out", sout, "--workers", "4", "--made", MADE)
     check(code == 0, "packset on the made-up folders: exit 0")
     got = sorted(n[:-7] for n in os.listdir(sout) if n.endswith(".fapack"))
-    want = sorted(["maps-setons_r", "maps-campaign", "shared", "shared-hd", "ground-ultra", "units-uef", "units-uef-hd", "units-cybran",
+    want = sorted(["maps-setons_r", "maps-campaign", "maps-setons_new", "ground-setons_new", "ground-setons_new-hd", "shared", "shared-hd", "ground-ultra", "units-uef", "units-uef-hd", "units-cybran",
                    "units-cybran-hd", "units-seraphim", "units-aeon", "units-other", "units-faf", "units-faf-hd"])
     check(got == want, f"packset: the fixed names ({got})")
     note("(units-seraphim has no hd pack: its textures are 1024; units-aeon and units-other hold a unit without textures)")
@@ -948,6 +1068,43 @@ def test_packset_and_fetch(work, mods, maps):
     check(ci["kind"] == "maps" and ci.get("side_maps") == ["x1ca_002"] and of == ["x1ca_002"] and not any("x1ca" in f["path"].lower() for f in ml["files"]),
           f"packset: the campaign maps' looks in a pack of their own, no candidate folder in it ({of})")
     check(mi["requires"] == ["shared"] and ci["requires"] == ["shared"], "packset: both map packs require the shared one")
+    ni, nl = listing(os.path.join(sout, "maps-setons_new.fapack"))
+    hi, hl = listing(os.path.join(sout, "ground-setons_new.fapack"))
+    check(ni["requires"] == ["ground-setons_new", "maps-setons_r", "shared"] and ni["scenery"] == ["TX_SCENERY"] and ni["maps"] == ["TX_SCENERY", "TX_SETONS20"]
+          and hi["requires"] == ["shared"] and hi["hd_pack"] == "ground-setons_new-hd" and hi["units"] == [] and hi["shared"] == ["_terrain"]
+          and sum("reduced" in f for f in hl["files"]) == 3 and len(hl["files"]) == 5,
+          "packset: the new maps with their scenery, their ground in a pack of its own, split like the shared ground")
+    # (the shared ground and the new maps' in one folder: remap.json names both, and nothing of the one is written over by the other)
+    into = mk("into_new")
+    code, text = pkg("unpack", "--pack", *[os.path.join(sout, n + ".fapack") for n in ("shared", "shared-hd", "maps-setons_r", "ground-setons_new", "ground-setons_new-hd",
+                                                                                        "maps-setons_new")], "--into", into)
+    code2, text2 = pkg("verify", "--folder", into)
+    ter = os.path.join(into, "units", "_terrain", "export", "moho64")
+    with open(os.path.join(ter, "remap.json"), encoding="utf-8") as f:
+        named = json.load(f)["materials"]
+    with open(os.path.join(ter, "env", "remaster", "tx_rock", "tx_rock_albedo_4k.dds"), "rb") as f, \
+            open(os.path.join(new, "_terrain", "export", "moho64", "env", "remaster", "tx_rock", "tx_rock_albedo_4k.dds"), "rb") as g:
+        same = f.read() == g.read()
+    check(code == 0 and code2 == 0 and "tx_rock" in named and same, f"the two grounds installed side by side, full textures the same bytes, verified ({code}, {code2})")
+    # (a shared pack made without the new maps does not name their materials: never published beside their ground)
+    old = os.path.join(mk("old_shared"), "shared.fapack")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects,_terrain", "--except-files", "*8k*.dds", "--out", old, "--made", MADE)
+    news = [os.path.join(sout, n + ".fapack") for n in ("maps-setons_r", "maps-setons_new", "ground-setons_new", "ground-setons_new-hd")]
+    code1, text1 = pkg("publish", "--packs", old, *news, "--out", mk("pub_old"))
+    code2, text2 = pkg("publish", "--packs", os.path.join(sout, "shared.fapack"), *news, "--out", mk("pub_new"))
+    check(code == 0 and code1 != 0 and "tx_rock" in text1 and "--new-maps" in text1 and code2 == 0,
+          f"publish: the new maps' ground beside a shared pack that does not name its materials: refused; with the set's own: taken ({code}, {code1}, {code2})")
+    # (and the maps beside the ground of another day's table, which holds one material more: the three belong together)
+    more = os.path.join(new, "_terrain", "remap_materials.json")
+    with open(more, encoding="utf-8") as f:
+        table = json.load(f)
+    table["tx_rock"]["real_size_m"] = 7
+    put(more, json.dumps(table).encode())
+    set2 = mk("set2")
+    code, text = pkg("packset", "--units", work, "--units-faf", faf, "--maps", maps, "--new-maps", new, "--out", set2, "--workers", "4", "--made", MADE)
+    code1, text1 = pkg("publish", "--packs", *[os.path.join(sout, n + ".fapack") for n in ("shared", "maps-setons_r", "ground-setons_new", "ground-setons_new-hd")],
+                       os.path.join(set2, "maps-setons_new.fapack"), "--out", mk("pub_mixed"))
+    check(code == 0 and code1 != 0 and "different tables" in text1, f"publish: the new maps beside the ground of another run's table: refused ({code}, {code1})")
     # -- publish + fetch of a split pair (and the ultra pack) through pack_server on 127.0.0.1
     pub = mk("pub")
     packs = [os.path.join(sout, n + ".fapack") for n in ("units-uef", "units-uef-hd", "shared", "shared-hd", "ground-ultra")]
@@ -990,6 +1147,12 @@ def test_packset_and_fetch(work, mods, maps):
         _, gl = listing(os.path.join(sout, "ground-ultra.fapack"))
         allp = [f["path"] for f in ul["files"] + shl["files"] + gl["files"]]
         bad = [p for p in allp if sha_file(os.path.join(inst, *p.split("/"))) != sha_file(source_of(p, work, faf, maps))]
+        lists = [p for p in bad if p.endswith("/remap.json")]  # (it has the new maps' materials added, and nothing else changed)
+        with open(os.path.join(inst, *lists[0].split("/")), encoding="utf-8") as f, open(source_of(lists[0], work, faf, maps), encoding="utf-8") as g:
+            now, was = json.load(f), json.load(g)
+        added = now["materials"].pop("tx_rock", None)
+        check(len(lists) == 1 and added is not None and now == {**was, "materials": was.get("materials", {})}, "the ground's list is the original with the new maps' material added")
+        bad = [p for p in bad if p not in lists]
         check(not bad, f"after the fetch of base + hd + ultra: all {len(allp)} files the originals{': ' + str(bad[:3]) if bad else ''}")
         code, text = pkg("fetch", "--list", url, "--into", inst, "--packs", "units-uef-hd")
         check(code == 0 and "units-uef-hd: up to date" in text, "fetch of the hd pack again: up to date")
@@ -1026,6 +1189,7 @@ def main():
         test_determinism(work, out)
         test_level(work)
         test_game_ground(T, out)
+        test_new_maps(work, mods, maps)
         test_packset_and_fetch(work, mods, maps)
     except Exception as e:  # (the test itself broke: one failure, named)
         import traceback

@@ -3006,6 +3006,14 @@ App ShotApp(const std::string& state) {
         if (state == "launcher_said") a.said = "Updated to the version of 9 January 2027.";
         if (state == "launcher_starting") a.game = (HANDLE)1;
         if (state.rfind("launcher_parts", 0) == 0) a.page = Page::Parts;
+        if (state == "launcher_parts") {  // (one that brings others along: the longest line of these rows)
+            Choice maps = pack("maps-setons_new", "Seton's Clutch, new terrain (20 km and 40 km)", "maps", 96000000ull);
+            Choice ground = pack("ground-setons_new", "Ground of the new Seton's", "units", 11400000000ull);
+            ground.label = ground.lp.label = "Shared";
+            maps.needs = maps.lp.needs = {"ground-setons_new"};
+            a.choices.push_back(maps);
+            a.choices.push_back(ground);
+        }
         if (state == "launcher_parts_no_list") {
             a.list_state = 2;
             a.choices.resize(2);
