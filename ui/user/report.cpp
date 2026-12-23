@@ -33,6 +33,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <ctime>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <memory>

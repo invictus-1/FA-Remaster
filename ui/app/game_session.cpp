@@ -2498,12 +2498,16 @@ std::string OtherFilesText(const std::string& whose) {
 }
 
 // The uid a mod's mod_info.lua gives now, run as the game's mod manager runs it; "" when it gives none or cannot be run.
-std::string ModUid(lua_State* L, const std::string& file) {
-  static const char kCode[] = "local file = ... local env = {} doscript(file, env) return env.uid";
+// (its environment has the folder, as there: a file may build its icon's path from it. No uid in it: one without stays "".)
+std::string ModUid(lua_State* L, const std::string& location) {
+  static const char kCode[] =
+      "local location = ... local file = location .. '/mod_info.lua' "
+      "local env = { location = location, name = file, description = '', author = '', copyright = '', icon = '' } "
+      "doscript(file, env) return env.uid";
   const int top = lua_gettop(L);
   std::string uid;
   if (luaL_loadbuffer(L, kCode, sizeof kCode - 1, "=moduid") == 0) {
-    lua_pushstring(L, file.c_str());
+    lua_pushstring(L, location.c_str());
     if (lua_pcall(L, 1, 1, 0) == 0 && lua_type(L, -1) == LUA_TSTRING) uid = lua_tostring(L, -1);
   }
   lua_settop(L, top);
@@ -2555,11 +2559,11 @@ std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& 
     lua_pop(L, 1);
     const std::string location = text(mod, "location");
     if (!uiOnly && !location.empty()) {
-      const std::string uid = text(mod, "uid"), info = location + "/mod_info.lua";
+      const std::string uid = text(mod, "uid");
       std::string name = text(mod, "name"), now;
       if (name.empty()) name = uid;
-      const bool gone = !vfs.Exists(info);
-      if (!gone && !uid.empty()) now = ModUid(L, info);
+      const bool gone = !vfs.Exists(location + "/mod_info.lua");
+      if (!gone && !uid.empty()) now = ModUid(L, location);
       const bool other = !now.empty() && hostfs::ToLower(now) != hostfs::ToLower(uid);
       if (gone) missing += (count++ ? ", " : "") + name + " (" + location + ")";
       if (other) changed += (changes++ ? ", " : "") + name + " (" + location + ": uid " + now + ", not " + uid + ")";
@@ -2858,6 +2862,7 @@ std::string GameSession::SaveBlocked() const {
 
 bool GameSession::AskSave(const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
                           std::string* why) {
+  otherFiles_.clear();  // (a load refused before, whose reason nobody asked for: not this save's)
   if (*why = SaveBlocked(); !why->empty()) return false;
   if (save_) return *why = "A save is being written already.", false;
   save_ = std::make_shared<Saving>();
@@ -2934,7 +2939,8 @@ bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* co
   }
   if (otherFiles_ = OtherFiles(*vfs_, *header); !otherFiles_.empty()) return *code = "WrongVersion", *why = OtherFilesText(otherFiles_), false;
   // (its map and its mods too, while the running game is still there)
-  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *header, &otherFiles_); !cannot.empty()) return *code = "WrongVersion", *why = cannot, false;
+  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *header, &otherFiles_); !cannot.empty())
+    return *code = otherFiles_.empty() ? "InvalidFormat" : "WrongVersion", *why = cannot, false;
   SessionDescription& s = info->session;
   s.header = *header;
   s.header.streamOffset = 0;
