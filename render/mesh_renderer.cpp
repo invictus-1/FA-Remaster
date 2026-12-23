@@ -2230,7 +2230,7 @@ void MeshRenderer::BuildRows(Entry* entry, float* rows) {
   float* out = rows + static_cast<size_t>(entry->rows) * 4;
   // [factoryflow] an upgrade the private factory flow marks with a fake bone: its rows its own (factory_flow::BuildRows)
   if (factory_flow::on && factory_flow::BuildRows(bones, pose, entry->model->machinery && entry->model->machinery->glows, out)) return;
-  const float toModel = 1.0f / entry->model->scale;  // poses are in world units
+  const float toModel = entry->model->scale > 0 ? 1.0f / entry->model->scale : 0;  // poses are in world units ([lightcheck] a size of 0: drawn as nothing)
   // [upgradeflicker] (Chris's second test, 2026-11-04: "texture flicker on top of t1 factory upgrading to t2") the parts the
   // remaster adds to the simulation's skeleton (a factory's machinery: bones from MachinerySpec::simBones on) hide with the
   // bone they ride on. The simulation knows nothing of them, so its list of hidden bones never names them: the building a

@@ -656,7 +656,8 @@ void DeepTracks::AddUnit(uint32_t id, const std::string& blueprintPath, Vec3 pos
   const UnitInfo& info = *kind.info;
   walkers_[id] = info.walks;
   const OwnPrints* own = kind.own;
-  if (own) unitPrints_[id] = own;  // [hdprints] (by the unit, for the prints its scripts lay: AddPrint)
+  if (!own) unitPrints_.erase(id);  // [lightcheck] (the number was a dead unit's with prints of its own)
+  else unitPrints_[id] = own;  // [hdprints] (by the unit, for the prints its scripts lay: AddPrint)
   const Picture *sole = kind.sole, *bandPicture = kind.bandPicture;
   const OwnPrint* band = kind.band;
   if (debug_ && frame_ % 60 == 0)

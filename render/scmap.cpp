@@ -100,6 +100,7 @@ bool LoadMap(std::string_view file, MapData* out, std::string* error) {
   m.height = r.I();
   m.heightScale = r.F();
   if (!r.ok || m.width <= 0 || m.height <= 0 || m.width > 8192 || m.height > 8192) return fail("bad heightfield size");
+  if (!(m.heightScale > 0 && m.heightScale < 1e6f)) return fail("bad height scale");  // ([lightcheck] also where it is no number)
   const size_t points = static_cast<size_t>(m.width + 1) * static_cast<size_t>(m.height + 1);
   if (!r.Need(points * 2)) return fail("truncated heightfield");
   m.heights.resize(points);

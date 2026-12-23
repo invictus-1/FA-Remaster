@@ -1081,6 +1081,10 @@ class WorldPicture {
   bool PhotoAtWork() const;
   // Once the photo is done: its pixels (0xAARRGGBB, rows from the top) and size, handed over (true once). Ask once a frame.
   bool TakeDonePhoto(std::vector<uint32_t>* pixels, int* width, int* height);
+  // [lightcheck] A photo being made, or done and not taken, is given up: nothing of it is handed over, its memory goes, and the window
+  // shows the world again. For a host whose game ends meanwhile (the photo's frames held the left game's picture under the menu, and
+  // nobody took it). Between frames; waits for one being put together (well under a second). Nothing without a photo.
+  void DropPhoto();
   // What the last photo took, for a host's numbers: the seconds its frames took (from StartPhoto to the last read back)
   // and putting it together took, the card's memory at most meanwhile (as the device counts it), how it was drawn (tiles
   // across and down, each one's size, drawn larger by) and its frames.

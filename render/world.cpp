@@ -105,6 +105,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       device_(device),
       vfs_(vfs),
       energy(device),
+      plasma(device),
       photoFinish(device),  // (photolook)
       horizon(device),  // [horizon]
       leaves(device),  // [seasons]
@@ -665,6 +666,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   // [energy shields] on as the map opens: its shaders made now, not at the first bubble in play (after the batch, so that
   // where they cannot be made the map still opens, with the plain bubbles)
   if (energyShields) energy.Prepare();
+  plasma.Prepare();  // [plasma]
   printf("render: opened in steps: %s\n", steps.c_str());  // ([logsink] information, not a warning)
   return true;
 }
@@ -689,6 +691,7 @@ float World::AeonPoolLeft(Vec3 at, float* off) const {  // [aeonbuild] (Chris, 2
 // forgotten.
 void World::RestartGame() {
   if (!haveMap_) return;
+  meshes.Begin();  // [lightcheck] (what it lists points into the beats of the game before)
   // the ground: the heights as the map was opened (the simulation laid some flat under its structures: ChangeGround), drawn
   // so by the next Begin (the height texture is written within a frame); the ray tracing scene's ground made again from them
   if (heightsAtOpen_.size() == map.heights.size()) {
@@ -929,6 +932,8 @@ void World::Keep(Kept* out, uint32_t tick) const {
   out->workBars = workBars;
   out->unexplored = unexplored;
   out->iconsOn = iconsOn;
+  out->remembered = remembered_;  // [lightcheck]
+  out->rememberedFor = rememberedFor_;
   out->selectionMarks = selectionMarks;
 }
 
@@ -942,6 +947,9 @@ void World::Give(const Kept& kept) {
     raysGround_ = false, ceilingOf_ = 0;
   }
   lift.Give(kept.lift);
+  remembered_ = kept.remembered;  // [lightcheck] (none of them of a frame of this world yet)
+  for (auto& r : remembered_) r.second.stamp = 0xffffffffu;
+  rememberedFor_ = kept.rememberedFor;
   // the scenery: each prop as the simulation last had it, laid at once (not at its beat: those are long past); a wreck
   // keeps the beat it was made at, by which it cools
   for (const Kept::Prop& p : kept.props) {
@@ -1574,6 +1582,35 @@ void World::DrawFigureLights(const Figure& f) {
       }
     }
   }
+}
+
+// [plasma] A unit's ball of plasma where its bone is now (none where the script has hidden that bone).
+void World::AddPlasma(const Model* model, Vec3 position, const Quat& orientation, const Pose& pose, uint32_t id) {
+  const Model::Plasma& p = model->plasma;
+  if (look != Look::Modern || p.bone < 0 || static_cast<size_t>(p.bone) >= model->bones.size()) return;
+  const ModelBone& rest = model->bones[static_cast<size_t>(p.bone)];
+  bool hidden = false;
+  auto posed = [&](const FrameBone* bones, uint32_t count, Vec3* at, Quat* turn) {
+    *at = rest.position * model->scale;
+    *turn = rest.rotation;
+    for (uint32_t i = 0; bones && i < count; ++i)
+      if (bones[i].bone == static_cast<uint32_t>(p.bone)) {
+        *at = {bones[i].position[0], bones[i].position[1], bones[i].position[2]};
+        *turn = {bones[i].orientation[0], bones[i].orientation[1], bones[i].orientation[2], bones[i].orientation[3]};
+        hidden = bones[i].hidden;
+        return;
+      }
+  };
+  Vec3 a, b;
+  Quat qa, qb;
+  posed(pose.next, pose.nextCount, &b, &qb);
+  posed(pose.now, pose.nowCount, &a, &qa);
+  if (hidden) return;
+  PlasmaBalls::Ball ball;
+  ball.at = position + Rotate(orientation, Lerp(a, b, pose.blend) + Rotate(Nlerp(qa, qb, pose.blend), p.place * model->scale));
+  ball.radius = p.radius, ball.color = p.color, ball.edge = p.edge, ball.strength = p.strength, ball.speed = p.speed;
+  ball.turn = static_cast<float>(id % 97u) * 1.7f;
+  plasma.Add(ball);
 }
 
 void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation, const Pose* pose, const Vec3* armyColor, uint32_t id,
@@ -2907,6 +2944,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   meshes.Begin();
   placedDraw.Begin();  // [pings] (the models of the CommandFeedback family taken this frame)
   energy.Begin();  // [energy shields]
+  plasma.Begin();  // [plasma]
   // (buildfx) the remastered build look (build_effects.h): the effects list this frame's build beams while it is on, and
   // the models are drawn by their build look's shaders (made the first frame it is on); a frame for something else
   // leaves the sparks under way as they are
@@ -4990,8 +5028,11 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   PushShips(frame);  // [shipmotion]
   // [fogglow] who died and whether the army saw them (its own side's always; another's seen now or at some time)
   if (sight.On() && !extraView) {
+    // ([lightcheck] a number living again is another unit's: its death is one to be told)
     for (const FrameUnit& u : frame.units)
-      if (u.dead && deathsTold_.insert(u.id).second)
+      if (!u.dead) {
+        if (!deathsTold_.empty()) deathsTold_.erase(u.id);
+      } else if (deathsTold_.insert(u.id).second)
         deaths_.push_back({{u.position[0], u.position[1], u.position[2]}, clock_, u.recon == 0xff || u.Seen() || (u.recon & 0x10) != 0});
     // (a clock that went back - a replay run again from an earlier moment: the units that died after it live again, and
     // die again to be told)
@@ -5525,6 +5566,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
         meshes.SeeThroughGhost();
       }
+      if (model->plasma.radius > 0 && u.fractionComplete >= 1 && !u.dead && u.Seen() && !cloaked) AddPlasma(model, drawAt, drawTurn, pose, u.id);  // [plasma]
       if (u.fractionComplete >= 1 && u.Seen() && !cloaked && lampsOn_ > 0 && !model->lights.empty())  // ([stealthlook] a cloaked one: none)
         AskLamps({model, drawAt, drawTurn, pose, color, u.id, building});                             // ([lift] riding the waves with it)
       // (movement dust: what the army sees moving raises dust, spray or contrails)
@@ -5581,7 +5623,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       ++it;
       continue;
     }
-    const bool seenNow = !haveMap_ || !sight.On() || sight.SeenAt(r.position.x / static_cast<float>(map.width), r.position.z / static_cast<float>(map.height));
+    const bool seenNow = !warmAll && (!haveMap_ || !sight.On() || sight.SeenAt(r.position.x / static_cast<float>(map.width), r.position.z / static_cast<float>(map.height)));  // [lightcheck] (a warm frame knows no sight yet: nothing is found gone by it)
     if (seenNow || r.blueprint >= frame.blueprints->size()) {
       it = remembered_.erase(it);
       continue;
@@ -7049,6 +7091,10 @@ void World::Render() {
     lights.Bind();
   }
   // what is see-through (shields' bubbles, frames of light): over everything solid and the water
+  if (plasma.Any()) {  // [plasma] (before the shields' bubbles, which bend what is behind them)
+    Stage("plasma balls");
+    plasma.Draw(view);
+  }
   if (energy.Any()) {  // [energy shields] the bubbles of energy first (energy_shields.h): they bend what is behind them
     Stage("energy shields");
     energy.SetGround(haveMap_ ? terrain.HeightTexture() : gfx::Texture{}, static_cast<float>(map.width), static_cast<float>(map.height),
