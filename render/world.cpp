@@ -341,7 +341,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       return false;
     }
     if (!propLooksGiven.by.empty()) SetPropLooks(propLooksGiven);  // [texedit] (the season's props are known now)
-    if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels;
+    if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels, terrain.finerRidges = false;  // ([ridges] as asked for)
     distantLand.Forget(map, mapPath);  // (beyondland: read from this map as opened; the land far off made when it is wanted)
     if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of first)
     surround.Forget();                 // (surround: looked for when it is first wanted)
@@ -2433,12 +2433,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     // and sea do, not greyed (view.h, BeyondGrey): from up high the grey sets the map apart; from low down it would lie
     // as a grey band under the bright horizon
     if (camera.cinematic) c.skyExtra[3] = 1;
-    if (beyondLand) distantLand.SetView(&c);  // (beyondland) the soft edge (beyond_land.h)
+    const bool soft = beyondLand || softEdge;
+    if (soft) distantLand.SetView(&c);  // (beyondland) the soft edge (beyond_land.h)
+    if (soft && !beyondLand) std::fill(std::begin(c.beyondSea), std::end(c.beyondSea), 0.0f);  // [softedge] (the edge alone: the far sea belongs to the far land)
     // [edgeband] past a sculpted surround's edge the dimming comes in over a short band (surroundEdgeBand), so that
     // where units cannot go reads from the game's height: over the soft edge's own 60 units nothing told the two apart
-    if (beyondLand && sculpted && surroundEdgeBand > 0) c.beyondLand[1] = std::max(surroundEdgeBand, 0.01f);
+    if (soft && sculpted && surroundEdgeBand > 0) c.beyondLand[1] = std::max(surroundEdgeBand, 0.01f);
     // [edgesea] the water's surface over a band of its own (never narrower than the land's)
-    if (beyondLand && sculpted && surroundEdgeBandWater > 0) c.beyondMore[0] = std::max(surroundEdgeBandWater, c.beyondLand[1]);
+    if (soft && sculpted && surroundEdgeBandWater > 0) c.beyondMore[0] = std::max(surroundEdgeBandWater, c.beyondLand[1]);
     if (sculpted) c.beyondMore[1] = std::clamp(surroundFarForm, 0.0f, 1.0f);  // [farform]
   }
   // [finemetal] (on every map and without one, the land beyond the map on or off: it is the units' own; until 12-10 it
@@ -2964,6 +2966,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (!sidePicture)
     for (const ToolFlame& f : toolFlames) exhausts.AddOwn(f.key, f.look, f.start, f.forward, f.throttle, f.origin);
   if (!extraView) PrepareAhead();  // [hitches] ([views] once a frame)
+  static const bool leanModels = [] {  // (checks) MOHO64_LEAN_MODELS=0: units and scenery by the full shaders, the ground still lean
+    const char* v = std::getenv("MOHO64_LEAN_MODELS");
+    return !v || std::strcmp(v, "0") != 0;
+  }();
+  meshes.lean = haveMap_ && !sidePicture && !photoTiled && terrain.lean && leanModels;  // [lean]
+  if (!extraView) meshes.PrepareLean();
   // (icons and bars at the screen's size: the scene's view with the screen's numbers)
   screenView_ = view;
   if (temporalNow_) screenView_.SetMatrix(motion.Now()), screenView_.jitterX = screenView_.jitterY = 0;  // (icons, bars and what is picked: without the jitter)
@@ -5767,6 +5775,12 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       }
       // (a nuke's ball of fire is drawn by its age)
       const bool fire = !model->lods.empty() && model->lods[0].nuke;
+      if (fire && volumesOn_ && !sidePicture && model->lods[0].nuke == 1) {  // [nukeball] (its volume stands for it)
+        const float ball = volumes.BallLeft(position, clock_, p.age);
+        if (ball <= 0) continue;
+        for (int row = 0; row < 3 && ball < 1; ++row)
+          for (int k = 0; k < 3; ++k) at.m[row][k] *= ball;
+      }
       if (left > 0) meshes.Add(model, at, fire ? Vec3{p.age, 0, 0} : Vec3{1, 1, 1}, left);
       // a remastered missile's engine lights the ground under it (its lights list, as a unit's lamps)
       // ([shotlight] with the shots' lights by their kind it is that light: Effects::LightShots)
@@ -6781,15 +6795,29 @@ void World::Render() {
   if (glowNow_) glow.Rebind();  // [glowlight]
   if (reflectNow_ || lightRaysNow_) rays.Bind(terrain.NormalMap(), terrain.GroundColours());  // (for the surfaces that trace)
   lights.Bind();
+  // [cutpass] (gfx.h: on a card whose long passes are to be cut, what covers the picture is drawn in strips: by its full shader the
+  // ground alone held a UHD 630 for longer than its system allows)
+  const auto inStrips = [&](int64_t each, const auto& draw) {  // (`each`: pixels a strip)
+    const int64_t pixels = static_cast<int64_t>(view.width) * view.height;
+    const int strips = meshes.CutsPasses() ? static_cast<int>(std::clamp<int64_t>((pixels + each - 1) / each, 1, 128)) : 1;
+    if (strips <= 1) return draw();
+    for (int i = 0; i < strips; ++i) {
+      device_->CutPass(i, strips);
+      draw();
+    }
+    device_->CutPass();
+  };
+  const auto each = [&](bool lean) { return lean && terrain.lean && !sidePicture ? 1000000 : 60000; };  // (`lean`: those shaders are really there by now)
   if (haveMap_) {
     Stage("ground");
     if (terrain.lean && !sidePicture && !HeldOff(view.constants)) {  // [lean] (the options said so and the numbers do not)
       fprintf(stderr, "render: the lean ground is not used any more (the water until its full one is made): something they leave out is on\n");
       leanRefused_ = true;
       terrain.lean = false;
+      meshes.lean = false;
     }
-    terrain.Draw(view);
-    surround.Draw(view);  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
+    inStrips(each(terrain.LeanShown()), [&] { terrain.Draw(view); });
+    inStrips(300000, [&] { surround.Draw(view); });  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
     Stage("marks on the ground");
     // decals on the ground, before anything stands on it: they read the ground's depth
     // ([decalsnow] the snow the ground has just laid from its shelter, for the marks to lay the same)
@@ -7003,7 +7031,7 @@ void World::Render() {
       device_->SetTexture(kShadowMapSlot, shadows.Map());
       device_->SetTexture(kLampShadowSlot, lights.ShadowMap());
       water.SetGround(terrain.HeightTexture(), terrain.HeightUnit());  // [floatfoam] (no foam slab under what floats)
-      water.DrawModern(view, camera, post.Behind(), post.Depth());
+      inStrips(each(water.LeanShown()), [&] { water.DrawModern(view, camera, post.Behind(), post.Depth()); });
       // [hulls] (what the waves leave on the ships' hulls above the water: hull_wash.h; only with the lifted ocean and its hulls)
       hullWash.Draw(view, camera, post.Depth(), water.ocean, terrain.HeightTexture(), terrain.HeightUnit(), static_cast<float>(map.width),
                     static_cast<float>(map.height), map.water.elevation);
@@ -7267,6 +7295,11 @@ void World::Render() {
     sight.Draw(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height));
     // (the same over the picture the temporal upscaler's reactive mask compares with: the fog of war stands still)
     if (temporalNow_ && post.BeginKept()) sight.Draw(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height));
+    // [nukefog] what it took of the volumes by what lies behind them, given back
+    if (volumesDrawn_ && volumes.DrawFog(post.Behind(), view, post.Depth(), camera.zNear, &sight, camera, static_cast<float>(map.width), static_cast<float>(map.height))) {
+      post.BeginColorOnly();
+      volumes.FogLay(post.Behind());
+    }
   }
   if (haveMap_ && playable[2] > playable[0]) {  // what lies beyond the part of the map that can be played now
     post.BeginColorOnly();

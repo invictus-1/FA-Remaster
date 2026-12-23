@@ -222,6 +222,17 @@ class Terrain {
 
   // On-screen size, in pixels, that one quad of the mesh should have: smaller means more triangles.
   float quadPixels = 6;
+  // [ridges] A coarser grid cuts the top off a sharp ridge, and what stands on it (trees) is left in the air when seen from afar. Load
+  // counts how much this map's grids cut off (RidgeShare) and the quads are made that much smaller on it: 1 on a map without sharp
+  // ridges, whose ground is drawn as ever, down to 1/3. One number for all levels, so each still reaches twice as far as the one
+  // below it, which is what keeps neighbours of two levels joined while their points slide. False: 1 for every map.
+  bool finerRidges = true;
+  // Counted at Load, and by the map tool when its own heights are laid on the map or sculpted (once strokes pause: it reads the whole map).
+  void CountRidges();
+  bool LeanShown() const { return leanShown_ == 1; }  // [cutpass] (the ground was last drawn by its lean shaders)
+  // (a card built into the processor at the lightest settings goes without: on a UHD 630 the finer grid took a low view over SCMP_027
+  // from 92 to 116 ms a frame, 2026-12-23)
+  float RidgeShareNow() const { return finerRidges && !(lean && builtIn_) ? ridgeShare_ : 1.0f; }
   // The remastered ground (remasters.h, kRemasteredTerrain): the open map's path, set before Load, by which its
   // remap.json is looked up; `ultraGround`: its 8k materials in place of the 4k.
   std::string mapPath;
@@ -564,6 +575,8 @@ class Terrain {
   int shaderKind_ = 0;  // 0: TTerrain (4 strata), 1: TTerrainXP (8 strata), 2: TTerrainGlow (TTerrain, the second stratum glowing)
   std::vector<Level> levels_;
   std::vector<float> ranges_;  // per level: the distance up to which it is used
+  float ridgeShare_ = 1;       // [ridges] (Load)
+  bool builtIn_ = false;       // [ridges] (the card is one built into the processor: CardKind 2)
   std::vector<Patch> patches_;
 };
 

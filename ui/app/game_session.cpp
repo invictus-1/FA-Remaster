@@ -85,6 +85,8 @@ namespace {
 // processor itself, 0 not known), for a renderer that has the question (its answer to the interface's asking of 2026-12-22).
 template <class P>
 int CardKindOf(const P& picture) {
+  static const char* const imitated = std::getenv("MOHO64UI_CARD_KIND");  // (tests)
+  if (imitated && std::atoi(imitated) > 0) return std::atoi(imitated);
   if constexpr (requires { picture.CardKind(); }) return static_cast<int>(picture.CardKind());
   else return 0;
 }
@@ -4769,9 +4771,12 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
     const auto now = std::chrono::steady_clock::now();
     if (!film_) {
       std::string still;
-      const std::string video = FilmPlayer::Find(FilmFolder(), height, &still);
+      std::string video = filmStillOnly_ ? std::string() : FilmPlayer::Find(FilmFolder(), height, &still);
       film_ = std::make_unique<FilmPlayer>();
-      film_->Open(video, still);
+      std::string own;  // (no film: only on graphics where our own picture stands in for it, FilmThere)
+      if (video.empty() && still.empty())
+        if (auto bytes = vfs_->ReadFile(kStockFirstFrame)) own = std::move(*bytes), still = kStockFirstFrame;
+      film_->Open(video, still, std::move(own));
       filmOpenedAt_ = now, filmAt_ = {}, filmFirstLogged_ = false;
       Logf(LogLevel::Info, "moho64ui: the menu's film: %s, its still %s (a window %d high)", video.empty() ? "no video" : video.c_str(),
            still.empty() ? "none" : still.c_str(), height);
@@ -4798,8 +4803,19 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
       }
     }
     const FilmPlayer::Numbers n = film_->Stats();
-    if (!filmPixels && n.videoFailed && n.stillW == 0) {  // (nothing to show: a film that cannot be had falls back, FollowMenuMode)
-      filmMissing_ = n.why.empty() ? "the film cannot be played" : n.why;
+    // (no film to be had: the background falls back, FollowMenuMode; on graphics built into the processor to our own picture, FilmThere)
+    auto without = [this](const std::string& why) {
+      if (Looks().cardKind < 2 || filmStillOnly_ || !vfs_->Exists(kStockFirstFrame)) {
+        filmMissing_ = why;
+        return;
+      }
+      Logf(LogLevel::Warning, "moho64ui: the menu's film cannot be had (%s): a still picture stands behind the menu", why.c_str());
+      filmStillOnly_ = filmRestarting_ = true;
+      filmEnding_.push_back(std::move(film_));  // (as below: its pixels stay alive there)
+      filmEnding_.back()->Stop();
+    };
+    if (!filmPixels && n.videoFailed && n.stillW == 0) {
+      without(n.why.empty() ? "the film cannot be played" : n.why);
     } else if (n.videoFailed && n.decoded > 0) {
       // (failed after its first pictures: a driver reset took its device, a decode or start-again error: begun again
       // once from its start, its last picture shown until the new player has one; a second time, it falls back)
@@ -4810,7 +4826,7 @@ void GameSession::GiveBackdrop(WindowPicture& wp, int width, int height) {
         filmEnding_.back()->Stop();
         filmRestarting_ = true;
       } else {
-        filmMissing_ = "the film failed twice (" + n.why + ")";
+        without("the film failed twice (" + n.why + ")");
       }
     }
   } else {
@@ -4906,12 +4922,18 @@ std::string GameSession::FilmFolder() const {
 }
 
 // The film can be had this run: a video or a still for this PC's windows in its folder, and its player has not found
-// it unplayable (no video it can decode and no still). Looked for once.
+// it unplayable (no video it can decode and no still). Looked for once. Without one, graphics built into the processor (and the
+// processor alone) get the program's own picture of the flight's first view as its still: the map behind the menu, which every
+// other card shows then, took such a chip half a second to a second and a half a picture (the Linux laptop's UHD 630, 2026-12-23).
 bool GameSession::FilmThere(std::string* why) {
   if (!filmChecked_) {
     filmChecked_ = true;
     std::string still;
-    if (FilmPlayer::Find(FilmFolder(), 2160, &still).empty() && still.empty()) filmMissing_ = "no film in " + FilmFolder();
+    if (FilmPlayer::Find(FilmFolder(), 2160, &still).empty() && still.empty()) {
+      if (Looks().cardKind >= 2 && vfs_->Exists(kStockFirstFrame))
+        Logf(LogLevel::Info, "moho64ui: no film in %s: on graphics built into the processor a still picture stands behind the menu", FilmFolder().c_str());
+      else filmMissing_ = "no film in " + FilmFolder();
+    }
   }
   if (!filmMissing_.empty() && why) *why = filmMissing_;
   return filmMissing_.empty();

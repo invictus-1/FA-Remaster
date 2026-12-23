@@ -31,7 +31,6 @@ namespace {
 constexpr uint32_t kSlotWords = 32;
 constexpr uint32_t kChunk = 256;
 constexpr uint32_t kNone = 0xffffffffu;
-constexpr float kNearPixels = 32;  // (mesh_renderer.cpp, kPrepassPixels)
 constexpr int kMostGroups = 32768;  // (the groups' listed bits are in the constants: 1024 rows of four words)
 
 uint32_t Align4(uint32_t n) { return (n + 3u) & ~3u; }
@@ -450,6 +449,15 @@ bool CardScenery::MakePipelines() {
   std::string error;
   gfx::ComputeDesc cd;
   cd.source = kPickShader;
+  std::string nearSource;
+  if (nearPixels != 32) {  // [firstdepth] (the text as ever where the limit is)
+    nearSource = kPickShader;
+    const std::string from = "pixels >= 32 ?";
+    const size_t at = nearSource.find(from);
+    if (at != std::string::npos) nearSource.replace(at, from.size(), "pixels >= " + std::to_string(nearPixels) + " ?");
+    else fprintf(stderr, "render: the scenery's near lists stay from 32 pixels: their line is not in the shader any more\n");
+    cd.source = nearSource;
+  }
   cd.name = "scenery on the card: picked";
   cd.entry = "PickCS";
   pickCs_ = device_->CreateCompute(cd, &error);
@@ -609,8 +617,8 @@ void CardScenery::Guess(const std::vector<uint32_t>& listed, const Pass& pass, i
         if (lod.sway > 0) out.push_back({model, &lod, mi, true, record});
         continue;
       }
-      if (s.hi >= kNearPixels) out.push_back({model, &lod, mi, true, record});
-      if (s.lo < kNearPixels) out.push_back({model, &lod, mi, false, record + 8 * 4});
+      if (s.hi >= static_cast<float>(nearPixels)) out.push_back({model, &lod, mi, true, record});
+      if (s.lo < static_cast<float>(nearPixels)) out.push_back({model, &lod, mi, false, record + 8 * 4});
     }
   }
 }

@@ -482,6 +482,13 @@ class Device {
   // Starts another pass; the targets of the pass before it become readable as textures.
   // The viewport is the whole target. A target must not be bound as a texture in its own pass.
   virtual void BeginPass(const PassDesc& pass) = 0;
+  // [cutpass] The pass under way ended and begun again where it stood: what is drawn and what is set stay. For cards built into the
+  // processor: Intel's older ones let nothing else in before a pass is over, however many draws it has (measured on a UHD 630,
+  // 2026-12-23), and the system takes the card from a program that holds it too long (Linux: 640 ms). Vulkan alone; else nothing.
+  // `strip` of `strips`: what follows, until the next cut or pass, is drawn in that strip of the target's rows alone. A draw too long by
+  // itself is so drawn once for each strip, and the picture is the same: every pixel gets its draws in their order.
+  virtual void CutPass(int /*strip*/ = 0, int /*strips*/ = 1) {}
+  virtual int CutKind() { return 0; }  // 0: this device cuts nothing; 1: it can; 2: and its long passes are to be cut
   // Averages a multi-sample colour target into an ordinary one (same size and format). Ends the
   // current pass; begin another before drawing again.
   virtual void Resolve(Texture from, Texture to) = 0;
@@ -671,7 +678,7 @@ class Device {
   virtual int CardKind() { return 0; }
   // [vram] The same WITHOUT a device, bytes: the dedicated memory of the adapter a Direct3D 12 device of this program
   // would be made on (the first of the system's high-performance order that is hardware and can do Direct3D 12: what
-  // D3D12Device::Init picks), asked of DXGI alone. For a host that shows the card's size before any picture exists.
+  // D3D12Device::Init picks), asked of DXGI (and, with little memory of its own, of a device made for a moment). For a host that shows the card's size before any picture exists.
   // 0 where it cannot be told this way (not Windows; no such adapter): then CardMemory() once a device is there. On a
   // machine with one card Vulkan's device is on the same one; with two it picks by its own order (a card of its own
   // before graphics in the processor), which agrees with the system's wherever that puts the faster card first.

@@ -194,6 +194,7 @@ struct WorldPicture::Impl {
     w.water.deepSea = b.newLooks[static_cast<size_t>(NewLook::kDeepSea)] > 0;
   }
   static void ApplyBundlesTo(World& w, const Bundles& b) {
+    w.softEdge = true;  // [softedge]
     if (b.atmosphere >= 0) w.volumetricFog = w.volumetricClouds = w.skyTables = w.cloudZoom = w.beyondLand = b.atmosphere > 0;
     if (b.atmosphere >= 0) w.lightShafts = w.driftingShadows = b.atmosphere > 0;  // [sunlight] (proposed: with the atmosphere)
     if (b.softShadows >= 0) w.softShadows = w.contactShadows = b.softShadows > 0;
@@ -2516,6 +2517,7 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int 
   const bool builtIn = impl_->device->CardKind() == 2;
   auto modest = [&] {
     if (!builtIn) return;
+    if (s.textureLevel < 1) s.reason += "; textures at Medium, as the graphics are built into the processor";
     s.textureLevel = std::max(s.textureLevel, 1);
     if (s.preset <= 1) s.shadowQuality = std::min(s.shadowQuality, 1);
   };

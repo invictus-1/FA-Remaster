@@ -228,6 +228,11 @@ class LoadingDevice final : public gfx::Device {
   bool BeginParallel(int count) override { return ParallelRecorders() > 0 && real_->BeginParallel(count); }
   gfx::Recorder* Parallel(int index) override { return real_->Parallel(index); }
   void EndParallel() override { real_->EndParallel(); }
+  int CutKind() override { return real_->CutKind(); }  // [cutpass]
+  void CutPass(int strip, int strips) override {
+    if (Recording()) return Keep(kCutPass, static_cast<uint32_t>(strip), static_cast<uint32_t>(strips));
+    if (Direct()) real_->CutPass(strip, strips);
+  }
   // [gpuscenery] the card's own work (card buffers, indirect draws): the device's own once the world is drawn; none while it
   // warms or before (MeshRenderer::cardScenery then draws the scenery as before)
   uint64_t MostShaderBufferBytes() const override { return real_->MostShaderBufferBytes(); }  // [keepdefault]
@@ -281,7 +286,7 @@ class LoadingDevice final : public gfx::Device {
   enum Op : uint8_t {
     kSetPipeline, kSetConstants, kSetTexture, kSetStorage, kDispatch, kSetVertexBuffer, kSetIndexBuffer, kSetShaderBuffer, kDraw,
     kDrawIndexed, kBeginPass, kResolve, kMark, kUpdateBuffer, kWriteBuffer, kUpdateTexture, kBuildScene, kSetScene, kSetSceneBuilt,
-    kDestroyBuffer, kDestroyTexture, kDestroyPipeline, kDestroyStructure
+    kDestroyBuffer, kDestroyTexture, kDestroyPipeline, kDestroyStructure, kCutPass
   };
   struct Call {
     Op op;

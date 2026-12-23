@@ -1,5 +1,6 @@
 #include "card_memory.h"
 
+#include <algorithm>
 #include <cstdio>
 
 #if defined(_WIN32)
@@ -42,7 +43,7 @@ uint64_t SharedMemoryRoom(uint64_t used) {  // [cardkind] (card_memory.h)
 #else
   return UINT64_MAX;
 #endif
-  return used + (free > kLeft ? free - kLeft : 0);
+  return std::max<uint64_t>(used + (free > kLeft ? free - kLeft : 0), 1);  // (0 would say "not known")
 }
 
 #if defined(_WIN32)

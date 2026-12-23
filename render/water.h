@@ -26,6 +26,7 @@ class Water {
   // water as before): clear_water.h, its pieces by their bits (1 the shallows' optics, 2 the waves' net of light on
   // the bed, 4 the wind's lanes, 8 crossing waves; 15 all). Built into the modern pipelines (KeepVariants). Viewer --clear-water [bits].
   int clearWater = 15;
+  bool LeanShown() const { return leanBuilt_ > 0; }  // [cutpass]
   int lean = 0;  // [lean] (held_off.h; World::LeanSettings) 1: the modern water without what the settings have off; 2: nor its detail and the effects' mirror image; swapped as clearWater
   Water(gfx::Device* device, TextureCache* textures) : ripples(device), surf(device), ocean(device), device_(device), textures_(textures) {}
 

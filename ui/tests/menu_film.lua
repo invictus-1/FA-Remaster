@@ -8,6 +8,8 @@
 -- map, as in this run without --maps), said why. The film is the default (2026-12-18): the film case also runs with a
 -- profile that does not name the option (window_checks wc_film_default); `-- /filmcase flight` with a profile holding
 -- remaster_menu_background = "flight" and the film there: the flight from the start, no film begun or shown.
+-- `-- /filmcase builtin` with a folder holding no film and MOHO64UI_CARD_KIND=2 (graphics built into the processor): the
+-- program's own picture stands behind the menu, no map is ever begun.
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed". It ends the program.
 local failed = 0
 local function check(what, got, want)
@@ -94,6 +96,18 @@ ForkThread(function()
         check("no film shown in its first 3 s", shown, false)
         check("no film player made", player, false)
         check("the flight's map begun", waitFor(5, function() return (info().mapsBegun or 0) >= 1 end), true)
+        LOG("TEST done: " .. failed .. " failed")
+        ExitApplication()
+        return
+    end
+    if case == "builtin" then
+        check("built-in graphics without a film: still the film's mode", info().mode, "film")
+        check("a picture shows within 2 s", waitFor(2, function() return info().filmShown end), true)
+        check("it is the program's own", (info().filmStillW or 0) .. "x" .. (info().filmStillH or 0), "1920x1080")
+        waitFor(4, function() return false end)
+        check("it stays", info().filmShown and info().mode, "film")
+        check("no map begun", info().mapsBegun or 0, 0)
+        check("the window's picture shows no world", info().worldShows, "none")
         LOG("TEST done: " .. failed .. " failed")
         ExitApplication()
         return
