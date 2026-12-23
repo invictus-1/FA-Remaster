@@ -1,5 +1,5 @@
 // net.h - the setup's only way to the network: Windows' own WinHTTP (TLS by Windows, the system's proxy settings).
-// One GET at a time, with an optional "Range: bytes=<n>-", redirects followed by hand so that the Range header goes
+// One GET at a time, with an optional "Range: bytes=<n>-[<m>]", redirects followed by hand so that the Range header goes
 // along to the next host (GitHub answers a download with a 302 to its storage host). Every address is checked first:
 // https anywhere, plain http only for this PC's own addresses (127.0.0.1, localhost, ::1); with FAR_SETUP_NO_NET=1 in
 // the environment only this PC's own addresses at all, refused before any name lookup or connection, and logged.
@@ -43,7 +43,8 @@ public:
     ~Http();
     Http(const Http&) = delete;
     Http& operator=(const Http&) = delete;
-    HttpResult Get(const std::wstring& url, uint64_t range_from, const HttpHead& head, const HttpBody& body);
+    // `range_to`: the last byte asked for (0: to the file's end).
+    HttpResult Get(const std::wstring& url, uint64_t range_from, const HttpHead& head, const HttpBody& body, uint64_t range_to = 0);
     // The flag a Cancel sets (may be null): checked before each request, and AbortNet(flag) from another thread closes
     // the request that waits now, so that a Cancel never waits for a timeout.
     void SetCancel(const std::atomic<bool>* cancel) { cancel_ = cancel; }

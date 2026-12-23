@@ -242,6 +242,8 @@ bool SafeRelPath(const std::string& name, const std::vector<std::string>& top, s
 
 // ---- The payload -------------------------------------------------------------------------------------------------
 
+static bool ReadManifest(const std::string& text, Payload& p, std::map<std::string, size_t>& by_name);
+
 bool ReadPayload(const std::wstring& exe, Payload& p) {
     p = Payload{};
     p.exe = exe;
@@ -272,16 +274,34 @@ bool ReadPayload(const std::wstring& exe, Payload& p) {
     if (!z.Open(exe, off, p.exe_size - 16, err)) { p.problem = "its payload " + err; return false; }
     const ZipEntry* m = z.Find("manifest.json");
     std::string text;
-    Json j;
     if (!m) { p.problem = "its payload has no manifest.json"; return false; }
     if (!z.ReadSmall(*m, text, 64u << 20, err)) { p.problem = "its manifest cannot be read: " + err; return false; }
+    std::map<std::string, size_t> by_name;
+    if (!ReadManifest(text, p, by_name)) return false;
+    // Every file of the manifest is in the zip with its size, and the zip holds nothing else.
+    size_t seen = 0;
+    for (auto& e : z.Entries()) {
+        if (e.IsDir() || e.name == "manifest.json") continue;
+        auto it = by_name.find(FoldKey(e.name));
+        if (it == by_name.end()) { p.problem = "its payload holds " + e.name + ", which the manifest does not name"; return false; }
+        if (p.files[it->second].bytes != e.usize) { p.problem = "its payload's " + e.name + " differs in size from the manifest"; return false; }
+        ++seen;
+    }
+    if (seen != p.files.size()) { p.problem = "its payload lacks files the manifest names"; return false; }
+    return true;
+}
+
+// A manifest.json of ours, as package.py `program` writes it, into the payload's fields; false with `problem`.
+static bool ReadManifest(const std::string& text, Payload& p, std::map<std::string, size_t>& by_name) {
+    std::string err;
+    Json j;
     if (!ParseJson(text, j, err) || j.type != Json::Object) { p.problem = "its manifest.json is not valid JSON (" + err + ")"; return false; }
     // ui/tools/package.py `program`: the build's date is the commit's ("commit_date"); "date" in older test stages.
     p.date = j.Str("commit_date", j.Str("date"));
     p.commit = j.Str("commit");
+    p.made = j.Str("made");
     const Json* files = j.Find("files");
     if (!files || files->type != Json::Array) { p.problem = "its manifest has no file list"; return false; }
-    std::map<std::string, size_t> by_name;
     for (auto& f : files->arr) {
         ManifestFile mf;
         mf.path = f.Str("path");
@@ -295,8 +315,9 @@ bool ReadPayload(const std::wstring& exe, Payload& p) {
         if (!SafeRelPath(mf.path, {}, norm, why) || norm.back() == '/') { p.problem = "its manifest names " + why; return false; }
         mf.path = norm;
         std::string key = FoldKey(norm);
-        if (key == "manifest.json") continue;  // the manifest names itself in some builds: it is always ours anyway
-        if (key == "install.cfg" || key == "setup.json" || key == "uninstall.exe" || key.rfind("packs/", 0) == 0) {
+        if (key == FoldKey("manifest.json")) continue;  // the manifest names itself in some builds: it is always ours anyway
+        if (key == FoldKey("install.cfg") || key == FoldKey("setup.json") || key == FoldKey("uninstall.exe") || key == FoldKey(Narrow(kLauncherName)) ||
+            key.rfind(FoldKey("packs/"), 0) == 0 || key.rfind(FoldKey(kYours), 0) == 0 || IsPrevious(key)) {
             p.problem = "its manifest names " + norm + ", which the setup writes itself";
             return false;
         }
@@ -310,16 +331,58 @@ bool ReadPayload(const std::wstring& exe, Payload& p) {
     if (said >= 0 && (uint64_t)said != p.count) { p.problem = "its manifest says " + std::to_string(said) + " files but lists " + std::to_string(p.count); return false; }
     int64_t said_bytes = j.Int("bytes", -1);
     if (said_bytes >= 0 && (uint64_t)said_bytes != p.bytes) { p.problem = "its manifest's byte count differs from its files'"; return false; }
-    // Every file of the manifest is in the zip with its size, and the zip holds nothing else.
-    size_t seen = 0;
-    for (auto& e : z.Entries()) {
-        if (e.IsDir() || e.name == "manifest.json") continue;
-        auto it = by_name.find(FoldKey(e.name));
-        if (it == by_name.end()) { p.problem = "its payload holds " + e.name + ", which the manifest does not name"; return false; }
-        if (p.files[it->second].bytes != e.usize) { p.problem = "its payload's " + e.name + " differs in size from the manifest"; return false; }
-        ++seen;
+    return true;
+}
+
+bool SameFile(const std::wstring& p, uint64_t size, const std::string& sha256) {
+    PathFacts pf = LookAtPath(p);
+    if (!pf.exists || pf.dir || pf.reparse || pf.size != size) return false;
+    HANDLE in = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (in == INVALID_HANDLE_VALUE) return false;
+    Sha256 h;
+    std::vector<uint8_t> b(1u << 20);
+    bool ok = true;
+    for (DWORD got = 0;;) {
+        if (!ReadFile(in, b.data(), (DWORD)b.size(), &got, nullptr)) { ok = false; break; }
+        if (got == 0) break;
+        h.Update(b.data(), got);
     }
-    if (seen != p.files.size()) { p.problem = "its payload lacks files the manifest names"; return false; }
+    CloseHandle(in);
+    return ok && h.Hex() == sha256;
+}
+
+bool InstalledVersion(const std::wstring& target, Payload& out) {
+    std::string text;
+    std::map<std::string, size_t> names;
+    out = Payload{};
+    return HasMarker(target) && ReadSmallFile(Join(target, L"manifest.json"), text, 64u << 20) && ReadManifest(text, out, names);
+}
+
+bool KeptVersion(const std::wstring& target, Payload& out, std::string& why) {
+    out = Payload{};
+    why.clear();
+    const std::wstring dir = Join(target, L"previous");
+    std::string text;
+    Payload now, self;
+    if (!InstalledVersion(target, now) || !ReadSmallFile(Join(dir, L"manifest.json"), text, 64u << 20)) return false;
+    std::map<std::string, size_t> names;
+    if (!ReadManifest(text, out, names)) { why = "the kept version is damaged: " + out.problem; return false; }
+    // Each of its files lies in the folder, or is the same in the version installed now.
+    std::map<std::string, const ManifestFile*> here;
+    for (auto& f : now.files) here[FoldKey(f.path)] = &f;
+    for (auto& f : out.files) {
+        auto h = here.find(FoldKey(f.path));
+        if (h != here.end() && h->second->sha256 == f.sha256) continue;
+        PathFacts pf = LookAtPath(Join(dir, Widen(f.path)));
+        if (!pf.exists || pf.dir || pf.size != f.bytes) { why = "the kept version is not complete (" + f.path + ")"; return false; }
+        out.to_write += f.bytes;
+    }
+    // (the setup's own files, uninstall.exe and the launcher, stay those of the program that runs)
+    ReadPayload(ExePath(), self);
+    out.exe = ExePath();
+    out.exe_size = self.present ? self.offset : self.exe_size;
+    out.folder = dir;
+    out.present = true;
     return true;
 }
 
@@ -433,7 +496,8 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
     };
     auto runnable = [](const std::string& norm) {
         // Art packs hold art and scripts of the game, never a program: a file that Windows would run is refused.
-        static const char* ext[] = {".exe", ".dll", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk"};
+        static const char* ext[] = {".exe", ".dll", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk",
+                                    ".pif", ".hta", ".cpl", ".wsf", ".wsh", ".jse", ".vbe", ".msc", ".url", ".reg"};
         std::string low = LowerA(norm);
         for (const char* x : ext) {
             size_t n = strlen(x);
@@ -577,7 +641,7 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
             return false;
         }
     }
-    if (hd && (info.base.empty() || info.base.size() > 80 || HasControl(info.base))) { info.problem = "It is an hd pack that names no base pack."; return false; }
+    if (hd && !PackName(info.base)) { info.problem = "It is an hd pack that names no base pack."; return false; }
     info.count = count;
     info.bytes = bytes;
     if (files) {
@@ -587,6 +651,15 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
     }
     if (pack_json) *pack_json = std::move(j);
     return true;
+}
+
+// A pack's name (pack.json's), by unpack's rule: letters, digits, '.', '_', '-' and space, 1 to 80, not beginning or
+// ending with a space or a dot. It may hold spaces ("Maps SETONS_R").
+bool PackName(const std::string& n) {
+    if (n.empty() || n.size() > 80 || n.front() == ' ' || n.front() == '.' || n.back() == ' ' || n.back() == '.') return false;
+    for (char c : n) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) && c != '.' && c != '_' && c != '-' && c != ' ') return false;
+    // (packs/CON.json would be the console)
+    return !IsDeviceName(n) && !HasShortAlias(n);
 }
 
 std::wstring KindWords(const std::string& kind) {
@@ -729,15 +802,24 @@ bool HasMarker(const std::wstring& target, std::string* date) {
 // by the marker file the setup writes into it.
 bool OwnWorkFolder(const std::wstring& dir) { return IsFile(Join(dir, kWorkMarker)); }
 
-static bool EmptyFolder(const std::wstring& dir) {
+// (`but`: a file of this name does not count)
+static bool EmptyFolder(const std::wstring& dir, const std::wstring& but = {}) {
     WIN32_FIND_DATAW fd;
     HANDLE f = FindFirstFileExW(Join(dir, L"*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
     if (f == INVALID_HANDLE_VALUE) return false;
     bool empty = true;
-    do { if (wcscmp(fd.cFileName, L".") != 0 && wcscmp(fd.cFileName, L"..") != 0) empty = false; } while (empty && FindNextFileW(f, &fd));
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        if (but.empty() || Lower(fd.cFileName) != Lower(but) || (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) empty = false;
+    } while (empty && FindNextFileW(f, &fd));
     FindClose(f);
     return empty;
 }
+
+// The name under which this program's own file is put aside where a recovery replaces it while it runs (RecoverWork).
+const wchar_t kOldSelf[] = L".fa-setup-old.exe";
+// The work folder's marker while it is being written (WriteSmallFile): alone in the folder, the run ended right there.
+static std::wstring MarkerBegun() { return std::wstring(kWorkMarker) + L".fa-setup-new"; }
 
 TargetState LookAtTarget(const std::wstring& target) {
     TargetState s;
@@ -757,8 +839,11 @@ TargetState LookAtTarget(const std::wstring& target) {
                 continue;
             }
             if (Lower(n) == L".fa-setup-work.lock") continue;
-            // (an empty one: the power went between its marker's end and its own; it is cleared with the run)
-            if (Lower(n) == L".fa-setup-work" && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && EmptyFolder(p)) continue;
+            // (an empty one, or one whose marker was being written: the power went there; it is cleared with the run)
+            if (Lower(n) == L".fa-setup-work" && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && EmptyFolder(p, MarkerBegun())) continue;
+            if (Lower(n) == kOldSelf && !(fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) continue;
+            // (the player's own files an earlier install put aside: they stay after its removal, and do not stand in the way)
+            if (Lower(n) + L"/" == Widen(kYours) && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
             if (Lower(n) == L"packs" && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
                 // (a packs folder that holds only the setup's own download folder)
                 bool only = true;
@@ -886,6 +971,7 @@ Known ReadKnown(const std::wstring& target) {
         AddKnown(k, "manifest.json", "payload");
         AddKnown(k, "install.cfg", "setup");
         AddKnown(k, "uninstall.exe", "setup");
+        AddKnown(k, Narrow(kLauncherName), "setup");
     }
     WIN32_FIND_DATAW fd;
     HANDLE f = FindFirstFileExW(Join(target, L"packs\\*.json").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
@@ -912,15 +998,16 @@ Known ReadKnown(const std::wstring& target) {
 
 struct Item {
     // CopyOf: a pack's copy, written from another item's new file. Rebuild: an hd pack's file, its blob + the reduced
-    // file without its header (from another item's new file, or from the installed file at its place).
-    enum Kind { FromPayload, FromPack, Generated, CopySelf, Remove, CopyOf, Rebuild } kind = Generated;
+    // file without its header (from another item's new file, or from the installed file at its place). FromDisk: a
+    // program file from another place of the install folder (`src`): the kept version's, or into it.
+    enum Kind { FromPayload, FromPack, Generated, CopySelf, Remove, CopyOf, Rebuild, FromDisk } kind = Generated;
     int source = -1;           // -1 the payload, else the pack's index
     size_t entry = 0;          // the entry's index in its zip
     std::string rel;           // forward slashes
     std::string sha256;        // the manifest's or pack-files.json's hash (a Rebuild: the original's)
     std::string content;       // generated files
     uint64_t bytes = 0;
-    std::wstring dest, tmp, backup;
+    std::wstring dest, tmp, backup, src;
     bool placed = false;       // the new file is at its place
     FilterKind filter = FilterKind::None;
     uint32_t header = 0;       // the filter's DDS header length
@@ -947,6 +1034,7 @@ void SetField(Json& o, const std::string& k, Json v) {
 // A run works in <target>\.fa-setup-work (marked by a file inside it, so that a later run knows it is the setup's).
 // The commit's journal there is a record of what was done, one step at a time, never a plan to infer from:
 //   FA Remastered setup journal 2         (the first line: another form is not followed)
+//   root\t<folder>                        the install folder, second line (it may lie elsewhere when the journal is read)
 //   mkdir\t<folder>                       a folder the run made (inside the install folder)
 //   backup\t<k>\t<dest>\t<work>\o<i>      step k is about to move the old file into the work folder
 //   place\t<k>\t<work>\n<i>\t<dest>       step k is about to move the new file to its place
@@ -964,6 +1052,7 @@ void SetField(Json& o, const std::string& k, Json v) {
 
 const wchar_t kWorkName[] = L".fa-setup-work";
 const char kJournalHead[] = "FA Remastered setup journal 2";
+const char kBusy[] = "Another FA Remastered setup is working on this folder: let it finish, then run this one again.";
 
 }  // namespace
 
@@ -982,7 +1071,7 @@ bool FolderLock::Take(const std::wstring& target) {
     }
     if (mutex_) {
         DWORD w = WaitForSingleObject(mutex_, 0);
-        if (w != WAIT_OBJECT_0 && w != WAIT_ABANDONED) { CloseHandle(mutex_); mutex_ = nullptr; return false; }
+        if (w != WAIT_OBJECT_0 && w != WAIT_ABANDONED) { CloseHandle(mutex_); mutex_ = nullptr; return Refuse(true, kBusy); }
         owned_ = true;
     }
     return TakeFile(target);
@@ -996,13 +1085,15 @@ bool FolderLock::TakeFile(const std::wstring& target) {
     PathFacts f = LookAtPath(p);
     if (f.exists && (f.reparse || f.dir || f.links > 1)) {
         Log("lock: %s is a link, a folder or a second name of a file: not the setup's own lock file; the folder is not used", Narrow(p).c_str());
-        return false;
+        return Refuse(false, "The folder " + Narrow(target) + " cannot be used: its " + Narrow(kLockName) + " is a link or a folder, not the setup's own file.");
     }
     file_ = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_HIDDEN | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    // Any failure is a refusal (another setup holds it, or the folder cannot be written): never a run without the lock.
+    // Any failure is a refusal: never a run without the lock.
     if (file_ == INVALID_HANDLE_VALUE) {
-        Log("lock: %s cannot be opened (error %lu)", Narrow(p).c_str(), GetLastError());
-        return false;
+        const DWORD e = GetLastError();
+        Log("lock: %s cannot be opened (error %lu)", Narrow(p).c_str(), e);
+        if (e == ERROR_SHARING_VIOLATION) return Refuse(true, kBusy);
+        return Refuse(false, "The folder " + Narrow(target) + " cannot be written (error " + std::to_string(e) + "): look whether the drive is full or write-protected, or a virus scanner blocks it.");
     }
     return true;
 }
@@ -1020,8 +1111,6 @@ void FolderLock::Release() {
 
 namespace {
 
-const char kBusy[] = "Another FA Remastered setup is working on this folder: let it finish, then run this one again.";
-
 class Journal {
 public:
     ~Journal() { Close(); }
@@ -1035,10 +1124,24 @@ public:
     // false when the line could not be written (and, with flush, put on the disk).
     bool Line(const std::string& s, bool flush = false) {
         if (h_ == INVALID_HANDLE_VALUE) return false;
-        std::string t = s + "\n";
+#ifdef FAS_TEST_HOOKS
+        // FAR_SETUP_TEST_JOURNAL=<line's beginning>|lost (it cannot be written) or |kept (written, and the drive says it was not)
+        wchar_t v[256] = {};
+        const DWORD n = GetEnvironmentVariableW(L"FAR_SETUP_TEST_JOURNAL", v, 256);
+        const std::string t_ = n && n < 256 ? Narrow(std::wstring(v, n)) : "";
+        const size_t bar = t_.find('|');
+        const bool planned = bar != std::string::npos && s.compare(0, bar, t_, 0, bar) == 0;
+        if (planned && t_.substr(bar + 1) == "lost") { Log("TEST (FAR_SETUP_TEST_JOURNAL): not written: %s", s.c_str()); SetLastError(ERROR_WRITE_FAULT); return false; }
+#endif
+        // (a line that failed half way is spoiled first, so that this one is not joined to it and lost)
+        std::string t = (broken_ ? "\tcut\n" : "") + s + "\n";
         DWORD w = 0;
         bool ok = WriteFile(h_, t.data(), (DWORD)t.size(), &w, nullptr) && w == t.size();
+        broken_ = !ok;
         if (flush) ok = FlushFileBuffers(h_) && ok;
+#ifdef FAS_TEST_HOOKS
+        if (planned) { Log("TEST (FAR_SETUP_TEST_JOURNAL): written, and said not to be: %s", s.c_str()); SetLastError(ERROR_WRITE_FAULT); return false; }
+#endif
         return ok;
     }
     void Close() {
@@ -1047,6 +1150,7 @@ public:
     }
 
 private:
+    bool broken_ = false;  // (the last line could not be written whole)
     HANDLE h_ = INVALID_HANDLE_VALUE;
 };
 
@@ -1084,6 +1188,28 @@ bool ReadJournal(const std::string& text, const std::wstring& target, const std:
     std::map<uint64_t, size_t> by_k;
     size_t p = 0, n = 0;
     bool head = false;
+    // (the install may lie elsewhere now: another drive letter, a renamed folder. What lay in it then is looked for in it
+    // now; the checks below hold for the path that comes of it)
+    std::wstring root;
+    auto here = [&](const std::string& path) {
+        const std::wstring f = FullPath(Widen(path));
+        if (root.empty() || f.size() <= root.size() || Lower(f.substr(0, root.size())) != Lower(root) || f[root.size()] != L'\\') return Lower(f) == Lower(root) ? FullPath(target) : f;
+        return Join(FullPath(target), f.substr(root.size() + 1));
+    };
+    // (the first step's copy lies in the work folder, and that in the folder meant; the journal's second line says it too, for
+    // one that stopped before any step)
+    auto root_of_steps = [&] {
+        for (size_t q = 0, e; (e = text.find('\n', q)) != std::string::npos; q = e + 1) {
+            const bool b = text.compare(q, 7, "backup\t") == 0;
+            if (!b && text.compare(q, 6, "place\t") != 0) continue;
+            const size_t t2 = text.find('\t', q + (b ? 7 : 6)), t3 = t2 < e ? text.find('\t', t2 + 1) : std::string::npos;
+            if (t3 == std::string::npos || t3 > e) return;
+            const std::wstring w = Parent(FullPath(Widen(b ? text.substr(t3 + 1, e - t3 - 1) : text.substr(t2 + 1, t3 - t2 - 1))));
+            if (Lower(LeafName(w)) == Lower(std::wstring(kWorkName))) root = Parent(w);
+            return;
+        }
+    };
+    root_of_steps();
     while (p < text.size()) {
         size_t e = text.find('\n', p);
         if (e == std::string::npos) break;  // (the last line has no end: it was being written)
@@ -1092,6 +1218,12 @@ bool ReadJournal(const std::string& text, const std::wstring& target, const std:
         if (n++ == 0) {
             if (line != kJournalHead) return false;
             head = true;
+            continue;
+        }
+        if (n == 2 && line.rfind("root\t", 0) == 0) {
+            if (root.empty()) root = FullPath(Widen(line.substr(5)));
+            while (!root.empty() && root.back() == L'\\') root.pop_back();
+            if (Lower(root) != Lower(FullPath(target))) Log("recovery: the install lay in %s when its last run stopped", Printable(Narrow(root), 200).c_str());
             continue;
         }
         std::vector<std::string> f;
@@ -1111,11 +1243,11 @@ bool ReadJournal(const std::string& text, const std::wstring& target, const std:
         bool ok = false;
         if (f.size() == 1 && f[0] == "complete") { complete = true; continue; }
         if (f.size() == 2 && (f[0] == "mkdir")) {
-            std::wstring d = FullPath(Widen(f[1]));
+            std::wstring d = here(f[1]);
             ok = (Lower(d) == Lower(FullPath(target)) || JournalPathOk(d, target, work));
             if (ok) out.push_back({"mkdir", 0, d, L"", 1});
         } else if (f.size() == 4 && (f[0] == "backup" || f[0] == "place") && num(f[1], k) && !by_k.count(k)) {
-            std::wstring a = FullPath(Widen(f[2])), b = FullPath(Widen(f[3]));
+            std::wstring a = here(f[2]), b = here(f[3]);
             ok = f[0] == "backup" ? JournalPathOk(a, target, work) && WorkChild(b, work, L'o')
                                   : WorkChild(a, work, L'n') && JournalPathOk(b, target, work);
             if (ok) {
@@ -1154,8 +1286,48 @@ bool ClearWork(const std::wstring& work) {
 }
 const char* const kStillHeld = "a file an earlier run replaced is still held by another program: close FA Remastered (or wait a moment, if a virus scanner is at work) and try again";
 
-// Puts back what an earlier, interrupted run left (see above). Returns false when it cannot, and the run stops.
-bool RecoverWork(const std::wstring& target, std::string& note) {
+// Whether a journal ends before its first line does (it is on the disk before any file is moved): cut short, or the length
+// alone written and its bytes still zeros after a power cut.
+bool JournalNotBegun(const std::string& text) {
+    const std::string head = std::string(kJournalHead) + "\n";
+    return text.find_first_not_of('\0') == std::string::npos || (text.size() < head.size() && head.compare(0, text.size(), text) == 0);
+}
+
+// The program that runs now, where a recovery had to move it out of the way (kOldSelf): gone once it has ended.
+bool g_self_moved = false;
+void ClearOldSelf(const std::wstring& target) {
+    const std::wstring p = Join(target, kOldSelf);
+    const PathFacts f = LookAtPath(p);
+    if (f.exists && !f.dir && !f.reparse && f.links == 1 && ReallyInside(p, target)) DeleteFileW(p.c_str());
+}
+
+// A file that somebody put where an old one has to go back to (a sync program, the player) goes into kYours, under the first
+// name that is free there.
+bool PutAside(const std::wstring& p, const std::wstring& target) {
+    const std::wstring f = FullPath(p), t = FullPath(target);
+    if (!IsInside(f, t) || f.size() <= t.size() + 1) return false;
+    const std::string rel = Narrow(Slashes(f.substr(t.size() + 1), L'/'));
+    std::string to = kYours + rel;
+    for (int n = 2; LookAtPath(Join(target, Widen(to))).exists; ++n) to = kYours + std::to_string(n) + "/" + rel;
+    const std::wstring dest = Join(target, Widen(to));
+    std::vector<std::wstring> up;
+    for (std::wstring d = Parent(dest); IsInside(d, t) && Lower(d) != Lower(t); d = Parent(d)) up.push_back(d);
+    for (auto it = up.rbegin(); it != up.rend(); ++it)
+        if (!IsDir(*it) && !CreateDirectoryW(it->c_str(), nullptr)) return false;
+    if (!ReallyInside(dest, target) || !MoveFileExW(f.c_str(), dest.c_str(), 0)) return false;
+    Log("recovery: a file at the place of %s was put aside as %s", rel.c_str(), to.c_str());
+    return true;
+}
+
+const char kRolledBack[] = "an earlier run stopped while putting files in place: it was rolled back";
+
+// Puts back what an earlier, interrupted run left (see above). Returns false when it cannot, and the run stops. `did`: what
+// it means for the install itself, which is whole where only leftovers could not be cleared.
+bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nullptr, size_t* taken = nullptr) {
+    Tidied unused;
+    Tidied& d = did ? *did : unused;
+    d = Tidied::Nothing;
+    ClearOldSelf(target);
     const std::wstring work = Join(target, kWorkName);
     PathFacts wf = LookAtPath(work);
     if (!wf.exists) return true;
@@ -1164,27 +1336,50 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         note = "a " + std::string(wf.dir ? "link or junction" : "file") + " named " + Narrow(LeafName(work)) + " is in the way (not the setup's own work folder)";
         return false;
     }
-    // (an empty one: the power went between the marker's end and the folder's)
-    if (!IsFile(Join(work, kWorkMarker)) && RemoveDirectoryW(work.c_str())) return true;
+    // (an empty one, or one whose marker was being written: the power went there, and nothing had been done)
+    if (!IsFile(Join(work, kWorkMarker)) && EmptyFolder(work, MarkerBegun())) {
+        DeleteFileW(Join(work, MarkerBegun()).c_str());
+        if (RemoveDirectoryW(work.c_str())) return true;
+    }
     if (!IsFile(Join(work, kWorkMarker))) {
         note = "a folder " + Narrow(work) + " that is not the setup's own is in the way";
         return false;
     }
     const std::wstring jpath = Join(work, L"journal");
     std::string text;
-    if (!IsFile(jpath)) {
+    PathFacts jf = LookAtPath(jpath);
+    if (jf.exists && !jf.dir && !jf.reparse && jf.links == 1 && !ReadSmallFile(jpath, text, 256u << 20)) {
+        note = kStillHeld, d = Tidied::Failed;
+        return false;
+    }
+    if (!jf.exists || (!jf.dir && !jf.reparse && jf.links == 1 && JournalNotBegun(text))) {
         if (!ClearWork(work)) { note = kStillHeld; return false; }
         note = "the files an earlier run left before it began to put files in place were cleared";
         Log("recovery: %s", note.c_str());
         return true;
     }
-    PathFacts jf = LookAtPath(jpath);
     std::vector<JournalStep> steps;
     bool complete = false;
-    if (jf.reparse || jf.links > 1 || !ReadSmallFile(jpath, text, 256u << 20) || !ReadJournal(text, target, work, steps, complete)) {
+    if (jf.reparse || jf.links > 1 || jf.dir || !ReadJournal(text, target, work, steps, complete)) {
         note = "the journal in " + Narrow(work) + " is not one this setup writes (or cannot be read): nothing of it was followed, the folder is left as it is";
         Log("recovery REFUSED: %s", note.c_str());
         return false;
+    }
+    // (each place's two steps, by the place: the old file moved out, the new one moved in)
+    std::map<std::wstring, JournalStep*> out_of, into;
+    for (auto& s : steps) {
+        if (s.kind == "backup") out_of[Lower(FullPath(s.a))] = &s;
+        else if (s.kind == "place") into[Lower(FullPath(s.b))] = &s;
+    }
+    // The old files' copies are only cleared once a run is complete, and an undoing writes a new file down as undone before its
+    // old one goes back. So a new file in place whose old one's copy is gone means a finished run whose last word the drive
+    // lost (a power cut while the copies went): undoing it would leave a mix of both versions.
+    for (auto& [at, s] : into) {
+        if (complete) break;
+        const auto old = out_of.find(at);
+        if (s->state == 2 || old == out_of.end() || old->second->state != 1 || IsFile(old->second->b) || IsFile(s->a) || !IsFile(s->b)) continue;
+        Log("recovery: the copy of the old %s is gone and the new one in place: the run had finished", Narrow(s->b).c_str());
+        complete = true;
     }
     if (complete) {
         if (!ClearWork(work)) { note = kStillHeld; return false; }
@@ -1194,7 +1389,10 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
     }
     Journal j;
     // (without it no step could be written down as undone, and a second try would undo what the first put back)
-    if (!j.Open(jpath, true)) { note = kStillHeld; return false; }
+    if (!j.Open(jpath, true)) { note = kStillHeld; d = Tidied::Failed; return false; }
+    // (a last line that was cut gets an end, so that the next one is not joined to it and lost; one that spoils it: cut, a
+    // "complete" or an "undone 12" could read as a whole line afterwards, and an old file's only copy would be cleared)
+    if (!text.empty() && text.back() != '\n' && !j.Line("\tcut", true)) { note = kStillHeld; d = Tidied::Failed; return false; }
     int undone = 0;
     bool ok = true;
     for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
@@ -1209,8 +1407,8 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
         bool happened = s.state == 1;
         if (s.state == 0) {
             // The one step in flight: did its rename take place? Only this step is read from the disk.
-            happened = s.kind == "backup" ? (IsFile(s.b) && !IsFile(s.a)) : (!IsFile(s.a) && IsFile(s.b));
-            if (!happened) { j.Line("undone\t" + std::to_string(s.k), true); continue; }
+            happened = s.kind == "backup" ? IsFile(s.b) : (!IsFile(s.a) && IsFile(s.b));
+            if (!happened) { s.state = 2; j.Line("undone\t" + std::to_string(s.k), true); continue; }
         }
         bool done = false;
         if (s.kind == "place") {
@@ -1223,6 +1421,13 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
             } else {
                 SetFileAttributesW(s.b.c_str(), FILE_ATTRIBUTE_NORMAL);
                 done = DeleteFileW(s.b.c_str()) != 0;
+                // (a new launcher that a stopped update had put in place, and that now undoes it: a program that runs
+                // cannot be deleted, but renamed)
+                if (!done && Lower(FullPath(s.b)) == Lower(FullPath(ExePath()))) {
+                    const std::wstring old = Join(target, kOldSelf);
+                    done = MoveFileExW(s.b.c_str(), old.c_str(), 0) != 0;
+                    if (done) SetFileAttributesW(old.c_str(), FILE_ATTRIBUTE_HIDDEN), g_self_moved = true;
+                }
                 if (!done) Log("recovery: step %llu: %s cannot be removed (error %lu)", (unsigned long long)s.k, Narrow(s.b).c_str(), GetLastError());
             }
         } else {
@@ -1230,7 +1435,9 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
             if (!IsFile(s.b)) {
                 Log("recovery: step %llu: the copy %s is not there: %s is left as it is", (unsigned long long)s.k, Narrow(s.b).c_str(), Narrow(s.a).c_str());
                 done = true;
-            } else if (IsFile(s.a)) {
+            } else if (auto now = into.find(Lower(FullPath(s.a))); IsFile(s.a) && now != into.end() && now->second->state != 2) {
+                Log("recovery: step %llu: the new %s is still in place: the old one stays in the work folder", (unsigned long long)s.k, Narrow(s.a).c_str());
+            } else if (IsFile(s.a) && !PutAside(s.a, target)) {
                 Log("recovery: step %llu: %s is taken again: its copy stays in the work folder", (unsigned long long)s.k, Narrow(s.a).c_str());
             } else {
                 done = MoveFileExW(s.b.c_str(), s.a.c_str(), 0) != 0;
@@ -1238,21 +1445,41 @@ bool RecoverWork(const std::wstring& target, std::string& note) {
             }
         }
         if (done) {
-            j.Line("undone\t" + std::to_string(s.k), true);
             ++undone;
+            s.state = 2;
+            if (taken && s.kind == "place") ++*taken;
+            // (a step undone and not written down would be undone a second time by the next start, and the old file that is
+            // back at its place would be taken for the new one: nothing more is touched)
+            if (!j.Line("undone\t" + std::to_string(s.k), true)) { Log("recovery: the journal cannot be written (error %lu)", GetLastError()); ok = false; break; }
+            TestPause("undone-" + std::to_string(undone));
         } else {
             ok = false;
         }
     }
     j.Close();
+    // (an old file still in the work folder has a line that could not be followed: it is somebody's only copy)
+    if (ok) {
+        WIN32_FIND_DATAW fd;
+        HANDLE f = FindFirstFileExW(Join(work, L"o*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+        if (f != INVALID_HANDLE_VALUE) {
+            do {
+                if (!WorkChild(Join(work, fd.cFileName), work, L'o')) continue;
+                Log("recovery: %s has not gone back to its place", Narrow(fd.cFileName).c_str());
+                ok = false;
+            } while (FindNextFileW(f, &fd));
+            FindClose(f);
+        }
+    }
     if (!ok) {
         note = "an earlier run stopped while putting files in place, and not all of it could be undone (a file in use?); the copies stay in " +
                Narrow(work) + " and the next run tries again";
         Log("recovery FAILED: %s", note.c_str());
+        d = Tidied::Failed;
         return false;
     }
+    d = Tidied::RolledBack;
     if (!ClearWork(work)) { note = kStillHeld; return false; }
-    note = "an earlier run stopped while putting files in place: it was rolled back to the install before it (" + std::to_string(undone) + " steps undone)";
+    note = std::string(kRolledBack) + " to the install before it (" + std::to_string(undone) + " steps undone)";
     Log("recovery: %s", note.c_str());
     return true;
 }
@@ -1264,6 +1491,58 @@ static std::string RunningText(const std::string& rel) {
     return "FA Remastered is running from this folder (" + rel + "): close it and try again. Nothing was changed.";
 }
 
+bool IsPrevious(const std::string& key) {
+    static const std::string at = FoldKey(kPrevious);
+    return key.rfind(at, 0) == 0;
+}
+
+bool SelfMoved() { return g_self_moved; }
+
+bool MayHoldInstall(const std::wstring& target) { return HasMarker(target) || IsFile(Join(Join(target, kWorkName), kWorkMarker)); }
+
+Tidied TidyFolder(const std::wstring& target) {
+    std::string note;
+    FolderLock lock;
+    if (!MayHoldInstall(target)) return Tidied::Nothing;
+    if (!IsDir(Join(target, kWorkName))) {
+        ClearOldSelf(target);
+        return Tidied::Nothing;
+    }
+    // (another setup at work, or the lock held: with a journal there the install may be half changed at this moment)
+    if (!lock.Take(target)) return IsFile(Join(Join(target, kWorkName), L"journal")) ? Tidied::Failed : Tidied::Nothing;
+    Tidied did;
+    RecoverWork(target, note, &did);
+    if (!note.empty()) Log("launcher: %s", note.c_str());
+    return did;
+}
+
+std::string ConfigText(const std::wstring& faf, bool plain, const std::wstring& game) {
+    std::string t = "faf = " + Narrow(Slashes(FullPath(faf), L'/')) + "\n";
+    // (with FAF its fa_path.lua names the game, as it always did; FAF's folder stays written without FAF as well,
+    // so that the choice can be changed later without asking for it again)
+    if (plain) t += "game = " + Narrow(Slashes(game, L'/')) + "\n";
+    return t + (plain ? "files = plain\n" : "files = faf\n");
+}
+
+std::string WriteFilesChoice(const std::wstring& target, const FafCheck& faf) {
+    if (!faf.AllOk()) return faf.problem;
+    if (!HasMarker(target)) return "No install of FA Remastered was found in " + Narrow(target) + ".";
+    FolderLock lock;
+    if (!lock.Take(target)) return lock.Why();
+    // (a new install.cfg would stand where the old one still has to go back to)
+    Tidied did = Tidied::Nothing;
+    if (std::string note; IsDir(Join(target, kWorkName))) RecoverWork(target, note, &did);
+    if (!HasMarker(target)) return "No install of FA Remastered was found in " + Narrow(target) + ".";  // (undone: it had never been finished)
+    if (did == Tidied::Failed) return "The last change is not put in order yet: close whatever holds the game's files, then open the launcher again.";
+    const std::wstring p = Join(target, L"install.cfg");
+    PathFacts pf = LookAtPath(p);
+    if (pf.dir || pf.reparse || !ReallyInside(p, target)) return "install.cfg is a link or a folder: not written.";
+    if (!WriteSmallFile(p, ConfigText(faf.asked.faf, faf.plain, faf.game)))
+        return "install.cfg could not be written (error " + std::to_string(GetLastError()) + ").";
+    Log("install.cfg: %s", faf.plain ? "without FAF" : "with FAF");
+    return {};
+}
+
 int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& note) {
     note.clear();
     if (!IsDir(target)) return kExitOk;
@@ -1273,8 +1552,6 @@ int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& 
     if (std::string p = RunningHere(target, ReadKnown(target)); !p.empty()) { note = RunningText(p); return kExitFailed; }
     return kExitOk;
 }
-
-const char* BusyText() { return kBusy; }
 
 namespace {
 
@@ -1328,7 +1605,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     if (!pay.problem.empty()) return fail(kExitFailed, "The setup's own program files are damaged: " + pay.problem);
     FolderLock own_lock;
     FolderLock& lock = opt.lock ? *opt.lock : own_lock;
-    if (!opt.lock && !lock.Take(target)) return fail(kExitBusy, kBusy);
+    if (!opt.lock && !lock.Take(target)) return fail(lock.Code(), lock.Why());
     if (IsDir(target)) {
         std::string note;
         if (!RecoverWork(target, note)) return fail(kExitFailed, "The folder cannot be used: " + note + ".");
@@ -1359,55 +1636,87 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     std::set<std::string> kept;  // (FoldKey of the files kept: never planned for removal either)
     uint64_t kept_bytes = 0;
     const double t_keep = Now();
-    auto same_file = [&](const std::wstring& p, uint64_t size, const std::string& sha) {
-        PathFacts pf = LookAtPath(p);
-        if (!pf.exists || pf.dir || pf.reparse || pf.size != size) return false;
-        HANDLE in = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-        if (in == INVALID_HANDLE_VALUE) return false;
-        Sha256 h;
-        std::vector<uint8_t> b(1u << 20);
-        bool ok = true;
-        for (DWORD got = 0;;) {
-            if (!ReadFile(in, b.data(), (DWORD)b.size(), &got, nullptr)) { ok = false; break; }
-            if (got == 0) break;
-            h.Update(b.data(), got);
-        }
-        CloseHandle(in);
-        return ok && h.Hex() == sha;
-    };
+    // Files of the setup's own that go or stay with <target>\previous (below).
+    std::vector<std::string> previous_files;
+    bool program_changes = false;
     if (pay.present) {
-        if (!pz.Open(pay.exe, pay.offset, pay.exe_size - 16, err)) return fail(kExitFailed, "The setup's payload " + err + ".");
+        const bool from_folder = !pay.folder.empty();  // (the kept version: its files lie in the folder)
+        if (!from_folder && !pz.Open(pay.exe, pay.offset, pay.exe_size - 16, err)) return fail(kExitFailed, "The setup's payload " + err + ".");
+        std::map<std::string, const ZipEntry*> entries;
+        for (auto& x : pz.Entries()) entries[FoldKey(x.name)] = &x;
         for (auto& f : pay.files) {
-            const ZipEntry* e = pz.Find(f.path);
-            if (!e) {
-                for (auto& x : pz.Entries()) if (LowerA(x.name) == LowerA(f.path)) e = &x;
+            const ZipEntry* e = nullptr;
+            if (!from_folder) {
+                if (auto x = entries.find(FoldKey(f.path)); x != entries.end()) e = x->second;
+                if (!e) return fail(kExitFailed, "The setup's payload lacks " + f.path + ".");
             }
-            if (!e) return fail(kExitFailed, "The setup's payload lacks " + f.path + ".");
-            if (IsDir(target) && same_file(Join(target, Widen(f.path)), f.bytes, f.sha256)) {
+            if (IsDir(target) && SameFile(Join(target, Widen(f.path)), f.bytes, f.sha256)) {
                 kept.insert(FoldKey(f.path));
                 kept_bytes += f.bytes;
                 continue;
             }
             Item it;
-            it.kind = Item::FromPayload;
-            it.entry = (size_t)(e - pz.Entries().data());
+            it.kind = from_folder ? Item::FromDisk : Item::FromPayload;
+            if (from_folder) it.src = Join(pay.folder, Widen(f.path));
+            else it.entry = (size_t)(e - pz.Entries().data());
             it.rel = f.path;
             it.sha256 = f.sha256;
-            it.bytes = e->usize;
+            it.bytes = f.bytes;
             if (!plan(std::move(it))) return fail(kExitFailed, err);
         }
-        const ZipEntry* m = pz.Find("manifest.json");
         // (the manifest too, when the one in place is the same text)
         std::string mt, have;
-        if (pz.ReadSmall(*m, mt, 64u << 20, err) && ReadSmallFile(Join(target, L"manifest.json"), have, 64u << 20) && have == mt) {
+        bool read = false;
+        if (from_folder) read = ReadSmallFile(Join(pay.folder, L"manifest.json"), mt, 64u << 20);
+        else if (const ZipEntry* m = pz.Find("manifest.json")) read = pz.ReadSmall(*m, mt, 64u << 20, err);
+        if (!read) return fail(kExitFailed, "The new version's manifest.json cannot be read.");
+        const bool have_old = ReadSmallFile(Join(target, L"manifest.json"), have, 64u << 20);
+        if (have_old && have == mt) {
             kept.insert(FoldKey("manifest.json"));
         } else {
             Item it;
-            it.kind = Item::FromPayload;
-            it.entry = (size_t)(m - pz.Entries().data());
             it.rel = "manifest.json";
-            it.bytes = m->usize;
+            it.content = mt;
+            it.bytes = mt.size();
             if (!plan(std::move(it))) return fail(kExitFailed, err);
+            program_changes = true;
+        }
+        // The version that is replaced, kept in <target>\previous: its manifest and each of its files that this run
+        // changes or takes away, copied before the commit. Only a whole one: with a file of it damaged or gone, none.
+        Payload old;
+        if (program_changes && opt.keep_previous && have_old && !known.removing && InstalledVersion(target, old)) {
+            std::map<std::string, std::string> now;
+            for (auto& f : pay.files) now[FoldKey(f.path)] = f.sha256;
+            std::vector<Item> keep;
+            bool whole = true;
+            for (auto& f : old.files) {
+                if (auto n = now.find(FoldKey(f.path)); n != now.end() && n->second == f.sha256) continue;
+                Item it;
+                it.kind = Item::FromDisk;
+                it.src = Join(target, Widen(f.path));
+                it.rel = kPrevious + f.path;
+                it.sha256 = f.sha256;
+                it.bytes = f.bytes;
+                // (Windows' own limits for a path, 259 letters for a file and 247 for its folder: the update goes before the copy)
+                const std::wstring at = Join(target, Widen(it.rel));
+                if (at.size() > 259 || Parent(at).size() > 247) { whole = false; res.not_kept = "its folder lies too deep for a second copy"; }
+                else if (!SameFile(it.src, f.bytes, f.sha256)) { whole = false; res.not_kept = f.path + " was not as it was installed"; }
+                if (!whole) { Log("the version of %s is not kept: %s", old.date.c_str(), res.not_kept.c_str()); break; }
+                keep.push_back(std::move(it));
+            }
+            if (whole) {
+                Item m;
+                m.rel = std::string(kPrevious) + "manifest.json";
+                m.content = have;
+                m.bytes = have.size();
+                keep.push_back(std::move(m));
+                for (auto& it : keep) {
+                    previous_files.push_back(it.rel);
+                    if (!plan(std::move(it))) return fail(kExitFailed, err);
+                }
+                res.kept_version = old.date;
+                Log("the version of %s (%s) is kept: %zu files", old.date.c_str(), old.commit.c_str(), keep.size() - 1);
+            }
         }
         res.payload_kept = kept.size() - (kept.count(FoldKey("manifest.json")) ? 1 : 0);
         prog.payload_files = pay.files.size();
@@ -1675,18 +1984,65 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         if (!plan(std::move(rec))) return fail(kExitPackRefused, err);
     }
 
-    // The setup's own files: install.cfg, setup.json, uninstall.exe.
+    // The setup's own files: install.cfg, setup.json, uninstall.exe and the launcher. (setup.json says which version is
+    // installed: a run that brings parts alone leaves that as it was.)
+    Payload says = pay;
+    if (!pay.present) {
+        Payload have;
+        if (InstalledVersion(target, have)) says.date = have.date, says.commit = have.commit;
+    }
+    const std::string launcher = Narrow(kLauncherName);
     std::vector<std::wstring> shortcuts;
     if (opt.start_menu || opt.desktop) {
         std::vector<std::wstring> places = ShortcutPaths();
         if (opt.start_menu) shortcuts.push_back(places[0]);
         if (opt.desktop) shortcuts.push_back(places[1]);
+        if (opt.start_menu) shortcuts.push_back(places[2]);
+    }
+    // The packs to take away: each installed, not chosen in this run, and needed by no pack that stays. The full
+    // textures go with the pack they belong to.
+    std::set<std::string> removing;
+    {
+        auto record = [&](const std::string& name) {
+            std::string text, why;
+            Json r;
+            if (ReadSmallFile(Join(target, L"packs\\" + Widen(name) + L".json"), text, 256u << 20)) ParseJson(text, r, why);
+            return r;
+        };
+        for (auto& n : opt.remove) {
+            if (!known.old_packs.count(n)) return fail(kExitPackRefused, "The part " + Printable(n) + " is not installed here.");
+            const Json r = record(n);
+            if (r.Str("kind") == "units-mods") return fail(kExitPackRefused, "The part " + n + " goes only with the whole install.");
+            if (r.Str("group") == "hd") return fail(kExitPackRefused, "The part " + n + " holds the full textures of " + r.Str("base") + ": install that again to go back to the standard ones.");
+            removing.insert(n);
+        }
+        if (!removing.empty())
+            for (auto& [name, files] : known.old_packs) {
+                const Json r = record(name);
+                if (r.Str("group") == "hd" && removing.count(r.Str("base"))) { removing.insert(name); continue; }
+                if (removing.count(name)) continue;
+                if (const Json* q = r.Find("requires"); q && q->type == Json::Array)
+                    for (auto& x : q->arr)
+                        if (x.type == Json::String && removing.count(x.str))
+                            return fail(kExitPackRefused, "The part " + x.str + " is needed by " + name + ": take that away first.");
+            }
+        for (size_t i = 0; i < plans.size(); ++i) {
+            const PackInfo& in = plans[i].info;
+            if (removing.count(in.name) || removing.count(in.base))
+                return fail(kExitPackRefused, "The part " + in.name + " is to be installed and taken away in one run.");
+        }
+        for (auto& n : removing) pack_records.erase(std::remove(pack_records.begin(), pack_records.end(), "packs/" + n + ".json"), pack_records.end());
     }
     std::vector<std::wstring> kept_shortcuts;
     for (auto& s : known.shortcuts)
         if (IsFile(s)) kept_shortcuts.push_back(s);
-    std::vector<std::string> own = {"install.cfg", "setup.json", "uninstall.exe"};
+    std::vector<std::string> own = {"install.cfg", "setup.json", "uninstall.exe", launcher};
     own.insert(own.end(), pack_records.begin(), pack_records.end());
+    // (the version kept before stays while the program does; one that has changed since cannot be completed from it)
+    if (!program_changes && !known.removing) {
+        for (auto& [key, rel] : known.ours) if (IsPrevious(key)) previous_files.push_back(rel);
+    }
+    own.insert(own.end(), previous_files.begin(), previous_files.end());
     // units-mods/MODS.json: one file for every mods pack, each pack's mods merged into what is installed (as
     // package.py unpack does): a mod of the same folder name is replaced, the others are kept.
     if (!mods_texts.empty()) {
@@ -1723,23 +2079,43 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     {
         Item cfg;
         cfg.rel = "install.cfg";
-        cfg.content = "faf = " + Narrow(Slashes(FullPath(opt.faf), L'/')) + "\n";
-        // (with FAF its fa_path.lua names the game, as it always did; FAF's folder stays written without FAF as well,
-        // so that the choice can be changed later without asking for it again)
-        if (faf.plain) cfg.content += "game = " + Narrow(Slashes(faf.game, L'/')) + "\n";
-        cfg.content += faf.plain ? "files = plain\n" : "files = faf\n";
+        cfg.content = ConfigText(opt.faf, faf.plain, faf.game);
         cfg.bytes = cfg.content.size();
         Item rec;
         rec.rel = "setup.json";
         // (shortcuts and the Apps entry are recorded only once they exist: those of an earlier install that still
         // exist now, and each new one after it is made, below)
-        rec.content = SetupRecord(pay, FullPath(opt.faf), own, kept_shortcuts, known.registry);
+        rec.content = SetupRecord(says, FullPath(opt.faf), own, kept_shortcuts, known.registry);
         rec.bytes = rec.content.size();
-        Item un;
-        un.kind = Item::CopySelf;
-        un.rel = "uninstall.exe";
-        un.bytes = pay.present ? pay.offset : pay.exe_size;
-        if (!plan(std::move(cfg)) || !plan(std::move(rec)) || !plan(std::move(un))) return fail(kExitFailed, err);
+        if (!plan(std::move(cfg)) || !plan(std::move(rec))) return fail(kExitFailed, err);
+        // uninstall.exe and the launcher: this program without its payload. One that is there already, byte for byte,
+        // is left alone (the launcher adds and removes parts while it runs from that very file).
+        const uint64_t base = pay.offset ? pay.offset : pay.exe_size;
+        std::string base_sha;
+        {
+            HANDLE in = CreateFileW(pay.exe.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            Sha256 h;
+            std::vector<uint8_t> b(1u << 20);
+            uint64_t left = in == INVALID_HANDLE_VALUE ? 0 : base;
+            for (DWORD got = 0; left > 0; left -= got) {
+                if (!ReadFile(in, b.data(), (DWORD)std::min<uint64_t>(left, b.size()), &got, nullptr) || got == 0) break;
+                h.Update(b.data(), got);
+            }
+            if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
+            if (in == INVALID_HANDLE_VALUE || left) return fail(kExitFailed, "The setup cannot read itself.");
+            base_sha = h.Hex();
+        }
+        for (const std::string& name : {std::string("uninstall.exe"), launcher}) {
+            const std::wstring at = Join(target, Widen(name));
+            if (IsDir(target) && known.ours.count(FoldKey(name)) && SameFile(at, base, base_sha)) { kept.insert(FoldKey(name)); continue; }
+            if (name == launcher && IsFile(at)) res.launcher_changed = true;
+            Item it;
+            it.kind = Item::CopySelf;
+            it.rel = name;
+            it.sha256 = base_sha;
+            it.bytes = base;
+            if (!plan(std::move(it))) return fail(kExitFailed, err);
+        }
     }
 
     // Files of an earlier install that this one no longer has: removed with the commit (and put back on a rollback).
@@ -1749,7 +2125,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         if (planned.count(FoldKey(rel)) || kept.count(FoldKey(rel))) return;
         if (auto o = known.owners.find(FoldKey(rel)); o != known.owners.end())
             for (auto& who : o->second)
-                if (who != owner) { Log("kept %s: %s lists it too", rel.c_str(), who.c_str()); return; }
+                if (who != owner && !(who.rfind("pack:", 0) == 0 && removing.count(who.substr(5)))) { Log("kept %s: %s lists it too", rel.c_str(), who.c_str()); return; }
         Item it;
         it.kind = Item::Remove;
         it.rel = rel;
@@ -1763,6 +2139,13 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     for (auto& p : opt.packs)
         if (auto it = known.old_packs.find(p.name); it != known.old_packs.end())
             for (auto& f : it->second) plan_remove(f, "pack:" + p.name);
+    for (auto& n : removing) {
+        for (auto& f : known.old_packs[n]) plan_remove(f, "pack:" + n);
+        plan_remove("packs/" + n + ".json", "setup");
+        res.removed.push_back(n);
+    }
+    if (program_changes)  // (an older kept version's files that the new one does not have)
+        for (auto& [key, rel] : known.ours) if (IsPrevious(key)) plan_remove(rel, "setup");
     if (known.removing)  // (what the stopped uninstall left and this run does not write)
         for (auto& [key, rel] : known.ours) plan_remove(rel, "setup");
 
@@ -1787,18 +2170,39 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     }
 
     // Files already at a place we write: ours from an earlier install are replaced quietly; any other is named.
+    // Such a file is the player's: a copy of it stays in kYours, under the first name that is free there.
     uint64_t need = 0;
+    std::vector<Item> yours;
+    std::map<std::wstring, bool> yours_safe;
     for (auto& it : items) {
         if (it.kind == Item::Remove) continue;
         need += it.bytes;
+        if (it.no_place) continue;  // (a source only: what is at its place is looked at for the file that goes there)
         DWORD a = GetFileAttributesW(it.dest.c_str());
         if (a == INVALID_FILE_ATTRIBUTES) continue;
         if (a & FILE_ATTRIBUTE_DIRECTORY) return fail(kExitFailed, "A folder is in the way of the file " + it.rel + ".");
-        if (!known.ours.count(FoldKey(it.rel))) {
+        if (!known.ours.count(FoldKey(it.rel)) && (it.sha256.empty() || !SameFile(it.dest, it.bytes, it.sha256))) {
+            Item y;
+            y.kind = Item::FromDisk;
+            y.src = it.dest;
+            y.bytes = LookAtPath(it.dest).size;
+            y.rel = kYours + it.rel;
+            for (int n = 2; LookAtPath(Join(target, Widen(y.rel))).exists; ++n) y.rel = kYours + std::to_string(n) + "/" + it.rel;
+            y.dest = Join(target, Widen(y.rel));
+            if (!PathSafe(y.dest, target, yours_safe)) return fail(kExitFailed, "A folder inside " + Narrow(target) + " leads outside it (a link or junction), on the way to " + y.rel + ".");
+            need += y.bytes;
             ++res.foreign_replaced;
-            Log("replacing a file this setup did not write: %s", it.rel.c_str());
+            Log("replacing a file this setup did not write: %s (kept as %s)", it.rel.c_str(), y.rel.c_str());
+            yours.push_back(std::move(y));
         }
     }
+    for (auto& y : yours) items.push_back(std::move(y));
+    // The launcher last of all: a run stopped before that leaves the one that belongs to the version that comes back.
+    for (size_t i = 0; i + 1 < items.size(); ++i)
+        if (items[i].kind == Item::CopySelf && items[i].rel == launcher) {
+            std::rotate(items.begin() + (ptrdiff_t)i, items.begin() + (ptrdiff_t)i + 1, items.end());
+            break;
+        }
     uint64_t free = opt.test_free ? opt.test_free : FreeBytes(target);
     if (free < need + (16u << 20))
         return fail(kExitNoSpace, "The drive has " + HumanBytes(free) + " free, and the install needs " + HumanBytes(need) + ".");
@@ -1823,7 +2227,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         return fail(kExitFailed, "The folder " + Narrow(target) + " cannot be made or written to (error " + std::to_string(GetLastError()) + ").");
     }
     SetFileAttributesW(work.c_str(), FILE_ATTRIBUTE_HIDDEN);
-    if (!lock.TakeFile(target)) { ClearWork(work); return fail(kExitBusy, kBusy); }
+    if (!lock.TakeFile(target)) { ClearWork(work); return fail(lock.Code(), lock.Why()); }
     Journal journal;
     // The commit's steps as they were done (k from 1): which item, backup or place. A rollback undoes exactly these,
     // newest first, and writes "undone" for each one it undid; a step it cannot undo keeps its record for the next run.
@@ -1850,15 +2254,16 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             } else {
                 Log("rollback: cannot put back %s: the new file could not be removed (its copy stays in %s)", x.rel.c_str(), Narrow(x.backup).c_str());
             }
-            if (undone) journal.Line("undone\t" + std::to_string(it->k), true);
-            else restored = false;
+            if (!undone) restored = false;
+            else if (!journal.Line("undone\t" + std::to_string(it->k), true)) { restored = false; Log("rollback: the journal cannot be written (error %lu): the rest is left to the next start", GetLastError()); break; }
         }
         journal.Close();
         if (restored) ClearWork(work);
         lock.Release();  // (its file goes with it, so that a folder this run made can go too)
         for (auto it = made.rbegin(); it != made.rend(); ++it) RemoveDirectoryW(it->c_str());
         Log("rollback %s: the folder is as before the run", restored ? "complete" : "INCOMPLETE");
-        res.cancelled = code == kExitCancelled;
+        res.cancelled = code == kExitCancelled && restored;
+        res.restored = restored;
         return fail(code, restored ? msg : msg + " Some files could not be put back; see the log.");
     };
 
@@ -1910,7 +2315,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         auto sink = [&](const uint8_t* d, size_t n) {
             DWORD put = 0;
             if (!WriteFile(out, d, (DWORD)n, &put, nullptr) || put != n) { write_failed = true; write_error = GetLastError(); return false; }
-            if ((it.kind == Item::FromPayload || from_pack) && !it.sha256.empty()) sha.Update(d, n);
+            if (!it.sha256.empty()) sha.Update(d, n);
             uint64_t now = prog.done.fetch_add(n) + n;
             if (opt.test_cancel_after && now >= opt.test_cancel_after) prog.cancel = true;
             return !prog.cancel.load();
@@ -1938,9 +2343,11 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             ok = decode(z, it.entry, it.filter, it.header, it.bytes, why) && put_buf(fbuf.data(), it.bytes);
             t_inflate += Now() - td;
             b_inflate += it.bytes;
-        } else if (it.kind == Item::CopyOf) {
-            // A copy: the bytes of the file it copies, as just written into the work folder.
-            HANDLE in = CreateFileW(items[it.from].tmp.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        } else if (it.kind == Item::CopyOf || it.kind == Item::FromDisk) {
+            // A copy: the bytes of the file it copies, as just written into the work folder; or a program file of the
+            // install folder, into the kept version or out of it.
+            const std::wstring& src = it.kind == Item::CopyOf ? items[it.from].tmp : it.src;
+            HANDLE in = CreateFileW(src.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
             if (in == INVALID_HANDLE_VALUE) { ok = false; why = it.rel + ": the file it copies cannot be read"; }
             copybuf.resize(1u << 20);
             for (uint64_t left = it.bytes; ok && left > 0;) {
@@ -2000,18 +2407,22 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             }
             if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
         }
-        // (the setup's own records, setup.json among them, on the disk before they take their place: an empty one after a
-        // power cut would leave a folder nobody knows as an install)
-        if (ok && it.kind == Item::Generated && !FlushFileBuffers(out)) { ok = false; write_failed = true; write_error = GetLastError(); }
+        // (on the disk before they take their place, for the backups go at the run's end: the player's files put aside, the
+        // setup's records, without which nobody knows the folder as an install, and the program. A part's file that a
+        // power cut spoils is found by the launcher's check and fetched again; there are thousands of them.)
+        if (ok && !from_pack && !FlushFileBuffers(out)) { ok = false; write_failed = true; write_error = GetLastError(); }
         CloseHandle(out);
         it.placed = false;
         if (!ok && prog.cancel && why.empty() && !write_failed) { cancelled = true; break; }
         if (write_failed) return rollback(kExitFailed, "Could not write " + it.rel + " (error " + std::to_string(write_error) + (write_error == ERROR_DISK_FULL ? ": the drive is full" : "") + ").");
         if (!ok) {
+            if (it.kind == Item::FromDisk) return rollback(kExitFailed, "A file of the install could not be copied: " + why + ".");
             std::string from = from_pack ? "the pack " + opt.packs[it.source].file : "the setup's payload";
             return rollback(kExitFailed, "A file in " + from + " is damaged: " + why + ".");
         }
-        if ((it.kind == Item::FromPayload || from_pack) && !it.sha256.empty() && sha.Hex() != it.sha256) {
+        if (!it.sha256.empty() && sha.Hex() != it.sha256) {
+            if (it.kind == Item::FromDisk) return rollback(kExitFailed, "The file " + it.rel + " is not as it was installed (SHA-256 differs).");
+            if (it.kind == Item::CopySelf) return rollback(kExitFailed, "The setup's own file changed while it was read.");
             if (it.kind == Item::FromPayload) return rollback(kExitFailed, "The program file " + it.rel + " does not match its manifest (SHA-256 differs).");
             if (it.kind == Item::Rebuild) return rollback(kExitFailed, "The pack " + opt.packs[it.source].file + ": " + it.rel + ": the rebuild is not the original (sha256).");
             return rollback(kExitFailed, "A file in the pack " + opt.packs[it.source].file + " is damaged: " + it.rel + ": its sha256 is not the one pack-files.json lists.");
@@ -2041,7 +2452,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     prog.phase = 2;
     prog.SetItem("");
     TestPause("commit");
-    if (!journal.Open(Join(work, L"journal")) || !journal.Line(kJournalHead)) return rollback(kExitFailed, "Could not write the journal in " + Narrow(work) + ".");
+    if (!journal.Open(Join(work, L"journal")) || !journal.Line(std::string(kJournalHead) + "\nroot\t" + Narrow(target), true)) return rollback(kExitFailed, "Could not write the journal in " + Narrow(work) + ".");
     // (the install folder itself, when this run made it: an interrupted first install leaves no folder behind)
     for (auto& d : made)
         if (!IsInside(d, work)) journal.Line("mkdir\t" + Narrow(d));
@@ -2109,7 +2520,14 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     const double t_after = Now();
     // 3. The point of no return: the journal says so, the backups go; the folders the removed files leave empty go too.
     prog.phase = 3;
-    journal.Line("complete", true);
+    if (!journal.Line("complete", true)) {
+        // (whether the word is on the disk nobody can say now. Nothing is touched any more, neither the new files nor the old ones'
+        // copies: read at the next start, it means the new version, and without it all goes back. Either is whole)
+        const std::string why = std::to_string(GetLastError());
+        journal.Close();
+        res.restored = false;
+        return fail(kExitFailed, "The last step could not be written to the drive (error " + why + "). The next start puts this in order.");
+    }
     journal.Close();
     if (!ClearWork(work)) Log("the install is complete; the rest of its work folder is cleared by the next run");
     for (auto& it : items) {
@@ -2148,29 +2566,37 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     // install stands.
     if (!shortcuts.empty() || opt.registry) {
         HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        std::wstring exe = Join(target, L"FA Remastered.exe");
+        const std::wstring game = Join(target, L"FA Remastered.exe"), starter = Join(target, kLauncherName);
+        const std::wstring alone = Lower(ShortcutPaths()[2]);
         std::vector<std::wstring> recorded = kept_shortcuts;
         bool registry = known.registry;
         for (auto& s : shortcuts) {
+            const std::wstring& exe = Lower(s) == alone ? game : starter;
             // One install a user is the model: a shortcut of the same name that starts another install is taken over
             // (and said so); that install's uninstall then leaves it alone (it checks what the shortcut starts).
             if (IsFile(s)) {
                 std::wstring was = ShortcutTarget(s);
-                if (Lower(FullPath(was)) != Lower(exe)) Log("shortcut %s taken over: it started %s", Narrow(s).c_str(), Narrow(was).c_str());
+                if (!IsInside(FullPath(was), target)) Log("shortcut %s taken over: it started %s", Narrow(s).c_str(), Narrow(was).c_str());
             }
             if (!MakeShortcut(s, exe, target)) { Log("shortcut not made: %s", Narrow(s).c_str()); continue; }
             res.shortcuts.push_back(s);
             if (std::none_of(recorded.begin(), recorded.end(), [&](const std::wstring& r) { return Lower(r) == Lower(s); })) recorded.push_back(s);
-            WriteSmallFile(Join(target, L"setup.json"), SetupRecord(pay, FullPath(opt.faf), own, recorded, registry));
+            WriteSmallFile(Join(target, L"setup.json"), SetupRecord(says, FullPath(opt.faf), own, recorded, registry));
         }
         if (opt.registry) {
             std::wstring other = UninstallEntryLocation();
             if (!other.empty() && Lower(FullPath(other)) != Lower(target)) Log("the Apps list entry taken over: it named %s", Narrow(other).c_str());
-            res.registry = WriteUninstallEntry(target, pay.date, need);
+            // (its size: everything of ours that is there now, not what this run wrote)
+            uint64_t size = 0;
+            for (auto& [key, rel] : ReadKnown(target).ours) {
+                PathFacts pf = LookAtPath(Join(target, Widen(rel)));
+                if (pf.exists && !pf.dir) size += pf.size;
+            }
+            res.registry = WriteUninstallEntry(target, says.date, size);
             if (!res.registry) Log("the Apps list entry was not written");
             else {
                 registry = true;
-                WriteSmallFile(Join(target, L"setup.json"), SetupRecord(pay, FullPath(opt.faf), own, recorded, registry));
+                WriteSmallFile(Join(target, L"setup.json"), SetupRecord(says, FullPath(opt.faf), own, recorded, registry));
             }
         }
         if (SUCCEEDED(co)) CoUninitialize();
@@ -2220,7 +2646,7 @@ std::vector<std::wstring> ShortcutPaths() {
         }
     }
 #endif
-    return {Join(start, L"FA Remastered.lnk"), Join(desk, L"FA Remastered.lnk")};
+    return {Join(start, L"FA Remastered.lnk"), Join(desk, L"FA Remastered.lnk"), Join(start, L"FA Remastered (without the launcher).lnk")};
 }
 
 std::string SettingsRemovable(const std::wstring& settings, const std::wstring& target) {
@@ -2240,13 +2666,13 @@ std::string SettingsRemovable(const std::wstring& settings, const std::wstring& 
     // has written into: its preferences (Game.prefs), the folder its starts make for FAF's init file (faf-init), or its
     // own logs (logs\moho64ui_*.log). A folder of that name with none of these is someone else's.
     if (HasMarker(s)) return "it holds an install of FA Remastered (its setup.json), not the settings";
-    bool written = IsFile(Join(s, L"Game.prefs")) || IsDir(Join(s, L"faf-init"));
+    bool written = IsFile(Join(s, L"Game.prefs")) || IsDir(Join(s, L"faf-init")) || IsFile(Join(s, L"launcher.cfg"));
     if (!written) {
         WIN32_FIND_DATAW fd;
         HANDLE f = FindFirstFileExW(Join(s, L"logs\\moho64ui_*.log").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
         if (f != INVALID_HANDLE_VALUE) { written = true; FindClose(f); }
     }
-    if (!written) return "it holds nothing the program writes (no Game.prefs, faf-init or logs\\moho64ui_*.log): not its settings folder";
+    if (!written) return "it holds nothing the program writes (no Game.prefs, faf-init, launcher.cfg or logs\\moho64ui_*.log): not its settings folder";
     return {};
 }
 
@@ -2265,15 +2691,26 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         return r;
     };
     if (!IsDir(target)) return fail("There is no folder " + Narrow(target) + ".");
-    if (!HasMarker(target)) return fail("No install of FA Remastered was found in " + Narrow(target) + " (no setup.json with the setup's marker): nothing was touched.");
+    if (!MayHoldInstall(target)) return fail("No install of FA Remastered was found in " + Narrow(target) + " (no setup.json with the setup's marker): nothing was touched.");
     FolderLock lock;
-    if (!lock.Take(target)) return fail(kBusy);
+    if (!lock.Take(target)) return fail(lock.Why());
+    // (a first install that had stopped half way, while it wrote or while it put files in place: undoing it takes its files away,
+    // its downloads and the rest go below)
+    const std::wstring record = Join(target, L"setup.json");
+    const bool begun = IsFile(Join(Join(target, kWorkName), kWorkMarker));
+    size_t taken = 0;
     {
         std::string note;
-        if (!RecoverWork(target, note)) return fail("The folder cannot be used: " + note + ".");
+        if (!RecoverWork(target, note, nullptr, &taken)) return fail("The folder cannot be used: " + note + "." + (SelfMoved() ? " Run the setup again: it puts the rest right." : ""));
+    }
+    const bool never = begun && !LookAtPath(record).exists;
+    if (never) {
+        r.self_delete = SelfMoved();
+        r.removed += taken;
+        Log("uninstall: the install here had never been finished, and was taken away");
     }
     Known k = ReadKnown(target);
-    if (!k.any) return fail("No install of FA Remastered was found in " + Narrow(target) + ".");
+    if (!k.any && !never) return fail("No install of FA Remastered was found in " + Narrow(target) + ".");
     // (install.cfg names FAF's folder: read now, before it is removed with the rest, for the settings check below)
     const FilesAsk installed = InstalledFiles(target);
     r.ignored = k.ignored;
@@ -2292,7 +2729,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     // other file has gone. So a removal that stops half way (a file held by another program, the power) can be finished by
     // removing again, or put right by installing again, which then takes no pack for installed (RefreshChoices, ReadKnown).
     // (Until 12-22 the records went with the rest, and such a folder could be neither uninstalled nor installed into.)
-    {
+    if (!never) {
         std::string text, err;
         Json j;
         if (!ReadSmallFile(Join(target, L"setup.json"), text, 16u << 20) || !ParseJson(text, j, err) || j.type != Json::Object)
@@ -2356,6 +2793,8 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
                     std::wstring base = n.size() > 8 && n.compare(n.size() - 8, 8, L".partial") == 0 ? n.substr(0, n.size() - 8) : n;
                     bool part = base.size() > 11 && base.compare(base.size() - 11, 8, L".fapack.") == 0 && iswdigit(base[base.size() - 1]) &&
                                 iswdigit(base[base.size() - 2]) && iswdigit(base[base.size() - 3]);
+                    // (and the program's own piece of an update: download.h kCoreFile)
+                    part = part || n == L"program-update.bin";
                     // (a part file with a second name elsewhere loses only this name, as any file deleted here)
                     if (part && DeleteFileW(Join(dl, fd.cFileName).c_str())) ++r.removed;
                 } while (FindNextFileW(h, &fd));
@@ -2366,6 +2805,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
             dirs.insert(Join(target, L"packs"));
         }
     }
+    dirs.insert(Join(target, L"packs"));  // (an update's downloads were in it: empty where no part is installed)
     // Deepest folders first, each only when empty: a folder holding a file of the player's stays; a link or junction
     // is never removed.
     std::vector<std::wstring> ds(dirs.begin(), dirs.end());
@@ -2377,7 +2817,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_REPARSE_POINT)) RemoveDirectoryW(d.c_str());
     }
 
-    // Shortcuts: only a file that is exactly one of the two the setup itself makes.
+    // Shortcuts: only a file that is exactly one of those the setup itself makes.
     if (opt.allow_shortcuts && !k.shortcuts.empty()) {
         std::vector<std::wstring> mine = ShortcutPaths();
         for (auto& s : k.shortcuts) {
@@ -2391,7 +2831,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
             if (!IsFile(s)) continue;
             // Only while it still starts this install: a later install into another folder may have taken it over.
             std::wstring points = ShortcutTarget(s);
-            if (Lower(FullPath(points)) != Lower(Join(target, L"FA Remastered.exe"))) {
+            if (Lower(FullPath(points)) != Lower(Join(target, L"FA Remastered.exe")) && Lower(FullPath(points)) != Lower(Join(target, kLauncherName))) {
                 Log("shortcut %s kept: it starts %s now, not this install", Narrow(s).c_str(), Narrow(points).c_str());
                 continue;
             }
@@ -2420,7 +2860,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
             if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
             std::wstring p = Join(d, fd.cFileName);
             if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) count(p);
-            else if (Lower(FullPath(p)) != self && Lower(std::wstring(fd.cFileName)) != Lower(std::wstring(kLockName))) ++r.left;
+            else if (Lower(FullPath(p)) != self && Lower(std::wstring(fd.cFileName)) != Lower(std::wstring(kLockName)) && Lower(fd.cFileName) != kOldSelf) ++r.left;
         } while (FindNextFileW(f, &fd));
         FindClose(f);
     };
@@ -2463,11 +2903,12 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
 void ScheduleSelfDelete(const std::wstring& exe, const std::wstring& folder) {
     wchar_t sys[MAX_PATH];
     GetSystemDirectoryW(sys, MAX_PATH);
-    // ping waits about two seconds (so that this process has exited), then the exe goes and the folder, if empty.
+    // ping waits about two seconds (so that this process has exited), then the exe goes and the folder, if empty. A virus
+    // scanner may still hold the exe right after it ran: it is tried again each second, sixty times at most (a full PC, 12-23: twenty were too few).
     // The paths never appear in the command line: they travel as two environment variables of the child, read with
     // cmd's delayed expansion (/v:on, !NAME!), which takes place after the line is parsed, so that no character of a
     // path (%, &, ^, !, spaces, parentheses) can be read as cmd syntax.
-    std::wstring cmd = L"\"" + Join(sys, L"cmd.exe") + L"\" /d /v:on /c ping -n 3 127.0.0.1 >nul & del /f /q \"!FAR_SETUP_EXE!\" & rmdir \"!FAR_SETUP_DIR!\"";
+    std::wstring cmd = L"\"" + Join(sys, L"cmd.exe") + L"\" /d /v:on /c ping -n 3 127.0.0.1 >nul & for /l %i in (1,1,60) do @(if exist \"!FAR_SETUP_EXE!\" (del /f /q \"!FAR_SETUP_EXE!\" & if exist \"!FAR_SETUP_EXE!\" ping -n 2 127.0.0.1 >nul)) & del /f /q /a \"!FAR_SETUP_OLD!\" & rmdir \"!FAR_SETUP_DIR!\"";
     std::vector<std::wstring> vars;
     if (wchar_t* block = GetEnvironmentStringsW()) {
         for (const wchar_t* p = block; *p; p += wcslen(p) + 1)
@@ -2476,6 +2917,7 @@ void ScheduleSelfDelete(const std::wstring& exe, const std::wstring& folder) {
     }
     vars.push_back(L"FAR_SETUP_EXE=" + exe);
     vars.push_back(L"FAR_SETUP_DIR=" + folder);
+    vars.push_back(L"FAR_SETUP_OLD=" + Join(folder, kOldSelf));  // (where this program had to move aside itself)
     // (an environment block is kept sorted, case-insensitively, as Windows expects)
     std::sort(vars.begin(), vars.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
     std::wstring env;
