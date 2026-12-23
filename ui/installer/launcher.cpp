@@ -160,12 +160,16 @@ Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& ch
             const size_t b = at([&](const Choice& c) { return c.name == name; });
             if (b == SIZE_MAX) return fail(kExitPackRefused, "The part " + name + " is damaged, and the list does not name it any more: take it away under Parts.");
             const size_t h = choices[b].textures == "full" ? at([&](const Choice& c) { return c.group == "hd" && c.base == name; }) : SIZE_MAX;
-            // (never the older one in its place)
-            if (choices[b].newer_here || (h != SIZE_MAX && choices[h].old_hd))
-                return fail(kExitFailed, "The part " + name + " installed here is newer than the one offered for download: run the newest setup from the project's page over it.");
+            // (never the older one in its place without a word: the rest is put right, and this one named)
+            if (choices[b].newer_here) {
+                p.left_out += (p.left_out.empty() ? "" : " ") + std::string("The part ") + name +
+                              " was left as it is: the one offered for download is older. Take it away under Parts and add it again, or wait for the next version.";
+                continue;
+            }
             p.order.push_back(b);
             if (h != SIZE_MAX) p.order.push_back(h);
         }
+        if (!p.program && p.order.empty() && !p.left_out.empty()) return fail(kExitFailed, p.left_out);
         return p;
     }
     std::string want;
@@ -231,7 +235,10 @@ InstallResult RunAct(const Act& act, const std::wstring& target, const PackList*
         prog.phase = 5;
         return bad;
     }
-    return RunWithDownloads(none, o, choices, p.order, false, prog, p.program ? list : nullptr);
+    InstallResult r = RunWithDownloads(none, o, choices, p.order, false, prog, p.program ? list : nullptr);
+    r.left_out = p.left_out;
+    if (!r.left_out.empty()) Log("launcher: %s", r.left_out.c_str());
+    return r;
 }
 
 bool LooksForUpdates(const std::wstring& settings) {

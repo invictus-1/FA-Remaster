@@ -1961,6 +1961,7 @@ void ActEnded(App& a) {
         a.said = a.job_done;
         if (!a.result.kept_version.empty()) a.said += " The version of " + Narrow(LongDate(a.result.kept_version)) + " is kept: Help > Go back.";
         if (!a.result.not_kept.empty()) a.said += " The version before is not kept: " + a.result.not_kept + ".";
+        if (!a.result.left_out.empty()) a.said += " " + a.result.left_out;
         if (a.result.foreign_replaced) a.said += " " + std::to_string(a.result.foreign_replaced) + " of your own files are now in \"your files\".";
         a.said_bad = false;
         if (a.result.launcher_changed && !a.close_after) {
@@ -2235,14 +2236,19 @@ struct Window {
     bool enter_held = false;
     bool moving = false;  // the player drags the window
 
-    // The window's size for the monitor it is on, now; `inside`: also moved so that all of it is on the screen.
-    void Fit(bool inside) {
+    bool refit = false;   // the screen changed while the window was minimised
+
+    // The window's size for the monitor it is on, now, all of it on the screen when it changes; `look`: also when the
+    // title strip is out of reach (a window the player put partly off the screen stays there otherwise).
+    void Fit(bool look) {
         const HWND h = app.hwnd;
         const RECT area = WorkArea(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST));
         RECT r;
-        if (!h || IsIconic(h) || area.right <= area.left || !GetWindowRect(h, &r)) return;
+        if (!h || area.right <= area.left || !GetWindowRect(h, &r)) return;
+        if (IsIconic(h)) { refit = true; return; }
         const UINT d = FitDpi(GetDpiForWindow(h), area);
-        if (d == dpi && !inside) return;
+        const bool reach = r.top >= area.top - 8 && r.top + 40 <= area.bottom && r.right - 100 > area.left && r.left + 100 < area.right;
+        if (d == dpi && (!look || reach)) return;
         dpi = d;
         const int cw = MulDiv((int)kW, dpi, 96), ch = MulDiv((int)kH, dpi, 96);
         const int x = std::max<int>(area.left, std::min<int>(area.right - cw, r.left + (r.right - r.left - cw) / 2));
@@ -2349,6 +2355,7 @@ struct Window {
             }
             case WM_SIZE:
                 if (rt) rt->Resize(D2D1::SizeU(LOWORD(l), HIWORD(l)));
+                if (w == SIZE_RESTORED && refit) { refit = false; Fit(true); }
                 return 0;
             case WM_ENTERSIZEMOVE: moving = true; break;
             case WM_EXITSIZEMOVE: moving = false; Fit(false); break;  // (another monitor of the same scale may have less room)

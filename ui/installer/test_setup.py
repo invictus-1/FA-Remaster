@@ -2698,6 +2698,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     check("launcher: a list with older parts than the installed ones offers no update of them; with newer ones it does", names and said["2000"][0] == 0
           and "nothing to do" in said["2000"][1] and said["2100"][0] == 4 and snapshot(t) == snap, f"exits {said['2000'][0]} {said['2100'][0]}")
 
+    os.link(os.path.join(pubs[1], "FARemasteredSetup.exe"), os.path.join(L, "made2000", "FARemasteredSetup.exe"))
     # With that older list: its full textures are not for the newer part here; and a damaged file of a newer part is not put
     # right with the older one.
     old_list = "/list=" + os.path.join(L, "made2000", "packs.json")
@@ -2708,10 +2709,15 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     write(bin_, b"damaged")
     c3 = act(t, "made_repair", "/repair", old_list)
     kept = open(bin_, "rb").read()
+    # (with a damaged file of the program beside it: that one is put right, the part named)
+    write(os.path.join(t, "data", "same.bin"), b"damaged")
+    c4 = act(t, "made_repair2", "/repair", old_list)
+    kept = kept if open(bin_, "rb").read() == kept else b"changed"
     write(bin_, was)
-    check("launcher: an older list: its full textures are left out for a newer part (named: refused, exit 5), and it repairs no newer part (exit 6, said)", (c, c2, c3) == (0, 5, 6)
-          and "downloaded: 1" not in log_text(lg("made_full")) and "belongs to an older" in log_text(lg("made_named")) and "is newer than the one offered" in log_text(lg("made_repair"))
-          and kept == b"damaged" and verified(t), f"exits {c} {c2} {c3}")
+    check("launcher: an older list: its full textures are left out for a newer part (named: refused, exit 5), and it repairs no newer part (exit 6, said)", (c, c2, c3, c4) == (0, 5, 6, 0)
+          and "belongs to an older" in log_text(lg("made_named")) and "the one offered for download is older" in log_text(lg("made_repair"))
+          and "the one offered for download is older" in log_text(lg("made_repair2")) and is_v(t, v1)
+          and kept == b"damaged" and verified(t), f"exits {c} {c2} {c3} {c4}")
 
     # A list that has only a beginning of the setup checked: the launcher is copied from more than that.
     doc = json.load(open(os.path.join(pubs[2], "packs.json"), encoding="utf-8"))

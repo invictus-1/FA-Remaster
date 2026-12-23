@@ -469,7 +469,7 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
         }
     }
     for (auto& c : choices) {
-        c.old_hd = c.group == "hd" && (c.newer_here || std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.newer_here; }));
+        c.old_hd = c.group == "hd" && c.listed && std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.newer_here; });
         if (c.old_hd && c.state == Choice::Update) c.state = Choice::Installed;
     }
 }

@@ -253,6 +253,7 @@ struct InstallResult {
     uint64_t stale_removed = 0;        // files of an older install the new one no longer has
     std::vector<std::string> removed;  // the packs taken away
     std::string kept_version;          // the date of the version kept in <target>\previous by this run ("": none)
+    std::string left_out;              // (the launcher's repair) damaged parts it left alone, and why
     std::string not_kept;              // why the version that was replaced is not kept ("": it is, or there was none)
     bool launcher_changed = false;     // the launcher's own file was replaced: a running one is the old one
     std::vector<std::wstring> shortcuts;

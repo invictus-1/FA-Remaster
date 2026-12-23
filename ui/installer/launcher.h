@@ -48,6 +48,7 @@ struct Plan {
     bool program = false;
     std::vector<size_t> order;
     std::string error;
+    std::string left_out;  // (Repair) the parts it does not touch, and why
     int code = kExitOk;
 };
 Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& choices, const Payload& installed);
