@@ -98,21 +98,22 @@ class Terrain {
   // all ground (the visuals session makes each twin the colour of its dry layer as drawn: it changes the make-up, slick
   // mud, not the darkness). Modern look only, the GROUND_WET pipeline while the ground is wet.
   bool rainGround = false;
+  bool lean = false;  // [lean] (held_off.h; World::LeanSettings: the ground by its lean shaders while the settings allow it)
   // [hitches] The wet ground's pipeline (GROUND_WET) made now where the map has wet twins (World::readAhead: the first
   // frame rainGround is on), not when the ground first gets wet in a game; [snowhitch] and its matt variant with mattGrazing
   // (the one the ground is drawn with then: 0.2 s kept, 2.3 s on a new build, at the first rain or after a thaw).
   void PrepareWet() {
-    if (rainGround && richGround && WetReady() && MorePipeline(1) && mattGrazing) MattVariant(morePipeline_[1]);
+    if (rainGround && richGround && WetReady() && MorePipeline(1) && (mattGrazing || lean)) Ahead(morePipeline_[1], mattGrazing);
   }
   // [zoomhitch] The dry ground's matt variants (mattGrazing) made now, of the pipelines the dry ground is drawn with (the
   // ground's own or its parallax, and the mask's mud where it is made), not the first frame each is drawn: the mud's is first
   // wanted when a patch that may hold mud comes into the view, which zooming out from a base did at some 450-500 away
   // (64-100 ms with the driver's copy kept, Chris's snapshot item 2). World::PrepareAhead calls it on the device's own thread.
   void PrepareMatt() {
-    if (!mattGrazing) return;
+    if (!mattGrazing && !lean) return;
     const bool relief = parallax && materials_ && richGround && parallaxPipeline_;
-    if (pipeline_) MattVariant(relief ? parallaxPipeline_ : pipeline_);
-    if (morePipeline_[0]) MattVariant(morePipeline_[0]);
+    if (pipeline_) Ahead(relief ? parallaxPipeline_ : pipeline_, mattGrazing);
+    if (morePipeline_[0]) Ahead(morePipeline_[0], mattGrazing);
   }
   // [snowhitch] The lying snow made ready now, before the first flake (World::readAhead, each frame while the game's weather
   // can snow: World::SnowAhead; Chris, 2026-10-21: "the game froze for around 5-10 seconds right before it began to snow",
@@ -527,6 +528,15 @@ class Terrain {
   gfx::Pipeline mattPipeline_[6];
   bool mattTried_[6] = {};
   gfx::Pipeline MattVariant(gfx::Pipeline of);
+  // [lean] the same pipelines without what the settings have off (held_off.h), [1] matt too
+  int leanShown_ = -1;  // (what the ground was last drawn with: 0 the full ones, 1 the lean ones; -1 not drawn yet)
+  gfx::Pipeline leanPipeline_[2][6];
+  bool leanTried_[2][6] = {};
+  gfx::Pipeline LeanVariant(gfx::Pipeline of, bool matt);
+  // The pipeline to draw with: `of` (matt or not), lean or full. The other kind while the wanted one is still being made on the
+  // device's own thread (a setting switched in a game: a moment later, and no frame waits), and where it cannot be made.
+  gfx::Pipeline GroundPipeline(gfx::Pipeline of, bool matt, bool leanNow);
+  gfx::Pipeline Ahead(gfx::Pipeline of, bool matt) { return lean ? LeanVariant(of, matt) : matt ? MattVariant(of) : of; }
   gfx::Pipeline shelterPass_;
   gfx::Texture shelter_;
   gfx::Pipeline hollowPass_;  // [snowbake]

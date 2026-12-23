@@ -1444,9 +1444,14 @@ std::string AutoCrashReport(lua_State* L, std::string* why) {
   }
   if (identity.empty()) return *why = dump.empty() ? "no earlier run crashed or failed to close in order" : "a report was written for that crash already", "";
   const std::filesystem::path desktop = DesktopFolder();
-  const bool onDesktop = !desktop.empty() && std::filesystem::is_directory(desktop, ec);
+  bool onDesktop = !desktop.empty() && std::filesystem::is_directory(desktop, ec);
   std::string failed;
-  const std::string file = WriteReportInto(L, "", onDesktop ? desktop : std::filesystem::path(), what, &failed);
+  std::string file = WriteReportInto(L, "", onDesktop ? desktop : std::filesystem::path(), what, &failed);
+  if (file.empty() && onDesktop) {  // (a Desktop that takes no files, a protected or a full one: into the reports folder)
+    Logf(LogLevel::Info, "moho64ui: the report: not onto the Desktop (%s)", failed.c_str());
+    onDesktop = false, failed.clear();
+    file = WriteReportInto(L, "", std::filesystem::path(), what, &failed);
+  }
   if (file.empty()) return *why = failed, "";
   std::filesystem::create_directories(folder, ec);
   if (std::ofstream out(marks, std::ios::binary | std::ios::app); out) out << identity << "\n";

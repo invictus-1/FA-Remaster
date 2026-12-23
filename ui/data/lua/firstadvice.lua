@@ -22,6 +22,13 @@
 -- advice 2, and the match then measures without a word and asks only if the card is still too slow, saying "still";
 -- nothing to recommend: the match's check as before. A profile whose first match has checked already (a game begun
 -- while the menu still waited for its test) gets no box: the match has decided.
+-- [builtin] (Chris, 2026-12-22: "integrated graphics [...] if someone is launching it with that it starts low") Where the
+-- game RUNS on graphics built into the processor (moho64ui_CardKind 2, or 3: the processor itself; whatever other card
+-- the PC has), a profile that has never chosen anything of ours is put on the Remastered Preset Low with Medium textures
+-- before its first picture of a world (StartLow: by the main menu at once and by every game's loading screen, for one
+-- begun without the menu or before its next look), noted in the profile (remaster_first_start_low). The Intel graphics of a 2019 laptop took 901 ms for
+-- a picture at Ultra, and Linux resets such a chip after 640. The box then comes as ever, says why it started so, and may
+-- offer more, but only by the card's measured speed. Every other PC starts at the highest as before.
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 -- How things stand, for the tests: state 'off' (not tried yet), 'waiting' (no graphics device to ask yet), 'none'
@@ -32,6 +39,8 @@ Controls = { box = false }
 
 local kKey = 'remaster_first_start_advice'
 local kKeys = { 'remaster_preset', 'texture_level', 'shadow_quality' }
+local kLowKey = 'remaster_first_start_low'  -- (this profile was started at Low: the kind of its graphics then, 2 or 3)
+local kUntouchedKey = 'remaster_untouched'  -- (nothing chosen yet: /lua/options/optionslogic.lua's hook)
 local kCheckKey = 'remaster_first_start_check'  -- (the first match's check: the hook of /lua/ui/game/gamemain.lua)
 kSpeedKey = 'remaster_card_speed'  -- (all profiles: one result per card and driver)
 local kBudgetMs = 1000 / 60
@@ -50,6 +59,133 @@ end
 -- The first match's check has run for this profile (or was marked done by "Keep my settings").
 function CheckDone()
     return (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {})[kCheckKey] ~= nil
+end
+
+-- No profile to change now: none yet (or a damaged one, 0), the profile dialog is up (its Cancel puts the profile
+-- before back, and that one's options are not put in force again), or the question whether to start again for an option is.
+function ProfileUnsure()
+    local current = GetPreference('profile.current')
+    if type(current) ~= 'number' or current < 1 then return true end
+    if rawget(import("/lua/options/optionslogic.lua"), 'RemasterRestartAsked') then return true end
+    local panel = rawget(import("/lua/ui/dialogs/profile.lua"), 'RemasterPanel')
+    return panel and not IsDestroyed(panel) and true or false
+end
+
+-- [builtin] The first start on graphics built into the processor: Low, Medium textures. Returns true when it was done now.
+-- Only for a profile that has never chosen anything (remaster_untouched, set by the hook of optionslogic.lua before the
+-- defaults are filled in and gone with the first choice; and neither the box nor the first match's check has asked), so no
+-- player's own setting is ever changed; the Texture Detail and Shadow Fidelity stay too where the profile had them already
+-- (taken over from the original game). Tried again and again until the graphics device is known.
+-- An error in it is said once and it is not tried again in this run.
+local failed = false
+local forced = false  -- (Low's looks as ForceLow put them in force, by option; false: nothing of it)
+local function Failed(why)
+    WARN("FA Remastered: the first start on graphics built into the processor: " .. tostring(why))
+end
+
+-- What ForceLow put in force and the profile has otherwise by now, put in force as the profile has it. The options' own
+-- SetCurrent sets only what differs from what was SAVED, and what is in force here was never saved: without this a look
+-- the player left at Ultra in the first dialog's Options stood at Low until the next start, whatever the Options said.
+local function EndForced()
+    if not forced then return end
+    local was = forced
+    forced = false
+    local logic = import("/lua/options/optionslogic.lua")
+    local options = logic.GetCurrent()
+    for _, section in logic.GetOptionsData() do
+        for _, item in section.items do
+            if item.set and was[item.key] ~= nil and options[item.key] ~= was[item.key] then item.set(item.key, options[item.key], true) end
+        end
+    end
+end
+
+function StartLow()
+    if failed then return false end
+    local ran, result = pcall(StartLowNow)
+    if not ran then
+        failed = true
+        Failed(result)
+    end
+    -- (the profile is there and sure: lowered or not, the picture is what it says)
+    if forced and import("/lua/user/prefs.lua").ProfilesExist() and not ProfileUnsure() then
+        local ended, why = pcall(EndForced)
+        if not ended then Failed(why) end
+    end
+    return ran and result or false
+end
+
+-- Before there is a profile at all (the very first start, its dialog up): Low's looks are put in force without being
+-- saved, since a world may begin behind the dialog (the menus' background without its film). StartLow follows at once on
+-- the dialog's OK (the hook of /lua/ui/dialogs/profile.lua): it lowers the new profile, or puts its options in force.
+local function ForceLow()
+    if forced then return end
+    local values = import("/lua/options/options.lua").RemasterPresetValues(1) or {}
+    values.texture_level, values.shadow_quality = 1, 1
+    forced = values
+    for _, section in import("/lua/options/optionslogic.lua").GetOptionsData() do
+        for _, item in section.items do
+            if item.set and values[item.key] ~= nil then item.set(item.key, values[item.key], true) end
+        end
+    end
+    LOG("FA Remastered: graphics built into the processor, no profile yet: Low's looks until there is one")
+end
+
+function StartLowNow()
+    local kind = rawget(_G, 'moho64ui_CardKind') and moho64ui_CardKind()
+    if kind ~= 2 and kind ~= 3 then return false end
+    local Prefs = import("/lua/user/prefs.lua")
+    if not Prefs.ProfilesExist() then
+        local ran, why = pcall(ForceLow)  -- (of its own: an error here must not keep the profile to come from Low)
+        if not ran then Failed(why) end
+        return false
+    end
+    if ProfileUnsure() then return false end
+    import("/lua/options/optionslogic.lua").GetCurrent()  -- (marks a profile nobody has looked at yet)
+    local saved = Prefs.GetFromCurrentProfile('options') or {}
+    local had = saved[kUntouchedKey]
+    if type(had) ~= 'number' or saved[kKey] ~= nil or saved[kCheckKey] ~= nil then return false end
+    -- (the mark alone is not trusted: an older build of ours, or a mod that writes the options itself, leaves it in a
+    -- profile whose player has chosen since. The preset must still be the default, Ultra, and every look as Ultra has it.)
+    local preset = saved.remaster_preset
+    local chosen = preset ~= nil and preset ~= 4
+    for key, value in import("/lua/options/options.lua").RemasterPresetValues(4) or {} do
+        if saved[key] ~= nil and saved[key] ~= value and key ~= 'remaster_ray_tracing' then chosen = true end
+    end
+    if chosen then
+        saved[kUntouchedKey] = nil
+        Prefs.SetToCurrentProfile('options', saved)
+        SavePreferences()
+        return false
+    end
+    local want = {
+        remaster_preset = 1,
+        texture_level = (had == 1 or had == 3) and saved.texture_level or 1,
+        shadow_quality = had >= 2 and saved.shadow_quality or 1,
+    }
+    Use(want)
+    local options = Prefs.GetFromCurrentProfile('options') or {}
+    options[kLowKey] = kind
+    Prefs.SetToCurrentProfile('options', options)
+    SavePreferences()
+    LOG("FA Remastered: the first start: graphics built into the processor: started at the Remastered Preset Low, Texture Detail " .. want.texture_level)
+    return true
+end
+
+-- The profile was started at Low and its preset has not been changed since.
+function StillLow(current)
+    local options = import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}
+    return options[kLowKey] ~= nil and current.remaster_preset == 1
+end
+
+-- What to offer a profile started at Low: the suggestion itself, also where it is higher, but higher only when it rests on
+-- the card's measured speed (its memory says little: such a chip uses the computer's). nil when nothing would change.
+function OfferAfterLow(s, current)
+    if not s or not s.preset or s.preset < 0 then return nil end
+    if not s.card_ms or s.card_ms <= 0 then return Offer(s, current) end
+    local want = { remaster_preset = math.max(1, s.preset), texture_level = s.texture_level or 0, shadow_quality = s.shadow_quality or 3 }
+    if want.remaster_preset == 1 then return Offer(s, current) end  -- (Low already: at most lower textures)
+    if want.remaster_preset == current.remaster_preset and want.texture_level == current.texture_level and want.shadow_quality == current.shadow_quality then return nil end
+    return want
 end
 
 -- The profile's answer: 1 asked (kept, or nothing to recommend), 2 the recommendation used (the first match then says
@@ -155,6 +291,20 @@ function Lines(want, current, cardMB, rayTracing, cardMsNow)
     return lines
 end
 
+-- The box's lines for a profile started at Low (OfferAfterLow); without a `want` they only say why.
+function LinesAfterLow(want, current)
+    local lines = { LOC("The graphics of this PC are built into its processor, so FA Remastered started with low settings.") }
+    if want then
+        local changes = {}
+        for _, key in kKeys do
+            if want[key] ~= current[key] then table.insert(changes, Named(key, want[key])) end
+        end
+        table.insert(lines, string.format(LOC("Recommended for this PC: %s."), table.concat(changes, ", ")))
+    end
+    table.insert(lines, LOC("You can change this at any time in Options."))
+    return lines
+end
+
 -- The three put in as the Options dialog's OK puts a choice in (optionslogic SetCurrent: each option's own `set`,
 -- then the profile's options saved); a new Remastered Preset with the looks its level sets, as its row would.
 function Use(want)
@@ -171,6 +321,7 @@ end
 -- The box for an offer. Enter or "Use recommended" puts it in; Escape, "Keep my settings" or a click beside it
 -- changes nothing (and, where `speedKnown`, the box resting on the card's measured speed, marks the first match's
 -- check done). Of the game's own parts (its Popup, its text, its buttons), as the report's box.
+-- [builtin] Without a `want` (a profile started at Low, nothing else to recommend) the box only says so: one button, OK.
 function Show(want, lines, speedKnown)
     if Controls.box and not IsDestroyed(Controls.box) then return Controls.box end
     local Popup = import("/lua/ui/controls/popups/popup.lua").Popup
@@ -184,7 +335,7 @@ function Show(want, lines, speedKnown)
     local width = 600
     local rows = { { text = "Recommended settings for this PC", size = 18, colour = UIUtil.fontColor }, { text = "", size = 6 } }
     for i, line in lines do
-        local colour = i == 3 and 'FFFFFFFF' or 'FFA0A8B0'  -- (the recommendation itself in white)
+        local colour = i == (table.getn(lines) == 4 and 3 or table.getn(lines) == 3 and 2 or 1) and 'FFFFFFFF' or 'FFA0A8B0'  -- (the recommendation itself in white)
         for _, part in WrapText(line, LayoutHelpers.ScaleNumber(width), function(t) return probe:GetStringAdvance(t) end) do
             table.insert(rows, { text = part, size = 14, colour = colour })
         end
@@ -202,18 +353,21 @@ function Show(want, lines, speedKnown)
         top = top + row.size + 6
         table.insert(texts, t)
     end
-    local use = UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', "Use recommended")
-    local keep = UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', "Keep my settings")
+    local use = UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', want and "Use recommended" or "<LOC _Ok>")
+    local keep = want and UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', "Keep my settings") or false
     LayoutHelpers.AtBottomIn(use, content, 10)
-    LayoutHelpers.AtBottomIn(keep, content, 10)
-    LayoutHelpers.AtHorizontalCenterIn(use, content, -150)
-    LayoutHelpers.AtHorizontalCenterIn(keep, content, 150)
+    LayoutHelpers.AtHorizontalCenterIn(use, content, want and -150 or 0)
+    if keep then
+        LayoutHelpers.AtBottomIn(keep, content, 10)
+        LayoutHelpers.AtHorizontalCenterIn(keep, content, 150)
+    end
     local box = Popup(parent, content)
     box.texts, box.content, box.use, box.keep = texts, content, use, keep
     local answered, escaped = false, false
     local function Answer(used)
         if answered then return end
         answered = true
+        used = used and want and true or false
         if used then Use(want) end
         MarkAsked(used and 2 or 1, not used and speedKnown)  -- (kept, by the card's speed: the first match does not ask either)
         State.state = used and 'used' or 'kept'
@@ -237,7 +391,7 @@ function Show(want, lines, speedKnown)
         Answer(false)  -- (a click beside it: kept)
     end
     use.OnClick = function() Answer(true) end
-    keep.OnClick = function() Answer(false) end
+    if keep then keep.OnClick = function() Answer(false) end end
     UIUtil.MakeInputModal(box, function() Answer(true) end, function() Answer(false) end)
     Controls.box = box
     return box
@@ -249,8 +403,11 @@ end
 -- speed test waits or runs (state 'testing'); else the box, or the note that nothing is to recommend. Returns the state.
 function Try()
     if Controls.box and not IsDestroyed(Controls.box) then return State.state end
+    if ProfileUnsure() then return State.state end
+    if StartLow() then State.state = 'off' end  -- (also another new profile made in this run: the box is for it too)
     if State.state == 'used' or State.state == 'kept' or State.state == 'none' then return State.state end
-    if Asked() or CheckDone() then
+    -- (started at Low, the first match's check decides nothing: the box still says why, and may offer more)
+    if Asked() or (CheckDone() and not StillLow(import("/lua/options/optionslogic.lua").GetCurrent())) then
         State.state = 'before'
         return State.state
     end
@@ -276,6 +433,15 @@ function Try()
         SetPreference(kSpeedKey, measured)
         SavePreferences()
         LOG("FA Remastered: the first start's recommendation: the card's speed kept (" .. measured .. ")")
+    end
+    if StillLow(current) then
+        local want = OfferAfterLow(s, current)
+        local lines = LinesAfterLow(want, current)
+        State.want, State.text, State.state = want or false, table.concat(lines, " "), 'asking'
+        State.speedKnown = false  -- (the first match still measures: Low is where it starts)
+        LOG("FA Remastered: the first start's recommendation: started at Low, " .. (want and "asking (" .. tostring(s.reason) .. "): " .. lines[2] or "nothing else to recommend (" .. tostring(s.reason) .. ")"))
+        Show(want, lines, false)
+        return State.state
     end
     local want = Offer(s, current, rawget(_G, 'moho64ui_RayTracingSupported') and moho64ui_RayTracingSupported() == false)
     if not want then

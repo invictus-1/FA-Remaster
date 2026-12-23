@@ -336,10 +336,18 @@ std::wstring PartSource(const std::wstring& list_source, const std::string& url)
 
 void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir, const std::wstring& target) {
     const std::wstring work = Join(target, L"packs\\download");
+    // (an uninstall that stopped half way: its packs' records may still be there, their files are not)
+    bool removing = false;
+    {
+        std::string text, err;
+        Json j;
+        if (!target.empty() && ReadSmallFile(Join(target, L"setup.json"), text, 16u << 20) && ParseJson(text, j, err))
+            if (const Json* r = j.Find("removing"); r && r->type == Json::Bool) removing = r->b;
+    }
     for (auto& c : choices) {
         std::string text, err;
         Json rec;
-        bool have_rec = !target.empty() && ReadSmallFile(Join(target, L"packs\\" + Widen(c.name) + L".json"), text, 256u << 20) && ParseJson(text, rec, err);
+        bool have_rec = !target.empty() && !removing && ReadSmallFile(Join(target, L"packs\\" + Widen(c.name) + L".json"), text, 256u << 20) && ParseJson(text, rec, err);
         std::string rec_sha = have_rec ? rec.Str("pack_sha256") : "";
         if (c.listed) c.state = rec_sha == c.lp.sha256 ? Choice::Installed : have_rec ? Choice::Update : Choice::New;
         else c.state = have_rec ? Choice::Update : Choice::New;

@@ -1148,7 +1148,12 @@ LUA_API int lua_load (lua_State *L, lua_Chunkreader reader, void *data,
   if (!chunkname) chunkname = "?";
   luaZ_init(&z, reader, data, chunkname);
   c = luaZ_lookahead(&z);
-  status = luaD_protectedparser(L, &z, (c == LUA_SIGNATURE[0]));
+  if (c == LUA_SIGNATURE[0]) {  /* moho64: source text only (no file of the game or of FAF is compiled ahead) */
+    luaO_pushfstring(L, "this script is not a text file");
+    status = LUA_ERRSYNTAX;
+  } else {
+    status = luaD_protectedparser(L, &z, 0);
+  }
   lua_unlock(L);
   return status;
 }

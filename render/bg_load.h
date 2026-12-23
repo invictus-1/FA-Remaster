@@ -218,6 +218,7 @@ class LoadingDevice final : public gfx::Device {
   uint64_t MemoryInUse() override { return real_->MemoryInUse(); }
   bool MemoryBudget(uint64_t* budget, uint64_t* used) override { return real_->MemoryBudget(budget, used); }
   uint64_t CardMemory() override { return real_->CardMemory(); }  // [gtx1080]
+  int CardKind() override { return real_->CardKind(); }           // [cardkind]
   int BackgroundPipelinesWaiting() override { return real_->BackgroundPipelinesWaiting(); }
   // [mcrec] draws recorded on several threads: the device's own, once the world is drawn; none while it warms (its draws
   // then come here, where SetPipeline leaves out what is not made yet) or before (a world being opened draws nothing)
