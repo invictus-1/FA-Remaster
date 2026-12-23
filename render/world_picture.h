@@ -556,7 +556,7 @@ class WorldPicture {
   // [shipwaves] The waves and foam ships draw after them (Ripples::shipWaves), with the water's ripples. On as at first. Set
   // before or after Open.
   void SetShipWaves(bool on);
-  // [newlooks] The looks of 2026-12-22, each a player's option. ON at first, all but kDeepSea (Chris, 2026-12-22, of the page with
+  // [newlooks] The looks of 2026-12-22, each a player's option. ON at first, all of them (Chris, 2026-12-22, of the page with
   // their pictures: "100% we using all of that"; of the bounce light's: "After fix is good"). value 0: off (as every game before),
   // 1: on; the clouds also 2: on, their step for modest cards (a coarser march). May be set at any time; one turned on in the
   // middle of a game makes its pipelines then, once; kShallowLight and kDeepSea are taken up by the next map begun. What each needs on besides (and all but the smoke's
@@ -567,7 +567,7 @@ class WorldPicture {
     kShallowLight,   // the light net on a shallow bed thrown by the waves (Water::bedLight): with the Weather effects' ocean
     kBounceSky,      // the bounce light takes in the sky's light, which it lacks today (World::bounceSky): with ray tracing
     kSlopeRelief,    // the ground's small shapes keep their form on steep slopes (World::slopeRelief)
-    kDeepSea,        // the open sea's gusts, slicks and light through crests (Water::deepSea): with that ocean. OFF: not yet shown to him
+    kDeepSea,        // the open sea's gusts, slicks and light through crests (Water::deepSea): with that ocean (Chris, 2026-12-23, of its film: "Yes, turn it on")
     kRoundSmoke,     // smoke cut off at its picture's sides fades toward a circle (World::cardRound): with SetSmokeEdgeFade
     kAeonBuild,      // the Aeon's build look: 0 our earlier remaster of it (the game's own is the effects' build look off), 1 pale blue, 2 gold (World::aeonBuild)
     kAeonDomes,      // the Aeon's domes with light flowing over them, rings where they are hit: with the Energy Shields

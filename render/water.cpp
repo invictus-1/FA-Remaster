@@ -665,12 +665,12 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // long slicks lie along the wind. The small waves themselves: six trains with sharp crests going roughly downwind, each
   // bent and broken up by a slow noise, left out one by one where a pixel no longer shows them (their slopes' spread is kept
   // for the sky's mirror image and the glint, below).
-  float seaGust = 0, seaSpread = 0;
+  float seaGust = 0, seaSpread = 0, seaGlint = 0;
   {
     float2 wind = oceanWind.xy, side = float2(-wind.y, wind.x);
     float2 w = float2(dot(xz, wind), dot(xz, side));
     float g = CloudNoise(float3(w.x * 0.011 - time * 0.055, w.y * 0.017, time * 0.02)) * 0.6 + CloudNoise(float3(w.x * 0.034 - time * 0.11, w.y * 0.05, time * 0.05 + 9)) * 0.4;
-    float slick = CloudNoise(float3(w.x * 0.006, w.y * 0.05 + 2 * CloudNoise(float3(w * 0.01, 5)), 3.7));
+    float slick = CloudNoise(float3(w.x * 0.006, w.y * 0.05 + 2 * CloudNoise(float3(w * 0.01, 5)), 3.7 + time * 0.006));  // (they form and go within minutes)
     seaGust = saturate((g - 0.36) * 2.6) * (1 - 0.65 * smoothstep(0.62, 0.8, slick));
     float much = (0.02 + 0.16 * seaGust) * (0.5 + 0.5 * oceanWind.z) * oceanCalm;
     float2 slope = 0;
@@ -691,6 +691,14 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
       seaSpread += each * each * 0.5 * (1 - shown);
     }
     N = normalize(N + float3(-slope.x, 0, -slope.y) * lerp(0.6, 1.0, saturate(-toPixel.y * 2.5)));
+    // (the far sea is one blue, as before: the gusts' patches lie on the water near enough to show its waves; past it their mean)
+    float farOff = smoothstep(300, 900, distance), mean = (0.02 + 0.16 * 0.35) / (0.02 + 0.16 * seaGust);
+    seaSpread *= lerp(1, mean * mean, farOff);
+    seaGust = lerp(seaGust, 0.35, farOff);
+    // (the sun's path by a gust evened out to its mean but for a quarter: by the whole of it the path had grey holes in it at a
+    // low sun, where a gust spread the light over more water)
+    float even = lerp(0.35, seaGust, 0.25), share = (0.02 + 0.16 * even) / (0.02 + 0.16 * seaGust);
+    seaGlint = seaSpread * share * share + 0.004 * even;
   }
 #endif
   // near the eye: fine ripples, two sizes of them crossing, which the game's wave textures are too
@@ -1567,13 +1575,6 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float facing = saturate(dot(-toPixel, N));
 #endif
   float fresnel = 0.02 + 0.98 * pow(1 - facing, 5);
-#if DEEP_SEA
-  // [deepsea] (rough water mirrors less at a low angle: part of its faces turn away)
-  fresnel = 0.02 + (fresnel - 0.02) / (1 + 4 * (seaSpread + 0.5 * (ocean.spread.x + ocean.spread.y)));
-  // (a gust's patch: its small steep faces turn from the low sky to the high, darker one, and to the water; the smooth water
-  // between the gusts mirrors a little more)
-  fresnel = min(0.02 + (fresnel - 0.02) * lerp(1.06, 0.72, seaGust * oceanCalm), 1);
-#endif
 #if MIRROR_FOOTPRINT
   // [mirrorgrain] (Water::mirrorGrain 8) by the drawn surface where a pixel is small against the waves, by the calm one of
   // their true slopes (calmN) where it takes in a wave's face or more: blended by the water one pixel covers along the line of
@@ -1590,6 +1591,14 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     if (MIRROR_FOOT.w > 0.5) return float4(wide, saturate(grain / MIRROR_FOOT.z), 0, 1);
     fresnel = lerp(fresnel, 0.02 + 0.98 * pow(1 - saturate(dot(-toPixel, calmN)), 5), wide);
   }
+#endif
+#if DEEP_SEA
+  // [deepsea] (rough water mirrors less at a low angle: part of its faces turn away; after the calm surface's
+  // own term above, which the far water takes, so that it holds there too)
+  fresnel = 0.02 + (fresnel - 0.02) / (1 + 4 * (seaSpread + 0.5 * (ocean.spread.x + ocean.spread.y)));
+  // (a gust's patch: its small steep faces turn from the low sky to the high, darker one, and to the water; the smooth water
+  // between the gusts mirrors a little more)
+  fresnel = min(0.02 + (fresnel - 0.02) * lerp(1.06, 0.72, seaGust * oceanCalm), 1);
 #endif
 #if OCEAN
   [branch] if (oceanMore.z > 0) {  // [sparkle] the steepest faces looked down on catch the sky (Ocean::nearSparkle)
@@ -1622,7 +1631,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     glintSpread = ocean.spread / (glintTilt * glintTilt) + glintWide;
   }
 #if DEEP_SEA
-  glintSpread.xy += seaSpread + 0.004 * seaGust;  // [deepsea] (the small waves a pixel does not show)
+  glintSpread.xy += seaGlint;  // [deepsea] (the small waves a pixel does not show, the gusts evened out)
 #endif
   float glint = OceanGlint(-toPixel, sunDirection, glintSlope, glintSpread) * oceanLook3.y;
   [flatten] if (planetWater.w > 0) glint *= planetWater.w / (planetWater.w + glint);  // [planet] (PlanetLight::glare)
