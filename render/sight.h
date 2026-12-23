@@ -15,6 +15,8 @@
 
 namespace render {
 
+extern const char* const kSightShaderBlock;  // [nukefog] (sight.cpp)
+
 class SightShade {
  public:
   explicit SightShade(gfx::Device* device) : device_(device) {}
@@ -32,6 +34,8 @@ class SightShade {
   bool ExploredAt(float u, float v) const { return (At(u, v) & kSightEver) != 0; }
   // Into a pass that has the scene's colour only (the depth is read): darkens what is not seen.
   void Draw(const View& view, const Camera& camera, gfx::Texture sceneDepth, float mapWidth, float mapHeight);
+  // [nukefog] The grid and Draw's constants for another shader of this frame (kSightShaderBlock: SightAt).
+  void Bind(const View& view, const Camera& camera, float mapWidth, float mapHeight, int constantSlot, int textureSlot);
   // The same kind of pass for what lies outside `rect` (x0, z0, x1, z1 in world units: the part of the
   // map that can be played now): black, as the original's boundary pass makes everything there (on the
   // map; its frame beyond the edge is left); `dimmed`: a little of its light kept instead, a shade
@@ -66,6 +70,7 @@ class SightShade {
   float waterLevel = -1e9f;
 
  private:
+  void Constants(const View& view, const Camera& camera, float mapWidth, float mapHeight, float out[28]) const;
   uint8_t At(float u, float v) const {
     if (grid_.empty() || u < 0 || v < 0 || u >= 1 || v >= 1) return 255;
     return grid_[static_cast<size_t>(v * static_cast<float>(cells_)) * static_cast<size_t>(cells_) + static_cast<size_t>(u * static_cast<float>(cells_))];

@@ -14,6 +14,7 @@
 #include "json.h"
 #include "lighting.h"
 #include "lights.h"
+#include "sight.h"
 #include "textures.h"
 #include "volfx_log.h"  // (MOHO64_DEBUG_VOLFX)
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -31,6 +32,16 @@ struct VolumeConstants {
   float low[4], size[4], look[4], more[4], grid[4], atlas[4], frames[4];
   float lowA[4], sizeA[4], lowB[4], sizeB[4], lightCells[4], extra[4];
 };
+
+// [nukefog] VolumeBlasts::FogLay: the picture DrawFog made, added.
+const char kFogLayShader[] = R"hlsl(
+Texture2D fogPicture : register(t0);
+float4 LayVS(uint id : SV_VertexID) : SV_Position {
+  float2 uv = float2((id << 1) & 2, id & 2);
+  return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+float4 LayPS(float4 position : SV_Position) : SV_Target { return float4(fogPicture.Load(int3(position.xy, 0)).rgb, 1); }
+)hlsl";
 
 const char kShader[] = R"hlsl(
 cbuffer Volume : register(b1) {
@@ -213,6 +224,17 @@ float4 BoxPS(BoxOut i, out uint coverage : SV_Coverage) : SV_Target {
   t0 = max(t0, (mirrorEye.w - cameraPosition.y) / rd.y);
   coverage = 1;
   end = 1e9;
+#elif VOLUME_SIGHT
+  // [nukefog] (DrawFog) one sample a pixel; nothing to give back where the fog of war takes nothing
+#ifdef MSAA
+  float d = sceneDepth.Load(int2(i.position.xy), 0);
+#else
+  float d = sceneDepth.Load(int3(i.position.xy, 0));
+#endif
+  float3 lost = 1 - SightAt(i.position, d);
+  if (max(max(lost.r, lost.g), lost.b) < 0.004) discard;
+  coverage = 1;
+  end = d > 0 ? volExtra.x / d / ahead : 1e9;
 #elif defined(MSAA)
   for (uint s = 0; s < SAMPLES; ++s) {
     float d = sceneDepth.Load(int2(i.position.xy), s);
@@ -286,6 +308,9 @@ float4 BoxPS(BoxOut i, out uint coverage : SV_Coverage) : SV_Target {
     if (weather.z > 0) light = lerp(light, AirColor() * alpha, min(1 - exp(-length(at - cameraPosition) * weather.z), weather.w));
     if (mist.x > 0) light = lerp(light, MistColor() * alpha, MistLost(at));
   }
+#if VOLUME_SIGHT
+  light *= lost;
+#endif
   return float4(light, alpha);
 }
 
@@ -438,6 +463,10 @@ void VolumeBlasts::Start(Vec3 at, float radius, double born, bool nuke, float fl
 void VolumeBlasts::Offer(const std::string& ramp, Vec3 position, float size, double born, float seconds, const FlashFrom& from) {
   (void)seconds;
   if (VolfxLog* log = VolfxLog::Get()) log->Offered(true, size, ramp, position, born);  // (MOHO64_DEBUG_VOLFX)
+  if (!from.seen && (size < nukeFlash || !nukeUnseen)) {  // [nukefog] (unseen: its flash alone, as the original; its smoke it hides)
+    if (VolfxLog* log = VolfxLog::Get()) log->Declined(true, size, "not seen");  // (MOHO64_DEBUG_VOLFX)
+    return;
+  }
   if (size >= nukeFlash) {
     // (the game's strategic missiles flash 140 to 300 large and harm 40 round; a commander's tactical nuke 100 and 25.
     // Only the UEF's draw the nuke's volume, its fireball and mushroom: each faction gets its own effects in its own pass
@@ -446,8 +475,9 @@ void VolumeBlasts::Offer(const std::string& ramp, Vec3 position, float size, dou
     // ramp_white_07, ramp_blue_22).)
     const bool uef = from.faction.empty() ? ramp.empty() || ramp.find("ramp_nuke_") != std::string::npos : from.faction == "uef";  // (no ramp: --volume-test)
     if (!uef) {
-      quiet_.erase(std::remove_if(quiet_.begin(), quiet_.end(), [&](const Vec4& q) { return std::fabs(born - q.w) > 30; }), quiet_.end());
-      if (quiet_.size() < 16) quiet_.push_back({position.x, position.z, nukeRadius, static_cast<float>(born)});
+      // ([nukefog] an unseen one draws no volume: no reason to take the seen blasts round it)
+      if (from.seen) quiet_.erase(std::remove_if(quiet_.begin(), quiet_.end(), [&](const Vec4& q) { return std::fabs(born - q.w) > 30; }), quiet_.end());
+      if (from.seen && quiet_.size() < 16) quiet_.push_back({position.x, position.z, nukeRadius, static_cast<float>(born)});
       if (VolfxLog* log = VolfxLog::Get()) log->Declined(true, size, "another faction's strategic missile");  // (MOHO64_DEBUG_VOLFX)
       return;
     }
@@ -670,7 +700,24 @@ bool VolumeBlasts::Ready() {
   pd.blend = gfx::Blend::Premultiplied;
   pd.alphaWrite = false;  // (as the particles: the scene's alpha holds the original look's glow)
   if (noise_) draw_ = device_->CreatePipeline(pd, &error);
+  pd.name = "volume blasts: what the fog of war takes of them";  // [nukefog] DrawFog
+  const std::string fogSource = "#define VOLUME_SIGHT 1\n#define SIGHT_CONSTANTS b2\n#define SIGHT_TEXTURE t5\n" + std::string(gSceneSamples > 1 ? "#define MSAA 1\n" : "") +
+                                "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + kLightingShaderBlock + kSightShaderBlock + kShader;
+  pd.vertexSource = pd.pixelSource = fogSource;
+  pd.samples = 1;
+  std::string fogError;  // (without these two the volumes are drawn all the same, dimmed by what lies behind them)
+  if (draw_) fogDraw_ = device_->CreatePipeline(pd, &fogError);
+  pd.name = "volume blasts: given back after the fog of war";
+  pd.vertexSource = pd.pixelSource = kFogLayShader;
+  pd.vertexEntry = "LayVS";
+  pd.pixelEntry = "LayPS";
+  pd.blend = gfx::Blend::Additive;
+  pd.samples = gSceneSamples;
+  if (fogDraw_) fogLay_ = device_->CreatePipeline(pd, &fogError);
+  if (draw_ && !fogLay_) fprintf(stderr, "render: volume explosions stay dimmed by the fog of war behind them (%s)\n", fogError.c_str());
   pd.name = "volume blasts: the smoke's shadow";
+  pd.vertexSource = pd.pixelSource = source;
+  pd.vertexEntry = "BoxVS";
   pd.pixelEntry = "ShadowPS";
   pd.blend = gfx::Blend::Additive;
   pd.colorFormat = gfx::Format::RGBA16F;
@@ -1032,13 +1079,40 @@ void VolumeBlasts::Light(const View& view, gfx::Texture sunShadows, gfx::Texture
   device_->SetTexture(0, {});
 }
 
-void VolumeBlasts::Draw(const View& view, gfx::Texture sceneDepth, float zNear) {
+// [nukefog] The fog of war darkens the finished picture by the place under each pixel, and what stands under a cloud's pixel is
+// the ground or the mountain BEHIND it: its outline lay over the cloud, and a cloud over unseen ground was half as bright. What
+// it takes of the volumes (their light times 1 - SightAt) is drawn into `into` (the scene's size, one sample a pixel), each volume over the farther ones,
+// and FogLay adds it after the fog of war's pass. What reads the picture between (the light of effects, what bends it) sees the
+// volumes as they are.
+bool VolumeBlasts::DrawFog(gfx::Texture into, const View& view, gfx::Texture sceneDepth, float zNear, SightShade* sight, const Camera& camera, float mapWidth, float mapHeight) {
+  bool any = false;  // (volumes, and a fog of war that is drawn: On)
+  for (int i = 0; i < slotCount_ && sight->On(); ++i) any = any || slots_[i].blast >= 0;
+  if (!any || !into || !fogDraw_ || !fogLay_) return false;
+  gfx::PassDesc pass;
+  pass.color = into;
+  device_->BeginPass(pass);
+  sight->Bind(view, camera, mapWidth, mapHeight, 2, 5);
+  DrawBoxes(fogDraw_, view, sceneDepth, zNear);
+  device_->SetTexture(5, {});
+  return true;
+}
+
+void VolumeBlasts::FogLay(gfx::Texture from) {
+  device_->SetPipeline(fogLay_);
+  device_->SetTexture(0, from);
+  device_->Draw(3);
+  device_->SetTexture(0, {});
+}
+
+void VolumeBlasts::Draw(const View& view, gfx::Texture sceneDepth, float zNear) { DrawBoxes(draw_, view, sceneDepth, zNear); }
+
+void VolumeBlasts::DrawBoxes(gfx::Pipeline pipeline, const View& view, gfx::Texture sceneDepth, float zNear) {
   // far ones first, so that the nearer cover them
   std::vector<std::pair<float, int>> order;
   for (int i = 0; i < slotCount_; ++i)
     if (slots_[i].blast >= 0) order.push_back({-Length(slots_[i].low + slots_[i].size * 0.5f - view.eye), i});
   std::sort(order.begin(), order.end());
-  device_->SetPipeline(draw_);
+  device_->SetPipeline(pipeline);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetTexture(2, detail_);
   device_->SetTexture(3, sceneDepth);
