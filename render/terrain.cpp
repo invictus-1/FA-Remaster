@@ -3037,7 +3037,7 @@ void Terrain::CountRidges() {
   if (!map_) return;
   const float was = ridgeShare_;
   ridgeShare_ = RidgeShare(map_->heights, map_->width, map_->height, map_->heightScale);
-  if (ridgeShare_ != was) printf("render: the ground's sharp ridges: its grid is drawn %.2f times as fine\n", 1 / ridgeShare_);
+  if (ridgeShare_ != was && RidgeShareNow() < 1) printf("render: the ground's sharp ridges: its grid is drawn %.2f times as fine\n", 1 / ridgeShare_);
 }
 
 bool Terrain::Load(const MapData* map, std::string* error) {
@@ -3274,6 +3274,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     levels_.push_back(std::move(level));
     if (levels_.back().nx == 1 && levels_.back().nz == 1) break;
   }
+  builtIn_ = device_->CardKind() == 2;
   CountRidges();  // [ridges]
   return true;
 }

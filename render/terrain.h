@@ -229,7 +229,10 @@ class Terrain {
   bool finerRidges = true;
   // Counted at Load, and by the map tool when its own heights are laid on the map or sculpted (once strokes pause: it reads the whole map).
   void CountRidges();
-  float RidgeShareNow() const { return finerRidges ? ridgeShare_ : 1.0f; }
+  bool LeanShown() const { return leanShown_ == 1; }  // [cutpass] (the ground was last drawn by its lean shaders)
+  // (a card built into the processor at the lightest settings goes without: on a UHD 630 the finer grid took a low view over SCMP_027
+  // from 92 to 116 ms a frame, 2026-12-23)
+  float RidgeShareNow() const { return finerRidges && !(lean && builtIn_) ? ridgeShare_ : 1.0f; }
   // The remastered ground (remasters.h, kRemasteredTerrain): the open map's path, set before Load, by which its
   // remap.json is looked up; `ultraGround`: its 8k materials in place of the 4k.
   std::string mapPath;
@@ -573,6 +576,7 @@ class Terrain {
   std::vector<Level> levels_;
   std::vector<float> ranges_;  // per level: the distance up to which it is used
   float ridgeShare_ = 1;       // [ridges] (Load)
+  bool builtIn_ = false;       // [ridges] (the card is one built into the processor: CardKind 2)
   std::vector<Patch> patches_;
 };
 

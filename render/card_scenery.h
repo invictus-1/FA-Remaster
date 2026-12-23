@@ -39,7 +39,8 @@ namespace render {
 
 class CardScenery {
  public:
-  explicit CardScenery(gfx::Device* device) : device_(device) {}
+  explicit CardScenery(gfx::Device* device, int nearFrom = 32) : nearPixels(nearFrom), device_(device) {}
+  const int nearPixels;  // [firstdepth] (from how many pixels across a prop is in the near lists: MeshRenderer::prepassPixels_)
   ~CardScenery();
   CardScenery(const CardScenery&) = delete;
   CardScenery& operator=(const CardScenery&) = delete;

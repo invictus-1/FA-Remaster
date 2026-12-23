@@ -2964,6 +2964,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   if (!sidePicture)
     for (const ToolFlame& f : toolFlames) exhausts.AddOwn(f.key, f.look, f.start, f.forward, f.throttle, f.origin);
   if (!extraView) PrepareAhead();  // [hitches] ([views] once a frame)
+  static const bool leanModels = [] {  // (checks) MOHO64_LEAN_MODELS=0: units and scenery by the full shaders, the ground still lean
+    const char* v = std::getenv("MOHO64_LEAN_MODELS");
+    return !v || std::strcmp(v, "0") != 0;
+  }();
+  meshes.lean = haveMap_ && !sidePicture && !photoTiled && terrain.lean && leanModels;  // [lean]
+  if (!extraView) meshes.PrepareLean();
   // (icons and bars at the screen's size: the scene's view with the screen's numbers)
   screenView_ = view;
   if (temporalNow_) screenView_.SetMatrix(motion.Now()), screenView_.jitterX = screenView_.jitterY = 0;  // (icons, bars and what is picked: without the jitter)
@@ -6787,14 +6793,27 @@ void World::Render() {
   if (glowNow_) glow.Rebind();  // [glowlight]
   if (reflectNow_ || lightRaysNow_) rays.Bind(terrain.NormalMap(), terrain.GroundColours());  // (for the surfaces that trace)
   lights.Bind();
+  // [cutpass] (gfx.h: on a card whose long passes are to be cut, what covers the picture is drawn in strips: by its full shader the
+  // ground alone held a UHD 630 for longer than its system allows)
+  const auto inStrips = [&](bool thin, const auto& draw) {  // (`thin`: by the lean shaders, which are really there by now)
+    const int64_t pixels = static_cast<int64_t>(view.width) * view.height, each = thin && terrain.lean && !sidePicture ? 1000000 : 60000;
+    const int strips = meshes.CutsPasses() ? static_cast<int>(std::clamp<int64_t>((pixels + each - 1) / each, 1, 32)) : 1;
+    if (strips <= 1) return draw();
+    for (int i = 0; i < strips; ++i) {
+      device_->CutPass(i, strips);
+      draw();
+    }
+    device_->CutPass();
+  };
   if (haveMap_) {
     Stage("ground");
     if (terrain.lean && !sidePicture && !HeldOff(view.constants)) {  // [lean] (the options said so and the numbers do not)
       fprintf(stderr, "render: the lean ground is not used any more (the water until its full one is made): something they leave out is on\n");
       leanRefused_ = true;
       terrain.lean = false;
+      meshes.lean = false;
     }
-    terrain.Draw(view);
+    inStrips(terrain.LeanShown(), [&] { terrain.Draw(view); });
     surround.Draw(view);  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
     Stage("marks on the ground");
     // decals on the ground, before anything stands on it: they read the ground's depth
@@ -7009,7 +7028,7 @@ void World::Render() {
       device_->SetTexture(kShadowMapSlot, shadows.Map());
       device_->SetTexture(kLampShadowSlot, lights.ShadowMap());
       water.SetGround(terrain.HeightTexture(), terrain.HeightUnit());  // [floatfoam] (no foam slab under what floats)
-      water.DrawModern(view, camera, post.Behind(), post.Depth());
+      inStrips(water.LeanShown(), [&] { water.DrawModern(view, camera, post.Behind(), post.Depth()); });
       // [hulls] (what the waves leave on the ships' hulls above the water: hull_wash.h; only with the lifted ocean and its hulls)
       hullWash.Draw(view, camera, post.Depth(), water.ocean, terrain.HeightTexture(), terrain.HeightUnit(), static_cast<float>(map.width),
                     static_cast<float>(map.height), map.water.elevation);

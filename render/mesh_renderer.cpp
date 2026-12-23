@@ -11,7 +11,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <type_traits>
 
 #include "blasts.h"
 #include "machinery.h"  // [machinery]
@@ -19,6 +21,7 @@
 #include "card_scenery.h"  // [gpuscenery]
 #include "effect_files.h"
 #include "factory_flow.h"  // [factoryflow]
+#include "held_off.h"  // [lean]
 #include "hot_metal.h"
 #include "lighting.h"
 #include "original_shield.h"  // [ogshield]
@@ -2007,6 +2010,15 @@ bool MeshRenderer::Init(std::string* error) {
     motionPipeline_ = device_->CreatePipeline(md, error);
     if (!motionPipeline_) return false;
   }
+  // [cutpass] (mesh_renderer.h)
+  int cut = device_->CutKind() == 2 ? 24 : 0;
+  if (const char* v = std::getenv("MOHO64_CUT_MODELS")) cut = std::atoi(v);  // (to try it, on any card; 0: never)
+  cutModels_ = device_->CutKind() ? std::clamp(cut, 0, static_cast<int>(kMaxInstances)) : 0;
+  if (cutModels_) printf("render: a pass of models is cut after the work of about %d close ones\n", cutModels_);
+  // [firstdepth] (a pixel's shading is so dear there that hidden ones should not be shaded in small models either. On a UHD 630, 32 / 8 / 4 pixels: 900 tanks
+  // 1246 / 746 / 487 ms, 200 tanks 364 / 211 / 233, a wood of 46,839 trees 876 / 554 / 562; the picture is the same)
+  if (device_->CutKind() == 2) prepassPixels_ = 4;
+  if (const char* v = std::getenv("MOHO64_PREPASS_PIXELS")) prepassPixels_ = static_cast<float>(std::clamp(std::atoi(v), 1, 10000));  // (to try it)
   batch_.resize(kMaxInstances);
   lastBatch_.resize(kMaxInstances);
   gfx::BufferDesc bd;
@@ -2683,9 +2695,6 @@ void MeshRenderer::Draw(const View& view, gfx::Texture environment, bool shadowP
   CpuTimes::Part(outer);
 }
 
-// How many pixels across a model must be on screen to have its depth laid first (depthPrepass).
-constexpr float kPrepassPixels = 32;
-
 // Whether a pass draws that model, and at which level: onto items_ if it does.
 void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shadowPass, bool glass, int part, uint8_t needed, float focal,
                             float smallest, float wish, std::vector<Item>* out, float coarser) const {
@@ -2733,7 +2742,7 @@ void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shad
     if (shadowPass && lod->blend) return;
     if (shadowPass && lod->noShadow) return;  // (a shader of the original's that casts none)
     // (near: so large on screen that its leaves and parts lie over each other on many pixels)
-    const bool near = pixels >= kPrepassPixels;
+    const bool near = pixels >= (Plain(lod) ? prepassPixels_ : 32.0f);  // (what is blended or seen through keeps its order)
     out->push_back({lod, &e, e.posed && e.rows >= 0 ? static_cast<float>(e.rows) : e.instance.bones[0], near, SortKey(lod, e.model, near), -1, pixels});
   }
 }
@@ -2901,8 +2910,10 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   s.blasts = blasts;
   s.plants = plants;
   s.snowing = snowing;
+  s.targetPixels = static_cast<float>(view.width) * static_cast<float>(view.height);  // [cutpass]
   std::copy(snowK, snowK + 12, s.snowK);
   s.cardPass = cardNow_ && !glass ? CardPassOf(view) : -1;  // [gpuscenery]
+  s.lean = lean && !shadowPass && !glass && HeldOff(view.constants);  // [lean]
   if (glass)  // [glitches] (a level that is not glass in the see-through pass: a see-through ghost's)
     for (const Item& item : items_)
       if (!item.lod->glass) {
@@ -2932,7 +2943,14 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
         continue;
       }
       size_t n = 0;
-      while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < kMaxInstances) ++n;
+      float work = 0;
+      while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < kMaxInstances) {
+        if (cutModels_) {  // [cutpass] (a draw is not cut: it ends where a piece is full)
+          work += CutWork(items_[at + n], shadowPass || depthOnly);
+          if (n > 0 && work > static_cast<float>(cutModels_)) break;
+        }
+        ++n;
+      }
       runs_.push_back({static_cast<uint32_t>(at), static_cast<uint32_t>(n), depthOnly});
       at += n;
     }
@@ -2940,7 +2958,8 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   // [mcrec] recorded on several threads, in stretches of the draws in their order, one recorder each (gfx.h, BeginParallel:
   // each starts from what was set above, and every draw sets what it reads beyond that); or here, one after the other
   RunCounts counts;
-  int stretches = Stretches();
+  int stretches = cutModels_ ? 1 : Stretches();  // ([cutpass] a recorder cannot cut)
+  if (cutModels_) device_->CutPass();  // (what was drawn before them in the same pass: the ground)
   // (cut where each stretch has about its share of the work: a draw's own, and its instances' copy; none left empty, so
   // that the last recorder is the one that drew last)
   size_t cut[kMostStretches + 1] = {};
@@ -2958,6 +2977,15 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   }
   if (stretches <= 1 || !device_->BeginParallel(stretches)) {
     RecordRuns(*device_, s, 0, runs_.size(), batch_, &counts);
+    if (cutModels_) device_->CutPass();
+    static bool cutTold = false;  // (once: that it does)
+    if (counts.cuts && !cutTold && !shadowPass) {
+      cutTold = true;
+      double wide = 0;
+      for (const Item& item : items_) wide += item.pixels;
+      printf("render: a pass of %d models drawn in %d pieces (%.0f pixels large on the mean)\n", static_cast<int>(items_.size()), counts.cuts + 1,
+             wide / static_cast<double>(items_.size()));
+    }
   } else {
     static bool told = false;  // (once: that it does)
     if (!told) printf("render: a pass's draws recorded on %d threads at once (%s)\n", stretches, device_->BackendName());
@@ -3007,8 +3035,18 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
   int drawing = -1;  // which pipeline is set: 0 the plain one (or the shadows'), 1 leaves, 2 blended, ... (none at a round's start)
   bool burntBound = false;  // [debrispile] (a baked death's wreck textures in slots 12..15: emptied again after)
   bool cardBound = false;  // [gpuscenery] the card's buffer in the bones' slot (each stretch begins with the bones there)
+  float spent = 0;  // [cutpass] (close models drawn since the pass was last cut)
   for (size_t r = from; r < end; ++r) {
     const Run& run = runs_[r];
+    if constexpr (std::is_base_of_v<gfx::Device, R>) {
+      if (cutModels_) {
+        // (one of the card's lists holds nobody here knows how many: a piece of its own)
+        float next = run.card >= 0 ? static_cast<float>(cutModels_) : 0.0f;
+        for (size_t i = 0; run.card < 0 && i < run.n; ++i) next += CutWork(items_[run.at + i], shadowPass || run.depthOnly);
+        if (spent > 0 && spent + next > static_cast<float>(cutModels_)) to.CutPass(), spent = 0, ++counts->cuts;
+        spent += next;
+      }
+    }
     const bool depthOnly = run.depthOnly;
     const bool card = run.card >= 0;  // [gpuscenery]
     if (r > from && depthOnly != runs_[r - 1].depthOnly) drawing = -1;
@@ -3054,6 +3092,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
         drawing = -1;
         continue;
       }
+      if (s.lean && !depthOnly) p = LeanOf(p);  // [lean]
       to.SetPipeline(p);
       drawing = wanted + variant;
     }
@@ -3166,7 +3205,18 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     }
     // only the instances drawn are handed over: the shader reads no further into its array
     to.SetConstants(2, batch.data(), static_cast<uint32_t>(n * sizeof(Instance)));
-    to.DrawIndexed(lod->indexCount, 0, 0, static_cast<uint32_t>(n));
+    const int strips = n == 1 && !depthOnly && !shadowPass ? Strips(items_[at], s.targetPixels) : 1;
+    if (strips <= 1) {
+      to.DrawIndexed(lod->indexCount, 0, 0, static_cast<uint32_t>(n));
+    } else if constexpr (std::is_base_of_v<gfx::Device, R>) {  // [cutpass] (one model over much of the picture: strip by strip)
+      for (int k = 0; k < strips; ++k) {
+        to.CutPass(k, strips);
+        to.DrawIndexed(lod->indexCount, 0, 0, 1);
+      }
+      to.CutPass();
+      spent = 0;
+      counts->cuts += strips;
+    }
     const int triangles = static_cast<int>(n) * static_cast<int>(lod->indexCount / 3);
     if (depthOnly) {
     } else if (shadowPass) {
@@ -3291,6 +3341,60 @@ bool MeshRenderer::PrepareBuild() {
   return true;
 }
 
+// [lean] (mesh_renderer.h)
+void MeshRenderer::PrepareLean() {
+  if (!lean) return;
+  // what there is to stand in for, looked through again when a set of variants has been made since
+  const size_t known = (blastsMade_ > 0 ? 1 : 0) | (plantsMade_ > 0 ? 2 : 0) | (snowMade_ > 0 ? 4 : 0) | (buildMade_ > 0 ? 8 : 0) | cardOf_.size() << 4;
+  if (known != leanKnown_) {
+    leanKnown_ = known;
+    const auto add = [&](gfx::Pipeline p, const gfx::PipelineDesc& desc, const std::string* source) {
+      if (!p || desc.depthOnly || !desc.colorWrite || std::any_of(leanOnes_.begin(), leanOnes_.end(), [&](const LeanOne& l) { return l.of == p.id; })) return;
+      LeanOne& l = leanOnes_.emplace_back();
+      l.of = p.id;
+      l.desc = desc;
+      l.source = source;
+      l.wanted = p.id == pipeline_.id || p.id == leaves_.id || (depthPrepass && (p.id == laid_.id || p.id == laidLeaves_.id));
+    };
+    const auto both = [&](gfx::Pipeline p, const gfx::PipelineDesc& desc, const std::string* source, int k) {
+      add(p, desc, source);
+      if (p) add(CardOf(p), desc, &cardSources_[k]);
+    };
+    for (const Bending& b : bending_) {
+      if (!b.original) continue;
+      both(b.original, b.desc, &baseSource_, 0);
+      both(b.bending, b.desc, &blastSource_, 1);
+      both(b.plants, b.desc, &plantsSource_, 2);
+      both(b.snow, b.desc, &snowSource_, 5);
+      for (const BuildVariant& v : buildVariants_)
+        if (v.original.id == b.original.id) both(v.variant, v.desc, &buildSource_, 7);
+    }
+  }
+  bool one = false;  // (one a frame: the text is written on this thread)
+  for (LeanOne& l : leanOnes_) {
+    if (!one && !l.asked && l.wanted.load(std::memory_order_relaxed)) {
+      l.asked = one = true;
+      gfx::PipelineDesc d = l.desc;
+      const std::string source = WithHeldOff(*l.source);
+      d.vertexSource = *l.source;  // (whole: the depth laid before must be met exactly)
+      d.pixelSource = source;
+      std::string error;
+      device_->BeginBackgroundPipelines();
+      l.made = device_->CreatePipeline(d, &error);
+      device_->EndBackgroundPipelines();
+      if (!l.made) l.failed = true, fprintf(stderr, "render: a lean shader of the models cannot be made (%s): the full one draws\n", error.c_str());
+    }
+    if (l.made && !l.ready && !l.failed && device_->PipelineReady(l.made)) {
+      l.ready = device_->PipelineMade(l.made);
+      if (!l.ready) l.failed = true, fprintf(stderr, "render: a lean shader of the models could not be made (\"%s\"): the full one draws\n", l.desc.name);
+    }
+    if (l.ready && !leanTold_) {
+      leanTold_ = true;
+      printf("render: units and scenery are drawn by their lean shaders (what the settings have off is left out of them)\n");
+    }
+  }
+}
+
 // [unitlook] The variants with what is tried on a unit, of the pipelines that draw a unit's surface, made the first time one wears it.
 bool MeshRenderer::PrepareLooks() {
   if (lookMade_) return lookMade_ > 0;
@@ -3311,6 +3415,18 @@ bool MeshRenderer::PrepareLooks() {
   return true;
 }
 
+// [cutpass] How many strips one large model is drawn in. A pixel of it costs about a third of one of a small tank's (a uel0401 over a
+// picture of 640x360: 213 ms on a UHD 630 by its full shader); no more than the picture's own pixels are drawn.
+int MeshRenderer::Strips(const Item& item, float targetPixels) const {
+  if (!cutModels_ || item.card >= 0) return 1;
+  const float area = item.pixels < 1e5f ? std::min(item.pixels * item.pixels, targetPixels) : targetPixels;
+  return std::clamp(static_cast<int>(std::ceil(0.35f * area / (kCutPixels * kCutPixels) / static_cast<float>(cutModels_))), 1, 32);
+}
+size_t MeshRenderer::MostOfDepth() const { return cutModels_ ? std::min(static_cast<size_t>(cutModels_) * 6, kMaxInstances) : kMaxInstances; }
+void MeshRenderer::CutAfter(size_t n, size_t* drawn) {
+  if (cutModels_ && (*drawn += n) >= MostOfDepth()) device_->CutPass(), *drawn = 0;
+}
+
 void MeshRenderer::DrawMotion(const View& view, const Mat4& now, const Mat4& before, float timeBefore) {
   const bool cardSway = cardNow_ && cardSway_ >= 0 && !card_->Draws(cardSway_).empty();  // [gpuscenery]
   if (motion && swayMotion && (!swayItems_.empty() || cardSway)) DrawSwayMotion(view, now, before, timeBefore);  // [leftover]
@@ -3322,10 +3438,12 @@ void MeshRenderer::DrawMotion(const View& view, const Mat4& now, const Mat4& bef
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   const Mat4 views[2] = {now, before};
   device_->SetConstants(1, views, sizeof views);
+  const size_t most = MostOfDepth();  // [cutpass]
+  size_t drawn = 0;
   for (size_t at = 0; at < motionItems_.size();) {
     const ModelLod* lod = motionItems_[at].lod;
     size_t n = 0;
-    while (at + n < motionItems_.size() && motionItems_[at + n].lod == lod && n < kMaxInstances) {
+    while (at + n < motionItems_.size() && motionItems_[at + n].lod == lod && n < most) {
       const MotionItem& item = motionItems_[at + n];
       batch_[n] = item.entry->instance;
       batch_[n].bones[0] = item.bones;
@@ -3340,6 +3458,7 @@ void MeshRenderer::DrawMotion(const View& view, const Mat4& now, const Mat4& bef
     device_->SetConstants(3, lastBatch_.data(), static_cast<uint32_t>(n * sizeof(LastInstance)));
     device_->DrawIndexed(lod->indexCount, 0, 0, static_cast<uint32_t>(n));
     at += n;
+    CutAfter(n, &drawn);
   }
 }
 
@@ -3425,10 +3544,12 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
     device_->SetIndexBuffer(lod->indices);
   };
   bool sinking = false;
+  const size_t most = MostOfDepth();  // [cutpass]
+  size_t drawn = 0;
   for (size_t at = 0; at < swayItems_.size();) {
     const ModelLod* lod = swayItems_[at].lod;
     size_t n = 0;
-    while (at + n < swayItems_.size() && swayItems_[at + n].lod == lod && n < kMaxInstances) {
+    while (at + n < swayItems_.size() && swayItems_[at + n].lod == lod && n < most) {
       const MotionItem& item = swayItems_[at + n];
       batch_[n] = item.entry->instance;
       batch_[n].bones[0] = item.bones;
@@ -3443,6 +3564,7 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
     device_->SetConstants(2, batch_.data(), static_cast<uint32_t>(n * sizeof(Instance)));
     device_->DrawIndexed(lod->indexCount, 0, 0, static_cast<uint32_t>(n));
     at += n;
+    CutAfter(n, &drawn);
   }
   // [gpuscenery] and the card's lists of what sways (its sway pass: the same test, on the card), by their variants
   if (cardNow_ && cardSway_ >= 0 && !card_->Draws(cardSway_).empty()) {
@@ -3460,6 +3582,7 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
       const uint32_t pick[4] = {d.record / 4, 0, 0, 0};
       device_->SetConstants(2, pick, sizeof pick);
       device_->DrawIndexedIndirect(card_->Buffer(), d.record);
+      CutAfter(most, &drawn);
     }
     device_->SetShaderBuffer(boneBuffer_);
   }
@@ -3524,7 +3647,7 @@ int MeshRenderer::CardPassOf(const View& view) const {
 bool MeshRenderer::CardPrepare(const std::vector<const View*>& views) {
   static_assert(sizeof(Instance) == 24 * sizeof(float), "card_scenery.h reads an instance as 24 floats");
   if (!device_->IndirectDraws()) return false;
-  if (!card_) card_ = std::make_unique<CardScenery>(device_);
+  if (!card_) card_ = std::make_unique<CardScenery>(device_, static_cast<int>(prepassPixels_));
   if (!CardPipelines()) return false;
   ++cardFrame_;
   CardGive();
@@ -3614,7 +3737,7 @@ bool MeshRenderer::CardPays() {
 // has no more to do than any other.
 void MeshRenderer::CardKeep() {
   if (!device_->IndirectDraws()) return;
-  if (!card_) card_ = std::make_unique<CardScenery>(device_);
+  if (!card_) card_ = std::make_unique<CardScenery>(device_, static_cast<int>(prepassPixels_));
   CardPipelines();
   device_->BeginBackgroundPipelines();  // [zoomhitch] (the picking's own, likewise)
   card_->PrepareAhead();
