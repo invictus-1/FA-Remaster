@@ -2568,16 +2568,16 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         return r;
     };
     if (!IsDir(target)) return fail("There is no folder " + Narrow(target) + ".");
-    const bool was_work = !HasMarker(target);
     if (!MayHoldInstall(target)) return fail("No install of FA Remastered was found in " + Narrow(target) + " (no setup.json with the setup's marker): nothing was touched.");
     FolderLock lock;
     if (!lock.Take(target)) return fail(kBusy);
+    Tidied did;
     {
         std::string note;
-        if (!RecoverWork(target, note)) return fail("The folder cannot be used: " + note + ".");
+        if (!RecoverWork(target, note, &did)) return fail("The folder cannot be used: " + note + ".");
     }
     // (a first install that had stopped half way: undoing it was the removal)
-    if (was_work && !HasMarker(target)) {
+    if (did == Tidied::RolledBack && !HasMarker(target)) {
         r.self_delete = SelfMoved();
         Log("uninstall: the install here had never been finished, and was taken away");
         lock.Release();
@@ -2681,6 +2681,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
             dirs.insert(Join(target, L"packs"));
         }
     }
+    dirs.insert(Join(target, L"packs"));  // (an update's downloads were in it: empty where no part is installed)
     // Deepest folders first, each only when empty: a folder holding a file of the player's stays; a link or junction
     // is never removed.
     std::vector<std::wstring> ds(dirs.begin(), dirs.end());

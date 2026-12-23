@@ -2731,7 +2731,8 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         with open(os.path.join(t, ".fa-setup-work", "journal"), "ab") as f:
             f.write(cut)
     c = act(t, "undo_look", "/switch", "/files=faf", "/faf=" + faf)
-    check("launcher: the next start undoes the rest: exactly the version before", c == 0 and snapshot(t) == snap, f"exit {c}")
+    but_dl = lambda t: {k: v for k, v in snapshot(t).items() if not k.startswith("packs")}  # (what was fetched stays for the next try)
+    check("launcher: the next start undoes the rest: exactly the version before", c == 0 and but_dl(t) == snap, f"exit {c}")
 
     # A run that has to go back while another program holds a file it had just placed: said, not "nothing was changed"; the
     # next start puts the rest right once the file is let go.
@@ -2753,7 +2754,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         f.close()
     c2 = act(t, "heldback_free", "/switch", "/files=faf", "/faf=" + faf)
     check("launcher: a run that could not put a held file back says so, and the next start does", len(placed) == 1 and c == 6 and "Some files could not be put back" in log_text(lg("heldback"))
-          and "not all of it could be undone" in log_text(lg("heldback_still")) and c2 == 0 and snapshot(t) == snap, f"{placed} exits {c} {c1} {c2}")
+          and "not all of it could be undone" in log_text(lg("heldback_still")) and c2 == 0 and but_dl(t) == snap, f"{placed} exits {c} {c1} {c2}")
 
     # A first install ended hard at its last renames, then removed by the uninstall.exe or the launcher it had put there.
     bad = []
@@ -2801,9 +2802,9 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     check("launcher: a version changed by hand is updated and not kept, and the reason said", c == 0 and is_v(t, v2) and not os.path.exists(os.path.join(t, "previous"))
           and "is not kept: README.txt was not as it was installed" in log_text(lg("byhand")), f"exit {c}")
     # So deep a folder that a second copy of a file would pass Windows' limit for a path: updated, not kept.
-    longest = max(len(r) for r in v1)
-    t = os.path.join(inst, "l_deep")
-    t = os.path.join(t, *["d" * 40] * 9)[:255 - longest].rstrip("\\")
+    # (231 letters: the launcher itself can just be started there; a program folder's files fit, a second copy's do not)
+    t = os.path.join(inst, "l_deep", *["d" * 40] * 9)[:231]
+    t = t[:-1] + "d" if t.endswith("\\") else t
     c = run(setups[1], *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("deep_install"))[0]
     c2 = act(t, "deep", "/update", "/list=" + srv.list) if c == 0 else -1
     check("launcher: in a very deep folder an update goes through without a kept version", c == 0 and c2 == 0 and is_v(t, v2) and not os.path.exists(os.path.join(t, "previous"))
