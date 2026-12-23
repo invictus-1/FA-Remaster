@@ -50,19 +50,27 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
     // the disk first (it opened the file and the folder once per file: most of the time of mounting the mod
     // folders). It stays as the fallback for a path that does not start with the folder's.
     const fs::path root = fs::u8path(resolved);
+    size_t unnamed = 0;  // files whose name is no Unicode text (half a pair, as a broken unpacker leaves it): not in the list
     for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
          it != fs::recursive_directory_iterator(); it.increment(ec)) {
       if (ec) break;
       if (!it->is_regular_file(ec)) continue;
-      fs::path below = it->path().lexically_relative(root);
-      if (below.empty() || *below.begin() == ".." || *below.begin() == ".") below = fs::relative(it->path(), root, ec);
-      auto relu = below.generic_u8string();
-      std::string rel(relu.begin(), relu.end());
+      std::string rel;
+      try {
+        fs::path below = it->path().lexically_relative(root);
+        if (below.empty() || *below.begin() == ".." || *below.begin() == ".") below = fs::relative(it->path(), root, ec);
+        auto relu = below.generic_u8string();
+        rel.assign(relu.begin(), relu.end());
+      } catch (const std::exception&) {  // (the conversion throws: one such file kept the program from starting)
+        ++unnamed;
+        continue;
+      }
       FileRef ref;
       ref.relHost = rel;
       ref.size = it->file_size(ec);
       found.emplace_back(Normalize(mp + rel), std::move(ref));
     }
+    if (unnamed) Logf(LogLevel::Warning, "DISK: %zu file(s) in '%s' left out: their names are not Unicode text", unnamed, display.c_str());
     std::sort(found.begin(), found.end(), [](auto& a, auto& b) { return a.first < b.first; });
     const std::lock_guard<std::shared_mutex> lock(listsMutex_);
     const uint32_t idx = static_cast<uint32_t>(mounts_.size());

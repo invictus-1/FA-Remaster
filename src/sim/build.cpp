@@ -1795,6 +1795,10 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       nu->fireState = u->fireState;
       SetFocus(sim, L, u, nu, t);
       u->unitStates.Insert(US("Building"));
+      // OnStartBuild cleared the unit's orders (FAF's Novax centre does, with a satellite out already): the task is over, no work
+      // step. (Ours is ready for the next order in the next beat; the original in the ninth, 0x5fa977 -> 0x5fa989 answers 10,
+      // unless the orders are cleared once more before that. Not copied.)
+      if (t.ended) return kTaskRunning;
       t.state = 1;
       [[fallthrough]];
     }
@@ -1822,6 +1826,10 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       u->unitStates.Erase(US("Building"));
       t.state = 2;
       if (target) FactoryHandOff(sim, u, target, FindUnit(sim, t.inheritFrom));
+      if (t.ended) {  // OnStopBuild cleared the unit's orders (0x5faa61 answers 0)
+        u->headAgain = true;
+        return kTaskRunning;
+      }
       // state 2 (same pass): no rebuild -> workProgress 0, state 3, return 1
       u->workProgress = 0;
       t.state = 3;
@@ -1871,6 +1879,7 @@ int TickUpgrade(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       nu->unitStates.Insert(US("BeingUpgraded"));
       if (!u->upgradeFinished) u->upgradedToId = nu->id;  // (SetUpgradedTo, 0x5f8a7c: only shown, ui request 98)
       SetFocus(sim, L, u, nu, t);
+      if (t.ended) return kTaskRunning;  // (as the factory's, and as there the original waits longer: 0x5f8b37 answers 10)
       t.state = 1;
       // CUnitUpgradeTask::TaskTick 0x5f8890 goes on to its next state in the same call (0x5f8afd -> 0x5f8b01):
       // the first work step is in the beat the unit is made. (Seen: a mex upgrade in the Upgrades replay, the new
