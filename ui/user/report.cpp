@@ -73,6 +73,14 @@ std::string Name(const std::filesystem::path& p) {
   const std::u8string u = p.filename().u8string();
   return std::string(u.begin(), u.end());
 }
+// (a file found in a folder: a name that cannot be written as UTF-8 throws, and no file of ours has one: "")
+std::string NameOrNone(const std::filesystem::path& p) {
+  try {
+    return Name(p);
+  } catch (const std::exception&) {
+    return "";
+  }
+}
 
 // (UTF-8, with the system's own slashes)
 std::string TextOf(const std::filesystem::path& p) {
@@ -792,9 +800,11 @@ std::filesystem::path LogBefore(const std::filesystem::path& now) {
   std::error_code ec;
   std::filesystem::path best;
   std::string bestName;
-  for (const auto& e : std::filesystem::directory_iterator(now.parent_path(), ec)) {
+  std::error_code step;  // (stepped by hand: a range-for throws when the drive cannot be read half way)
+  for (std::filesystem::directory_iterator it(now.parent_path(), step), end; !step && it != end; it.increment(step)) {
+    const auto& e = *it;
     if (!e.is_regular_file(ec)) continue;
-    const std::string name = Name(e.path());
+    const std::string name = NameOrNone(e.path());
     if (name.rfind("moho64ui_", 0) != 0 || e.path().extension() != ".log") continue;
     if (std::filesystem::equivalent(e.path(), now, ec)) continue;
     if (name < Name(now) && name > bestName) bestName = name, best = e.path();
@@ -838,9 +848,11 @@ std::filesystem::path LastCrashedBefore(const std::filesystem::path& now) {
   std::error_code ec;
   std::filesystem::path best;
   std::string bestName;
-  for (const auto& e : std::filesystem::directory_iterator(now.parent_path(), ec)) {
+  std::error_code step;  // (stepped by hand: a range-for throws when the drive cannot be read half way)
+  for (std::filesystem::directory_iterator it(now.parent_path(), step), end; !step && it != end; it.increment(step)) {
+    const auto& e = *it;
     if (!e.is_regular_file(ec)) continue;
-    const std::string name = Name(e.path());
+    const std::string name = NameOrNone(e.path());
     if (name.rfind("moho64ui_", 0) != 0 || e.path().extension() != ".log") continue;
     if (std::filesystem::equivalent(e.path(), now, ec)) continue;
     if (name < Name(now) && name > bestName && RunCrashed(e.path())) bestName = name, best = e.path();

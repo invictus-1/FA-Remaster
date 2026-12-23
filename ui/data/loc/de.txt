@@ -1967,3 +1967,9 @@ tr: FA Remastered muss beendet werden: Die Grafikkarte hat innerhalb einer Minut
 
 en: The graphics of this PC are built into its processor, so FA Remastered started with low settings.
 tr: Die Grafikeinheit dieses PCs ist in den Prozessor eingebaut, deshalb wurde FA Remastered mit niedrigen Einstellungen gestartet.
+
+en: This was played on a map that is not installed here: %s
+tr: Das wurde auf einer Karte gespielt, die hier nicht installiert ist: %s
+
+en: This was played with mods that are not installed here, or only in another version: %s
+tr: Das wurde mit Mods gespielt, die hier nicht oder nur in einer anderen Version installiert sind: %s

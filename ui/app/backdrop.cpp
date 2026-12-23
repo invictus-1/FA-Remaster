@@ -200,10 +200,20 @@ void Backdrop::LoadStill(int width, int height) {
 }
 
 void Backdrop::SaveStill(const std::vector<uint32_t>& pixels, int width, int height) {
-  std::ofstream out(StillFile(width, height), std::ios::binary | std::ios::trunc);
-  int32_t size[2] = {width, height};
-  out.write(reinterpret_cast<const char*>(size), sizeof size);
-  out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size() * 4));
+  // (beside the old one first, then over it: a program ended in the middle leaves the old picture whole)
+  const std::filesystem::path file = StillFile(width, height);
+  std::filesystem::path fresh = file;
+  fresh += ".new";
+  {
+    std::ofstream out(fresh, std::ios::binary | std::ios::trunc);
+    int32_t size[2] = {width, height};
+    out.write(reinterpret_cast<const char*>(size), sizeof size);
+    out.write(reinterpret_cast<const char*>(pixels.data()), static_cast<std::streamsize>(pixels.size() * 4));
+    out.close();
+    if (!out) return;
+  }
+  std::error_code ec;
+  std::filesystem::rename(fresh, file, ec);
 }
 
 bool Backdrop::WaitUntilReady(double seconds) {

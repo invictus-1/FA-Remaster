@@ -1963,3 +1963,9 @@ tr: FA 重製版必須關閉：顯示卡在一分鐘內三次停止回應。目�
 
 en: The graphics of this PC are built into its processor, so FA Remastered started with low settings.
 tr: 此電腦的顯示卡整合在處理器中，因此 FA 重製版以低設定啟動。
+
+en: This was played on a map that is not installed here: %s
+tr: 這場遊戲使用的地圖未在此處安裝：%s
+
+en: This was played with mods that are not installed here, or only in another version: %s
+tr: 這場遊戲使用的模組未在此處安裝，或安裝的是其他版本：%s
