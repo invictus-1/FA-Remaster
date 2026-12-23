@@ -2759,7 +2759,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
 
     # The same with a journal that does not say where the install lay (one of an earlier setup, or a damaged second line).
     bad = []
-    for at, line in ((4, b""), (9, b"ro#t\t?\n")):
+    for at, line in ((4, b""), (9, b"ro#t\t?\n"), (6, b"root\tQ:\\damaged\n")):
         t = fresh(f"noroot{at}", packs_="none")
         snap = snapshot(t)
         c = act(t, f"noroot{at}", "/update", "/list=" + srv.list, f"/crashat={at}")
@@ -2777,8 +2777,8 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     check("launcher: a stopped update whose journal does not say where it lay: undone all the same, moved or not", not bad, str(bad))
 
     # The word that ends a run cannot be written: nothing is touched after that, and the next start has a whole install, the new
-    # one if the word is on the drive all the same, the old one if not. And where the old files' copies are gone with no word
-    # (a drive that lost it after a power cut), the new files stay.
+    # one if the word is on the drive all the same, the old one if not. And where some of the old files' copies are gone with no
+    # word (a drive that lost it after a power cut), the run had finished: the new one, whole.
     bad = []
     for how in ("lost", "kept", "gone"):
         t = fresh("last_" + how, packs_="none")
@@ -2790,12 +2790,11 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
             del os.environ["FAR_SETUP_TEST_JOURNAL"]
         w = os.path.join(t, ".fa-setup-work")
         if how == "gone":
-            for n in os.listdir(w):
-                if re.fullmatch(r"o\d+", n):
-                    os.remove(os.path.join(w, n))
+            for n in sorted(n for n in os.listdir(w) if re.fullmatch(r"o\d+", n))[::2]:
+                os.remove(os.path.join(w, n))
         c1 = act(t, f"last_{how}_look", "/switch", "/files=faf", "/faf=" + faf)
         now = but_dl(t)
-        good = (now == snap) if how == "lost" else is_v(t, v2) if how == "kept" else all(k in now for k in snap if k in v2 or k == "setup.json")
+        good = (now == snap) if how == "lost" else is_v(t, v2)
         if not (c == 6 and "could not be written to the drive" in log_text(lg("last_" + how)) and c1 == 0 and good and not os.path.exists(w)):
             bad.append((how, c, c1, good, os.path.exists(w)))
     check("launcher: a run whose last word could not be written: the old version whole, or the new one", not bad, str(bad))

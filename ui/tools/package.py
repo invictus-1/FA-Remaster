@@ -1116,17 +1116,24 @@ def maps_instead(entries, folder, map_root):
 
 
 OWN_MAPS = set()  # maps that stand on none of the game's (upper case): only these are not held against an original
-GROUND_PICTURES = {".png", ".jpg"}
+GROUND_PICTURES = {".png", ".jpg", ".dds"}
+
+
+def map_of(arc):
+    """The map whose folder a pack's file lies in (maps/<map>/..., or below a folder _maps at any depth), or None."""
+    p = arc.replace("\\", "/").split("/")
+    at = 0 if p[0].lower() == "maps" else next((i for i, x in enumerate(p[:-1]) if x.lower() == "_maps"), None)
+    return p[at + 1] if at is not None and at + 2 < len(p) else None
 
 
 def ground_pictures(names):
-    """The files of a pack that could hold a map's painted ground or heights: every picture directly in a map's folder or below it
-    but the textures of its env/ (those are the renderer's materials), and every surround's description."""
+    """The files of a pack that could hold a map's painted ground or heights: every picture in a map's folder or below it but the
+    textures of its env/ (those are the renderer's materials), every one named as a surround's, and the surrounds' descriptions."""
     out = []
     for n in names:
         p = n.replace("\\", "/").lower().split("/")
-        maps = (p[0] == "maps" and len(p) > 2) or (len(p) > 3 and p[1] == "_maps") or "_surround" in p[-1]
-        if maps and "env" not in p[:-1] and (os.path.splitext(p[-1])[1] in GROUND_PICTURES or p[-1].endswith("_surround.json")):
+        mine = "_surround" in p[-1] or (map_of(n) and "env" not in p[:-1])
+        if mine and (os.path.splitext(p[-1])[1] in GROUND_PICTURES or p[-1].endswith("_surround.json")):
             out.append(n)
     return out
 
@@ -1165,8 +1172,7 @@ def game_ground_check(entries, extra, game):
             for leaf, data in files.items():
                 with open(os.path.join(stage, leaf), "wb") as f:
                     f.write(data)
-            parts = d.split("/")
-            name = parts[2] if parts[1:2] == ["_maps"] else parts[1]
+            name = map_of(d + "/x") or d.rsplit("/", 1)[-1]
             found, missing, looked = [], [], set()
             try:
                 if any(n.lower().endswith("_surround.json") for n in pictures):

@@ -1185,8 +1185,8 @@ bool ReadJournal(const std::string& text, const std::wstring& target, const std:
         if (root.empty() || f.size() <= root.size() || Lower(f.substr(0, root.size())) != Lower(root) || f[root.size()] != L'\\') return Lower(f) == Lower(root) ? FullPath(target) : f;
         return Join(FullPath(target), f.substr(root.size() + 1));
     };
-    // (a journal of a setup from before that line, or one whose second line was damaged: the first step's copy lies in the work
-    // folder, and that in the folder meant)
+    // (the first step's copy lies in the work folder, and that in the folder meant; the journal's second line says it too, for
+    // one that stopped before any step)
     auto root_of_steps = [&] {
         for (size_t q = 0, e; (e = text.find('\n', q)) != std::string::npos; q = e + 1) {
             const bool b = text.compare(q, 7, "backup\t") == 0;
@@ -1198,7 +1198,7 @@ bool ReadJournal(const std::string& text, const std::wstring& target, const std:
             return;
         }
     };
-    if (text.find("\nroot\t") != std::string(kJournalHead).size()) root_of_steps();
+    root_of_steps();
     while (p < text.size()) {
         size_t e = text.find('\n', p);
         if (e == std::string::npos) break;  // (the last line has no end: it was being written)
@@ -1210,9 +1210,9 @@ bool ReadJournal(const std::string& text, const std::wstring& target, const std:
             continue;
         }
         if (n == 2 && line.rfind("root\t", 0) == 0) {
-            root = FullPath(Widen(line.substr(5)));
+            if (root.empty()) root = FullPath(Widen(line.substr(5)));
             while (!root.empty() && root.back() == L'\\') root.pop_back();
-            if (Lower(root) != Lower(FullPath(target))) Log("recovery: the install lay in %s when its last run stopped", Printable(line.substr(5), 200).c_str());
+            if (Lower(root) != Lower(FullPath(target))) Log("recovery: the install lay in %s when its last run stopped", Printable(Narrow(root), 200).c_str());
             continue;
         }
         std::vector<std::string> f;
@@ -1354,6 +1354,22 @@ bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nu
         Log("recovery REFUSED: %s", note.c_str());
         return false;
     }
+    // (each place's two steps, by the place: the old file moved out, the new one moved in)
+    std::map<std::wstring, JournalStep*> out_of, into;
+    for (auto& s : steps) {
+        if (s.kind == "backup") out_of[Lower(FullPath(s.a))] = &s;
+        else if (s.kind == "place") into[Lower(FullPath(s.b))] = &s;
+    }
+    // The old files' copies are only cleared once a run is complete, and an undoing writes a new file down as undone before its
+    // old one goes back. So a new file in place whose old one's copy is gone means a finished run whose last word the drive
+    // lost (a power cut while the copies went): undoing it would leave a mix of both versions.
+    for (auto& [at, s] : into) {
+        if (complete) break;
+        const auto old = out_of.find(at);
+        if (s->state == 2 || old == out_of.end() || old->second->state != 1 || IsFile(old->second->b) || IsFile(s->a) || !IsFile(s->b)) continue;
+        Log("recovery: the copy of the old %s is gone and the new one in place: the run had finished", Narrow(s->b).c_str());
+        complete = true;
+    }
     if (complete) {
         if (!ClearWork(work)) { note = kStillHeld; return false; }
         note = "an earlier run had finished putting its files in place: its backups were removed";
@@ -1368,12 +1384,6 @@ bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nu
     if (!text.empty() && text.back() != '\n' && !j.Line("\tcut", true)) { note = kStillHeld; d = Tidied::Failed; return false; }
     int undone = 0;
     bool ok = true;
-    // (each place's two steps, by the place: the old file moved out, the new one moved in)
-    std::map<std::wstring, JournalStep*> out_of, into;
-    for (auto& s : steps) {
-        if (s.kind == "backup") out_of[Lower(FullPath(s.a))] = &s;
-        else if (s.kind == "place") into[Lower(FullPath(s.b))] = &s;
-    }
     for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
         JournalStep& s = *it;
         if (s.kind == "mkdir") {
@@ -1396,10 +1406,6 @@ bool RecoverWork(const std::wstring& target, std::string& note, Tidied* did = nu
                 Log("recovery: step %llu: the new file is still in the work folder: its place is left alone", (unsigned long long)s.k);
                 done = true;
             } else if (!IsFile(s.b)) {
-                done = true;
-            } else if (auto old = out_of.find(Lower(FullPath(s.b))); old != out_of.end() && old->second->state == 1 && !IsFile(old->second->b)) {
-                // (copies are only cleared once a run is complete: without the old file, the new one is all there is)
-                Log("recovery: step %llu: the copy of the old %s is gone: the new one stays", (unsigned long long)s.k, Narrow(s.b).c_str());
                 done = true;
             } else {
                 SetFileAttributesW(s.b.c_str(), FILE_ATTRIBUTE_NORMAL);
@@ -1515,6 +1521,7 @@ std::string WriteFilesChoice(const std::wstring& target, const FafCheck& faf) {
     // (a new install.cfg would stand where the old one still has to go back to)
     Tidied did = Tidied::Nothing;
     if (std::string note; IsDir(Join(target, kWorkName))) RecoverWork(target, note, &did);
+    if (!HasMarker(target)) return "No install of FA Remastered was found in " + Narrow(target) + ".";  // (undone: it had never been finished)
     if (did == Tidied::Failed) return "The last change is not put in order yet: close whatever holds the game's files, then open the launcher again.";
     const std::wstring p = Join(target, L"install.cfg");
     PathFacts pf = LookAtPath(p);
@@ -2681,13 +2688,13 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     // (a first install that had stopped half way, while it wrote or while it put files in place: undoing it takes its files away,
     // its downloads and the rest go below)
     const std::wstring record = Join(target, L"setup.json");
-    bool never = !LookAtPath(record).exists && IsFile(Join(Join(target, kWorkName), kWorkMarker));
+    const bool begun = IsFile(Join(Join(target, kWorkName), kWorkMarker));
     size_t taken = 0;
     {
         std::string note;
         if (!RecoverWork(target, note, nullptr, &taken)) return fail("The folder cannot be used: " + note + "." + (SelfMoved() ? " Run the setup again: it puts the rest right." : ""));
     }
-    never = never && !LookAtPath(record).exists;
+    const bool never = begun && !LookAtPath(record).exists;
     if (never) {
         r.self_delete = SelfMoved();
         r.removed += taken;

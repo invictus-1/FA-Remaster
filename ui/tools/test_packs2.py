@@ -902,8 +902,9 @@ def test_game_ground(top, out):
     code, text = pkg("publish", "--packs", q, "--out", mk("pub_nolook"), "--part-bytes", str(1 << 20))
     check(code != 0 and "game_ground_checked" in text, "publish refuses a pack whose pictures of maps were not looked at")
     t = ["maps/M/a_surround.json", "maps/M/x/b.PNG", "maps/M/env/c.png", "units/_maps/M/d.png", "units/_maps/M/env/e.png", "units/UEL0001/f.png",
-               "maps/M/g.dds", "units/_terrain/h_surround_i.png"]
-    check(package.ground_pictures(t) == [t[0], t[1], t[3], t[7]], "which files are looked at: a map's pictures, not its materials")
+         "maps/M/g.dds", "units/_terrain/h_surround_i.png", "units-mods/X/_maps/M/j.png", "maps/M/env/k_surround_masks.png"]
+    check(package.ground_pictures(t) == [t[0], t[1], t[3], t[6], t[7], t[8], t[9]] and package.map_of(t[8]) == package.map_of(t[3]) == "M"
+          and package.map_of(t[5]) is None, "which files are looked at: a map's pictures, not its materials")
 
 
 def test_packset_and_fetch(work, mods, maps):

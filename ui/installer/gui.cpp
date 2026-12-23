@@ -250,6 +250,7 @@ struct ScanResult {
 };
 
 struct App {
+    bool choice_waits = false;  // (the launcher) With or Without FAF was clicked while `unfinished`: written once it is not
     bool unfinished = false;  // (the launcher) what a stopped run left could not be undone yet
     GuiArgs args;
     HWND hwnd = nullptr;
@@ -2414,6 +2415,7 @@ struct Window {
                     if (s->tidied == Tidied::RolledBack) a.args.ask = s->faf.asked;
                     const bool was = a.unfinished;
                     a.unfinished = s->tidied == Tidied::Failed;
+                    if (a.choice_waits && !a.unfinished) a.choice_waits = false, StartFafCheck(a);
                     if (a.unfinished) {
                         a.said_bad = true;
                         a.said = "The last change stopped half way and could not be undone yet. Close the game if it runs, then press Play once more.";
@@ -2478,7 +2480,7 @@ struct Window {
                 // (the launcher's switch: written into the install once the files it asks for are found; until then the
                 // install plays as before)
                 else if (a.args.launcher) {
-                    if (a.unfinished) StartLook(a);  // (the files have to be in order first: the look tries that again)
+                    if (a.unfinished) a.choice_waits = true, StartLook(a);  // (the files have to be in order first: the look tries that again)
                     else if (a.faf.AllOk() && !a.running)
                         if (std::string why = WriteFilesChoice(a.target, a.faf); !why.empty()) a.said = why, a.said_bad = true;
                 }
