@@ -7,6 +7,12 @@
 // "parts": [ { "name": "<pack>.fapack.001", "bytes", "sha256", "url" } ] } ] }. A part's url is absolute, or a bare name
 // read against the address the list itself came from (or the list file's folder). The parts joined in order are the
 // pack file, byte for byte.
+//
+// Since 2026-12-22 the list may also name the program ("core", package.py publish --setup): the release's setup, whose
+// payload is the program's files. The launcher updates from it without fetching all of it: the setup's beginning (its own
+// program and the payload's manifest) and its end (the payload's directory), each with its sha256 in the list, then only
+// the entries whose files are not in the install folder already, each checked against the manifest. An older setup
+// passes over the field.
 #pragma once
 #include "install.h"
 #include "net.h"
@@ -29,6 +35,30 @@ struct ListPack {
     std::vector<ListPart> parts;
 };
 
+struct CoreFile {
+    std::string path, sha256;
+    uint64_t bytes = 0, zipped = 0;  // its size, and what of the setup it takes to fetch it
+};
+// What changed for a player, as the main menu's "What's new" says it: a day and its lines.
+struct NewsEntry {
+    std::string date;
+    std::vector<std::string> lines;
+};
+struct CoreEntry {
+    bool ok = false;
+    std::string date, commit, made, url;
+    uint64_t bytes = 0;                      // the whole setup
+    uint64_t head_bytes = 0, tail_at = 0;    // [0, head_bytes) and [tail_at, bytes)
+    std::string head_sha256, tail_sha256;
+    std::vector<CoreFile> files;
+    std::vector<NewsEntry> news;             // newest first
+};
+// Whether the list's program is newer than the installed one, and what an update of it fetches (about).
+bool CoreIsNewer(const CoreEntry& core, const Payload& installed);
+uint64_t CoreDownload(const CoreEntry& core, const Payload& installed);
+// The entries of a whatsnew.lua (the installed program's own), newest first; empty when it is not there.
+std::vector<NewsEntry> ReadNews(const std::wstring& whatsnew_lua);
+
 struct PackList {
     bool ok = false;
     bool cancelled = false;  // the read was stopped (the window closed)
@@ -36,6 +66,7 @@ struct PackList {
     std::wstring source;     // what was asked for (an address or a file)
     std::string made, commit;
     std::vector<ListPack> packs;
+    CoreEntry core;          // (core.ok false: the list names no program, or not one that can be read)
 };
 
 // Reads and checks the list (an http(s) address, through net.h, or a file). Checks as package.py fetch does. `cancel`
@@ -98,8 +129,11 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want, co
 
 // A run: downloads the chosen packs that are not on disk into <target>\packs\download (resumed, checked), then
 // installs the program and every chosen pack as one transaction. Parts this run downloaded are removed once
-// installed (unless keep_parts); after a failure or a Cancel they are kept for the next run.
+// installed (unless keep_parts); after a failure or a Cancel they are kept for the next run. With `list` the program is
+// updated to the list's in the same transaction (then `pay` is not used).
 InstallResult RunWithDownloads(const Payload& pay, InstallOptions opt, const std::vector<Choice>& choices, const std::vector<size_t>& order,
-                               bool keep_parts, Progress& prog);
+                               bool keep_parts, Progress& prog, const PackList* core = nullptr);
+// The program's piece of a download, in <install>\packs\download: a file of the setup's size, filled where it is needed.
+inline constexpr wchar_t kCoreFile[] = L"program-update.bin";
 
 }  // namespace fas

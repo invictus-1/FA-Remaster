@@ -242,6 +242,8 @@ bool SafeRelPath(const std::string& name, const std::vector<std::string>& top, s
 
 // ---- The payload -------------------------------------------------------------------------------------------------
 
+static bool ReadManifest(const std::string& text, Payload& p, std::map<std::string, size_t>& by_name);
+
 bool ReadPayload(const std::wstring& exe, Payload& p) {
     p = Payload{};
     p.exe = exe;
@@ -272,16 +274,34 @@ bool ReadPayload(const std::wstring& exe, Payload& p) {
     if (!z.Open(exe, off, p.exe_size - 16, err)) { p.problem = "its payload " + err; return false; }
     const ZipEntry* m = z.Find("manifest.json");
     std::string text;
-    Json j;
     if (!m) { p.problem = "its payload has no manifest.json"; return false; }
     if (!z.ReadSmall(*m, text, 64u << 20, err)) { p.problem = "its manifest cannot be read: " + err; return false; }
+    std::map<std::string, size_t> by_name;
+    if (!ReadManifest(text, p, by_name)) return false;
+    // Every file of the manifest is in the zip with its size, and the zip holds nothing else.
+    size_t seen = 0;
+    for (auto& e : z.Entries()) {
+        if (e.IsDir() || e.name == "manifest.json") continue;
+        auto it = by_name.find(FoldKey(e.name));
+        if (it == by_name.end()) { p.problem = "its payload holds " + e.name + ", which the manifest does not name"; return false; }
+        if (p.files[it->second].bytes != e.usize) { p.problem = "its payload's " + e.name + " differs in size from the manifest"; return false; }
+        ++seen;
+    }
+    if (seen != p.files.size()) { p.problem = "its payload lacks files the manifest names"; return false; }
+    return true;
+}
+
+// A manifest.json of ours, as package.py `program` writes it, into the payload's fields; false with `problem`.
+static bool ReadManifest(const std::string& text, Payload& p, std::map<std::string, size_t>& by_name) {
+    std::string err;
+    Json j;
     if (!ParseJson(text, j, err) || j.type != Json::Object) { p.problem = "its manifest.json is not valid JSON (" + err + ")"; return false; }
     // ui/tools/package.py `program`: the build's date is the commit's ("commit_date"); "date" in older test stages.
     p.date = j.Str("commit_date", j.Str("date"));
     p.commit = j.Str("commit");
+    p.made = j.Str("made");
     const Json* files = j.Find("files");
     if (!files || files->type != Json::Array) { p.problem = "its manifest has no file list"; return false; }
-    std::map<std::string, size_t> by_name;
     for (auto& f : files->arr) {
         ManifestFile mf;
         mf.path = f.Str("path");
@@ -296,7 +316,8 @@ bool ReadPayload(const std::wstring& exe, Payload& p) {
         mf.path = norm;
         std::string key = FoldKey(norm);
         if (key == "manifest.json") continue;  // the manifest names itself in some builds: it is always ours anyway
-        if (key == "install.cfg" || key == "setup.json" || key == "uninstall.exe" || key.rfind("packs/", 0) == 0) {
+        if (key == "install.cfg" || key == "setup.json" || key == "uninstall.exe" || key == FoldKey(Narrow(kLauncherName)) ||
+            key.rfind("packs/", 0) == 0 || key.rfind(kPrevious, 0) == 0) {
             p.problem = "its manifest names " + norm + ", which the setup writes itself";
             return false;
         }
@@ -310,16 +331,58 @@ bool ReadPayload(const std::wstring& exe, Payload& p) {
     if (said >= 0 && (uint64_t)said != p.count) { p.problem = "its manifest says " + std::to_string(said) + " files but lists " + std::to_string(p.count); return false; }
     int64_t said_bytes = j.Int("bytes", -1);
     if (said_bytes >= 0 && (uint64_t)said_bytes != p.bytes) { p.problem = "its manifest's byte count differs from its files'"; return false; }
-    // Every file of the manifest is in the zip with its size, and the zip holds nothing else.
-    size_t seen = 0;
-    for (auto& e : z.Entries()) {
-        if (e.IsDir() || e.name == "manifest.json") continue;
-        auto it = by_name.find(FoldKey(e.name));
-        if (it == by_name.end()) { p.problem = "its payload holds " + e.name + ", which the manifest does not name"; return false; }
-        if (p.files[it->second].bytes != e.usize) { p.problem = "its payload's " + e.name + " differs in size from the manifest"; return false; }
-        ++seen;
+    return true;
+}
+
+bool SameFile(const std::wstring& p, uint64_t size, const std::string& sha256) {
+    PathFacts pf = LookAtPath(p);
+    if (!pf.exists || pf.dir || pf.reparse || pf.size != size) return false;
+    HANDLE in = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (in == INVALID_HANDLE_VALUE) return false;
+    Sha256 h;
+    std::vector<uint8_t> b(1u << 20);
+    bool ok = true;
+    for (DWORD got = 0;;) {
+        if (!ReadFile(in, b.data(), (DWORD)b.size(), &got, nullptr)) { ok = false; break; }
+        if (got == 0) break;
+        h.Update(b.data(), got);
     }
-    if (seen != p.files.size()) { p.problem = "its payload lacks files the manifest names"; return false; }
+    CloseHandle(in);
+    return ok && h.Hex() == sha256;
+}
+
+bool InstalledVersion(const std::wstring& target, Payload& out) {
+    std::string text;
+    std::map<std::string, size_t> names;
+    out = Payload{};
+    return HasMarker(target) && ReadSmallFile(Join(target, L"manifest.json"), text, 64u << 20) && ReadManifest(text, out, names);
+}
+
+bool KeptVersion(const std::wstring& target, Payload& out, std::string& why) {
+    out = Payload{};
+    why.clear();
+    const std::wstring dir = Join(target, L"previous");
+    std::string text;
+    Payload now, self;
+    if (!InstalledVersion(target, now) || !ReadSmallFile(Join(dir, L"manifest.json"), text, 64u << 20)) return false;
+    std::map<std::string, size_t> names;
+    if (!ReadManifest(text, out, names)) { why = "the kept version is damaged: " + out.problem; return false; }
+    // Each of its files lies in the folder, or is the same in the version installed now.
+    std::map<std::string, const ManifestFile*> here;
+    for (auto& f : now.files) here[FoldKey(f.path)] = &f;
+    for (auto& f : out.files) {
+        auto h = here.find(FoldKey(f.path));
+        if (h != here.end() && h->second->sha256 == f.sha256) continue;
+        PathFacts pf = LookAtPath(Join(dir, Widen(f.path)));
+        if (!pf.exists || pf.dir || pf.size != f.bytes) { why = "the kept version is not complete (" + f.path + ")"; return false; }
+        out.to_write += f.bytes;
+    }
+    // (the setup's own files, uninstall.exe and the launcher, stay those of the program that runs)
+    ReadPayload(ExePath(), self);
+    out.exe = ExePath();
+    out.exe_size = self.present ? self.offset : self.exe_size;
+    out.folder = dir;
+    out.present = true;
     return true;
 }
 
@@ -886,6 +949,7 @@ Known ReadKnown(const std::wstring& target) {
         AddKnown(k, "manifest.json", "payload");
         AddKnown(k, "install.cfg", "setup");
         AddKnown(k, "uninstall.exe", "setup");
+        AddKnown(k, Narrow(kLauncherName), "setup");
     }
     WIN32_FIND_DATAW fd;
     HANDLE f = FindFirstFileExW(Join(target, L"packs\\*.json").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
@@ -912,15 +976,16 @@ Known ReadKnown(const std::wstring& target) {
 
 struct Item {
     // CopyOf: a pack's copy, written from another item's new file. Rebuild: an hd pack's file, its blob + the reduced
-    // file without its header (from another item's new file, or from the installed file at its place).
-    enum Kind { FromPayload, FromPack, Generated, CopySelf, Remove, CopyOf, Rebuild } kind = Generated;
+    // file without its header (from another item's new file, or from the installed file at its place). FromDisk: a
+    // program file from another place of the install folder (`src`): the kept version's, or into it.
+    enum Kind { FromPayload, FromPack, Generated, CopySelf, Remove, CopyOf, Rebuild, FromDisk } kind = Generated;
     int source = -1;           // -1 the payload, else the pack's index
     size_t entry = 0;          // the entry's index in its zip
     std::string rel;           // forward slashes
     std::string sha256;        // the manifest's or pack-files.json's hash (a Rebuild: the original's)
     std::string content;       // generated files
     uint64_t bytes = 0;
-    std::wstring dest, tmp, backup;
+    std::wstring dest, tmp, backup, src;
     bool placed = false;       // the new file is at its place
     FilterKind filter = FilterKind::None;
     uint32_t header = 0;       // the filter's DDS header length
@@ -1264,6 +1329,37 @@ static std::string RunningText(const std::string& rel) {
     return "FA Remastered is running from this folder (" + rel + "): close it and try again. Nothing was changed.";
 }
 
+std::string TidyFolder(const std::wstring& target) {
+    std::string note;
+    FolderLock lock;
+    if (!HasMarker(target) && !IsFile(Join(Join(target, kWorkName), kWorkMarker))) return {};
+    if (!IsDir(Join(target, kWorkName)) || !lock.Take(target)) return {};
+    RecoverWork(target, note);
+    return note;
+}
+
+std::string ConfigText(const std::wstring& faf, bool plain, const std::wstring& game) {
+    std::string t = "faf = " + Narrow(Slashes(FullPath(faf), L'/')) + "\n";
+    // (with FAF its fa_path.lua names the game, as it always did; FAF's folder stays written without FAF as well,
+    // so that the choice can be changed later without asking for it again)
+    if (plain) t += "game = " + Narrow(Slashes(game, L'/')) + "\n";
+    return t + (plain ? "files = plain\n" : "files = faf\n");
+}
+
+std::string WriteFilesChoice(const std::wstring& target, const FafCheck& faf) {
+    if (!faf.AllOk()) return faf.problem;
+    if (!HasMarker(target)) return "No install of FA Remastered was found in " + Narrow(target) + ".";
+    FolderLock lock;
+    if (!lock.Take(target)) return kBusy;
+    const std::wstring p = Join(target, L"install.cfg");
+    PathFacts pf = LookAtPath(p);
+    if (pf.dir || pf.reparse || !ReallyInside(p, target)) return "install.cfg is a link or a folder: not written.";
+    if (!WriteSmallFile(p, ConfigText(faf.asked.faf, faf.plain, faf.game)))
+        return "install.cfg could not be written (error " + std::to_string(GetLastError()) + ").";
+    Log("install.cfg: %s", faf.plain ? "without FAF" : "with FAF");
+    return {};
+}
+
 int PrepareFolder(const std::wstring& target, const FafCheck& faf, std::string& note) {
     note.clear();
     if (!IsDir(target)) return kExitOk;
@@ -1359,55 +1455,83 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     std::set<std::string> kept;  // (FoldKey of the files kept: never planned for removal either)
     uint64_t kept_bytes = 0;
     const double t_keep = Now();
-    auto same_file = [&](const std::wstring& p, uint64_t size, const std::string& sha) {
-        PathFacts pf = LookAtPath(p);
-        if (!pf.exists || pf.dir || pf.reparse || pf.size != size) return false;
-        HANDLE in = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-        if (in == INVALID_HANDLE_VALUE) return false;
-        Sha256 h;
-        std::vector<uint8_t> b(1u << 20);
-        bool ok = true;
-        for (DWORD got = 0;;) {
-            if (!ReadFile(in, b.data(), (DWORD)b.size(), &got, nullptr)) { ok = false; break; }
-            if (got == 0) break;
-            h.Update(b.data(), got);
-        }
-        CloseHandle(in);
-        return ok && h.Hex() == sha;
-    };
+    // Files of the setup's own that go or stay with <target>\previous (below).
+    std::vector<std::string> previous_files;
+    bool program_changes = false;
     if (pay.present) {
-        if (!pz.Open(pay.exe, pay.offset, pay.exe_size - 16, err)) return fail(kExitFailed, "The setup's payload " + err + ".");
+        const bool from_folder = !pay.folder.empty();  // (the kept version: its files lie in the folder)
+        if (!from_folder && !pz.Open(pay.exe, pay.offset, pay.exe_size - 16, err)) return fail(kExitFailed, "The setup's payload " + err + ".");
+        std::map<std::string, const ZipEntry*> entries;
+        for (auto& x : pz.Entries()) entries[FoldKey(x.name)] = &x;
         for (auto& f : pay.files) {
-            const ZipEntry* e = pz.Find(f.path);
-            if (!e) {
-                for (auto& x : pz.Entries()) if (LowerA(x.name) == LowerA(f.path)) e = &x;
+            const ZipEntry* e = nullptr;
+            if (!from_folder) {
+                if (auto x = entries.find(FoldKey(f.path)); x != entries.end()) e = x->second;
+                if (!e) return fail(kExitFailed, "The setup's payload lacks " + f.path + ".");
             }
-            if (!e) return fail(kExitFailed, "The setup's payload lacks " + f.path + ".");
-            if (IsDir(target) && same_file(Join(target, Widen(f.path)), f.bytes, f.sha256)) {
+            if (IsDir(target) && SameFile(Join(target, Widen(f.path)), f.bytes, f.sha256)) {
                 kept.insert(FoldKey(f.path));
                 kept_bytes += f.bytes;
                 continue;
             }
             Item it;
-            it.kind = Item::FromPayload;
-            it.entry = (size_t)(e - pz.Entries().data());
+            it.kind = from_folder ? Item::FromDisk : Item::FromPayload;
+            if (from_folder) it.src = Join(pay.folder, Widen(f.path));
+            else it.entry = (size_t)(e - pz.Entries().data());
             it.rel = f.path;
             it.sha256 = f.sha256;
-            it.bytes = e->usize;
+            it.bytes = f.bytes;
             if (!plan(std::move(it))) return fail(kExitFailed, err);
         }
-        const ZipEntry* m = pz.Find("manifest.json");
         // (the manifest too, when the one in place is the same text)
         std::string mt, have;
-        if (pz.ReadSmall(*m, mt, 64u << 20, err) && ReadSmallFile(Join(target, L"manifest.json"), have, 64u << 20) && have == mt) {
+        bool read = false;
+        if (from_folder) read = ReadSmallFile(Join(pay.folder, L"manifest.json"), mt, 64u << 20);
+        else if (const ZipEntry* m = pz.Find("manifest.json")) read = pz.ReadSmall(*m, mt, 64u << 20, err);
+        if (!read) return fail(kExitFailed, "The new version's manifest.json cannot be read.");
+        const bool have_old = ReadSmallFile(Join(target, L"manifest.json"), have, 64u << 20);
+        if (have_old && have == mt) {
             kept.insert(FoldKey("manifest.json"));
         } else {
             Item it;
-            it.kind = Item::FromPayload;
-            it.entry = (size_t)(m - pz.Entries().data());
             it.rel = "manifest.json";
-            it.bytes = m->usize;
+            it.content = mt;
+            it.bytes = mt.size();
             if (!plan(std::move(it))) return fail(kExitFailed, err);
+            program_changes = true;
+        }
+        // The version that is replaced, kept in <target>\previous: its manifest and each of its files that this run
+        // changes or takes away, copied before the commit. Only a whole one: with a file of it damaged or gone, none.
+        Payload old;
+        if (program_changes && opt.keep_previous && have_old && !known.removing && InstalledVersion(target, old)) {
+            std::map<std::string, std::string> now;
+            for (auto& f : pay.files) now[FoldKey(f.path)] = f.sha256;
+            std::vector<Item> keep;
+            bool whole = true;
+            for (auto& f : old.files) {
+                if (auto n = now.find(FoldKey(f.path)); n != now.end() && n->second == f.sha256) continue;
+                Item it;
+                it.kind = Item::FromDisk;
+                it.src = Join(target, Widen(f.path));
+                it.rel = kPrevious + f.path;
+                it.sha256 = f.sha256;
+                it.bytes = f.bytes;
+                if (!SameFile(it.src, f.bytes, f.sha256)) { whole = false; Log("the version of %s is not kept: %s is not as it was installed", old.date.c_str(), f.path.c_str()); break; }
+                keep.push_back(std::move(it));
+            }
+            if (whole) {
+                Item m;
+                m.rel = std::string(kPrevious) + "manifest.json";
+                m.content = have;
+                m.bytes = have.size();
+                keep.push_back(std::move(m));
+                for (auto& it : keep) {
+                    previous_files.push_back(it.rel);
+                    if (!plan(std::move(it))) return fail(kExitFailed, err);
+                }
+                res.kept_version = old.date;
+                Log("the version of %s (%s) is kept: %zu files", old.date.c_str(), old.commit.c_str(), keep.size() - 1);
+            }
         }
         res.payload_kept = kept.size() - (kept.count(FoldKey("manifest.json")) ? 1 : 0);
         prog.payload_files = pay.files.size();
@@ -1675,18 +1799,65 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         if (!plan(std::move(rec))) return fail(kExitPackRefused, err);
     }
 
-    // The setup's own files: install.cfg, setup.json, uninstall.exe.
+    // The setup's own files: install.cfg, setup.json, uninstall.exe and the launcher. (setup.json says which version is
+    // installed: a run that brings parts alone leaves that as it was.)
+    Payload says = pay;
+    if (!pay.present) {
+        Payload have;
+        if (InstalledVersion(target, have)) says.date = have.date, says.commit = have.commit;
+    }
+    const std::string launcher = Narrow(kLauncherName);
     std::vector<std::wstring> shortcuts;
     if (opt.start_menu || opt.desktop) {
         std::vector<std::wstring> places = ShortcutPaths();
         if (opt.start_menu) shortcuts.push_back(places[0]);
         if (opt.desktop) shortcuts.push_back(places[1]);
+        if (opt.start_menu) shortcuts.push_back(places[2]);
+    }
+    // The packs to take away: each installed, not chosen in this run, and needed by no pack that stays. The full
+    // textures go with the pack they belong to.
+    std::set<std::string> removing;
+    {
+        auto record = [&](const std::string& name) {
+            std::string text, why;
+            Json r;
+            if (ReadSmallFile(Join(target, L"packs\\" + Widen(name) + L".json"), text, 256u << 20)) ParseJson(text, r, why);
+            return r;
+        };
+        for (auto& n : opt.remove) {
+            if (!known.old_packs.count(n)) return fail(kExitPackRefused, "The part " + Printable(n) + " is not installed here.");
+            const Json r = record(n);
+            if (r.Str("kind") == "units-mods") return fail(kExitPackRefused, "The part " + n + " goes only with the whole install.");
+            if (r.Str("group") == "hd") return fail(kExitPackRefused, "The part " + n + " holds the full textures of " + r.Str("base") + ": install that again to go back to the standard ones.");
+            removing.insert(n);
+        }
+        if (!removing.empty())
+            for (auto& [name, files] : known.old_packs) {
+                const Json r = record(name);
+                if (r.Str("group") == "hd" && removing.count(r.Str("base"))) { removing.insert(name); continue; }
+                if (removing.count(name)) continue;
+                if (const Json* q = r.Find("requires"); q && q->type == Json::Array)
+                    for (auto& x : q->arr)
+                        if (x.type == Json::String && removing.count(x.str))
+                            return fail(kExitPackRefused, "The part " + x.str + " is needed by " + name + ": take that away first.");
+            }
+        for (size_t i = 0; i < plans.size(); ++i) {
+            const PackInfo& in = plans[i].info;
+            if (removing.count(in.name) || removing.count(in.base))
+                return fail(kExitPackRefused, "The part " + in.name + " is to be installed and taken away in one run.");
+        }
+        for (auto& n : removing) pack_records.erase(std::remove(pack_records.begin(), pack_records.end(), "packs/" + n + ".json"), pack_records.end());
     }
     std::vector<std::wstring> kept_shortcuts;
     for (auto& s : known.shortcuts)
         if (IsFile(s)) kept_shortcuts.push_back(s);
-    std::vector<std::string> own = {"install.cfg", "setup.json", "uninstall.exe"};
+    std::vector<std::string> own = {"install.cfg", "setup.json", "uninstall.exe", launcher};
     own.insert(own.end(), pack_records.begin(), pack_records.end());
+    // (the version kept before stays while the program does; one that has changed since cannot be completed from it)
+    if (!program_changes && !known.removing) {
+        for (auto& [key, rel] : known.ours) if (key.rfind(kPrevious, 0) == 0) previous_files.push_back(rel);
+    }
+    own.insert(own.end(), previous_files.begin(), previous_files.end());
     // units-mods/MODS.json: one file for every mods pack, each pack's mods merged into what is installed (as
     // package.py unpack does): a mod of the same folder name is replaced, the others are kept.
     if (!mods_texts.empty()) {
@@ -1723,23 +1894,43 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     {
         Item cfg;
         cfg.rel = "install.cfg";
-        cfg.content = "faf = " + Narrow(Slashes(FullPath(opt.faf), L'/')) + "\n";
-        // (with FAF its fa_path.lua names the game, as it always did; FAF's folder stays written without FAF as well,
-        // so that the choice can be changed later without asking for it again)
-        if (faf.plain) cfg.content += "game = " + Narrow(Slashes(faf.game, L'/')) + "\n";
-        cfg.content += faf.plain ? "files = plain\n" : "files = faf\n";
+        cfg.content = ConfigText(opt.faf, faf.plain, faf.game);
         cfg.bytes = cfg.content.size();
         Item rec;
         rec.rel = "setup.json";
         // (shortcuts and the Apps entry are recorded only once they exist: those of an earlier install that still
         // exist now, and each new one after it is made, below)
-        rec.content = SetupRecord(pay, FullPath(opt.faf), own, kept_shortcuts, known.registry);
+        rec.content = SetupRecord(says, FullPath(opt.faf), own, kept_shortcuts, known.registry);
         rec.bytes = rec.content.size();
-        Item un;
-        un.kind = Item::CopySelf;
-        un.rel = "uninstall.exe";
-        un.bytes = pay.present ? pay.offset : pay.exe_size;
-        if (!plan(std::move(cfg)) || !plan(std::move(rec)) || !plan(std::move(un))) return fail(kExitFailed, err);
+        if (!plan(std::move(cfg)) || !plan(std::move(rec))) return fail(kExitFailed, err);
+        // uninstall.exe and the launcher: this program without its payload. One that is there already, byte for byte,
+        // is left alone (the launcher adds and removes parts while it runs from that very file).
+        const uint64_t base = pay.offset ? pay.offset : pay.exe_size;
+        std::string base_sha;
+        {
+            HANDLE in = CreateFileW(pay.exe.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+            Sha256 h;
+            std::vector<uint8_t> b(1u << 20);
+            uint64_t left = in == INVALID_HANDLE_VALUE ? 0 : base;
+            for (DWORD got = 0; left > 0; left -= got) {
+                if (!ReadFile(in, b.data(), (DWORD)std::min<uint64_t>(left, b.size()), &got, nullptr) || got == 0) break;
+                h.Update(b.data(), got);
+            }
+            if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
+            if (in == INVALID_HANDLE_VALUE || left) return fail(kExitFailed, "The setup cannot read itself.");
+            base_sha = h.Hex();
+        }
+        for (const std::string& name : {std::string("uninstall.exe"), launcher}) {
+            const std::wstring at = Join(target, Widen(name));
+            if (IsDir(target) && known.ours.count(FoldKey(name)) && SameFile(at, base, base_sha)) { kept.insert(FoldKey(name)); continue; }
+            if (name == launcher && IsFile(at)) res.launcher_changed = true;
+            Item it;
+            it.kind = Item::CopySelf;
+            it.rel = name;
+            it.sha256 = base_sha;
+            it.bytes = base;
+            if (!plan(std::move(it))) return fail(kExitFailed, err);
+        }
     }
 
     // Files of an earlier install that this one no longer has: removed with the commit (and put back on a rollback).
@@ -1763,6 +1954,13 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     for (auto& p : opt.packs)
         if (auto it = known.old_packs.find(p.name); it != known.old_packs.end())
             for (auto& f : it->second) plan_remove(f, "pack:" + p.name);
+    for (auto& n : removing) {
+        for (auto& f : known.old_packs[n]) plan_remove(f, "pack:" + n);
+        plan_remove("packs/" + n + ".json", "setup");
+        res.removed.push_back(n);
+    }
+    if (program_changes)  // (an older kept version's files that the new one does not have)
+        for (auto& [key, rel] : known.ours) if (key.rfind(kPrevious, 0) == 0) plan_remove(rel, "setup");
     if (known.removing)  // (what the stopped uninstall left and this run does not write)
         for (auto& [key, rel] : known.ours) plan_remove(rel, "setup");
 
@@ -1910,7 +2108,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         auto sink = [&](const uint8_t* d, size_t n) {
             DWORD put = 0;
             if (!WriteFile(out, d, (DWORD)n, &put, nullptr) || put != n) { write_failed = true; write_error = GetLastError(); return false; }
-            if ((it.kind == Item::FromPayload || from_pack) && !it.sha256.empty()) sha.Update(d, n);
+            if (!it.sha256.empty()) sha.Update(d, n);
             uint64_t now = prog.done.fetch_add(n) + n;
             if (opt.test_cancel_after && now >= opt.test_cancel_after) prog.cancel = true;
             return !prog.cancel.load();
@@ -1938,9 +2136,11 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             ok = decode(z, it.entry, it.filter, it.header, it.bytes, why) && put_buf(fbuf.data(), it.bytes);
             t_inflate += Now() - td;
             b_inflate += it.bytes;
-        } else if (it.kind == Item::CopyOf) {
-            // A copy: the bytes of the file it copies, as just written into the work folder.
-            HANDLE in = CreateFileW(items[it.from].tmp.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+        } else if (it.kind == Item::CopyOf || it.kind == Item::FromDisk) {
+            // A copy: the bytes of the file it copies, as just written into the work folder; or a program file of the
+            // install folder, into the kept version or out of it.
+            const std::wstring& src = it.kind == Item::CopyOf ? items[it.from].tmp : it.src;
+            HANDLE in = CreateFileW(src.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
             if (in == INVALID_HANDLE_VALUE) { ok = false; why = it.rel + ": the file it copies cannot be read"; }
             copybuf.resize(1u << 20);
             for (uint64_t left = it.bytes; ok && left > 0;) {
@@ -2008,10 +2208,13 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         if (!ok && prog.cancel && why.empty() && !write_failed) { cancelled = true; break; }
         if (write_failed) return rollback(kExitFailed, "Could not write " + it.rel + " (error " + std::to_string(write_error) + (write_error == ERROR_DISK_FULL ? ": the drive is full" : "") + ").");
         if (!ok) {
+            if (it.kind == Item::FromDisk) return rollback(kExitFailed, "A file of the install could not be copied: " + why + ".");
             std::string from = from_pack ? "the pack " + opt.packs[it.source].file : "the setup's payload";
             return rollback(kExitFailed, "A file in " + from + " is damaged: " + why + ".");
         }
-        if ((it.kind == Item::FromPayload || from_pack) && !it.sha256.empty() && sha.Hex() != it.sha256) {
+        if (!it.sha256.empty() && sha.Hex() != it.sha256) {
+            if (it.kind == Item::FromDisk) return rollback(kExitFailed, "The file " + it.rel + " is not as it was installed (SHA-256 differs).");
+            if (it.kind == Item::CopySelf) return rollback(kExitFailed, "The setup's own file changed while it was read.");
             if (it.kind == Item::FromPayload) return rollback(kExitFailed, "The program file " + it.rel + " does not match its manifest (SHA-256 differs).");
             if (it.kind == Item::Rebuild) return rollback(kExitFailed, "The pack " + opt.packs[it.source].file + ": " + it.rel + ": the rebuild is not the original (sha256).");
             return rollback(kExitFailed, "A file in the pack " + opt.packs[it.source].file + " is damaged: " + it.rel + ": its sha256 is not the one pack-files.json lists.");
@@ -2148,29 +2351,37 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     // install stands.
     if (!shortcuts.empty() || opt.registry) {
         HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        std::wstring exe = Join(target, L"FA Remastered.exe");
+        const std::wstring game = Join(target, L"FA Remastered.exe"), starter = Join(target, kLauncherName);
+        const std::wstring alone = Lower(ShortcutPaths()[2]);
         std::vector<std::wstring> recorded = kept_shortcuts;
         bool registry = known.registry;
         for (auto& s : shortcuts) {
+            const std::wstring& exe = Lower(s) == alone ? game : starter;
             // One install a user is the model: a shortcut of the same name that starts another install is taken over
             // (and said so); that install's uninstall then leaves it alone (it checks what the shortcut starts).
             if (IsFile(s)) {
                 std::wstring was = ShortcutTarget(s);
-                if (Lower(FullPath(was)) != Lower(exe)) Log("shortcut %s taken over: it started %s", Narrow(s).c_str(), Narrow(was).c_str());
+                if (!IsInside(FullPath(was), target)) Log("shortcut %s taken over: it started %s", Narrow(s).c_str(), Narrow(was).c_str());
             }
             if (!MakeShortcut(s, exe, target)) { Log("shortcut not made: %s", Narrow(s).c_str()); continue; }
             res.shortcuts.push_back(s);
             if (std::none_of(recorded.begin(), recorded.end(), [&](const std::wstring& r) { return Lower(r) == Lower(s); })) recorded.push_back(s);
-            WriteSmallFile(Join(target, L"setup.json"), SetupRecord(pay, FullPath(opt.faf), own, recorded, registry));
+            WriteSmallFile(Join(target, L"setup.json"), SetupRecord(says, FullPath(opt.faf), own, recorded, registry));
         }
         if (opt.registry) {
             std::wstring other = UninstallEntryLocation();
             if (!other.empty() && Lower(FullPath(other)) != Lower(target)) Log("the Apps list entry taken over: it named %s", Narrow(other).c_str());
-            res.registry = WriteUninstallEntry(target, pay.date, need);
+            // (its size: everything of ours that is there now, not what this run wrote)
+            uint64_t size = 0;
+            for (auto& [key, rel] : ReadKnown(target).ours) {
+                PathFacts pf = LookAtPath(Join(target, Widen(rel)));
+                if (pf.exists && !pf.dir) size += pf.size;
+            }
+            res.registry = WriteUninstallEntry(target, says.date, size);
             if (!res.registry) Log("the Apps list entry was not written");
             else {
                 registry = true;
-                WriteSmallFile(Join(target, L"setup.json"), SetupRecord(pay, FullPath(opt.faf), own, recorded, registry));
+                WriteSmallFile(Join(target, L"setup.json"), SetupRecord(says, FullPath(opt.faf), own, recorded, registry));
             }
         }
         if (SUCCEEDED(co)) CoUninitialize();
@@ -2220,7 +2431,7 @@ std::vector<std::wstring> ShortcutPaths() {
         }
     }
 #endif
-    return {Join(start, L"FA Remastered.lnk"), Join(desk, L"FA Remastered.lnk")};
+    return {Join(start, L"FA Remastered.lnk"), Join(desk, L"FA Remastered.lnk"), Join(start, L"FA Remastered (without the launcher).lnk")};
 }
 
 std::string SettingsRemovable(const std::wstring& settings, const std::wstring& target) {
@@ -2356,6 +2567,8 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
                     std::wstring base = n.size() > 8 && n.compare(n.size() - 8, 8, L".partial") == 0 ? n.substr(0, n.size() - 8) : n;
                     bool part = base.size() > 11 && base.compare(base.size() - 11, 8, L".fapack.") == 0 && iswdigit(base[base.size() - 1]) &&
                                 iswdigit(base[base.size() - 2]) && iswdigit(base[base.size() - 3]);
+                    // (and the program's own piece of an update: download.h kCoreFile)
+                    part = part || n == L"program-update.bin";
                     // (a part file with a second name elsewhere loses only this name, as any file deleted here)
                     if (part && DeleteFileW(Join(dl, fd.cFileName).c_str())) ++r.removed;
                 } while (FindNextFileW(h, &fd));
@@ -2377,7 +2590,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_REPARSE_POINT)) RemoveDirectoryW(d.c_str());
     }
 
-    // Shortcuts: only a file that is exactly one of the two the setup itself makes.
+    // Shortcuts: only a file that is exactly one of those the setup itself makes.
     if (opt.allow_shortcuts && !k.shortcuts.empty()) {
         std::vector<std::wstring> mine = ShortcutPaths();
         for (auto& s : k.shortcuts) {
@@ -2391,7 +2604,7 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
             if (!IsFile(s)) continue;
             // Only while it still starts this install: a later install into another folder may have taken it over.
             std::wstring points = ShortcutTarget(s);
-            if (Lower(FullPath(points)) != Lower(Join(target, L"FA Remastered.exe"))) {
+            if (Lower(FullPath(points)) != Lower(Join(target, L"FA Remastered.exe")) && Lower(FullPath(points)) != Lower(Join(target, kLauncherName))) {
                 Log("shortcut %s kept: it starts %s now, not this install", Narrow(s).c_str(), Narrow(points).c_str());
                 continue;
             }
