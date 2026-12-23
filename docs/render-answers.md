@@ -11,6 +11,10 @@ writers. Newest first.
 own coordinates at rest) where its middle is not the bone's. Radius in world units, about 1 % more than the model's ball; Color the granules', Edge the
 lanes' and the glow's round it. Not drawn on a unit being built, dead, unseen or cloaked, nor in the original look; dimmed at night as every glowing thing.
 The effect stand does not show it (it draws its unit past the unit list); a session does. render/plasma_ball.h.
+## 2026-12-23: the dashed dark row where the map meets the land outside (visuals' 213)
+
+From a low camera the seam showed as a row of dark dashes (Mission 4's south edge; Mission 2 and SETONS_R had it too). It was the top of the small wall that closes the seam (surround.cpp, the curtain): it stood 5 cm over the ground of both sides, and the ground's picture runs down it as streaks. It stands half a centimetre over them now. Looked at from both sides and from above on four maps: no row, no gap.
+
 ## 2026-12-23: the land outside takes the map's own ground over the border as the map loads (visuals, terrain)
 
 `<map>_surround.json`, a new key beside `masks` and `masks2`: `"ground_from_map": 70` (how far out in world units, held between 25 and 110). With it
