@@ -382,16 +382,17 @@ void WriteWhole(const std::string& path, const void* data, size_t size) {
     fclose(f);
 #if defined(_WIN32)
     bool placed = ok && MoveFileExA(part.c_str(), path.c_str(), 0) != 0;  // (not over a file that is there)
+    bool same = false;
     if (ok && !placed) {
       std::vector<uint8_t> kept;
-      const bool same = ReadWhole(path, &kept) && kept.size() == size && std::memcmp(kept.data(), data, size) == 0;
+      same = ReadWhole(path, &kept) && kept.size() == size && std::memcmp(kept.data(), data, size) == 0;
       if (!same) placed = MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
     }
 #else
-    const bool placed = ok && std::rename(part.c_str(), path.c_str()) == 0;
+    const bool same = false, placed = ok && std::rename(part.c_str(), path.c_str()) == 0;
 #endif
     if (!placed) std::remove(part.c_str());
-    if (ok) {  // [lightcheck] (whole again, or the same bytes were there)
+    if (placed || same) {  // [lightcheck] (whole again, or the same bytes were there)
       std::lock_guard<std::mutex> lock(gDistrustedLock);
       gDamaged.erase(path);
     }

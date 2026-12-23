@@ -307,7 +307,7 @@ int FaultTest(const moho::Vfs& vfs, const RecoverTestSetup& s) {
   given = false;
   draw(later, &after);
   if (picture.world()) shownKept = picture.world()->RememberedCount();
-  Say(lost && back && held > 0 && kept >= held, "what is remembered under the fog outlasts a lost device",
+  Say(lost && back && held > 0 && kept >= held && shownKept >= held, "what is remembered under the fog outlasts a lost device",
       std::to_string(held) + " before, " + std::to_string(kept) + " after the recovery, " + std::to_string(shownKept) + " after its first frame" + (back ? "" : ": not recovered, " + error));
   printf("render: --fault-test: %d failed\n", gFailed);
   return gFailed ? 1 : 0;
