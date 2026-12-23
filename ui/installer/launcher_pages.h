@@ -92,6 +92,17 @@ void PageHome(Draw& d) {
     const D2D1_RECT_F view = D2D1::RectF(x, p.top + 108, r, p.bottom - 74);
     d.rt->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     float y = view.top;
+    // (newer parts alone: which ones)
+    if (!a.offer.program)
+        for (auto& n : a.offer.parts) {
+            const int i = a.IndexOf(n);
+            const std::wstring t = i < 0 ? Widen(n) : a.choices[i].title;
+            const float h = d.Height(t, F_Small, r - x - 14);
+            if (y + h > view.bottom) break;
+            d.Circle(x + 3, y + 9, 2.2f, C(kAccent, 0.8f));
+            d.Text(t, D2D1::RectF(x + 14, y, r, y + h + 4), F_Small, C(kText, 0.88f));
+            y += h + 8;
+        }
     for (auto& e : a.list.core.news) {
         if (!a.offer.program || (e.date <= a.here.date && y > view.top) || y > view.bottom) break;
         for (auto& l : e.lines) {

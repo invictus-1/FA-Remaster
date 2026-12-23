@@ -2858,7 +2858,7 @@ App ShotApp(const std::string& state) {
         a.choices[1].textures = "standard";
         a.choices.push_back(full);
         a.choices.push_back(ultra);
-        a.list.ok = true;
+        a.list.ok = a.list.core.ok = true;
         if (state == "launcher_looking") a.list_state = 0;
         if (state == "launcher_no_net") a.list_state = 2;
         if (state == "launcher_new_version" || state == "launcher_news" || state == "launcher_updating") {

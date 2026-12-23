@@ -122,12 +122,12 @@ def make_stage(stage, files, date="2026-11-28", commit="test00000000"):
     return man
 
 
-def hand_pack(path, name, kind, files, pack_json=None, listing=None, fmt="fapack 1", root=None, method=zipfile.ZIP_STORED):
+def hand_pack(path, name, kind, files, pack_json=None, listing=None, fmt="fapack 1", root=None, method=zipfile.ZIP_STORED, more=None):
     """A pack in package.py's format, written here so that it can be wrong on purpose: pack.json first, the files,
     pack-files.json last. `listing` (list of dicts) replaces the true list of files and hashes."""
     true_list = [{"path": p, "bytes": len(d), "sha256": hashlib.sha256(d).hexdigest()} for p, d in files.items()]
     info = {"format": fmt, "name": name, "kind": kind, "root": root or kind, "made": "2026-11-28 12:00 +0000", "commit": "test",
-            "commit_date": "2026-11-28", "file_count": len(files), "bytes": sum(len(d) for d in files.values()), "compression": "stored"}
+            "commit_date": "2026-11-28", "file_count": len(files), "bytes": sum(len(d) for d in files.values()), "compression": "stored", **(more or {})}
     with zipfile.ZipFile(path, "w", method, allowZip64=True) as z:
         z.writestr(zipfile.ZipInfo("pack.json"), pack_json if pack_json is not None else json.dumps(info, indent=1))
         for p, d in files.items():
@@ -2457,7 +2457,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     for tag, name, kind, fs in (("u1", "test-units", "units", units), ("u2", "test-units", "units", dict(units, **{"units/T1/a.bin": rb(51000)})), ("m", "test-maps", "maps", maps)):
         os.makedirs(os.path.join(L, tag))
         packs[tag] = os.path.join(L, tag, name + ".fapack")
-        hand_pack(packs[tag], name, kind, fs)
+        hand_pack(packs[tag], name, kind, fs, more={"maps_licence_checked": True} if kind == "maps" else None)
     pubs = {}
     for n, u in ((1, "u1"), (2, "u2"), (3, "u2")):
         pubs[n] = os.path.join(L, f"pub{n}")
@@ -2467,6 +2467,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
               os.path.isfile(os.path.join(pubs[n], "FARemasteredSetup.exe")), out.strip().splitlines()[-1][:160] if c else "")
     # (the reference client takes the parts of a list that names the program too, and leaves the program alone)
     ft = os.path.join(L, "fetched")
+    os.makedirs(ft)
     c, out = package("fetch", "--list", os.path.join(pubs[2], "packs.json"), "--into", ft)
     check("launcher: package.py fetch over a list with the program in it: the parts alone", c == 0 and os.path.isfile(os.path.join(ft, "maps", "M", "m.bin"))
           and not os.path.exists(os.path.join(ft, "FA Remastered.exe")), out.strip()[-160:] if c else "")
@@ -2588,7 +2589,8 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     srv3.stop()
 
     # An update that brings another launcher, ended hard at each of its last renames: the launcher that is there then (the
-    # new one, when it had come that far) puts the old version back and updates again.
+    # new one, when it had come that far) puts the old version back and updates again. Between the last two renames there is
+    # none at all for an instant: then the setup, run again as a player would, puts the old version back and goes over it.
     srv3 = PackServer(pubs[3], os.path.join(L, "srv3b.log"))
     t = fresh("newlauncher", n=2, packs_="none")
     c = act(t, "newlauncher", "/update", "/list=" + srv3.list)
@@ -2601,9 +2603,10 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         exe = os.path.join(t, LAUNCHER)
         there = open(exe, "rb").read() if os.path.isfile(exe) else b""
         # (first only looked at: the version before is whole again, whoever puts it back)
-        c1 = act(t, f"newlauncher{at}_look", "/switch", "/files=faf", "/faf=" + faf, exe=exe if there else setups[2]) if there else 0
-        back = not there or (is_v(t, v2) and open(exe, "rb").read() == plain and not os.path.exists(os.path.join(t, ".fa-setup-work")))
-        c2 = act(t, f"newlauncher{at}_again", "/update", "/list=" + srv3.list, exe=exe if there else setups[2])
+        c1 = act(t, f"newlauncher{at}_look", "/switch", "/files=faf", "/faf=" + faf) if there else \
+            run(setups[2], *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg(f"newlauncher{at}_look"))[0]
+        back = os.path.isfile(exe) and (is_v(t, v2) and open(exe, "rb").read() == plain and not os.path.exists(os.path.join(t, ".fa-setup-work")))
+        c2 = act(t, f"newlauncher{at}_again", "/update", "/list=" + srv3.list)
         c3 = act(t, f"newlauncher{at}_after", "/update", "/list=" + srv3.list) if os.path.isfile(exe) else -1
         check(f"launcher: ended hard after {at} of {last} renames, the launcher then there ({'none' if not there else 'the old' if there == plain else 'the new'}): undone, then finished",
               c != 0 and c1 == 0 and back and c2 == 0 and c3 == 0 and is_v(t, v3) and clean(t) and not os.path.exists(os.path.join(t, ".fa-setup-old.exe")) and verified(t), f"exits {c} {c1} {c2} {c3}, back {back}")
