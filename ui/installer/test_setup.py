@@ -2666,7 +2666,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     # the program that is there then (setup.json itself may be away at that moment). With another launcher and uninstall.exe
     # in the new version the one that runs may have to undo itself.
     def gone_folder(t):
-        for _ in range(40):
+        for _ in range(110):  # (a virus scanner may hold the exe for some seconds after it ran)
             if not os.path.exists(t):
                 return True
             time.sleep(0.25)
@@ -2769,6 +2769,14 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         if c == 0 or c2 != 0 or not gone_folder(t):
             bad.append((at, c, c2, sorted(snapshot(t)) if os.path.exists(t) else ""))
     check(f"launcher: a first install ended hard after each of its last renames of {last}: a removal takes all of it", last > 5 and not bad, str(bad))
+
+    # uninstall.exe held for some seconds after it ran (a virus scanner): it still goes, with the folder.
+    t = fresh("heldself", packs_="none")
+    c = run(os.path.join(t, "uninstall.exe"), *std, "/log=" + lg("heldself"))[0]
+    f = open(os.path.join(t, "uninstall.exe"), "rb")
+    time.sleep(6)
+    f.close()
+    check("launcher: an uninstall.exe held for some seconds after it ran goes once it is let go", c == 0 and gone_folder(t), f"exit {c}")
 
     # The player's files put aside stay after a removal, and a new install goes into that folder.
     t = fresh("yours", packs_="none")
