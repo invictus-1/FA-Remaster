@@ -2998,9 +2998,9 @@ bool Terrain::CoverDensity(gfx::Texture trees, gfx::Texture* a, gfx::Texture* b)
 namespace {
 // [ridges] How far below the true ground the grids of every 2nd, 4th and 8th point lie where one in a thousand points is cut off
 // more, on the screen: grid s takes over where a unit is 2 * quadPixels / s pixels, so its cut is counted as cut * 12 / s pixels
-// (quadPixels 6). Up to kCalm pixels a map is drawn as ever (SETONS_R: 3.7; a map of the sharpest rock: 11).
+// (quadPixels 6). Up to kCalm pixels a map is drawn as ever (SETONS_R: 3.94; a map of the sharpest rock: 11.5).
 float RidgeShare(const std::vector<uint16_t>& heights, int w, int h, float scale) {
-  constexpr float kCalm = 4, kBin = 0.05f;
+  constexpr float kCalm = 4.2f, kBin = 0.05f;
   constexpr int kBins = 1024;
   const size_t row = static_cast<size_t>(w) + 1;
   if (w < 16 || h < 16 || heights.size() < row * (static_cast<size_t>(h) + 1)) return 1;
@@ -3016,8 +3016,10 @@ float RidgeShare(const std::vector<uint16_t>& heights, int w, int h, float scale
         for (int z = 0; z < s; ++z)
           for (int x = 0; x < s; ++x) {
             const float fx = static_cast<float>(x) * inv, fz = static_cast<float>(z) * inv;
-            const float cut = at(x0 + x, z0 + z) - ((a * (1 - fx) + b * fx) * (1 - fz) + (c * (1 - fx) + d * fx) * fz);
-            ++bins[static_cast<size_t>(std::clamp(static_cast<int>(cut / kBin), 0, kBins - 1))];
+            // (as the grid draws it: two triangles, their common side from (x0 + s, z0) to (x0, z0 + s))
+            const float drawn = x + z <= s ? a + (b - a) * fx + (c - a) * fz : d + (c - d) * (1 - fx) + (b - d) * (1 - fz);
+            const float cut = at(x0 + x, z0 + z) - drawn;
+            ++bins[static_cast<size_t>(std::clamp(cut / kBin, 0.0f, static_cast<float>(kBins - 1)))];
             ++points;
           }
       }
@@ -3030,6 +3032,13 @@ float RidgeShare(const std::vector<uint16_t>& heights, int w, int h, float scale
   return worst <= kCalm ? 1.0f : std::max(kCalm / worst, 1.0f / 3);
 }
 }  // namespace
+
+void Terrain::CountRidges() {
+  if (!map_) return;
+  const float was = ridgeShare_;
+  ridgeShare_ = RidgeShare(map_->heights, map_->width, map_->height, map_->heightScale);
+  if (ridgeShare_ != was) printf("render: the ground's sharp ridges: its grid is drawn %.2f times as fine\n", 1 / ridgeShare_);
+}
 
 bool Terrain::Load(const MapData* map, std::string* error) {
   map_ = map;
@@ -3265,8 +3274,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     levels_.push_back(std::move(level));
     if (levels_.back().nx == 1 && levels_.back().nz == 1) break;
   }
-  ridgeShare_ = RidgeShare(map->heights, w, h, map->heightScale);  // [ridges]
-  if (ridgeShare_ < 1) printf("render: the ground's sharp ridges: its grid is drawn %.2f times as fine\n", 1 / ridgeShare_);
+  CountRidges();  // [ridges]
   return true;
 }
 

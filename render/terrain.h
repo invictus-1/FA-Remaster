@@ -227,6 +227,8 @@ class Terrain {
   // ridges, whose ground is drawn as ever, down to 1/3. One number for all levels, so each still reaches twice as far as the one
   // below it, which is what keeps neighbours of two levels joined while their points slide. False: 1 for every map.
   bool finerRidges = true;
+  // Counted at Load, and by the map tool once its own heights are laid on the map (not at every stroke: it reads the whole map).
+  void CountRidges();
   float RidgeShareNow() const { return finerRidges ? ridgeShare_ : 1.0f; }
   // The remastered ground (remasters.h, kRemasteredTerrain): the open map's path, set before Load, by which its
   // remap.json is looked up; `ultraGround`: its 8k materials in place of the 4k.

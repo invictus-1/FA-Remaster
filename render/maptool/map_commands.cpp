@@ -2173,7 +2173,10 @@ void MapCommands::ShowHeights(bool fresh) {
   const Sculpture& s = *ground_.sculpture;
   const bool ours = ground_.shown == "ours";
   const Sculpture::Rect r = s.Changed();
-  if (ours != heightsOurs_ && !r.Empty()) world.SetHeights(r.x0, r.z0, r.x1, r.z1, s.Heights(r, ours));
+  if (ours != heightsOurs_ && !r.Empty()) {
+    world.SetHeights(r.x0, r.z0, r.x1, r.z1, s.Heights(r, ours));
+    world.terrain.CountRidges();  // [ridges] (as the game counts them: it opens with these heights)
+  }
   heightsOurs_ = ours;
   if (fresh) paintOurs_ = false;
   if (ours != paintOurs_) {
