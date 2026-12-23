@@ -124,6 +124,9 @@ LUALIB_API void luaL_pushresult (luaL_Buffer *B);
 ** Compatibility macros and functions
 */
 
+/* moho64: strtoul as Windows has it, 32 bits wide, on every system (a long has 64 on Linux): the game's numbers */
+LUALIB_API unsigned int lua_gpg_strtoul32 (const char *s, char **end, int base);
+
 LUALIB_API int   lua_dofile (lua_State *L, const char *filename);
 LUALIB_API int   lua_dostring (lua_State *L, const char *str);
 LUALIB_API int   lua_dobuffer (lua_State *L, const char *buff, size_t sz,

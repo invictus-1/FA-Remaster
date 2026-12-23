@@ -2006,7 +2006,7 @@ bool Sim::CreateArmies(const ReplayHeader& replay) {
     lua_pushstring(L, "UnitCap");
     lua_gettable(L, -2);
     if (lua_type(L, -1) == LUA_TSTRING) {
-      const long v = std::atol(lua_tostring(L, -1));
+      const long long v = std::clamp(std::strtoll(lua_tostring(L, -1), nullptr, 10), -2147483648LL, 2147483647LL);  // (atol as Windows has it)
       if (v) cap = static_cast<float>(v);
     }
     lua_pop(L, 1);

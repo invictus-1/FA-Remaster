@@ -250,7 +250,7 @@ bool SessionFromGameConfig(lua_State* L, int config, const LaunchParams& params,
       lua_pop(L, 1);
     }
     std::sort(slots.begin(), slots.end());
-    if (!lua_checkstack(L, static_cast<int>(slots.size()) + 32)) return fail("too many players");
+    if (slots.size() > 200 || !lua_checkstack(L, static_cast<int>(slots.size()) + 32)) return fail("too many players");
     for (int slot : slots) {
       lua_rawgeti(L, players, slot);
       if (slot >= 1 && slot <= static_cast<int>(armyNames.size())) {
@@ -289,6 +289,8 @@ bool SessionFromGameConfig(lua_State* L, int config, const LaunchParams& params,
       size_t e = extra.find(' ', a);
       if (e == std::string::npos) e = extra.size();
       if (e > a) {
+        // (each army's table stays on the stack; more armies than any game holds are refused: Sim::CreateArmies has the limit)
+        if (armies.size() >= 200 || !lua_checkstack(L, 8)) return fail("too many extra armies");
         lua_newtable(L);
         lua_pushstring(L, "PlayerName");
         lua_pushstring(L, "civilian");

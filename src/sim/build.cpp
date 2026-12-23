@@ -1015,6 +1015,7 @@ static Entity* HeldReclaimTarget(Sim& sim, const BuildTask& t) {
 }
 
 int TickPropReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
+  const BuildTask* const head = u->task;  // (changes when a script called below clears the unit's orders)
   // the move (state 0's NewMoveTask) sits on top of this task on the unit's thread: Execute, and so the target
   // test below, runs again only when the move has ended (mobile_build.md 8.4). Seen in the bench at 492: an
   // engineer walking to a site prop that another took away walks on to its spot in the original.
@@ -1168,10 +1169,14 @@ int TickPropReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
       // original's engineer flickers in height by a float step, so army 6's 0x6000ad's continuation path at 7186 counts
       // it as a mover (UnitIsBlocked's filter 0x62eee9) and runs through its cells (MP1 7187).
       SetArmAimTarget(sim, u, tp);
-      if (!c.reclaimStarted) {
+      if (!c.reclaimStarted && u->task == head) {
         c.reclaimStarted = true;
         PushObject(L, e);
         sim.CallMethod(L, u, "OnStartReclaim", 1);
+      }
+      if (head && u->task != head) {  // a script cleared the unit's orders: this task is over (0x61f639 answers 0)
+        u->headAgain = true;
+        return kTaskRunning;
       }
       c.state = 2;
       continue;
@@ -1271,6 +1276,10 @@ int TickPropReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
         c.reclaimStarted = true;
         PushObject(L, e);
         sim.CallMethod(L, u, "OnStartReclaim", 1);
+        if (head && u->task != head) {
+          u->headAgain = true;
+          return kTaskRunning;
+        }
       }
       // The task has no pause test of its own (no unit+0x2a0 read in 0x61f000). FAF's patch at the prop step
       // (0x61ff7b -> 0x1291916, undone at 0x620071 -> 0x129196f) does, for a PROP: with the builder paused the
@@ -1530,8 +1539,12 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   if (t.sub) {  // the reclaim child clearing the site runs on top of this task
     if (sim.tick() < t.subFrom) return kTaskRunning;
     int r = TickPropReclaim(sim, L, u, *t.sub);
-    if (r == kTaskRunning) return kTaskRunning;
+    if (r == kTaskRunning || t.ended) return kTaskRunning;  // (ended: by a script it called, and the reclaim with it)
     EndPropReclaim(sim, L, u, *t.sub);
+    if (t.ended) {  // by a script the reclaim's end called
+      u->headAgain = true;
+      return kTaskRunning;
+    }
     t.sub = nullptr;  // its result is not read; state 0 runs again now
   }
   for (;;) switch (t.state) {
@@ -1618,6 +1631,10 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       if (t.tries > 10) return kTaskFailed;  // 0x5f7a0b (tries: the "units in the way" rounds below)
       if (Unit* ex = ExistingAtSite(sim, u, *t.bp, t.site)) {  // join: no arm wait, work this beat
         SetFocus(sim, L, u, ex, t);
+        if (t.ended) {  // OnStartBuild cleared the unit's orders: this task is over (0x5f7a77 answers 0)
+          u->headAgain = true;
+          return kTaskRunning;
+        }
         t.state = 4;
         continue;
       }
@@ -2062,7 +2079,12 @@ int TickReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       if (!t.reclaimStarted) {
         t.reclaimStarted = true;
         PushObject(L, e);
+        const BuildTask* const head = u->task;
         sim.CallMethod(L, u, "OnStartReclaim", 1);
+        if (head && u->task != head) {
+          u->headAgain = true;
+          return kTaskRunning;
+        }
         if (!Alive(e)) return kTaskDone;
       }
       if (u->paused) return kTaskRunning;
@@ -2888,6 +2910,10 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         if (!w) return kTaskFailed;
         w->unitStates.Insert(US("NoReclaim"));
         SetFocus(sim, L, u, w, t);
+        if (t.ended) {  // (as a joined structure; 0x5f9be8 answers 0)
+          u->headAgain = true;
+          return kTaskRunning;
+        }
         u->unitStates.Insert(US("Repairing"));
         t.state = 4;
         continue;
@@ -3180,6 +3206,10 @@ int CaptureStep(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         t.capRequest->requested[1] = t.capPerTick[1];
       }
       CaptureCallback(sim, L, u, t, true);
+      if (t.ended) {  // OnStartCapture cleared the unit's orders: this task is over (0x604c4b answers 0)
+        u->headAgain = true;
+        return kTaskRunning;
+      }
       t.state = 3;
       return kCaptureAgain;  // 0x604c4b: the first beat's payment is tested at once
     }
@@ -3263,15 +3293,16 @@ void EndCapture(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   if (u->focusId == t.goalId) u->focusId = 0;
   u->unitStates.Erase(US("Capturing"));
   u->workProgress = 0;
-  if (Alive(u)) {
-    SetArmAimTarget(sim, u, Vec3{});
-    if (t.moving) {
-      t.moving = false;
-      EndMoveChild(u);
-    }
-    GroundFreeRect(sim, u);
+  if (t.moving && Alive(u)) {
+    t.moving = false;
+    EndMoveChild(u);
   }
+  // 0x6051f1: the OnFailed... scripts, then the arm (0x605237), then 0x605239..0x60523c: the cell its walk reserved is given
+  // back with no test of the unit's life (as the repair's, 0x5f8ee7: see EndBuildTask); ours kept the cell of an engineer
+  // killed or given away on its walk to a capture for good
   CaptureCallback(sim, L, u, t, false);
+  if (Alive(u)) SetArmAimTarget(sim, u, Vec3{});
+  GroundFreeRect(sim, u);
 }
 
 // ---- sacrifice (CUnitSacrificeTask: new 0x5fb8b0, ctor 0x5fad90, TaskTick 0x5fb180, dtor 0x5fae40) ----
@@ -3375,16 +3406,15 @@ int TickSacrifice(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
 }
 
 void EndSacrifice(Sim& sim, Unit* u, BuildTask& t) {
-  if (u && !u->destroyQueued) {
-    u->unitStates.Erase(US("Repairing"));  // the dtor clears unit state 16
-    if (t.moving) {
-      t.moving = false;
-      EndMoveChild(u);
-    }
-    if (t.state == 1) GroundFreeRect(sim, u);
-    // a task that got as far as state 2 takes the unit with it, however it ends (0x5faeb1)
-    if (t.state == 2) sim.QueueDestroy(u);
+  if (!u) return;
+  u->unitStates.Erase(US("Repairing"));  // the dtor clears unit state 16
+  if (t.moving && !u->destroyQueued) {
+    t.moving = false;
+    EndMoveChild(u);
   }
+  if (t.state == 1) GroundFreeRect(sim, u);  // 0x5faea1: no test of the unit's life either
+  // a task that got as far as state 2 takes the unit with it, however it ends (0x5faeb1)
+  if (t.state == 2 && !u->destroyQueued) sim.QueueDestroy(u);
 }
 
 // ---- teleport (CUnitTeleportTask: new 0x60aac0, ctor 0x60ab20, TaskTick 0x60ac00, dtor 0x60aec0) ----
@@ -3680,6 +3710,10 @@ int TickGuard(Sim& sim, lua_State* L, Unit* U, BuildTask& t) {
       r = TickBuildTask(sim, U, *c);
     }
     if (r == kTaskRunning) return kTaskRunning;
+    if (t.ended) {  // by a script the child's end called
+      U->headAgain = true;
+      return kTaskRunning;
+    }
     if (g.childToGuard) g.result = r == kTaskDone ? 1 : 2;
     g.child = nullptr;
     resumed = true;
