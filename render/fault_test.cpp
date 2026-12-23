@@ -11,6 +11,16 @@
 #include <thread>
 #include <vector>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include "gfx.h"
 #include "live_sim.h"
 #include "unit_wear.h"
@@ -213,6 +223,15 @@ int FaultTest(const moho::Vfs& vfs, const RecoverTestSetup& s) {
   for (int f = 0; f < 5; ++f) draw(target, nullptr);
   const bool before = picture.SecondWindowDrawnLastFrame();
   picture.LifeBarAnchors(cam, w, h, target, &anchors);
+#if defined(_WIN32)
+  {  // (the window itself too, as when a player drags its edge: Vulkan's pictures always have the window's own size)
+    RECT client = {0, 0, 800, 450};
+    const HWND hwnd = static_cast<HWND>(second->Handle());
+    AdjustWindowRectEx(&client, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)), FALSE, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)));
+    SetWindowPos(hwnd, nullptr, 0, 0, client.right - client.left, client.bottom - client.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    second->Pump(nullptr);
+  }
+#endif
   picture.SetSecondInterfaceLayer(large.data(), 800, 450, 800, 0, 0, 800, 450);
   int drawn = 0;
   for (int f = 0; f < 10; ++f) {
@@ -248,12 +267,36 @@ int FaultTest(const moho::Vfs& vfs, const RecoverTestSetup& s) {
   std::vector<uint8_t> after;
   const bool started = picture.StartPhoto(cam, w * 2, h * 2, target);
   draw(target, nullptr);
+  picture.LifeBarAnchors(cam, w, h, target, &anchors);  // (the interface has begun the next frame already)
   drop(picture);
   const bool gone = !picture.PhotoAtWork();
   draw(target, &after);
   draw(target, &after);
   const int unlike = Differ(next, after, 24);
   Say(started && gone && unlike >= 0 && unlike < w * h / 50, "a photo given up leaves nothing behind", std::string(started ? "" : "not started, ") + (gone ? "gone" : "still at work") + ", " + std::to_string(unlike) + " pixels unlike the window before it");
+  int least = 255, most = 0;  // (two black pictures are alike too)
+  for (size_t i = 0; i < next.size(); ++i)
+    if (i % 4 != 3) least = std::min<int>(least, next[i]), most = std::max<int>(most, next[i]);
+  Say(most - least > 100, "the pictures compared show something", std::to_string(least) + " to " + std::to_string(most));
+
+  // a building destroyed where the army did not see it, still remembered when the card's device is lost and made again
+  picture.SetFocusArmy(0);
+  live.SetFocusArmy(0);
+  for (int f = 0; f < 5; ++f) draw(target, nullptr);
+  int held = -1, kept = -1, shownKept = -1;
+  if (picture.world()) {
+    picture.world()->RememberForTest(0x000ffff0u, 0, {4, 0, 4});
+    held = picture.world()->RememberedCount();
+  }
+  const bool lost = picture.LoseDeviceForTest();
+  draw(target, nullptr);
+  const bool back = picture.DeviceLost() && picture.RecoverDevice(&error);
+  if (back && picture.world()) kept = picture.world()->RememberedCount();
+  given = false;
+  draw(target, &after);
+  if (picture.world()) shownKept = picture.world()->RememberedCount();
+  Say(lost && back && held > 0 && kept >= held, "what is remembered under the fog outlasts a lost device",
+      std::to_string(held) + " before, " + std::to_string(kept) + " after the recovery, " + std::to_string(shownKept) + " after its first frame" + (back ? "" : ": not recovered, " + error));
   printf("render: --fault-test: %d failed\n", gFailed);
   return gFailed ? 1 : 0;
 }

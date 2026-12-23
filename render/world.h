@@ -1553,6 +1553,7 @@ class World {
   // [fogwar] Is that unit kind (FrameUnit::blueprint, its id) a structure: its blueprint's Physics.MotionType none (the
   // id's third letter 'b' where the blueprint cannot be read). What the fog of war remembers as it was last seen.
   bool IsStructure(uint32_t blueprint, const std::string& id);
+  void RememberForTest(uint32_t id, uint32_t blueprint, const Vec3& at) { remembered_[id] = Remembered{blueprint, at, {1, 1, 1}, {}, 1, 0xffffffffu, {}}; }  // (--fault-test: a building gone unseen)
   int RememberedCount() const { return static_cast<int>(remembered_.size()); }  // all it keeps, gone or not
   Shafts shafts;          // lamps' beams seen in the air
   Tracks tracks;          // where lying snow is trodden away by units (tracks.on switches it)

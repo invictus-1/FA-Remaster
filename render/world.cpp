@@ -5582,7 +5582,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       ++it;
       continue;
     }
-    const bool seenNow = !haveMap_ || !sight.On() || sight.SeenAt(r.position.x / static_cast<float>(map.width), r.position.z / static_cast<float>(map.height));
+    const bool seenNow = !warmAll && (!haveMap_ || !sight.On() || sight.SeenAt(r.position.x / static_cast<float>(map.width), r.position.z / static_cast<float>(map.height)));  // [lightcheck] (a warm frame knows no sight yet: nothing is found gone by it)
     if (seenNow || r.blueprint >= frame.blueprints->size()) {
       it = remembered_.erase(it);
       continue;

@@ -3729,6 +3729,7 @@ void WorldPicture::DropPhoto() {  // [lightcheck]
   Impl& m = *impl_;
   Impl::Photo& p = m.photo;
   if (!PhotoAtWork()) return;
+  m.DropPrepared();  // (the photo's window is not let go of within a frame)
   if (p.worker.joinable()) p.worker.join();
   if (p.on && m.device) {
     m.device->SetPhotoWindow(-1, -1);
@@ -4144,6 +4145,7 @@ bool WorldPicture::UseSecondHostSurface(std::function<uint64_t(void* vkInstance)
 void WorldPicture::CloseSecondWindow() {
   Impl& m = *impl_;
   if (m.device) {
+    m.DropPrepared();  // [lightcheck] (no window goes or comes within a frame)
     if (m.head2.window) m.device->RemoveWindow(m.head2.window);
     if (m.head2.picture) m.device->Destroy(m.head2.picture);
     if (m.head2.layer) m.device->Destroy(m.head2.layer);

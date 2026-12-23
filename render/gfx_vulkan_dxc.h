@@ -97,7 +97,7 @@ void PrewarmDxil(const std::vector<ShaderJob>& jobs, const std::string& cacheDir
 // (a compiler of its own) and must not use the one CompileDxil shares with the frames' thread.
 // [lightcheck] The kept file of that shader is not to be trusted (the driver refused it): taken away, a shipped one never read again by
 // this program. The next CompileDxil or PrewarmDxil compiles it.
-void ForgetDxil(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir);
+bool ForgetDxil(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir);
 bool CachedDxil(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir, std::vector<uint8_t>* out);
 // [snowhitch] The same for CompileSpirv's (read as it reads it), after PrewarmSpirv.
 bool CachedSpirv(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir, SpirvShader* out);

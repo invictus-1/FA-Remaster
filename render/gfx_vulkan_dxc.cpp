@@ -313,7 +313,12 @@ bool ReadWhole(const std::string& path, std::vector<uint8_t>* out);
 // the same name; whether one of the two has it
 std::string gShipped;
 std::mutex gDistrustedLock;
-std::set<std::string> gDistrusted;  // [lightcheck] (ForgetDxil)
+std::set<std::string> gDistrusted;  // [lightcheck] (ForgetDxil: once a run; the shipped copy is not taken again either)
+std::set<std::string> gDamaged;     // (of them, those not written anew yet: not read, even where the file could not be removed)
+bool Damaged(const std::string& cached) {
+  std::lock_guard<std::mutex> lock(gDistrustedLock);
+  return gDamaged.count(cached) != 0;
+}
 std::string ShippedName(const std::string& cached) {
   if (gShipped.empty() || cached.empty()) return {};
   {  // [lightcheck]
@@ -332,13 +337,13 @@ void DateRead(const std::string& cached) {
   if (!ec && now - was > std::chrono::hours(24)) std::filesystem::last_write_time(p, now, ec);
 }
 bool ReadCached(const std::string& cached, std::vector<uint8_t>* out) {
-  if (ReadWhole(cached, out)) return DateRead(cached), true;
+  if (!Damaged(cached) && ReadWhole(cached, out)) return DateRead(cached), true;
   const std::string shipped = ShippedName(cached);
   return !shipped.empty() && ReadWhole(shipped, out);
 }
 bool CachedThere(const std::string& cached) {
   for (const std::string& path : {cached, ShippedName(cached)}) {
-    if (path.empty()) continue;
+    if (path.empty() || Damaged(path)) continue;
     if (FILE* f = fopen(path.c_str(), "rb")) {
       fclose(f);
       return true;
@@ -386,6 +391,10 @@ void WriteWhole(const std::string& path, const void* data, size_t size) {
     const bool placed = ok && std::rename(part.c_str(), path.c_str()) == 0;
 #endif
     if (!placed) std::remove(part.c_str());
+    if (ok) {  // [lightcheck] (whole again, or the same bytes were there)
+      std::lock_guard<std::mutex> lock(gDistrustedLock);
+      gDamaged.erase(path);
+    }
   }
 }
 
@@ -767,14 +776,16 @@ std::string DxcPlace(bool* loaded) {
 void PrewarmSpirv(const std::vector<ShaderJob>& jobs, const std::string& cacheDir) { Prewarm(jobs, cacheDir, true); }
 void PrewarmDxil(const std::vector<ShaderJob>& jobs, const std::string& cacheDir) { Prewarm(jobs, cacheDir, false); }
 
-void ForgetDxil(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir) {  // [lightcheck]
+bool ForgetDxil(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir) {  // [lightcheck]
   const std::string cached = CacheFile(cacheDir, "dxc-dxil/1", source, DxilArguments(source, entry, stage), "dxil");
-  if (cached.empty()) return;
-  {
+  if (cached.empty()) return false;
+  {  // (once a run: another thread may have written it anew by now, and a card that refuses a whole one refuses it again)
     std::lock_guard<std::mutex> lock(gDistrustedLock);
-    gDistrusted.insert(cached);
+    if (!gDistrusted.insert(cached).second) return false;
+    gDamaged.insert(cached);
   }
   std::remove(cached.c_str());
+  return true;
 }
 
 bool CachedDxil(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir, std::vector<uint8_t>* out) {  // [snowhitch]

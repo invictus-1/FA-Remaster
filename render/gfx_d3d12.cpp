@@ -2922,9 +2922,10 @@ bool D3D12Device::CompileFxc(std::string_view source, const char* entry, const c
 // name and the size are there), and it would be refused at every start. They are let go of, to be compiled anew, once.
 bool D3D12Device::RefusedKept(const char* name, HRESULT hr, std::initializer_list<ShaderJob> shaders) {
   if (shaderCache_.empty() || hr == E_OUTOFMEMORY || device_->GetDeviceRemovedReason() != S_OK) return false;
-  fprintf(stderr, "render: Direct3D 12: %s: refused (0x%08lx): its kept shaders are compiled anew\n", name ? name : "", static_cast<unsigned long>(hr));
+  bool anew = false;
   for (const ShaderJob& s : shaders)
-    if (!s.entry.empty()) ForgetDxil(s.source, s.entry.c_str(), s.stage.c_str(), shaderCache_);
+    if (!s.entry.empty() && ForgetDxil(s.source, s.entry.c_str(), s.stage.c_str(), shaderCache_)) anew = true;
+  if (anew) fprintf(stderr, "render: Direct3D 12: %s: refused (0x%08lx): its kept shaders are compiled anew\n", name ? name : "", static_cast<unsigned long>(hr));
   return true;
 }
 
@@ -4179,6 +4180,7 @@ void D3D12Device::Destroy(Structure structure) {
       if (t == rec->texture) t = 0;
     textures_[rec->texture] = TextureRec{};
     device_->CopyDescriptorsSimple(1, StagingHandle(rec->texture), StagingHandle(0), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    if (inFrame_ && !parallel_) ForgetTables(rec->texture, rec->texture);  // [lightcheck]
     freeTextures_.push_back(rec->texture);
     texturesDirty_ = true;
   }
