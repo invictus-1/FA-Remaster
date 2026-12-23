@@ -567,6 +567,14 @@ do
     local RemasterGameCreateWldUIProvider = CreateWldUIProvider
     function CreateWldUIProvider()
         RemasterGameCreateWldUIProvider()
+        -- (graphics built into the processor: a first start's Low is there before any game, however it was begun, makes its
+        -- first picture: this is the loading screen's first call, before the map is opened)
+        local start = provider.StartLoadingDialog
+        provider.StartLoadingDialog = function(self)
+            local low, why = pcall(function() import("/moho64ui/lua/firstadvice.lua").StartLow() end)
+            if not low then WARN("FA Remastered: the first start's settings: " .. tostring(why)) end
+            return start(self)
+        end
         local stop = provider.StopLoadingDialog
         provider.StopLoadingDialog = function(self)
             local picture = RemasterLoadingPicture()

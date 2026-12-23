@@ -577,6 +577,9 @@ class WorldPicture {
   // After Open (of any picture, the menu's too): whether this device has ray tracing (Direct3D 12 with DXR 1.1,
   // Vulkan with ray queries; never on the Mac), for greying SetRayTracing out where it would do nothing.
   bool RayTracingSupported() const;
+  // [cardkind] After Open (of any picture, the menu's too): what the device this picture runs on is: 0 not known (no device yet; always on
+  // the Mac), 1 a card of its own, 2 graphics built into the processor, 3 the processor itself (software).
+  int CardKind() const;
   // [gtx1080] After Open (of any picture, the menu's too): the settings this card is suggested for a first start, by ray
   // tracing, the memory the system grants the program (its budget now, no more than the card's own; [req102]) and the window's size: `preset` the interface's remastered looks' level
   // (remaster_preset: 0 Off, 1 Low, 2 Medium, 3 High, 4 Ultra), `textureLevel` the game's Texture Detail (texture_level: 0

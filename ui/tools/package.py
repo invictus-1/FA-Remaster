@@ -1965,14 +1965,54 @@ def pack_args(**kw):
 # The set's titles (pack.json "title", carried into packs.json by publish) and the one label ("label": the installer's
 # word for a pack's kind where "Units" would mislead). Chris's first real install, 2026-12-04: the rows showed the
 # packs' file names.
-SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "shared": "Ground and effects", "units-uef": "UEF units",
+SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "maps-campaign": "Campaign maps, remastered", "shared": "Ground and effects", "units-uef": "UEF units",
               "units-cybran": "Cybran units", "units-aeon": "Aeon units", "units-seraphim": "Seraphim units", "units-faf": "FAF's own units",
               "units-other": "Other units", "ground-ultra": "Ultra ground (8k)"}
 SET_LABELS = {"shared": "Shared"}
 
 
+MAP_NAMES = re.compile(rb"/maps/[a-z0-9_]+/[a-z0-9_./-]+?\.(?:bp|dds|scm|sca|json|bin|png|scmap|lua)(?![a-z0-9_])", re.I)
+MAP_NAMES_IN = {".json", ".bin", ".bp", ".lua", ".scmap"}  # (what names other files)
+
+
+def check_map_names(selected):
+    """Every file under /maps/ that a map's files name (props of the surround, materials, a prop's textures) must lie in one of
+    the set's packs: under maps/<map>/ or, drawn only, units/_maps/<map>/. (The Linux port, 12-22: a pack of Mission 1's look
+    without the shared one showed its edge nearly bare, and only the game's log said so.) `selected`: [(pack, entries)]."""
+    have, texts = set(), []
+    for pack, entries in selected:
+        for source, arc in entries:
+            low = arc.lower()
+            at = low.find("/_maps/")
+            name = "/maps/" + low[at + 7:] if at >= 0 else "/" + low if low.startswith("maps/") else None
+            if name is None:
+                continue
+            have.add(name)
+            if os.path.basename(low) == STOCK_BUILDS:  # (the blueprints built on the player's PC: checked by stock_builds)
+                with open(source, encoding="utf-8-sig") as f:
+                    have.update(name[:-len(STOCK_BUILDS)] + str(rel).replace("\\", "/").lower() for rel in json.load(f)["files"])
+            if os.path.splitext(low)[1] in MAP_NAMES_IN:
+                texts.append((pack, arc, source))
+    missing = {}
+    for pack, arc, source in texts:
+        if isinstance(source, bytes):
+            data = source
+        else:
+            with open(source, "rb") as f:
+                data = f.read()
+        for name in {m.group(0).decode("ascii").lower() for m in MAP_NAMES.finditer(data)}:
+            stem = name.split("/")[2]
+            if name in have or (stem.upper() in STOCK_MAPS and "/" not in name[len(stem) + 7:]):  # (the player's own map, script, save)
+                continue
+            missing.setdefault(name, f"{pack}: {arc}")
+    if missing:
+        fail(f"{len(missing)} file(s) that the maps name are in no pack of this set, so players would see them missing: "
+             + "; ".join(f"{n} (named by {by})" for n, by in sorted(missing.items())[:8]))
+    say(f"the maps' names: every file they name under /maps/ is in the set ({len(texts)} files read)")
+
+
 def cmd_packset(a):
-    """Today's whole set under fixed names (docs/ui-answers.md, "fapack 2"): the map, the shared art and its hd pack,
+    """Today's whole set under fixed names (docs/ui-answers.md, "fapack 2"): the map, the campaign maps' looks, the shared art and its hd pack,
     the ground's 8k tier as the optional ultra pack, the units by faction each with its hd pack, FAF's units."""
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -1990,7 +2030,11 @@ def cmd_packset(a):
             say(f"faction {f}: {len(by_faction[f])} units: {' '.join(by_faction[f])}")
     plan = []
     if a.maps:
-        plan.append(("maps-setons_r", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only="SETONS_R", **common), None))
+        plan.append(("maps-setons_r", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only="SETONS_R", requires_pack="shared", **common), None))
+        # (the looks of the campaign's maps, Chris 12-22: side files for the maps the player has, never a map: select_files)
+        campaign = sorted((d for d in os.listdir(a.maps) if re.fullmatch(r"x1ca_\d+", d, re.I) and os.path.isdir(os.path.join(a.maps, d))), key=str.lower)
+        if campaign:
+            plan.append(("maps-campaign", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(campaign), requires_pack="shared", **common), None))
     # (the shared art: the effects, the ground and, once the visuals track has made it, the interface's own pictures,
     # _ui: the factions' loading screens, 2026-12-04, which the program mounts from units/_ui/export/moho64 at
     # /remaster_ui: ui/app/main.cpp. One level each, so whole in the base pack, nothing of them in shared-hd.)
@@ -2009,6 +2053,9 @@ def cmd_packset(a):
         plan.append(("units-faf", pack_args(kind="units-faf", **{"from": os.path.abspath(a.units_faf)},
                                             mods_json=a.mods_json_faf, **{k: v for k, v in common.items() if k != "mods_json"}),
                      "units-faf-hd"))
+    chosen = {name: select_files(args) for name, args, _ in plan if name in ("shared", "maps-setons_r", "maps-campaign")}
+    if a.maps:  # (without the maps' packs nobody can say what they bring)
+        check_map_names([(name, c[2]) for name, c in chosen.items()])
     rows = []
     for name, args, hd in plan:
         args.out = os.path.join(out, name + ".fapack")
@@ -2020,7 +2067,7 @@ def cmd_packset(a):
             args.split_top = os.path.join(out, hd + ".fapack")
             args.hd_name = hd
         say(f"---- {name}" + (f" + {hd}" if hd else ""))
-        kind, arc_root, entries, extra = select_files(args)
+        kind, arc_root, entries, extra = chosen.get(name) or select_files(args)
         r = make_pack2(args, kind, arc_root, entries, extra)
         group = args.group or ""
         rows.append({"name": name, "group": group, "files": r["files"], "original_bytes": r["selection_bytes"],

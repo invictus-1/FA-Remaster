@@ -2192,6 +2192,19 @@ void RegisterKeyMapBindings(lua_State* L) {
     else lua_pushboolean(S, known);
     return 1;
   });
+  // moho64ui_CardKind() -> 1 a card of its own, 2 graphics built into the processor, 3 the processor itself (software):
+  // the device the picture runs on, whatever else is in the PC; nil while it is not known.
+  // (tests: MOHO64UI_CARD_KIND=<1..3> says so in its place, with or without a picture)
+  lua_register(L, "moho64ui_CardKind", [](lua_State* S) -> int {
+    static const int imitated = [] {
+      const char* v = std::getenv("MOHO64UI_CARD_KIND");
+      return v ? std::atoi(v) : 0;
+    }();
+    const int kind = imitated > 0 ? imitated : Looks().cardKind;
+    if (kind <= 0) lua_pushnil(S);
+    else lua_pushnumber(S, kind);
+    return 1;
+  });
   // moho64ui_HasDirect3D12() -> true on Windows, false elsewhere (the Remastered tab's Graphics API: Vulkan alone there).
   lua_register(L, "moho64ui_HasDirect3D12", [](lua_State* S) -> int {
     lua_pushboolean(S, HasDirect3D12());

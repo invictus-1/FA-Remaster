@@ -81,6 +81,13 @@ extern const char kBuildCommit[];
 
 #ifdef MOHO64UI_WORLD_PICTURE
 namespace {
+// What the device a picture runs on is (WorldPicture::CardKind: 1 a card of its own, 2 graphics built into the processor, 3 the
+// processor itself, 0 not known), for a renderer that has the question (its answer to the interface's asking of 2026-12-22).
+template <class P>
+int CardKindOf(const P& picture) {
+  if constexpr (requires { picture.CardKind(); }) return static_cast<int>(picture.CardKind());
+  else return 0;
+}
 // The water's four looks of 2026-12-16, each with the picture of before as Off (the renderer's requests 98 and [clearwater]):
 // all the pieces of one, or none. Switched in a running game, Clear Water makes its pipelines anew in one frame, Clear Streams
 // four (a map with streams only), Ship Waves three the first time it is on, Ship Motion none.
@@ -4239,6 +4246,7 @@ bool GameSession::EnsureWindowPicture(bool remake) {
     Logf(LogLevel::Warning, "moho64ui: the renderer's second window did not open (%s): head 1's interface is shown by the plain copy, its world black",
          made->picture.SecondWindowError().c_str());
   Looks().rayTracingSupported = made->picture.RayTracingSupported() ? 1 : 0;  // (the Remastered tab's Ray Tracing)
+  Looks().cardKind = CardKindOf(made->picture);  // (a first start on built-in graphics begins at Low)
   windowPicture_ = std::move(made);
   Logf(LogLevel::Info, "moho64ui: the window's picture (no map yet) opened in %.2f s",
        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
@@ -4342,9 +4350,10 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
 
 // The window's picture at the program's start, before the window shows (its device, no map: the interface shows at
 // once), and the menus' background's map begun behind it when the background asks for one.
-void GameSession::OpenWindowPicture() {
+void GameSession::OpenWindowPicture(const std::function<void()>& deviceKnown) {
 #ifdef MOHO64UI_WORLD_PICTURE
   if (!EnsureWindowPicture(false)) return;
+  if (deviceKnown) deviceKnown();  // (before any world is begun: a first start on built-in graphics goes to Low here)
   FollowMenuMode();
   if (!picture_ && load_ == Load::None && menuBackdrop && menuBackdrop->Direct() && menuBackdrop->WantsWindowMap() &&
       menuBackdrop->map() != failedMenuMap_)
@@ -5851,6 +5860,7 @@ void GameSession::OpenPicture() {
   std::string error;
   if (pic->picture.Open(vfs_, map_, &error)) {
     Looks().rayTracingSupported = pic->picture.RayTracingSupported() ? 1 : 0;  // (the Remastered tab's Ray Tracing)
+    Looks().cardKind = CardKindOf(pic->picture);
     DressGamePicture(*pic);
     picture_ = std::move(pic);
     Logf(LogLevel::Info, "moho64ui: session: the world's picture is open, %.2f s", secs(t3, std::chrono::steady_clock::now()));

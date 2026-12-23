@@ -135,7 +135,7 @@ SoundDesk& SoundDesk::Of(const moho::Vfs* vfs, const std::string& work, const st
     std::error_code wrong;
     std::filesystem::copy_file(work + "/sounds.json", work + "/sounds.json.damaged", std::filesystem::copy_options::overwrite_existing, wrong);
     d.noKeep_ = static_cast<bool>(wrong);
-    Logf(LogLevel::Warning, "the sound desk: %s/sounds.json cannot be read: %s", work.c_str(), wrong ? "no copy of it could be made, so nothing is kept of what is changed now" : "a copy of it is kept as sounds.json.damaged");
+    moho::Logf(moho::LogLevel::Warning, "the sound desk: %s/sounds.json cannot be read: %s", work.c_str(), wrong ? "no copy of it could be made, so nothing is kept of what is changed now" : "a copy of it is kept as sounds.json.damaged");
   }
   for (auto& [wave, w] : d.book_.waves)
     if (w.source.empty()) w.source = d.HashOf(wave);
@@ -201,11 +201,11 @@ bool SoundDesk::Changed(const Sound& s) const {
 // --- what is kept ---
 
 void SoundDesk::Keep() const {
-  if (noKeep_) return Logf(LogLevel::Warning, "the sound desk: the last change is not kept (sounds.json could not be read at the start)");
+  if (noKeep_) return moho::Logf(moho::LogLevel::Warning, "the sound desk: the last change is not kept (sounds.json could not be read at the start)");
   const std::string file = work_ + "/sounds.json";
   // (on the disk before it takes the name: a power cut leaves the book before or this one)
   if (!moho::hostfs::WriteFile(file + ".new", book_.Text(), true) || !moho::hostfs::RenameOver(file + ".new", file))
-    Logf(LogLevel::Warning, "the sound desk: %s cannot be written: the last change is not kept", file.c_str());
+    moho::Logf(moho::LogLevel::Warning, "the sound desk: %s cannot be written: the last change is not kept", file.c_str());
 }
 SoundDesk::Recipe SoundDesk::RecipeOf(const Take& t) const {
   const auto at = book_.waves.find(t.Key());
