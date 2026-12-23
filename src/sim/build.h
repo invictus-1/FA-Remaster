@@ -156,6 +156,10 @@ void ValidateFactoryCommandQueue(Sim& sim, Unit* f);
 void FactoryHandOff(Sim& sim, Unit* f, Unit* u, Unit* inheritFrom);
 // Guard links (Unit::SetGuardedUnit 0x6a76a0): u guards g (null: nothing); g's guarders set follows.
 void SetGuardedUnit(Sim& sim, Unit* u, Unit* g);
+// Whether the factory u may not start to assist the factory g: g's own chain of assists comes back to u, or runs in a ring
+// without it. The walks to the chain's end (FactoryHandOff, FAF's FactoryUnit.CalculateRollOffPoint) would then never end,
+// here as in the original. Only in a game with the fixes on (Sim::fixes): a replay of the original keeps its orders.
+bool FactoryAssistRing(Sim& sim, const Unit* u, const Unit* g);
 std::vector<Unit*> Guards(Sim& sim, const Unit* g);
 
 // Missile silos (CAiSiloBuildImpl): queued and automatic missile builds; a unit's beat.

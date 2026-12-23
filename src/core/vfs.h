@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -77,6 +78,10 @@ class Vfs {
   std::vector<MountPoint> mounts_;
   std::map<std::string, FileRef> files_;  // first mount wins
   std::set<std::string> dirs_;
+
+  // A mod's folders are mounted while other threads may be reading (a menu's map opening behind the game's start): held
+  // shared round every look into the three lists above, alone round every change of them, never round the reading itself.
+  mutable std::shared_mutex listsMutex_;
 
   void AddFile(const std::string& vpath, FileRef ref);
 };

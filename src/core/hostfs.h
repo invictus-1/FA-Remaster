@@ -7,6 +7,7 @@
 //    case-insensitive, so Linux test machines see the same files the game would.
 #pragma once
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -53,8 +54,11 @@ std::vector<std::string> Glob(std::string_view pattern);
 bool WildcardMatch(std::string_view pattern, std::string_view name);
 
 std::optional<std::string> ReadFile(std::string_view path);
+// What was written to the file is on the disk when this returns, not in the system's memory: called before a new file is
+// renamed over a good one, so that a power cut leaves the one or the other.
+bool FlushToDisk(std::FILE* f);
 // False when the file could not be made, the disk took fewer bytes than given, or the close failed.
-bool WriteFile(std::string_view path, std::string_view data);
+bool WriteFile(std::string_view path, std::string_view data, bool onDisk = false);  // (onDisk: FlushToDisk before it is closed)
 // Renames `from` to `to` in one step, replacing `to` when it exists (the whole old file or the whole new one is
 // there, never half of each). Both on one drive. False when it failed; `from` then stays.
 // (Not "ReplaceFile": that is a macro under <windows.h>, which names the function ReplaceFileA in a file that has

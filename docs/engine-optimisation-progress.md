@@ -23,6 +23,9 @@ hunted one by one, only where they risk nothing; the time goes to the large piec
 
 | Who | What | Result |
 |---|---|---|
+| visuals | Rebuilt far levels of 25 wrecks (12-22) | heavier than the wreck's own level 1, which is used instead |
+| visuals | Colour corrections of 207 far levels (12-22) | 19 of 178 filmed came nearer, not visible in the game |
+| visuals | Lighter mid levels of 94 units (12-22, live) | nothing measurable in a battle (10.5 to 11.3 ms before and after) |
 | engine | The Lua VM remembering where a name was last found (two ways, 12-11 and 12-17) | right, 0 to 1 % slower: the time is the memory of many tables |
 | engine | A leaner main loop of the Lua VM (12-20) | no clear gain over four pairs |
 | engine | A unit's threat rated once a beat in M28 (12-18) | at most 1 % |

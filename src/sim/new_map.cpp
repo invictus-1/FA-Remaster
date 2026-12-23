@@ -389,13 +389,13 @@ bool WriteMap(const std::string& mapsFolder, const NewMap& n, const ScmapFile& m
   for (File& f : files) {
     if (!ok) break;
     f.written = true;
-    ok = hostfs::WriteFile(f.at + ".new", f.text);
+    ok = hostfs::WriteFile(f.at + ".new", f.text, true);
     if (!ok || !hostfs::Stat(f.at)) continue;
     const std::optional<std::string> old = hostfs::ReadFile(f.at);
     if (!old) { ok = false; continue; }
     f.copy = f.at + ".before";
     for (int k = 1; hostfs::Stat(f.copy); ++k) f.copy = f.at + ".before" + std::to_string(k);
-    ok = hostfs::WriteFile(f.copy, *old);  // (hostfs's, which sees a full disk)
+    ok = hostfs::WriteFile(f.copy, *old, true);  // (hostfs's, which sees a full disk)
   }
   for (File& f : files) f.placed = ok = ok && hostfs::RenameOver(f.at + ".new", f.at);
   bool back = true;
