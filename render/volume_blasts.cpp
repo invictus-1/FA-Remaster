@@ -820,7 +820,7 @@ bool VolumeBlasts::Update(double clock, const Camera& camera, const View& view) 
       Slot& slot = slots_[kNukeSlot];
       Place(&slot, blasts_[static_cast<size_t>(best)], s, clock);
       slot.blast = best;
-      nukeDrawn = true;
+      nukeDrawn = blasts_[static_cast<size_t>(best)].shown = true;
     }
   }
   // the blasts: the largest for their distance, at most `most`
@@ -900,6 +900,14 @@ Vec3 VolumeBlasts::SkyFlash(double clock) const {
     sum = sum + (b.colored ? b.flashColor : Vec3{1, 0.92f, 0.8f}) * flash;
   }
   return sum;
+}
+
+float VolumeBlasts::BallLeft(Vec3 at, double clock, float age) const {  // [nukeball]
+  float left = 1;
+  for (const Blast& b : blasts_)
+    if (b.nuke && b.shown && clock >= b.born && std::fabs(clock - age - b.born) < 3 && std::hypot(at.x - b.at.x, at.z - b.at.z) < b.radius * 0.5f)
+      left = std::min(left, 1 - Smooth(ballFrom, ballGone, static_cast<float>(clock - b.born)));
+  return left;
 }
 
 bool VolumeBlasts::CloudFlash(double clock, Vec3* at, float* reach, Vec3* light) const {
