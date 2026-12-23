@@ -3038,6 +3038,12 @@ int RunGui(const GuiArgs& args) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if (IsIconic(h) && a.game) {  // (minimised after Play: it still goes with the game's window)
+            a.now = Now();
+            WatchGame(a);
+            Sleep(100);
+            continue;
+        }
         if (IsIconic(h)) { WaitMessage(); w->last = 0; continue; }
         const double f0 = Now();
         w->Frame();
