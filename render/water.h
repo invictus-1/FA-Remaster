@@ -85,7 +85,7 @@ class Water {
   bool ownEdgeBand = true;
   // [deepsea] The ocean's water deeper (Chris, 2026-12-21; World::deepSea): gusts of small waves and smooth slicks, light
   // through the crests and air under the foam, the sky mirrored by the whole of a pixel's water. Built into the ocean's
-  // pipelines (DEEP_SEA) as mirrorFine is; false (as it is until he has seen it): the very shader of before.
+  // pipelines (DEEP_SEA) as mirrorFine is; on in the game (WorldPicture::kDeepSea); false: the very shader of before.
   bool deepSea = false;
   // [bedlight] (World::bedLight, bed_light.h) The light net on a shallow bed thrown by the ocean's own waves; built into the
   // ocean's pipelines (BED_LIGHT) as deepSea is. False: drawn from noise, as before.

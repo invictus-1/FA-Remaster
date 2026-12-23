@@ -37,6 +37,21 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 107. To the ui: the open sea's new look as a player's option (2026-12-23; with the merge of `deepsea`; nothing breaks without it)
+
+Chris, 2026-12-23, of its film beside today's sea: "Yes, turn it on". It is on in the renderer from the merge on. The same call as
+request 104's: `WorldPicture::SetNewLook(look, value)`, taken up by the next map begun (built into the water, as the shallows).
+
+| Row | Key | Choices -> value | Text |
+|---|---|---|---|
+| Open Sea (Water, beside Light in the Shallows) | `remaster_open_sea` | On 1 (default), Off 0 -> `kDeepSea` | "Gusts of wind, smooth streaks and light through the wave crests on open water; shows most from high up. Needs Weather Effects. Applies from the next map." |
+
+Presets: on at every level, as the shallows. Low and Medium have no Weather Effects and so none of its cost. The preset Off (the
+original look) draws none of it.
+
+It belongs among what `OpenedWith` compares (as `shallowLight`): a world taken over from the menu must have been begun with the same
+value. No memory of its own to count. Cost of the card's time on Chris's PC at 4K: about 0.7 to 0.8 ms a frame with the view full of sea.
+
 ## 106. To the ui: the graphics device lost again and again: stop, and say why (2026-12-22; a release matter for weak cards; not blocking)
 
 On an Intel UHD 630 one frame of a large picture takes longer than the system lets a card work on one piece (Windows 2 s, that

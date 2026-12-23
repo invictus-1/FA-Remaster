@@ -243,6 +243,8 @@
 // --fog-frame-old  [fogframe] the fog of war's dimming outside the map let go from the edge on, as before (not held as far
 //           out as the farthest zoom shows)
 // --bed-light  [bedlight] the light on a shallow bed thrown by the waves over it (Water::bedLight, bed_light.h); --bed-light-look bend,reach
+// --new-looks  [newlooks] with --picture: the looks of 2026-12-22 (WorldPicture::NewLook) as the game has them when no option was
+//           touched, whatever flags of theirs are given; without it only those whose flags are given
 // --deep-sea  [deepsea] the ocean's water deeper: gusts, slicks, light through its crests (Water::deepSea)
 // --screen-light  [screenlight] bounce light without ray tracing (screen_light.h, World::screenLight);
 //           --screen-light-look strength,reach,thickness,slices,steps,keep tunes it
@@ -1468,6 +1470,7 @@ struct Options {
   bool cloudZoom = false;               // --cloud-zoom (cloudzoom)
   bool cloudsDeep = false;              // --clouds-deep [deepclouds]
   bool deepSea = false;                 // --deep-sea [deepsea]
+  bool newLooks = false;                // --new-looks [newlooks]
   bool bedLight = false;                // --bed-light [bedlight]
   float bedLook[2] = {0, 0};            // --bed-light-look
   bool screenLight = false;             // --screen-light [screenlight]
@@ -1777,6 +1780,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--cinematic") o->cinematic = o->skyTables = true;  // [cinematic] (its sky from tables too: SKY116)
     else if (a == "--ray-view") o->rayView = true;
     else if (a == "--deep-sea") o->deepSea = true;  // [deepsea]
+    else if (a == "--new-looks") o->newLooks = true;  // [newlooks]
     else if (a == "--bed-light") o->bedLight = true;  // [bedlight]
     else if (a == "--screen-light") o->screenLight = true;  // [screenlight]
     else if (a == "--glow-light") o->glowLight = true;  // [glowlight]
@@ -2997,7 +3001,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<Window> pictureWindow;  // --picture-window (before the picture, whose device draws into it and goes first)
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
-  {  // [newlooks]
+  if (!opt.newLooks) {  // [newlooks]
     using Look = WorldPicture::NewLook;
     picture.SetNewLook(Look::kDeepClouds, opt.cloudsDeep ? (opt.cloudsDeepLook == "shrink=4" ? 2 : 1) : 0);
     picture.SetNewLook(Look::kEffectsLight, opt.glowLight);
