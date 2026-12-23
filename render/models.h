@@ -246,6 +246,15 @@ struct Model {
     Print tread, tyre, foot;
     bool Any() const { return !tread.texture.empty() || !tyre.texture.empty() || !foot.texture.empty(); }
   } prints;
+  // [plasma] A ball of plasma on one of its bones (its folder's <ID>_plasma.bp, Plasma { Bone = 'Orb', Position = { x, y, z },
+  // Radius, Color, Edge, Strength, Speed }; plasma_ball.h). Radius in world units; 0: none.
+  struct Plasma {
+    int bone = -1;
+    Vec3 place;  // its middle, in the bone's own frame, model units
+    float radius = 0, strength = 1, speed = 1;
+    Vec3 color{1, 1, 1}, edge{0.72f, 0.84f, 1};  // linear
+  };
+  Plasma plasma;
   // [wingtips] A remastered aircraft's own contrails besides its blueprint's (its folder's <ID>_contrails.bp, Contrails { Bones =
   // { 'Contrail_Left', 'Contrail_Right' } }; lower case): drawn from those bones too (MovementDust::Contrails), the simulation
   // untouched (the Hummingbird's wingtips; its blueprint names only its Exhaust)

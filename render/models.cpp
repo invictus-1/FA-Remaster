@@ -1600,7 +1600,7 @@ std::vector<std::string> ModelCache::SideFilesOf(const BuildPlan& plan, const st
   std::vector<std::string> out;
   if (!stem.empty()) return out;  // (a wreck: none of these)
   if (plan.previewed) {
-    for (const char* end : {"_machinery.json", "_treads.bp", "_contrails.bp", "_prints.bp"}) out.push_back(plan.preview + plan.file + end);
+    for (const char* end : {"_machinery.json", "_treads.bp", "_contrails.bp", "_prints.bp", "_plasma.bp"}) out.push_back(plan.preview + plan.file + end);
     out.push_back(plan.preview + plan.own + "_lights.bp");
   } else {
     out.push_back("/mods/labvisuals/textures/" + base + "/" + base + "_lights.bp");
@@ -2334,6 +2334,32 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       const std::string bone = Lower(b.StringOr(std::string()));
       if (!bone.empty()) m->contrailBones.push_back(bone);
     }
+  }
+  // [plasma] a ball of plasma on one of its bones (its folder's <file>_plasma.bp: Model::plasma)
+  if (previewed && stem.empty()) {
+    const std::string plasmaFile = preview + file + "_plasma.bp";
+    auto text = SideFile(plasmaFile);  // [sidefiles]
+    BpValue t;
+    if (text && !ReadBlueprintFile(*text, &t)) fprintf(stderr, "render: %s: cannot be read\n", plasmaFile.c_str());
+    const std::string bone = Lower(t["Bone"].StringOr(std::string()));
+    auto three = [&](const char* name, Vec3 other) {
+      const BpValue& v = t[name];
+      if (v.items.size() < 3) return other;
+      return Vec3{static_cast<float>(v.Item(0).NumberOr(0)), static_cast<float>(v.Item(1).NumberOr(0)), static_cast<float>(v.Item(2).NumberOr(0))};
+    };
+    for (size_t b = 0; !bone.empty() && b < m->bones.size(); ++b)
+      if (Lower(m->bones[b].name) == bone) {
+        Model::Plasma& p = m->plasma;
+        p.bone = static_cast<int>(b);
+        // (Position in the mesh's own coordinates at rest, as a lamp's; without one the bone itself)
+        const Vec3 at = three("Position", m->bones[b].position);
+        p.place = Rotate(Conjugate(m->bones[b].rotation), at - m->bones[b].position);
+        p.radius = std::max(static_cast<float>(t["Radius"].NumberOr(0)), 0.0f);
+        p.color = three("Color", p.color), p.edge = three("Edge", p.edge);
+        p.strength = static_cast<float>(t["Strength"].NumberOr(1)), p.speed = static_cast<float>(t["Speed"].NumberOr(1));
+        break;
+      }
+    if (text && m->plasma.bone < 0) fprintf(stderr, "render: %s: no bone named %s\n", plasmaFile.c_str(), bone.c_str());
   }
   // [hdprints] its own ground prints for the deep tracks (its folder's <file>_prints.bp: Model::prints); a picture named
   // without a folder lies in the unit's folder

@@ -105,6 +105,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       device_(device),
       vfs_(vfs),
       energy(device),
+      plasma(device),
       photoFinish(device),  // (photolook)
       horizon(device),  // [horizon]
       leaves(device),  // [seasons]
@@ -1576,6 +1577,35 @@ void World::DrawFigureLights(const Figure& f) {
   }
 }
 
+// [plasma] A unit's ball of plasma where its bone is now (none where the script has hidden that bone).
+void World::AddPlasma(const Model* model, Vec3 position, const Quat& orientation, const Pose& pose, uint32_t id) {
+  const Model::Plasma& p = model->plasma;
+  if (look != Look::Modern || p.bone < 0 || static_cast<size_t>(p.bone) >= model->bones.size()) return;
+  const ModelBone& rest = model->bones[static_cast<size_t>(p.bone)];
+  bool hidden = false;
+  auto posed = [&](const FrameBone* bones, uint32_t count, Vec3* at, Quat* turn) {
+    *at = rest.position * model->scale;
+    *turn = rest.rotation;
+    for (uint32_t i = 0; bones && i < count; ++i)
+      if (bones[i].bone == static_cast<uint32_t>(p.bone)) {
+        *at = {bones[i].position[0], bones[i].position[1], bones[i].position[2]};
+        *turn = {bones[i].orientation[0], bones[i].orientation[1], bones[i].orientation[2], bones[i].orientation[3]};
+        hidden = bones[i].hidden;
+        return;
+      }
+  };
+  Vec3 a, b;
+  Quat qa, qb;
+  posed(pose.next, pose.nextCount, &b, &qb);
+  posed(pose.now, pose.nowCount, &a, &qa);
+  if (hidden) return;
+  PlasmaBalls::Ball ball;
+  ball.at = position + Rotate(orientation, Lerp(a, b, pose.blend) + Rotate(Nlerp(qa, qb, pose.blend), p.place * model->scale));
+  ball.radius = p.radius, ball.color = p.color, ball.edge = p.edge, ball.strength = p.strength, ball.speed = p.speed;
+  ball.turn = static_cast<float>(id % 97u) * 1.7f;
+  plasma.Add(ball);
+}
+
 void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation, const Pose* pose, const Vec3* armyColor, uint32_t id,
                      bool structure) {
   if (lampsOn_ <= 0 || !model || model->lights.empty()) return;
@@ -2907,6 +2937,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   meshes.Begin();
   placedDraw.Begin();  // [pings] (the models of the CommandFeedback family taken this frame)
   energy.Begin();  // [energy shields]
+  plasma.Begin();  // [plasma]
   // (buildfx) the remastered build look (build_effects.h): the effects list this frame's build beams while it is on, and
   // the models are drawn by their build look's shaders (made the first frame it is on); a frame for something else
   // leaves the sparks under way as they are
@@ -5525,6 +5556,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
         meshes.SeeThroughGhost();
       }
+      if (model->plasma.radius > 0 && u.fractionComplete >= 1 && !u.dead && u.Seen() && !cloaked) AddPlasma(model, drawAt, drawTurn, pose, u.id);  // [plasma]
       if (u.fractionComplete >= 1 && u.Seen() && !cloaked && lampsOn_ > 0 && !model->lights.empty())  // ([stealthlook] a cloaked one: none)
         AskLamps({model, drawAt, drawTurn, pose, color, u.id, building});                             // ([lift] riding the waves with it)
       // (movement dust: what the army sees moving raises dust, spray or contrails)
@@ -7049,6 +7081,10 @@ void World::Render() {
     lights.Bind();
   }
   // what is see-through (shields' bubbles, frames of light): over everything solid and the water
+  if (plasma.Any()) {  // [plasma] (before the shields' bubbles, which bend what is behind them)
+    Stage("plasma balls");
+    plasma.Draw(view);
+  }
   if (energy.Any()) {  // [energy shields] the bubbles of energy first (energy_shields.h): they bend what is behind them
     Stage("energy shields");
     energy.SetGround(haveMap_ ? terrain.HeightTexture() : gfx::Texture{}, static_cast<float>(map.width), static_cast<float>(map.height),

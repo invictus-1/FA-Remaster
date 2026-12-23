@@ -36,6 +36,7 @@
 #include "movement_dust.h"
 #include "planet_air.h"
 #include "planet_light.h"
+#include "plasma_ball.h"  // [plasma]
 #include "ground_lift.h"
 #include "ground_props.h"
 #include "ambient_occlusion.h"
@@ -2175,6 +2176,8 @@ class World {
   std::unordered_map<int64_t, PropBeat> propBeats_;  // [plants] (by its index in the map's list, or -1 - its id)
  public:
   EnergyShields energy;  // [energy shields] (last: the other members keep their places)
+  PlasmaBalls plasma;    // [plasma] (plasma_ball.h)
+  void AddPlasma(const Model* model, Vec3 position, const Quat& orientation, const Pose& pose, uint32_t id);
   // (photolook) A photographic look (photo_look.h; the visuals session's proposal 6, Chris 2026-10-18): the eye adapts
   // to the scene's brightness, a film-like colour grade (named: film, warm, coldwar, plain) and lens touches (vignette,
   // grain, colour fringe), at the end of the finishing in place of the plain tone curve. Modern look; off by default.
