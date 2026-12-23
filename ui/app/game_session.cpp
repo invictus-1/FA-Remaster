@@ -2501,12 +2501,12 @@ std::string OtherFilesText(const std::string& whose) {
 // (its environment has the folder, as there: a file may build its icon's path from it. No uid in it: one without stays "".)
 std::string ModUid(lua_State* L, const std::string& location) {
   static const char kCode[] =
-      "local location = ... local file = location .. '/mod_info.lua' "
+      "return function(location) local file = location .. '/mod_info.lua' "
       "local env = { location = location, name = file, description = '', author = '', copyright = '', icon = '' } "
-      "doscript(file, env) return env.uid";
+      "doscript(file, env) return env.uid end";  // (Lua 5.0: `...` is no expression)
   const int top = lua_gettop(L);
   std::string uid;
-  if (luaL_loadbuffer(L, kCode, sizeof kCode - 1, "=moduid") == 0) {
+  if (luaL_loadbuffer(L, kCode, sizeof kCode - 1, "=moduid") == 0 && lua_pcall(L, 0, 1, 0) == 0) {
     lua_pushstring(L, location.c_str());
     if (lua_pcall(L, 1, 1, 0) == 0 && lua_type(L, -1) == LUA_TSTRING) uid = lua_tostring(L, -1);
   }
