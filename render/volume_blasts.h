@@ -8,7 +8,7 @@
 // the clouds from below), its shock ring runs out through the volumetric clouds and clears them, the ground glows
 // under it, and its mushroom cloud rises and lingers.
 //
-// Each frame, per blast drawn (at most `most`, and one nuke):
+// Each frame, per blast drawn (at most `most`, and four nukes):
 //  - Fill (compute): the volume at this moment, from the two frames of the file round it, each read where this
 //    moment's box lies in that frame's box, into a field of the file's grid (density, temperature);
 //  - DrawShadow: the volume as the sun sees it, into the smoke's shadow map (smoke.h), so that the ground, the units,
@@ -119,7 +119,7 @@ class VolumeBlasts {
   bool tryHidden = false;
 
   // --- tuning ---
-  int most = 4;                // blasts drawn at once (besides one nuke)
+  int most = 4;                // blasts drawn at once (besides the nukes)
   float smallest = 5;          // a flash's size (its glow's) from which it is a blast
   float smallestArea = 3;      // the radius of harm to an area from which it is a blast
   float nukeFlash = 100;       // a flash's size from which it is a nuke
@@ -176,7 +176,7 @@ class VolumeBlasts {
     bool colored = false;
     mutable const Sequence* sequence = nullptr;  // (its file, chosen the first time it is wanted)
     mutable bool chosen = false;
-    bool shown = false;   // [nukeball] (a nuke: its volume has been drawn)
+    bool shown = false;   // [nukeball] (a nuke: its volume was drawn when it was last in view)
   };
   // What one drawn blast is this frame, and its volumes on the card (kept from frame to frame per place).
   struct Slot {
@@ -212,7 +212,7 @@ class VolumeBlasts {
   std::vector<Vec4> rings_;  // harm to an area as large as a nuke's lately: x, z, radius, when
   std::vector<Vec4> quiet_;  // another faction's strategic missiles lately (no volume): x, z, radius, when
   std::unordered_map<std::string, Sequence> sequences_;
-  Slot slots_[8];
+  Slot slots_[11];  // (four nukes' and seven blasts')
   int slotCount_ = 0;
   gfx::Pipeline fill_, light_, noise_, draw_, shadow_;
   gfx::Pipeline mirrorDraw_;  // [fxmirror] (made the first time: MirrorReady)

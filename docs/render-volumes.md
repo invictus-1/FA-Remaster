@@ -10,7 +10,7 @@ viewer's `render/main.cpp`.
 |---|---|---|
 | `volumeExplosions` | `--volume-explosions` | big blasts drawn as lit volumes played back from the visuals session's simulations, glowing while hot and lighting what is round them; every nuke's flash lights the sky and the map for a moment, its shock ring runs out through the volumetric clouds, the ground glows under it, and its mushroom cloud rises and lingers |
 
-Tuning (`World::volumes`, `VolumeBlasts`): `--volume-most n` (4: blasts drawn at once, besides one nuke),
+Tuning (`World::volumes`, `VolumeBlasts`): `--volume-most n` (4: blasts drawn at once, besides the nukes: the four newest in view),
 `--volume-steps n` (48: the most steps a pixel marches through one), `--volume-detail n` (0.45: how much a finer noise
 frays the edges; 0 none). To see and time it without a fight: `--volume-test n[,size]` keeps n blasts going at random
 round where the camera looks, each as a flash of that size makes it (14).

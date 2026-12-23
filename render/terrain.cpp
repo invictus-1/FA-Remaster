@@ -2998,9 +2998,9 @@ bool Terrain::CoverDensity(gfx::Texture trees, gfx::Texture* a, gfx::Texture* b)
 namespace {
 // [ridges] How far below the true ground the grids of every 2nd, 4th and 8th point lie where one in a thousand points is cut off
 // more, on the screen: grid s takes over where a unit is 2 * quadPixels / s pixels, so its cut is counted as cut * 12 / s pixels
-// (quadPixels 6). Up to kCalm pixels a map is drawn as ever (SETONS_R: 3.94; a map of the sharpest rock: 11.5).
+// (quadPixels 6). Up to kCalm pixels a map is drawn as ever (SETONS_R: 3.9; a map of the sharpest rock: 11.5).
 float RidgeShare(const std::vector<uint16_t>& heights, int w, int h, float scale) {
-  constexpr float kCalm = 4.2f, kBin = 0.05f;
+  constexpr float kCalm = 4.22f, kBin = 0.05f;
   constexpr int kBins = 1024;
   const size_t row = static_cast<size_t>(w) + 1;
   if (w < 16 || h < 16 || heights.size() < row * (static_cast<size_t>(h) + 1)) return 1;
