@@ -23,6 +23,7 @@ local pic = (GetCommandLineArg("/pic", 1) or {})[1] or "none"
 local function up(control) return control and not IsDestroyed(control) and true or false end
 local function saved() return Prefs.GetFromCurrentProfile('options') or {} end
 local function three(t) return tostring(t.remaster_preset) .. " " .. tostring(t.texture_level) .. " " .. tostring(t.shadow_quality) end
+local function own(t) return tostring(t.antialiasing) .. " " .. tostring(t.fidelity) .. " " .. tostring(t.level_of_detail) end
 local kind = nil
 local function profile(options)
     Prefs.SetToCurrentProfile('options', options)
@@ -42,7 +43,7 @@ ForkThread(function()
         check("the options in force", logic.GetCurrent().remaster_preset, low and 1 or 4)
         local rays = moho64ui_Looks().rayTracing
         check("the looks themselves: ray tracing asked for", rays == true or rays == 1, not low)
-        check("no longer counted as untouched once lowered", tostring(saved().remaster_untouched), low and "nil" or "3")
+        check("no longer counted as untouched once lowered", tostring(saved().remaster_untouched), low and "nil" or "31")
         check("noted in the profile", tostring(saved().remaster_first_start_low), menuRun == "low" and "2" or low and "3" or "nil")
         LOG("TEST done: " .. failed .. " failed")
         return
@@ -61,6 +62,8 @@ ForkThread(function()
     check("built-in graphics, a fresh profile: lowered", Advice.StartLow(), true)
     check("Low, Medium textures, the small shadow map, saved", three(saved()), "1 1 1")
     check("and in force", three(logic.GetCurrent()), "1 1 1")
+    check("no anti-aliasing of the scene, Fidelity and Level of Detail as the original's Low", own(saved()), "0 1 1")
+    check("the renderer has them", tostring(moho64ui_Looks().sceneSamples) .. " " .. tostring(moho64ui_Looks().fidelity), "1 1")
     local same = true
     for key, value in import("/lua/options/options.lua").RemasterPresetValues(1) do
         if saved()[key] ~= value then
@@ -84,6 +87,20 @@ ForkThread(function()
     -- a profile taken over from the original game: its own Texture Detail and Shadow Fidelity stay
     profile({ texture_level = 0, shadow_quality = 3, primary_adapter = 'windowed' })
     check("a profile of the original game: Low, but its own textures and shadows", tostring(Advice.StartLow()) .. " " .. three(saved()), "true 1 0 3")
+    check("what it had not goes down with it", own(saved()), "0 1 1")
+    profile({ remaster_untouched = 3, remaster_preset = 4, texture_level = 0, shadow_quality = 3, antialiasing = 2, fidelity = 2, level_of_detail = 0 })
+    check("a profile marked before those three were in the mark: another value than our default is its own, and stays",
+        tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. own(saved()), "true 1 0 3 2 1 0")
+    profile({ antialiasing = 2, level_of_detail = 0 })
+    logic.GetCurrent()
+    check("the original game's own Anti-Aliasing and Level of Detail stay, the rest goes down", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. own(saved()), "true 1 1 1 2 1 0")
+    profile({})
+    local smooth = logic.GetCurrent()
+    smooth.antialiasing = 2
+    logic.SetCurrent(smooth)
+    check("Anti-Aliasing changed first is a choice: untouched", tostring(Advice.StartLow()) .. " " .. three(saved()) .. " " .. own(saved()), "false 4 0 3 2 2 2")
+    profile({})
+    logic.GetCurrent()
     -- the program's own way: the defaults are filled in and saved before anyone asks for the kind of the graphics
     profile({})
     kind = 1
@@ -173,6 +190,10 @@ ForkThread(function()
         return w and three(w) or "nil"
     end
     check("more by the measured speed: offered", offer(2, 1, 2, 15), "2 1 2")
+    check("Medium: what else went down with Low stays down", own(Advice.OfferAfterLow({ preset = 2, texture_level = 1, shadow_quality = 2, card_ms = 15 },
+        { remaster_preset = 1, texture_level = 1, shadow_quality = 1, antialiasing = 0, fidelity = 1, level_of_detail = 1 })), "nil nil nil")
+    check("High: it goes back up, but for what was changed meanwhile", own(Advice.OfferAfterLow({ preset = 3, texture_level = 0, shadow_quality = 3, card_ms = 9 },
+        { remaster_preset = 1, texture_level = 1, shadow_quality = 1, antialiasing = 2, fidelity = 1, level_of_detail = 1 })), "nil 2 2")
     check("more by memory alone: not offered", offer(3, 0, 3, -1), "nil")
     check("Low by the measured speed: nothing", offer(1, 1, 1, 40), "nil")
     check("Low with lower textures: these", offer(1, 2, 1, 40), "1 2 1")
@@ -210,6 +231,20 @@ ForkThread(function()
     if up(box) then box.use.OnClick(box.use) end
     WaitFrames(3)
     check("Use recommended: put in", three(saved()), "2 1 2")
+    s = { preset = 3, texture_level = 0, shadow_quality = 3, reason = "made up", pending = false, card_ms = 9, card_ms_now = 4 }
+    profile({})
+    Advice.Try()
+    WaitFrames(2)
+    box = Advice.Controls.box
+    if up(box) then
+        local inside = true
+        for _, t in box.texts do if t.Left() < box.content.Left() or t.Right() > box.content.Right() then inside = false end end
+        check("High: every line lies inside the box", inside, true)
+        LOG("TEST note " .. Advice.State.text)
+        box.use.OnClick(box.use)
+    end
+    WaitFrames(3)
+    check("High: put in, with what else had gone down", three(saved()) .. " " .. own(saved()), "3 0 3 4 2 2")
     profile({})
     Advice.Try()
     WaitFrames(2)

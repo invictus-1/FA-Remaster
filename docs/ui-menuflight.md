@@ -715,7 +715,9 @@ Film once.
   each new picture, goes to the card as the picture over the window (`WorldPicture::SetBackdrop`, fitted to cover the
   window). No map is opened for it (`Backdrop::WantsWindowMap`): one begun before the mode changed is let go of. The world
   is not drawn under it. The player ends when a game is made or the mode changes. No film (or none it can play, and no
-  still): the background falls back as the flight's does (the flight, else Dusk), the reason in the log.
+  still): the background falls back as the flight's does (the flight, else Dusk), the reason in the log. On graphics built
+  into the processor (`CardKind` 2, and 3) the program's own picture (`first_frame.jpg`) stands in as the film's still
+  instead, no map opened (2026-12-23: Dusk's map took the UHD 630 of the Linux laptop 0.6 to 1.5 s a picture at Low).
 - **Linux:** for now the still alone (a later step: the system's libavcodec loaded at run time, nothing shipped).
 - **Measured** (2026-12-18, the 4090, a window of 3840x2160, a 6 s 4K60 test clip at 40 Mbit/s): the still 0.02-0.04 s
   after the menu's script begins, the video 0.27 s; every menu frame a new picture (673 of 674 in 12 s), the menu at 56
@@ -723,7 +725,7 @@ Film once.
   18.6 s, 6.1 GB, the card 17.5 ms a frame, its first 10 s at 48 frames a second with a frame of 250 ms. On the processor
   alone the same clip decodes at about 30 pictures a second (the film's clock then waits: slower, 0 passed over).
 - **Tests:** `ui/tests/menu_film.lua` (window_checks `wc_film`: the film case, the default case (a profile without the
-  option: the film, no map begun), the missing case; the test video is
+  option: the film, no map begun), the missing case, the builtin case; the test video is
   `suite/film/menu_1080.mp4` + `.jpg`, made by `suite/film/make.sh`).
 - **A world held under the film is let go of** (the renderer's `WorldPicture::LetGoOfWorld`, ui/REQUESTS.md 100, render
   a36edae5): the flight's after a live switch, a game's back on the menu. GiveBackdrop calls it once the film shows, no

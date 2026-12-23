@@ -886,6 +886,7 @@ class GameSession {
   std::chrono::steady_clock::time_point filmAt_{}, filmOpenedAt_{};
   bool filmShown_ = false, filmFirstLogged_ = false;
   bool filmChecked_ = false;
+  bool filmStillOnly_ = false;  // (graphics built into the processor, a film that cannot be played: our own picture in its place)
   std::string filmMissing_;
   std::string FilmFolder() const;
   bool FilmThere(std::string* why);

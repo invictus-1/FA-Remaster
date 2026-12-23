@@ -35,7 +35,8 @@ class FilmPlayer {
   FilmPlayer& operator=(const FilmPlayer&) = delete;
 
   // Begins: the still read and the video opened and decoded on a thread of the player's own (nothing waits here).
-  void Open(const std::string& video, const std::string& still);
+  // `stillData`: the still's own bytes (a picture file's), in place of a file.
+  void Open(const std::string& video, const std::string& still, std::string stillData = {});
   // Asks its thread to end, without waiting (the destructor waits: GameSession keeps an ended player until Finished, so
   // that the menu's frame never waits for a decode, a device or Media Foundation to let go).
   void Stop();
@@ -81,7 +82,7 @@ class FilmPlayer {
   void Fail(const std::string& why);
   Frame TakeFree();
 
-  std::string video_, still_;
+  std::string video_, still_, stillData_;
   std::thread thread_;
   mutable std::mutex lock_;
   std::condition_variable wake_;
