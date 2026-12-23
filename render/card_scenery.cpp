@@ -455,6 +455,7 @@ bool CardScenery::MakePipelines() {
     const std::string from = "pixels >= 32 ?";
     const size_t at = nearSource.find(from);
     if (at != std::string::npos) nearSource.replace(at, from.size(), "pixels >= " + std::to_string(nearPixels) + " ?");
+    else fprintf(stderr, "render: the scenery's near lists stay from 32 pixels: their line is not in the shader any more\n");
     cd.source = nearSource;
   }
   cd.name = "scenery on the card: picked";

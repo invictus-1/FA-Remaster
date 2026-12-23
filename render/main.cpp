@@ -947,7 +947,7 @@
 // --no-beyond-haze  the land beyond the map's edge is not lost in haze but at the far end
 // --beyond-land  (beyondland) with the world beyond the map's edge: a softer edge (the ground past it dims and greys little
 //           by little, a soft shadow along the edge in place of the dark line) and land far off round the horizon, made
-//           up from what the map's edges hold (World::beyondLand, beyond_land.h; modern look); --beyond-land-look
+//           up from what the map's edges hold (--soft-edge: the soft edge alone, as the game has it at Low; World::beyondLand, beyond_land.h; modern look); --beyond-land-look
 //           name=value,... tunes it (BeyondLand's numbers: band, edgeShadow, edgeWidth, edgeGrey, haze, hazeHeight, begin,
 //           end, hills, mountains, islands, farLand, snowline, softness, reach)
 // --no-surround  (surround) with the world beyond the map's edge, a map that brings a sculpted surround (x_surround.json
@@ -1569,6 +1569,7 @@ struct Options {
   float surroundFarForm = -1;           // --surround-far-form [farform] (-1: the world's own)
   float surroundIceFrom = -1;           // --surround-ice-from [snowsur] (-1: the world's own)
   bool beyondLand = false;              // --beyond-land (beyondland)
+  bool softEdge = false;                // --soft-edge [softedge]
   std::string beyondLandLook;           // --beyond-land-look (beyondland)
   std::string inspect;                  // --inspect
   float iconScale = 0;  // screen pixels for each pixel of a strategic icon; 0: by the picture's height
@@ -1952,6 +1953,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--fog-old") o->fogOld = true;  // [weather]
     else if (a == "--fog-even") o->fogEven = true;  // [mistpatch]
     else if (a == "--beyond-land") o->beyondLand = true;
+    else if (a == "--soft-edge") o->softEdge = true;
     else if (a == "--surround") o->surround = true;  // (beyondland; the default now)
     else if (a == "--no-surround") o->surround = false;
     else if (a == "--surround-blockout") o->surroundBlockOut = true;  // (surround: the detail look's switches)
@@ -3638,6 +3640,7 @@ int main(int argc, char** argv) {
   world.frame = opt.frame;
   world.beyondHaze = opt.beyondHaze;
   world.beyondLand = opt.beyondLand;
+  world.softEdge = opt.softEdge;
   world.mapSurround = opt.surround;  // (beyondland)
   world.surroundBlockOut = opt.surroundBlockOut;  // (surround: the detail look's switches)
   world.surroundEdgeMirror = opt.surroundEdgeMirror;  // [edgehand]

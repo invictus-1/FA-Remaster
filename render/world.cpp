@@ -2435,6 +2435,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (camera.cinematic) c.skyExtra[3] = 1;
     const bool soft = beyondLand || softEdge;
     if (soft) distantLand.SetView(&c);  // (beyondland) the soft edge (beyond_land.h)
+    if (soft && !beyondLand) std::fill(std::begin(c.beyondSea), std::end(c.beyondSea), 0.0f);  // [softedge] (the edge alone: the far sea belongs to the far land)
     // [edgeband] past a sculpted surround's edge the dimming comes in over a short band (surroundEdgeBand), so that
     // where units cannot go reads from the game's height: over the soft edge's own 60 units nothing told the two apart
     if (soft && sculpted && surroundEdgeBand > 0) c.beyondLand[1] = std::max(surroundEdgeBand, 0.01f);
@@ -6796,9 +6797,9 @@ void World::Render() {
   lights.Bind();
   // [cutpass] (gfx.h: on a card whose long passes are to be cut, what covers the picture is drawn in strips: by its full shader the
   // ground alone held a UHD 630 for longer than its system allows)
-  const auto inStrips = [&](bool thin, const auto& draw) {  // (`thin`: by the lean shaders, which are really there by now)
-    const int64_t pixels = static_cast<int64_t>(view.width) * view.height, each = thin && terrain.lean && !sidePicture ? 1000000 : 60000;
-    const int strips = meshes.CutsPasses() ? static_cast<int>(std::clamp<int64_t>((pixels + each - 1) / each, 1, 32)) : 1;
+  const auto inStrips = [&](int64_t each, const auto& draw) {  // (`each`: pixels a strip)
+    const int64_t pixels = static_cast<int64_t>(view.width) * view.height;
+    const int strips = meshes.CutsPasses() ? static_cast<int>(std::clamp<int64_t>((pixels + each - 1) / each, 1, 128)) : 1;
     if (strips <= 1) return draw();
     for (int i = 0; i < strips; ++i) {
       device_->CutPass(i, strips);
@@ -6806,6 +6807,7 @@ void World::Render() {
     }
     device_->CutPass();
   };
+  const auto each = [&](bool lean) { return lean && terrain.lean && !sidePicture ? 1000000 : 60000; };  // (`lean`: those shaders are really there by now)
   if (haveMap_) {
     Stage("ground");
     if (terrain.lean && !sidePicture && !HeldOff(view.constants)) {  // [lean] (the options said so and the numbers do not)
@@ -6814,8 +6816,8 @@ void World::Render() {
       terrain.lean = false;
       meshes.lean = false;
     }
-    inStrips(terrain.LeanShown(), [&] { terrain.Draw(view); });
-    surround.Draw(view);  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
+    inStrips(each(terrain.LeanShown()), [&] { terrain.Draw(view); });
+    inStrips(300000, [&] { surround.Draw(view); });  // (surround) the land past the map's edges, where the map brings it (not drawn: nothing)
     Stage("marks on the ground");
     // decals on the ground, before anything stands on it: they read the ground's depth
     // ([decalsnow] the snow the ground has just laid from its shelter, for the marks to lay the same)
@@ -7029,7 +7031,7 @@ void World::Render() {
       device_->SetTexture(kShadowMapSlot, shadows.Map());
       device_->SetTexture(kLampShadowSlot, lights.ShadowMap());
       water.SetGround(terrain.HeightTexture(), terrain.HeightUnit());  // [floatfoam] (no foam slab under what floats)
-      inStrips(water.LeanShown(), [&] { water.DrawModern(view, camera, post.Behind(), post.Depth()); });
+      inStrips(each(water.LeanShown()), [&] { water.DrawModern(view, camera, post.Behind(), post.Depth()); });
       // [hulls] (what the waves leave on the ships' hulls above the water: hull_wash.h; only with the lifted ocean and its hulls)
       hullWash.Draw(view, camera, post.Depth(), water.ocean, terrain.HeightTexture(), terrain.HeightUnit(), static_cast<float>(map.width),
                     static_cast<float>(map.height), map.water.elevation);
