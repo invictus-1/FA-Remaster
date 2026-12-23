@@ -55,6 +55,7 @@ struct MapData;
 struct FlashFrom {
   bool explosion = true;  // an explosion's (Effects::Explosion), not a script's light on a living unit or a prop
   std::string faction;    // whose: "uef", "aeon", "cybran", "seraphim" ("": not known)
+  bool seen = true;       // [nukefog] the army the picture is for sees it (an explosion's flash shows either way)
   float dyingWidth = 0;   // a dying unit's: half its model's width (world units, the larger of across and along); 0: none
 };
 

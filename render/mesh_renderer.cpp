@@ -2011,7 +2011,7 @@ bool MeshRenderer::Init(std::string* error) {
     if (!motionPipeline_) return false;
   }
   // [cutpass] (mesh_renderer.h)
-  int cut = device_->CardKind() == 2 && std::strcmp(device_->BackendName(), "Vulkan") == 0 ? 24 : 0;
+  int cut = device_->WantsCuts() ? 24 : 0;
   if (const char* v = std::getenv("MOHO64_CUT_MODELS")) cut = std::atoi(v);  // (to try it, on any card; 0: never)
   cutModels_ = std::clamp(cut, 0, static_cast<int>(kMaxInstances));
   if (cutModels_) printf("render: a pass of models is cut after the work of about %d close ones\n", cutModels_);
@@ -3038,8 +3038,8 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const Run& run = runs_[r];
     if constexpr (std::is_base_of_v<gfx::Device, R>) {
       if (cutModels_) {
-        // (one of the card's lists holds nobody here knows how many: half a piece)
-        float next = run.card >= 0 ? static_cast<float>(cutModels_) * 0.5f : 0.0f;
+        // (one of the card's lists holds nobody here knows how many: a piece of its own)
+        float next = run.card >= 0 ? static_cast<float>(cutModels_) : 0.0f;
         for (size_t i = 0; run.card < 0 && i < run.n; ++i) next += CutWork(items_[run.at + i], shadowPass || run.depthOnly);
         if (spent > 0 && spent + next > static_cast<float>(cutModels_)) to.CutPass(), spent = 0, ++counts->cuts;
         spent += next;
@@ -3402,6 +3402,11 @@ bool MeshRenderer::PrepareLooks() {
   return true;
 }
 
+size_t MeshRenderer::MostOfDepth() const { return cutModels_ ? std::min(static_cast<size_t>(cutModels_) * 6, kMaxInstances) : kMaxInstances; }
+void MeshRenderer::CutAfter(size_t n, size_t* drawn) {
+  if (cutModels_ && (*drawn += n) >= MostOfDepth()) device_->CutPass(), *drawn = 0;
+}
+
 void MeshRenderer::DrawMotion(const View& view, const Mat4& now, const Mat4& before, float timeBefore) {
   const bool cardSway = cardNow_ && cardSway_ >= 0 && !card_->Draws(cardSway_).empty();  // [gpuscenery]
   if (motion && swayMotion && (!swayItems_.empty() || cardSway)) DrawSwayMotion(view, now, before, timeBefore);  // [leftover]
@@ -3413,10 +3418,12 @@ void MeshRenderer::DrawMotion(const View& view, const Mat4& now, const Mat4& bef
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   const Mat4 views[2] = {now, before};
   device_->SetConstants(1, views, sizeof views);
+  const size_t most = MostOfDepth();  // [cutpass]
+  size_t drawn = 0;
   for (size_t at = 0; at < motionItems_.size();) {
     const ModelLod* lod = motionItems_[at].lod;
     size_t n = 0;
-    while (at + n < motionItems_.size() && motionItems_[at + n].lod == lod && n < kMaxInstances) {
+    while (at + n < motionItems_.size() && motionItems_[at + n].lod == lod && n < most) {
       const MotionItem& item = motionItems_[at + n];
       batch_[n] = item.entry->instance;
       batch_[n].bones[0] = item.bones;
@@ -3431,6 +3438,7 @@ void MeshRenderer::DrawMotion(const View& view, const Mat4& now, const Mat4& bef
     device_->SetConstants(3, lastBatch_.data(), static_cast<uint32_t>(n * sizeof(LastInstance)));
     device_->DrawIndexed(lod->indexCount, 0, 0, static_cast<uint32_t>(n));
     at += n;
+    CutAfter(n, &drawn);
   }
 }
 
@@ -3516,10 +3524,12 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
     device_->SetIndexBuffer(lod->indices);
   };
   bool sinking = false;
+  const size_t most = MostOfDepth();  // [cutpass]
+  size_t drawn = 0;
   for (size_t at = 0; at < swayItems_.size();) {
     const ModelLod* lod = swayItems_[at].lod;
     size_t n = 0;
-    while (at + n < swayItems_.size() && swayItems_[at + n].lod == lod && n < kMaxInstances) {
+    while (at + n < swayItems_.size() && swayItems_[at + n].lod == lod && n < most) {
       const MotionItem& item = swayItems_[at + n];
       batch_[n] = item.entry->instance;
       batch_[n].bones[0] = item.bones;
@@ -3534,6 +3544,7 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
     device_->SetConstants(2, batch_.data(), static_cast<uint32_t>(n * sizeof(Instance)));
     device_->DrawIndexed(lod->indexCount, 0, 0, static_cast<uint32_t>(n));
     at += n;
+    CutAfter(n, &drawn);
   }
   // [gpuscenery] and the card's lists of what sways (its sway pass: the same test, on the card), by their variants
   if (cardNow_ && cardSway_ >= 0 && !card_->Draws(cardSway_).empty()) {
@@ -3551,6 +3562,7 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
       const uint32_t pick[4] = {d.record / 4, 0, 0, 0};
       device_->SetConstants(2, pick, sizeof pick);
       device_->DrawIndexedIndirect(card_->Buffer(), d.record);
+      CutAfter(most, &drawn);
     }
     device_->SetShaderBuffer(boneBuffer_);
   }

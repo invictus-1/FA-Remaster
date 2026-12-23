@@ -486,6 +486,7 @@ class Device {
   // processor: Intel's older ones let nothing else in before a pass is over, however many draws it has (measured on a UHD 630,
   // 2026-12-23), and the system takes the card from a program that holds it too long (Linux: 640 ms). Vulkan alone; else nothing.
   virtual void CutPass() {}
+  virtual bool WantsCuts() { return false; }  // (such a card: long passes are to be cut)
   // Averages a multi-sample colour target into an ordinary one (same size and format). Ends the
   // current pass; begin another before drawing again.
   virtual void Resolve(Texture from, Texture to) = 0;

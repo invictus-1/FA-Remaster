@@ -228,8 +228,10 @@ class LoadingDevice final : public gfx::Device {
   bool BeginParallel(int count) override { return ParallelRecorders() > 0 && real_->BeginParallel(count); }
   gfx::Recorder* Parallel(int index) override { return real_->Parallel(index); }
   void EndParallel() override { real_->EndParallel(); }
-  void CutPass() override {  // [cutpass] (a recorded frame is played later in its own order: whole)
-    if (!Recording() && Direct()) real_->CutPass();
+  bool WantsCuts() override { return real_->WantsCuts(); }  // [cutpass]
+  void CutPass() override {
+    if (Recording()) return Keep(kCutPass);
+    if (Direct()) real_->CutPass();
   }
   // [gpuscenery] the card's own work (card buffers, indirect draws): the device's own once the world is drawn; none while it
   // warms or before (MeshRenderer::cardScenery then draws the scenery as before)
@@ -284,7 +286,7 @@ class LoadingDevice final : public gfx::Device {
   enum Op : uint8_t {
     kSetPipeline, kSetConstants, kSetTexture, kSetStorage, kDispatch, kSetVertexBuffer, kSetIndexBuffer, kSetShaderBuffer, kDraw,
     kDrawIndexed, kBeginPass, kResolve, kMark, kUpdateBuffer, kWriteBuffer, kUpdateTexture, kBuildScene, kSetScene, kSetSceneBuilt,
-    kDestroyBuffer, kDestroyTexture, kDestroyPipeline, kDestroyStructure
+    kDestroyBuffer, kDestroyTexture, kDestroyPipeline, kDestroyStructure, kCutPass
   };
   struct Call {
     Op op;
