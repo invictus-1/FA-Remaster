@@ -576,31 +576,41 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
     // The switches: each chosen base pack's hd pack when the textures are full (or, by default, when the base is full
     // now: an update keeps the state), and every ultra pack when the 8k ground is on.
     {
+        const std::vector<size_t> named = asked;
+        auto in = [](const std::vector<size_t>& v, size_t k) { return std::find(v.begin(), v.end(), k) != v.end(); };
+        if (so.ultra)
+            for (size_t k = 0; k < choices.size(); ++k)
+                if (choices[k].group == "ultra" && usable(choices[k]) && !in(asked, k)) {
+                    asked.push_back(k);
+                    s.lines.push_back(choices[k].name + ": chosen, the 8k ground (/ultraground)");
+                }
         std::vector<size_t> more, bases = asked;
-        // (and the packs those need that go into this run with them, a part that is due for its new version among them: it was full, it stays full)
+        // (and the packs all of those need that go into this run with them, a part that is due for its new version among them: it was full,
+        // it stays full. Not through an hd pack to a base that is here and stays as it is: the order's own rule, below)
         for (size_t n = 0; n < bases.size(); ++n)
             for (auto& r : std::vector<std::string>(choices[bases[n]].needs))
-                for (size_t k = 0; k < choices.size(); ++k)
-                    if (choices[k].name == r && usable(choices[k]) && choices[k].state != Choice::Installed && std::find(bases.begin(), bases.end(), k) == bases.end()) bases.push_back(k);
+                for (size_t k = 0; k < choices.size(); ++k) {
+                    if (choices[k].name != r || !usable(choices[k]) || in(bases, k)) continue;
+                    if (choices[bases[n]].group == "hd" && r == choices[bases[n]].base && choices[k].state != Choice::New) continue;
+                    bases.push_back(k);
+                }
         for (size_t i : bases) {
             const Choice& b = choices[i];
-            if (!b.group.empty()) continue;
+            if (!b.group.empty() || (b.state == Choice::Installed && !in(named, i))) continue;  // (only needed, and up to date: left as it is)
             const bool full = so.textures == "full" || (so.textures.empty() && b.textures == "full");
             if (!full) continue;
+            bool there = false;
             for (size_t k = 0; k < choices.size(); ++k)
-                if (choices[k].group == "hd" && choices[k].base == b.name && usable(choices[k]) &&
-                    std::find(asked.begin(), asked.end(), k) == asked.end() && std::find(more.begin(), more.end(), k) == more.end()) {
+                if (choices[k].group == "hd" && choices[k].base == b.name && usable(choices[k])) {
+                    there = true;
+                    if (in(asked, k) || in(more, k)) continue;
                     more.push_back(k);
                     s.lines.push_back(choices[k].name + ": chosen, the full textures of " + b.name +
                                       (so.textures == "full" ? " (/textures=full)" : " (installed full now: kept full)"));
                 }
+            if (!there && b.textures == "full" && b.state != Choice::Installed)
+                s.lines.push_back(b.name + ": installed full now, but its full textures are neither in the list nor beside the setup: it becomes standard");
         }
-        if (so.ultra)
-            for (size_t k = 0; k < choices.size(); ++k)
-                if (choices[k].group == "ultra" && usable(choices[k]) && std::find(asked.begin(), asked.end(), k) == asked.end()) {
-                    more.push_back(k);
-                    s.lines.push_back(choices[k].name + ": chosen, the 8k ground (/ultraground)");
-                }
         asked.insert(asked.end(), more.begin(), more.end());
     }
     // Each pack's needs before it (in the list's names), a ring refused.

@@ -2024,6 +2024,9 @@ def cmd_publish(a):
         if lost:
             fail(f"{n} brings the ground of maps whose materials ({', '.join(lost[:4])}) no pack given names: the shared pack must be made in the same "
                  "packset run with --new-maps, or those maps would show plain ground")
+    tables = {p["info"]["ground_table"]: n for n, p in packs.items() if p["info"].get("ground_table")}
+    if len(tables) > 1:
+        fail(f"{' and '.join(sorted(tables.values()))} were made from different tables of the new maps' ground: make them in one packset run")
     setup = os.path.abspath(a.setup) if a.setup else None
     if setup and not os.path.isfile(setup):
         fail(f"--setup {setup}: no such file")
@@ -2165,11 +2168,12 @@ REMAP = "units/_terrain/export/moho64/remap.json"
 GROUND_ROLES = ("albedo", "normal", "arh")
 
 
-def add_materials(shared, ground, folder):
+def add_materials(shared, ground, maps, folder):
     """The new maps' ground materials (FOLDER/_terrain/remap_materials.json: {name: entry}) go into the packed remap.json, the one file
     that names every material. Their pictures lie in a pack of their own; an entry whose pictures are not installed is never read, as only
-    those maps name it. A name that is there already with other words is refused. `shared`, `ground`: what select_files gave for the two
-    packs; both pack.json say the names, so that publish never lets the ground out beside a shared pack without them."""
+    those maps name it. A name that is there already with other words is refused. `shared`, `ground`, `maps`: what select_files gave
+    for the three packs; the pack.json of the first two say the names, those of all three a sum over the table, so that publish never
+    lets the ground out beside a shared pack without them, nor the maps beside the ground of another day's table."""
     path = os.path.join(folder, "_terrain", "remap_materials.json")
     if not os.path.isfile(path):
         fail(f"--new-maps: no {path}")
@@ -2187,6 +2191,9 @@ def add_materials(shared, ground, folder):
     entries[i] = (json.dumps(remap, indent=1).encode("utf-8"), REMAP)
     refuse_bought([entries[i]])  # (select_files looked at the file before these were in it)
     shared[3]["ground_materials"] = ground[3]["ground_materials_needed"] = sorted(more)
+    table = hashlib.sha256(json.dumps(more, sort_keys=True).encode("utf-8")).hexdigest()
+    for part in (shared, ground, maps):  # (publish: the three belong together, made in one run or not)
+        part[3]["ground_table"] = table
     say(f"remap.json: {len(more)} ground materials of the new maps in it")
 
 
@@ -2195,7 +2202,9 @@ def check_ground_names(selected):
     layer_looks.cpp): a map's entry in the packed remap.json ("maps") or its own ground.json, and the materials of its overlay. Each
     material is in remap.json under exactly that name, with its 4k pictures (<dir>/<name>_<role>_4k.dds; the 8k ones are ground-ultra's);
     every file under /env/remaster/ is there (the grass, the snow's cover), with what a .json among them names in turn. A ground.json's
-    layers must be the map's own (the .scmap names them), as the renderer looks them up. `selected`: [(pack, entries)]."""
+    layers must be the map's own (the .scmap names them), as the renderer looks them up. The masks and the cover's own pictures are read
+    under the ground's folder whatever they begin with, so they must be there just so; and a file the renderer reads begins with no byte
+    order mark: it reads none of such a one. `selected`: [(pack, entries)]."""
     at = {arc.lower(): source for _, entries in selected for source, arc in entries}
     root = REMAP[:-len("/remap.json")].lower()
 
@@ -2205,8 +2214,17 @@ def check_ground_names(selected):
         with open(source, "rb") as f:
             return f.read()
 
-    def read(source):
-        return json.loads(data(source).decode("utf-8-sig"))
+    def read(arc):
+        raw = data(at[arc])
+        if raw.startswith(b"\xef\xbb\xbf"):
+            fail(f"{arc} begins with a byte order mark (UTF-8 with BOM): the game cannot read it so; save it as plain UTF-8")
+        return json.loads(raw.decode("utf-8"))
+
+    def under(v, by, keys):  # (the values of these keys, at any depth: files under the ground's folder)
+        for k, x in v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ():
+            if k in keys and isinstance(x, str) and re.search(r"\.(dds|json)$", x, re.I) and root + x.lower() not in at:  # (else a note's words)
+                missing.setdefault(f"{x} (as {k})", by)
+            under(x, by, keys)
 
     def strings(v):
         for x in v.values() if isinstance(v, dict) else v if isinstance(v, list) else ():
@@ -2217,7 +2235,7 @@ def check_ground_names(selected):
 
     if REMAP.lower() not in at:
         return
-    remap = read(at[REMAP.lower()])
+    remap = read(REMAP.lower())
     materials, missing = remap["materials"], {}
 
     def picture(name, by, albedo_only=False):
@@ -2225,6 +2243,8 @@ def check_ground_names(selected):
         if entry is None or not isinstance(entry.get("dir"), str):
             missing.setdefault(f"the ground material {name}", by)
             return
+        if isinstance(entry.get("tiers"), list) and "4k" not in entry["tiers"]:
+            missing.setdefault(f"the ground material {name}'s 4k set (its tiers: {', '.join(map(str, entry['tiers']))})", by)
         base = f"{root}{entry['dir']}/{name}_".lower()
         there = [r for r in GROUND_ROLES if f"{base}{r}_4k.dds" in at]
         if albedo_only and there == ["albedo"]:
@@ -2243,25 +2263,35 @@ def check_ground_names(selected):
             if root + f.lower() not in at:
                 missing.setdefault(f, by)
             elif f.lower().endswith(".json"):
-                todo += [(x, f) for x in strings(read(at[root + f.lower()])) if x.lower().startswith("/env/remaster/")]
+                doc = read(root + f.lower())
+                under(doc, f, ("albedo", "normal", "lods", "spec", "ao"))
+                todo += [(x, f) for x in strings(doc) if x.lower().startswith("/env/remaster/")]
 
     maps = sorted({arc.split("/")[1] for arc in at if arc.startswith("maps/")})
     looked = 0
     for name in maps:
         listed = (remap.get("maps") or {}).get(f"/maps/{name}/{name}.scmap")
         own = f"maps/{name}/ground.json"
-        doc, by = (listed, f"remap.json, {name}") if isinstance(listed, dict) else (read(at[own]), own) if own in at else (None, "")
+        doc, by = (listed, f"remap.json, {name}") if isinstance(listed, dict) else (read(own), own) if own in at else (None, "")
         if doc is not None:
             looked += 1
-            layers = data(at[f"maps/{name}/{name}.scmap"]).lower() if by == own and f"maps/{name}/{name}.scmap" in at else None
+            layers = set(re.findall(rb"/[ -~]+(?=\0)", data(at[f"maps/{name}/{name}.scmap"]).lower())) if by == own and f"maps/{name}/{name}.scmap" in at else None
             for key, v in doc.items():
+                if key.lower().startswith(("/env/", "/maps/")) and not (isinstance(v, dict) and isinstance(v.get("material"), str)):
+                    missing.setdefault(f"a material for the layer {key}", by)
                 if isinstance(v, dict) and isinstance(v.get("material"), str):
                     # (the upper layer, a tint over the whole map, is read by its albedo alone)
                     picture(v["material"], by, albedo_only="macro" in key.lower())
                     if layers is not None and (key != key.lower() or key.encode("utf-8") not in layers):
                         missing.setdefault(f"the layer {key} (not one of the map's own, in small letters)", by)
-            for n in texts({"mud": doc.get("mud")}) + [x for x in texts(doc.get("snow")) if not x.startswith("/")]:
+            under(doc, by, ("cover", "cover_mask", "mud_mask", "snow_drift_mask"))
+            snow = doc.get("snow") if isinstance(doc.get("snow"), dict) else {}
+            for n in texts({"mud": doc.get("mud"), **{k: snow.get(k) for k in ("fresh", "drift", "packed")}}):
                 picture(n, by)
+            if not doc.get("mud"):  # (else "<first word>_mud", where there is one)
+                for n in {v["material"].split("_")[0] + "_mud" for v in doc.values() if isinstance(v, dict) and isinstance(v.get("material"), str)}:
+                    if n in materials:
+                        picture(n, by)
             for season in (doc.get("seasons") or {}).values():
                 for n in texts(season.get("materials")) + texts({"mud": season.get("mud")}):
                     picture(n, by)
@@ -2270,7 +2300,7 @@ def check_ground_names(selected):
             files(doc, by)
         overlay = f"maps/{name}/overlay/materials.json"
         if overlay in at:
-            for v in (read(at[overlay]).get("layers") or {}).values():
+            for v in (read(overlay).get("layers") or {}).values():
                 for n in texts({k: v.get(k) for k in ("material", "mix")}):
                     picture(n, overlay)
     if missing:
@@ -2339,7 +2369,7 @@ def cmd_packset(a):
                      "units-faf-hd"))
     chosen = {name: select_files(args) for name, args, _ in plan if name.startswith(("shared", "maps-", "ground-setons"))}
     if new:
-        add_materials(chosen["shared"], chosen["ground-setons_new"], new)
+        add_materials(chosen["shared"], chosen["ground-setons_new"], chosen["maps-setons_new"], new)
         both = {e[1].lower() for e in chosen["shared"][2]} & {e[1].lower() for e in chosen["ground-setons_new"][2]}
         if any("_8k" in e[1].lower() for e in chosen["ground-setons_new"][2]):
             fail("--new-maps: an 8k ground picture: that tier has a pack of its own, which these maps are not in")

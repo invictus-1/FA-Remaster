@@ -979,6 +979,18 @@ def test_new_maps(work, mods, maps):
     names(lambda d: d.update({"cover": "/env/remaster/x/no_grass.json"}), "/env/remaster/x/no_grass.json", "a grass that is not there")
     names(lambda d: d.update({"seasons": {"autumn": {"materials": {"tx_rock": "no_autumn"}}}}), "the ground material no_autumn", "an autumn ground that is not there")
     names(lambda d: d.update({"weather": {"rain": {"materials": {"tx_rock": "no_wet"}}}}), "the ground material no_wet", "a wet ground that is not there")
+    names(lambda d: d.update({"/env/layers/rock_albedo.dds": {"material": "tx_rock"}}), "the layer /env/layers/rock_albedo.dds", "a layer that is only the end of the map's own name")
+    names(lambda d: d.update({layer: "tx_rock"}), "a material for the layer", "a layer whose value is a bare name")
+    names(lambda d: d.update({"mud_mask": layer}), "(as mud_mask)", "a mask named by a place under /maps (the game looks for it under the ground's folder)")
+    names(lambda d: d.update({"cover": "env/remaster/cover_tx/cover_tx.json"}), "(as cover)", "a grass whose name begins without a stroke")
+    put(ground, b"\xef\xbb\xbf" + good)
+    refused("begins with a byte order mark", "a ground.json with a byte order mark")
+    put(ground, good)
+    kept = swapped(more, b'{"tx_rock": {"dir": "/env/remaster/tx_rock", "tiers": ["8k"]}}')
+    refused("tx_rock's 4k set", "a material whose tiers lack the 4k one")
+    put(more, b'{"tx_rock": {"dir": "/env/remaster/tx_rock", "tiers": ["4k"]}, "tx_mud": {"dir": "/env/remaster/tx_mud", "tiers": ["4k"]}}')
+    names(lambda d: d.pop("mud", None), "/env/remaster/tx_mud/tx_mud_albedo_4k.dds", "a map that names no mud, where the game takes <first word>_mud")
+    put(more, kept)
     look = os.path.join(m, "TX_SETONS20", "overlay", "materials.json")
     put(look, b'{"layers": {"2": {"mix": "no_mix"}}}'), terrain_record(os.path.join(m, "TX_SETONS20"))
     refused("the ground material no_mix", "a material of the map's overlay that is not there")
@@ -1082,6 +1094,17 @@ def test_packset_and_fetch(work, mods, maps):
     code2, text2 = pkg("publish", "--packs", os.path.join(sout, "shared.fapack"), *news, "--out", mk("pub_new"))
     check(code == 0 and code1 != 0 and "tx_rock" in text1 and "--new-maps" in text1 and code2 == 0,
           f"publish: the new maps' ground beside a shared pack that does not name its materials: refused; with the set's own: taken ({code}, {code1}, {code2})")
+    # (and the maps beside the ground of another day's table, which holds one material more: the three belong together)
+    more = os.path.join(new, "_terrain", "remap_materials.json")
+    with open(more, encoding="utf-8") as f:
+        table = json.load(f)
+    table["tx_rock"]["real_size_m"] = 7
+    put(more, json.dumps(table).encode())
+    set2 = mk("set2")
+    code, text = pkg("packset", "--units", work, "--units-faf", faf, "--maps", maps, "--new-maps", new, "--out", set2, "--workers", "4", "--made", MADE)
+    code1, text1 = pkg("publish", "--packs", *[os.path.join(sout, n + ".fapack") for n in ("shared", "maps-setons_r", "ground-setons_new", "ground-setons_new-hd")],
+                       os.path.join(set2, "maps-setons_new.fapack"), "--out", mk("pub_mixed"))
+    check(code == 0 and code1 != 0 and "different tables" in text1, f"publish: the new maps beside the ground of another run's table: refused ({code}, {code1})")
     # -- publish + fetch of a split pair (and the ultra pack) through pack_server on 127.0.0.1
     pub = mk("pub")
     packs = [os.path.join(sout, n + ".fapack") for n in ("units-uef", "units-uef-hd", "shared", "shared-hd", "ground-ultra")]

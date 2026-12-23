@@ -143,6 +143,16 @@ std::vector<std::string> FullTexturesLeft(const App& a, uint64_t& download) {
     }
     return n;
 }
+// What a part to be had weighs, and what comes along with it: the parts it needs that are not here or have a newer one waiting, with
+// their full textures where they are full now (Select, as a click on its button chooses them).
+std::wstring PartDownload(const App& a, size_t i) {
+    const Choice& c = a.choices[i];
+    std::wstring s = HumanBytesW(c.download_bytes) + L" to download";
+    if (!c.listed || a.list_state != 1) return s;
+    uint64_t more = 0;
+    for (size_t k : Select(a.choices, c.name, &a.list, SelectOptions()).order) if (k != i) more += a.choices[k].download_bytes;
+    return more ? s + L", and " + HumanBytesW(more) + L" it needs" : s;
+}
 float PartScrollMax(const App& a) {
     const float rows = (float)PartRows(a).size() + (a.HasHd() ? 1 : 0);
     return std::max(0.f, rows * kPartRow - (kPartBottom - kPartTop));
@@ -195,7 +205,7 @@ void PageParts(Draw& d) {
         if (y < view.bottom && y + kPartRow > view.top) {
             const D2D1_RECT_F b = row(c.title, c.group == "ultra" ? L"Ultra ground" : KindTag(c),
                                       newer ? L"a newer one is here" : c.textures == "full" ? L"full textures" : L"", newer ? C(kWarn) : C(kGrey),
-                                      there && !newer ? HumanBytesW(c.installed_bytes) + L" on disk" : HumanBytesW(c.download_bytes) + L" to download", there);
+                                      there && !newer ? HumanBytesW(c.installed_bytes) + L" on disk" : PartDownload(a, i), there);
             // (parts of mods share one file: they go only with the whole install, install.cpp)
             if (there && !newer && c.kind == "units-mods") {}
             else if (a.sure == id) Button(d, id, b, L"Really?", Btn::Primary, can);
