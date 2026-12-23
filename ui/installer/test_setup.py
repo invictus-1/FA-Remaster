@@ -3438,13 +3438,13 @@ def main():
     un2 = os.path.join(t2, "uninstall.exe")
     c, _ = run(un2, "/silent", "/noregistry", "/noshortcuts", "/settings=" + settings2, "/removesettings", "/log=" + os.path.join(logs, "uninstall_two.log"))
     gone = False
-    for _ in range(40):
+    for _ in range(110):  # (a virus scanner may hold the exe for some seconds after it ran)
         if not os.path.exists(un2):
             gone = True
             break
         time.sleep(0.25)
     check("uninstall.exe: exit 0, /removesettings removes the (test) settings folder", c == 0 and not os.path.exists(settings2), f"exit {c}")
-    check("uninstall.exe: deletes itself after it exits (hidden cmd, within 10 s)", gone)
+    check("uninstall.exe: deletes itself after it exits (hidden cmd, within 28 s)", gone)
     check("uninstall.exe: the foreign keep.txt and the player's file kept aside stay, everything of ours is gone",
           os.path.exists(t2) and sorted(os.listdir(t2)) == ["keep.txt", "your files"], ", ".join(os.listdir(t2)) if os.path.exists(t2) else "folder gone")
     # The self-delete with a folder name full of what cmd would read as syntax.
@@ -3453,7 +3453,7 @@ def main():
     around = snapshot(W, skip=("logs", os.path.relpath(odd, W)))
     c2, _ = run(os.path.join(odd, "uninstall.exe"), "/silent", "/noregistry", "/noshortcuts", "/settings=" + settings, "/log=" + os.path.join(logs, "odd_uninstall.log"))
     gone = False
-    for _ in range(40):
+    for _ in range(110):  # (a virus scanner may hold the exe for some seconds after it ran)
         if not os.path.exists(odd):
             gone = True
             break
