@@ -1877,6 +1877,12 @@ void MapCommands::Step(double tick) {
   // (what takes no frames is done at once, as many as wait)
   while (!quit_) {
     ShowParts();  // [unitparts] (a change before the picture that shows it)
+    // [ridges] (strokes and their undoing change how fine the ground is drawn: counted before a picture is taken, or a second after the last)
+    if (ridgesOld_ == 1) ridgesOld_ = 2, ridgesFrom_ = tick;
+    if (ridgesOld_ == 2 && there_ && (tick - ridgesFrom_ > 10 || (!begun_ && !queue_.empty() && queue_.front().name == "view_shot"))) {
+      picture_->world()->terrain.CountRidges();
+      ridgesOld_ = 0;
+    }
     if (queue_.empty()) return;
     if (!begun_ && player_.Seeking() && queue_.front().name == "view_shot") return;  // (a play being wound to its moment)
     const bool done = begun_ ? GoOn(tick) : Begin(tick);
@@ -2173,7 +2179,10 @@ void MapCommands::ShowHeights(bool fresh) {
   const Sculpture& s = *ground_.sculpture;
   const bool ours = ground_.shown == "ours";
   const Sculpture::Rect r = s.Changed();
-  if (ours != heightsOurs_ && !r.Empty()) world.SetHeights(r.x0, r.z0, r.x1, r.z1, s.Heights(r, ours));
+  if (ours != heightsOurs_ && !r.Empty()) {
+    world.SetHeights(r.x0, r.z0, r.x1, r.z1, s.Heights(r, ours));
+    world.terrain.CountRidges();  // [ridges] (as the game counts them: it opens with these heights)
+  }
   heightsOurs_ = ours;
   if (fresh) paintOurs_ = false;
   if (ours != paintOurs_) {
@@ -2193,7 +2202,7 @@ void MapCommands::ShowHeights(bool fresh) {
 bool MapCommands::ShowPatch(const Sculpture::Patch& patch) {
   if (patch.rect.Empty()) return false;
   const Sculpture::Rect& r = patch.rect;
-  if (heightsOurs_) picture_->world()->SetHeights(r.x0, r.z0, r.x1, r.z1, ground_.sculpture->Heights(r, true));
+  if (heightsOurs_) picture_->world()->SetHeights(r.x0, r.z0, r.x1, r.z1, ground_.sculpture->Heights(r, true)), ridgesOld_ = 1;
   if (ground_.own) ++changed_, ShowStage();  // [ownmap]
   return true;
 }

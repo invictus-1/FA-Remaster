@@ -341,7 +341,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       return false;
     }
     if (!propLooksGiven.by.empty()) SetPropLooks(propLooksGiven);  // [texedit] (the season's props are known now)
-    if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels;
+    if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels, terrain.finerRidges = false;  // ([ridges] as asked for)
     distantLand.Forget(map, mapPath);  // (beyondland: read from this map as opened; the land far off made when it is wanted)
     if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of first)
     surround.Forget();                 // (surround: looked for when it is first wanted)
@@ -5767,6 +5767,12 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       }
       // (a nuke's ball of fire is drawn by its age)
       const bool fire = !model->lods.empty() && model->lods[0].nuke;
+      if (fire && volumesOn_ && !sidePicture && model->lods[0].nuke == 1) {  // [nukeball] (its volume stands for it)
+        const float ball = volumes.BallLeft(position, clock_, p.age);
+        if (ball <= 0) continue;
+        for (int row = 0; row < 3 && ball < 1; ++row)
+          for (int k = 0; k < 3; ++k) at.m[row][k] *= ball;
+      }
       if (left > 0) meshes.Add(model, at, fire ? Vec3{p.age, 0, 0} : Vec3{1, 1, 1}, left);
       // a remastered missile's engine lights the ground under it (its lights list, as a unit's lamps)
       // ([shotlight] with the shots' lights by their kind it is that light: Effects::LightShots)
