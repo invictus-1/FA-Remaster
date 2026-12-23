@@ -82,6 +82,13 @@ with a lower Remastered Preset or a smaller resolution.", in German and Chinese 
 - Not built: offering the lowest preset at the next start. Where the main menu's own flight loses the device three times, the player
   does not reach the options; the default background is the film, which asks little of a card.
 
+## 2026-12-23: renderer, request 107 (the open sea's new look as a player's option): built
+
+- Open Sea, Options > Remastered > Water, below Light in the Shallows: `remaster_open_sea`, On (default) / Off,
+  `LookSettings::openSea`, given by `SetNewLook(kDeepSea, 0 / 1)`. On at every preset level, off in the preset Off.
+- From the next map. It is among what `OpenedWith` compares and in the key of the flight's kept first picture.
+- Tests: `lobby.lua`, `options_tabs.lua`, `palette.lua`, `device_lost.lua`.
+
 ## 2026-12-22: renderer, request 104 (the looks of 22 December as player's options): built
 
 - Rows: **Deeper Clouds** (Sky & Light; Off / Light / Full), **Light of Fires and Shots** (Effects & Battle), **Light in the
@@ -91,7 +98,7 @@ with a lower Remastered Preset or a smaller resolution.", in German and Chinese 
 - `NewLooks` (game_session.cpp) gives all three to the picture before it opens, before every map begins, for the menu's flight
   and at each change. The shallows are among what `OpenedWith` compares.
 - The memory strip passes `deepClouds` and `effectsLight`; the part "Light of fires and shots" is named in every language.
-- Not built, as you say: kBounceSky, kSlopeRelief, kRoundSmoke, kDeepSea.
+- Not built, as you say: kBounceSky, kSlopeRelief, kRoundSmoke; kDeepSea since 2026-12-23 (request 107).
 - **Aeon Construction** (Effects & Battle; Blue / Gold / Earlier, your 1 / 2 / 0), with your branch aeonbuild; in no preset level. The
   domes (`kAeonDomes`) have no row: they go with Energy Shields.
 
