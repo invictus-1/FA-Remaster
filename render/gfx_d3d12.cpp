@@ -391,8 +391,11 @@ class D3D12Device final : public Device {
   bool MemoryBudget(uint64_t* budget, uint64_t* used) override;  // (photofix2)
   uint64_t CardMemory() override {  // [gtx1080]
     DXGI_ADAPTER_DESC1 d = {};
-    return cardMemory_ > 0 ? cardMemory_ : adapter3_ && SUCCEEDED(adapter3_->GetDesc1(&d)) ? static_cast<uint64_t>(d.DedicatedVideoMemory) : 0;
+    return cardMemory_ > 0 ? cardMemory_ : adapter3_ && SUCCEEDED(adapter3_->GetDesc1(&d)) ? OwnMemory(d) : 0;
   }
+  int CardKind() override { return cardKind_; }  // [cardkind]
+  // (graphics in the processor call only the part the BIOS sets aside their own, often 128 MB, and use the computer's as well)
+  uint64_t OwnMemory(const DXGI_ADAPTER_DESC1& d) const { return static_cast<uint64_t>(d.DedicatedVideoMemory) + (cardKind_ == 2 ? static_cast<uint64_t>(d.SharedSystemMemory) : 0); }
   void TakeTimes(std::vector<std::pair<const char*, double>>* out) override;
 
   void BeginFrame(const float clearColor[4]) override;
@@ -663,6 +666,7 @@ class D3D12Device final : public Device {
 
   Com<IDXGIFactory4> factory_;
   Com<IDXGIAdapter3> adapter3_;  // (what the system counts of the card's memory this program uses)
+  int cardKind_ = 0;             // [cardkind]
   Com<ID3D12Device> device_;
   D3D12PipelineStore pipelineStore_;  // [hitches] the driver's pipelines kept from run to run (gfx_d3d12_pipelines.h)
   Com<ID3D12InfoQueue> infoQueue_;
@@ -1060,13 +1064,16 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
   HRESULT hr = CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(factory_.Put()));
   if (FAILED(hr)) return fail("CreateDXGIFactory2", hr);
 
-  // the fastest adapter that can do Direct3D 12 (a laptop or a CPU with graphics lists the slow one first)
+  // the fastest adapter that can do Direct3D 12 (a laptop or a CPU with graphics lists the slow one first; [cardkind] for tests,
+  // MOHO64_DEBUG_BUILTIN=1: the thriftiest, which is the one in the processor)
+  const char* const builtin = getenv("MOHO64_DEBUG_BUILTIN");
+  const DXGI_GPU_PREFERENCE wanted = builtin && *builtin == '1' ? DXGI_GPU_PREFERENCE_MINIMUM_POWER : DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
   Com<IDXGIAdapter1> adapter;
   Com<IDXGIFactory6> factory6;
   if (SUCCEEDED(factory_->QueryInterface(IID_PPV_ARGS(factory6.Put())))) {
     for (UINT i = 0;; ++i) {
       Com<IDXGIAdapter1> a;
-      if (factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
+      if (factory6->EnumAdapterByGpuPreference(i, wanted, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
       DXGI_ADAPTER_DESC1 d;
       a->GetDesc1(&d);
       if (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
@@ -1096,6 +1103,14 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
     listed_ = true;
   }
   if (adapter) adapter->QueryInterface(IID_PPV_ARGS(adapter3_.Put()));
+  {  // [cardkind] (of the adapter the device was really made on; the software one only where Windows falls back to it by itself)
+    Com<IDXGIAdapter1> on;
+    DXGI_ADAPTER_DESC1 d = {};
+    D3D12_FEATURE_DATA_ARCHITECTURE built = {};
+    if (SUCCEEDED(factory_->EnumAdapterByLuid(device_->GetAdapterLuid(), IID_PPV_ARGS(on.Put()))) && SUCCEEDED(on->GetDesc1(&d)) &&
+        SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &built, sizeof built)))
+      cardKind_ = d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE ? 3 : built.UMA ? 2 : 1;
+  }
   if (factoryFlags & DXGI_CREATE_FACTORY_DEBUG) device_->QueryInterface(IID_PPV_ARGS(infoQueue_.Put()));
   if (adapter) {
     DXGI_ADAPTER_DESC1 d;
@@ -4588,13 +4603,15 @@ bool D3D12Device::MemoryBudget(uint64_t* budget, uint64_t* used) {
   // [gtx1080] (DeviceDesc::cardMemoryMB) a smaller card imitated: the system's budget scaled by the two cards' sizes (the
   // share of its own memory the system grants a program kept). What other programs hold of this card is not taken off it:
   // they are this machine's (other windows of the lab's), not the imitated machine's.
-  const bool described = SUCCEEDED(adapter3_->GetDesc1(&desc)) && desc.DedicatedVideoMemory > 0;
+  const bool described = SUCCEEDED(adapter3_->GetDesc1(&desc)) && OwnMemory(desc) > 0;
   if (described && cardMemory_ > 0) {
     *budget = std::min<uint64_t>(*budget, static_cast<uint64_t>(static_cast<double>(*budget) * static_cast<double>(cardMemory_) /
-                                                                static_cast<double>(desc.DedicatedVideoMemory)));
+                                                                static_cast<double>(OwnMemory(desc))));
     return true;
   }
-  if (described && CardMemoryUsedByAll(desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart, &all)) {
+  // ([cardkind] on graphics in the processor: what is free of the computer's memory)
+  if (cardKind_ == 2) *budget = std::min<uint64_t>(*budget, SharedMemoryRoom(info.CurrentUsage));
+  if (described && cardKind_ != 2 && CardMemoryUsedByAll(desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart, &all)) {
     const uint64_t card = desc.DedicatedVideoMemory, left = card > all ? card - all : 0;
     *budget = std::min<uint64_t>(*budget, info.CurrentUsage + left);
   }
@@ -4619,10 +4636,12 @@ std::vector<std::string> D3D12Device::Report() {
   DXGI_ADAPTER_DESC1 d = {};
   const bool described = adapter3_ && SUCCEEDED(adapter3_->GetDesc1(&d));
   if (described) {
+    const char* const kinds[4] = {"of a kind not known", "a card of its own", "graphics in the processor", "the processor itself (software)"};
     const char* maker = d.VendorId == 0x10de ? "NVIDIA" : d.VendorId == 0x1002 || d.VendorId == 0x1022 ? "AMD" : d.VendorId == 0x8086 ? "Intel"
                         : d.VendorId == 0x5143 ? "Qualcomm" : d.VendorId == 0x1414 ? "Microsoft" : "another maker";
-    snprintf(buf, sizeof buf, "adapter: %s, vendor 0x%04x (%s), device 0x%04x, subsystem 0x%08x, revision 0x%02x, adapter LUID %08lx:%08lx", adapterName_.c_str(),
-             d.VendorId, maker, d.DeviceId, d.SubSysId, d.Revision, static_cast<long>(d.AdapterLuid.HighPart), d.AdapterLuid.LowPart);
+    snprintf(buf, sizeof buf, "adapter: %s, vendor 0x%04x (%s), device 0x%04x, subsystem 0x%08x, revision 0x%02x, adapter LUID %08lx:%08lx, %s", adapterName_.c_str(),
+             d.VendorId, maker, d.DeviceId, d.SubSysId, d.Revision, static_cast<long>(d.AdapterLuid.HighPart), d.AdapterLuid.LowPart,
+             kinds[cardKind_]);
     out.push_back(buf);
     if (cardMemory_ > 0)
       snprintf(buf, sizeof buf, "memory: its own %.0f MB IMITATED (--card-memory; the card's real own memory %.0f MB), the computer's it may use %.0f MB, "
@@ -4639,8 +4658,8 @@ std::vector<std::string> D3D12Device::Report() {
   if (adapter3_ && SUCCEEDED(adapter3_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)) &&
       SUCCEEDED(adapter3_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared))) {
     uint64_t budget = local.Budget, used = local.CurrentUsage;
-    if (cardMemory_ > 0 && described && d.DedicatedVideoMemory > 0)  // (as MemoryBudget scales it; without its look at the other programs)
-      budget = std::min<uint64_t>(budget, static_cast<uint64_t>(static_cast<double>(budget) * static_cast<double>(cardMemory_) / static_cast<double>(d.DedicatedVideoMemory)));
+    if (cardMemory_ > 0 && described && OwnMemory(d) > 0)  // (as MemoryBudget scales it; without its look at the other programs)
+      budget = std::min<uint64_t>(budget, static_cast<uint64_t>(static_cast<double>(budget) * static_cast<double>(cardMemory_) / static_cast<double>(OwnMemory(d))));
     snprintf(buf, sizeof buf, "memory now: of the card's own, the system's budget for this program %.0f MB%s, used %.0f MB (reserved %.0f MB); of the "
              "computer's, budget %.0f MB, used %.0f MB", mb(budget), budget != local.Budget ? " (scaled from the real one by --card-memory)" : "", mb(used),
              mb(local.CurrentReservation), mb(shared.Budget), mb(shared.CurrentUsage));
@@ -4877,7 +4896,14 @@ uint64_t D3D12AdapterMemory() {
     if (factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
     DXGI_ADAPTER_DESC1 d;
     if (FAILED(a->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
-    if (SUCCEEDED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) return static_cast<uint64_t>(d.DedicatedVideoMemory);
+    // ([cardkind] a small one may be graphics in the processor, whose memory is the computer's too, as D3D12Device::OwnMemory: only a
+    // device says so)
+    Com<ID3D12Device> device;
+    const bool small = d.DedicatedVideoMemory < (uint64_t{9} << 29);
+    if (FAILED(D3D12CreateDevice(a.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), small ? reinterpret_cast<void**>(device.Put()) : nullptr))) continue;
+    D3D12_FEATURE_DATA_ARCHITECTURE built = {};
+    const bool shared = device && SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &built, sizeof built)) && built.UMA;
+    return static_cast<uint64_t>(d.DedicatedVideoMemory) + (shared ? static_cast<uint64_t>(d.SharedSystemMemory) : 0);
   }
   return 0;
 }

@@ -2148,6 +2148,10 @@ class World {
   bool plantsNow_ = false;  // [plants] (plants that react: on this frame, and ready)
   std::vector<Particles::Hot> plantFires_;  // [plants] (the lasting fires near the camera, this frame)
   void PreparePlants();     // [plants]
+  // [lean] Whether the options have everything off that the lean ground and water leave out (held_off.h; the preset Low), and
+  // whether the numbers once said otherwise (leanRefused_: then the full shaders, until the options change)
+  bool LeanSettings() const;
+  bool leanRefused_ = false;
   void PrepareAhead();      // [hitches] (readAhead)
   bool effectsAhead_ = false;  // [spikes] (the effects' pictures asked for ahead: SetLooks, once a game)
   // [spikes] (SetLooks, MakeAhead) what is made ahead is asked for half a second into the game (kAheadAfterFrames frames after

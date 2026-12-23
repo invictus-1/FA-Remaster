@@ -2455,6 +2455,7 @@ void WorldPicture::SetLightPrototype(int which) {  // [lightproto]
   impl_->ApplyBundles();
 }
 
+int WorldPicture::CardKind() const { return impl_->device ? impl_->device->CardKind() : 0; }  // [cardkind]
 bool WorldPicture::RayTracingSupported() const { return impl_->device && impl_->device->RayTracing(); }
 
 // [req102] SINCE 2026-12-18 (SuggestedByMemory) the thresholds are the late game's NEED without what is made ahead, against the room with a tenth
@@ -2505,6 +2506,14 @@ bool WorldPicture::SetSpeedTest(const std::string& text) {
 WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int streamingSide) const {
   PresetSuggestion s = SuggestedByMemory(streamingSide);
   if (s.preset < 0) return s;
+  // [cardkind] graphics in the processor: the computer's memory is no measure of them. Without their speed Low, with it what it
+  // allows (below); the textures Medium at most, and at Low the smallest shadow map
+  const bool builtIn = impl_->device->CardKind() == 2;
+  auto modest = [&] {
+    if (!builtIn) return;
+    s.textureLevel = std::max(s.textureLevel, 1);
+    if (s.preset <= 1) s.shadowQuality = std::min(s.shadowQuality, 1);
+  };
   // [speedtest] the preset that the card's speed allows too, from the one its memory allows downwards
   s.pending = impl_->speedTest.Running();
   const CardSpeed& speed = impl_->cardSpeed;
@@ -2514,11 +2523,16 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int 
   auto takes = [&](int preset) { return static_cast<float>(speed.PresetMs(preset, megapixels)); };
   s.cardMsNow = takes(presetNow);
   s.cardMs = takes(s.preset);
-  if (s.cardMs < 0) return s;  // (its speed not known)
+  if (s.cardMs < 0) {  // (its speed not known)
+    if (builtIn && s.preset > 1) s.preset = 1, s.reason += "; but graphics in the processor, their speed not known: Low";
+    modest();
+    return s;
+  }
   constexpr float kTarget = 16.7f, kNear = 1.15f;  // (an estimate this near is fast enough: the first match measures it)
   const int byMemory = s.preset;
   const float first = s.cardMs;
   while (s.preset > 1 && s.cardMs > kTarget * kNear) s.cardMs = takes(--s.preset);
+  modest();
   char why[240];
   if (s.preset != byMemory || s.cardMs > kTarget * kNear)
     snprintf(why, sizeof why, "; by its speed (about %.1f ms a frame with preset %d at %.1f megapixels drawn) preset %d, about %.1f ms%s", first, byMemory, megapixels,
