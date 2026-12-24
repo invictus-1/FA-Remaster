@@ -2916,6 +2916,8 @@ int TickCarrierLaunch(Sim& sim, Unit* C, BuildTask& t, TransportTaskData& d) {
         for (uint32_t r : d.which)
           if (Unit* x = UnitRef(sim, r)) {
             if (x->dead) continue;
+            // (0x6071e0: UNIT_IssueCommand 0x6f12c0 with clear 1; a refused aircraft keeps its queue and is launched all the same)
+            if (RefusesScriptOrder(sim, x, CommandType::Guard, &p, nullptr)) continue;
             ForgetUnitCommands(x);
             Append(x, c);
           }

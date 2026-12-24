@@ -1068,11 +1068,12 @@ void RetargetMobileBuildTasks(Sim& sim, UnitCommand& c) {
 // A Capture order whose target was set again while its task runs (order audit D9.4; seen in ours with the scene
 // d9_4: before, nothing listened and the engineer went on capturing the old target). The task's listener
 // (CaptureTaskCommandEvent) first, then the walk's own (the move task links the same command after it), and the
-// thread woken; the holders in unit id order (the listener order is inferred, as for the mobile build's).
+// thread woken; the holders in the order their tasks were made (the listeners' link order: ctor 0x6040aa, the event's walk 0x6e94cf).
 void RetargetCaptureTasks(Sim& sim, UnitCommand& c) {
   if (c.type != CommandType::Capture) return;
   std::vector<Unit*> holders(c.units.begin(), c.units.end());
-  std::sort(holders.begin(), holders.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
+  auto seqOf = [](const Unit* u) -> uint64_t { return u->task ? u->task->linkSeq : 0; };
+  std::sort(holders.begin(), holders.end(), [&](const Unit* a, const Unit* b) { return seqOf(a) != seqOf(b) ? seqOf(a) < seqOf(b) : a->id < b->id; });
   for (Unit* u : holders) {
     if (!IsAlive(u) || u->commands.empty() || u->commands.front().get() != &c) continue;
     if (u->headState != kRunning || !u->task || u->task->type != CommandType::Capture) continue;

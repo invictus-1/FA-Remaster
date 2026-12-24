@@ -398,12 +398,13 @@ bool AiBuildPlansBlock(Sim& sim, AiBrain* brain, const BlueprintInfo& bp, float 
   bool haveMine = false;
   for (auto it = plans.begin(); it != plans.end();) {
     // 0x57d026..0x57d051: a plan whose order or builder is gone, or whose builder is dead, is erased (sub_57DA50).
-    // (Our order object lives while a unit holds it; one no unit holds any more is taken as gone, inferred: the
-    // original's CUnitCommand dies with its last queue.)
+    // (An order no unit holds any more is there until the beat's Sync, as the original's: Sim::commandsEmptied. So a spot
+    // whose order was cleared in this beat is still blocked, and free in the next.)
     std::shared_ptr<UnitCommand> c = it->second.order.lock();
     Entity* e = it->second.builder ? sim.FindEntity(it->second.builder) : nullptr;
     Unit* b = e && e->kind == Entity::Kind::Unit ? static_cast<Unit*>(e) : nullptr;
-    if (!c || c->units.empty() || !b || Dead(b)) {
+    const bool gone = !c || (c->units.empty() && std::find(sim.commandsEmptied.begin(), sim.commandsEmptied.end(), c) == sim.commandsEmptied.end());
+    if (gone || !b || Dead(b)) {
       it = plans.erase(it);
       continue;
     }
