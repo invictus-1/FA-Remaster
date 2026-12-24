@@ -614,11 +614,11 @@ Each of these was shown in a scene without the mend and with it:
 - Computer players: a land platoon asked for transports by the ground at the map's edge instead of at its goal (on a map with
   water along that edge it never asked), and an engineer in no platoon with no way to its place ended with an error.
 
-Missions (their own scripts under `/maps`, hooked the same way), nothing that makes them easier or harder:
+Missions (their own scripts under `/maps`, hooked the same way), nothing meant to make them easier or harder:
 
 - X1CA_002: a second ping while the Czar flies made it stop and unload where it was; it goes on to the new place now. The
   reminder of the attack ping and the two of the first mission's second objective are heard (the latter asked for the first
-  objective, so that they could also come at the wrong time).
+  objective, which is always done by then).
 - X1CA_006: headquarters say that the control centre was lost, or has changed hands.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture

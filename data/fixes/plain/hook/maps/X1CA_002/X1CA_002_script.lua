@@ -1,7 +1,7 @@
 -- FA Remastered, the engine's script fixes for the game's files without FAF (docs/deviations.md, "Without FAF"): lines nobody ever
 -- heard, for their conditions could not come true or named another objective, and the Czar's flight.
 function M2PingReminder()
-    if ScenarioInfo.M2AttackPing and ScenarioInfo.MissionNumber ~= 4 then
+    if ScenarioInfo.M2AttackPing and not ScenarioInfo.M2PingUsed and ScenarioInfo.MissionNumber ~= 4 then
         ScenarioFramework.Dialogue(OpStrings.X02_M02_051)
     end
 end
