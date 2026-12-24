@@ -677,7 +677,7 @@ std::string MapCommands::PartsJson(const std::string& unit) {
     }
   }
   return "{\"unit\":" + Quoted(unit) + ",\"faction\":" + Quoted(FactionOf(unit)) + ",\"size\":{\"wide\":" + Number(size.x) + ",\"high\":" + Number(size.y) + ",\"long\":" + Number(size.z) + "},\"triangles\":" + std::to_string(surface ? surface->corners.size() / 3 : 0) +
-         ",\"parts_triangles\":" + std::to_string(triangles) + ",\"bones\":" + std::to_string(model->bones.size()) + ",\"wire_bones\":" + std::to_string(links) + ",\"shown\":" + YesNo(!partsHidden_) + ",\"unsaved\":" + YesNo(PartsUnsaved(unit)) +
+         ",\"parts_triangles\":" + std::to_string(triangles) + ",\"bones\":" + std::to_string(model->bones.size()) + ",\"wire_bones\":" + std::to_string(links) + ",\"shown\":" + YesNo(!partsHidden_) + ",\"unsaved\":" + YesNo(PartsUnsaved(unit)) + (LeftOut(unit).empty() ? "" : ",\"left_out\":" + Quoted(LeftOut(unit))) +
          ",\"parts\":" + Listed(all, false) + "}";
 }
 
@@ -696,6 +696,7 @@ bool MapCommands::ReadParts(const std::string& unit, std::string* why) {
   JsonValue v;
   if (!render::ReadJson(text, &v, why)) return *why = PiecesFile(unit, ".json") + " cannot be read: " + *why, false;
   const auto parts = std::make_shared<UnitParts>();
+  int left = 0;
   auto three = [](const JsonValue& t) { return Vec3{static_cast<float>(t.items[0].number), static_cast<float>(t.items[1].number), static_cast<float>(t.items[2].number)}; };
   for (const JsonValue& one : v["parts"].items) {
     UnitPart p;
@@ -709,9 +710,10 @@ bool MapCommands::ReadParts(const std::string& unit, std::string* why) {
       else p.points.push_back({bone, three(at["at"]), three(at["normal"]), Yes(at["starts"], false)});
     }
     if (whole && !p.points.empty()) whole = MakePart(unit, p, false, &wrong) != nullptr;
-    if (!whole || p.points.empty()) std::fprintf(stderr, "moho64map: parts: %s, part %u left out: %s\n", unit.c_str(), p.id, wrong.c_str());
+    if (!whole || p.points.empty()) ++left, std::fprintf(stderr, "moho64map: parts: %s, part %u left out: %s\n", unit.c_str(), p.id, wrong.c_str());
     else parts->next = std::max(parts->next, p.id + 1), parts->parts.push_back(std::move(p));
   }
+  if (left) leftOut_[PiecesFile(unit, ".json")] = left;
   partsSaved_[unit] = parts;
   PutParts(unit, parts);
   return true;
@@ -811,12 +813,14 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
   if (belted && !SaveStrip(unit, *belted, &strip, why)) return false;
   std::string gone;
   for (uint32_t t : hides) gone += (gone.empty() ? "" : ",") + std::to_string(t);
+  std::string whole;
+  if (!KeepWhole(PiecesFile(unit, ".json"), {PiecesFile(unit, "_mesh.json")}, &whole, why)) return false;
   if (!WriteFile(PiecesFile(unit, ".json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\",\"parts\":[" + recipe + "\n]}\n", why)) return false;
   if (!WriteFile(PiecesFile(unit, "_mesh.json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"all in the model's own units and axes, at rest; bones: the wires' links, to go after the unit's own; wires: for <ID>_machinery.json; roles: kit/role; bodies: a face's plate or barrel, like: those with the same number are the same shape; hides: triangles of the unit's finest mesh, from 0, that a part is in place of; remade: those that keep their shape and get a tone of ours in place of the old texture; levels: the coarser ones, of what has any\",\"roles\":{" + tones + "},\"bones\":" +
                                                      Listed(bones, false) + ",\"wires\":[" + wires + "],\"hides\":[" + gone + "],\"remade\":[" + remade + "],\"wheels\":[" + rolling + "]" + (glows.empty() ? "" : ",\"light_bones\":[" + still + "],\"glow\":[" + glows + "]") + (strip.empty() ? "" : ",\"tread\":" + strip) + ",\"levels\":[" + coarser + "],\"pieces\":[" + mesh + "\n]}\n", why))
     return false;
   partsSaved_[unit] = parts;
-  *json = "{\"saved\":" + Quoted(PiecesFile(unit, ".json")) + ",\"mesh\":" + Quoted(PiecesFile(unit, "_mesh.json")) + ",\"parts\":" + std::to_string(parts->parts.size()) + ",\"triangles\":" + std::to_string(triangles) + ",\"wire_bones\":" + std::to_string(bones.size()) + "}";
+  *json = "{\"saved\":" + Quoted(PiecesFile(unit, ".json")) + whole + ",\"mesh\":" + Quoted(PiecesFile(unit, "_mesh.json")) + ",\"parts\":" + std::to_string(parts->parts.size()) + ",\"triangles\":" + std::to_string(triangles) + ",\"wire_bones\":" + std::to_string(bones.size()) + "}";
   return true;
 }
 

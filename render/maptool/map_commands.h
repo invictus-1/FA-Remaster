@@ -96,11 +96,19 @@ class MapCommands {
   float windowShape = 16.0f / 9.0f;  // the window's width by its height, for a unit put in its frame
   // The map shown; empty while there is none.
   std::string MapName() const { return there_ ? ground_.map : std::string(); }
-  // The graphics device was lost (WorldPicture::DeviceLost): made again, with the map as it was shown.
+  // The graphics device was lost (WorldPicture::DeviceLost), or it is back and the map did not open again with it: until Recover says
+  // true there is no world, and neither Step nor Settle may be called. Each call tries on; `why` empty: the map is opening (it needs
+  // the window's frames).
+  bool Gone() const { return picture_->DeviceLost() || (there_ && !picture_->world()); }
   bool Recover(std::string* why);
+  // In place of Step meanwhile: what is asked for is answered with why it cannot be done; quit with discard is done.
+  void StepAway();
+  bool RockOpen() const { return rock_ != nullptr; }
 
   // What the panels show, without asking by a command (all of it as of the last Step).
   int UndoSteps() const { return static_cast<int>(undo_.size()); }
+  // Where the sitting stands in all its changes: as UndoSteps, but it goes on past the thousand steps that are kept.
+  int UndoPlace() const { return undoGone_ + static_cast<int>(undo_.size()); }
   int RedoSteps() const { return static_cast<int>(redo_.size()); }
   bool Unsaved() const { return ground_.Unsaved(); }
   // [surroundcam] How high a camera's target stands over the ground it is measured from (as View says it, and as `lift` is kept): past the
@@ -158,6 +166,10 @@ class MapCommands {
     return at == paints_.end() ? none : at->second;
   }
   bool PaintShown() const { return !paintHidden_; }
+  // The units (and effects by themselves) whose lights or effects were tried and not written by lights_save or play_save: "" for none.
+  std::string TriesUnsaved() const;
+  // What of a unit's saved paint and parts has no place on its model any more and was left out when they were read: "" for nothing.
+  std::string LeftOut(const std::string& unit) const;
   bool PaintUnsaved(const std::string& unit) const {
     const auto at = paintSaved_.find(unit);
     return at == paintSaved_.end() ? !PaintOf(unit)->layers.empty() : !(*at->second == *PaintOf(unit));
@@ -426,6 +438,10 @@ class MapCommands {
   void ChangePaint(const std::string& unit, UnitPaint paint, bool again);
   void DrawPaint(render::gfx::Device& device);
   std::map<std::string, std::shared_ptr<const UnitPaint>> paints_, paintSaved_;
+  // By the file a unit's paint or parts were read from: how many strokes or parts of it were left out. A save would write the file
+  // without them: before the first one, KeepWhole puts a copy of the file aside, and of those written with it (`with`).
+  std::map<std::string, int> leftOut_;
+  bool KeepWhole(const std::string& file, const std::vector<std::string>& with, std::string* json, std::string* why);
   std::map<std::string, std::unique_ptr<UnitSkin>> skins_;  // of those that stand there
   std::string paintOpen_;
   bool paintHidden_ = false;
@@ -446,7 +462,7 @@ class MapCommands {
   // a set with its values and made again with others; what is there already is built round.
   bool DoGenerate(const std::string& name, const render::JsonValue& v);
   static std::string LineSetsJson(const UnitPaint& paint, const render::Model& model, bool points);  // (a list)
-  static void ReadLineSets(const render::JsonValue& list, const render::Model& model, UnitPaint* paint);
+  static int ReadLineSets(const render::JsonValue& list, const render::Model& model, UnitPaint* paint);  // (how many lost places)
   std::pair<std::shared_ptr<const render::UnitSurface>, std::map<float, std::shared_ptr<const UnitFaces>>> plates_;  // by bend
   // [lines] The original's own painted lines in its colour texture (a byte a pixel, 255 on a line), as the paint's wipe finds them; kept by unit.
   struct OldLines {
@@ -594,7 +610,14 @@ class MapCommands {
   std::map<std::string, std::string> lightTrials_;  // [unitlights] the lists tried in place of units' own
   std::map<std::string, BoneTurns> unitPoses_;
   Player player_;  // [deathtest]
-  std::map<std::string, EffectTries> effectTries_;  // (by unit, until the tool closes or play_save)
+  std::map<std::string, EffectTries> effectTries_;  // (by unit, until the tool closes)
+  std::map<std::string, std::string> lightsSaved_;  // (the lists tried as they were last written or read: TriesUnsaved)
+  std::map<std::string, EffectTries> effectsSaved_;
+  // (Recover: what stood and shone on the map, kept until a device is there again)
+  struct Away;
+  std::shared_ptr<Away> away_;
+  bool opening_ = false, reopening_ = false;  // (a map is being opened for a command; Recover opens the one that was shown)
+  int undoGone_ = 0;  // (UndoPlace: the steps let go of at the front)
   mutable std::string hullOf_;  // (the last one made: its unit and pose)
   mutable std::shared_ptr<const Hull> hull_;
   std::deque<Job> queue_;

@@ -395,9 +395,17 @@ bool MapCommands::OwnPropFiles(const std::string& folder, std::vector<std::pair<
     if (const std::string& kind = ground_.props->kinds[p.kind]; kind.starts_with(render::kOwnProps)) used.insert(kind.substr(std::strlen(render::kOwnProps), kind.rfind('/') - std::strlen(render::kOwnProps)));
   for (const std::string& name : used) {
     std::vector<std::pair<std::string, std::string>> files;
-    for (const std::string& path : vfs_->FindFiles(render::kOwnProps + name, "*"))
-      if (!path.ends_with("_order.json") && !path.ends_with("_sheet.png") && !path.ends_with("_atlas.png"))  // [plantmaker] (for making it, and to judge it by: nothing the game reads, and an order names folders of this computer)
-        files.emplace_back(path.substr(path.rfind('/') + 1), vfs_->ReadFile(path).value_or(""));
+    for (const std::string& path : vfs_->FindFiles(render::kOwnProps + name, "*")) {
+      if (path.ends_with("_order.json") || path.ends_with("_sheet.png") || path.ends_with("_atlas.png")) continue;  // [plantmaker] (for making it, and to judge it by: nothing the game reads, and an order names folders of this computer)
+      // (one that is known and cannot be read - its folder was put away, another program holds it - would go over the map's good copy as an empty file)
+      auto bytes = vfs_->ReadFile(path);
+      if (std::error_code no; !bytes && vfs_->ReadFile(OwnPropPath(name)) && !std::filesystem::exists(std::filesystem::path(PropFolder() + path.substr(std::strlen(render::kOwnProps) - 1)), no) && !no) {  // (one of a prop of that name removed before: TakeProp)
+        std::fprintf(stderr, "moho64map: %s is not there any more and is left out\n", path.c_str());
+        continue;
+      }
+      if (!bytes) return *why = "the file " + path.substr(path.rfind('/') + 1) + " of your own prop " + name + " cannot be read: nothing was saved. Take that prop off the map, or put its folder back into " + PropFolder(), false;
+      files.emplace_back(path.substr(path.rfind('/') + 1), std::move(*bytes));
+    }
     if (files.empty()) return *why = "the files of your own prop " + name + " are not there", false;
     for (auto& [file, bytes] : files) out->emplace_back(folder + "/" + name + "/" + file, std::move(bytes));
   }

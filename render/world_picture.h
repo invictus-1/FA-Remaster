@@ -85,6 +85,9 @@ class WorldPicture {
   // DrawMinimap and the photo calls do nothing, no error line a frame. The host then calls RecoverDevice, on the thread
   // that draws, between frames; Beat may go on meanwhile (the beats are kept and go on being taken).
   bool DeviceLost() const;
+  // While the device is there and no world is shown (a map being opened again after a loss): what the opening asks of this thread, with an
+  // unseen frame of the device's. The window keeps its last picture: what the host's panels last gave to draw belongs to the old device.
+  void StepLoad();
   std::string DeviceLostReason() const;  // (one sentence, for a log or a message; empty while it is not lost)
   // Everything made anew on a new device, the same game going on: every world and everything else on the old device is
   // let go of, the device made again on the same window (tried for up to ten seconds: after a reset the driver may not

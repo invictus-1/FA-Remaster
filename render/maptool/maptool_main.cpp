@@ -278,6 +278,27 @@ struct Steering {
   }
 };
 
+// The viewer has no panels that would ask before its window closes over shaping that is not saved: this does. And for every window while
+// the graphics device is gone, when the panels draw nothing they could ask with.
+const maptool::MapCommands* asked = nullptr;
+bool askedViewer = false, closeAway = false;
+WNDPROC askedBefore = nullptr;
+LRESULT CALLBACK AskingProc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
+  if (message == WM_CLOSE && asked->Gone()) {
+    closeAway = MessageBoxA(window, "The graphics card is not back yet. What is not saved can be saved once it is, and is lost if the program closes now. Close it?", kTitle,
+                            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+    return 0;
+  }
+  if (message == WM_CLOSE && askedViewer && (asked->Unsaved() || asked->RockOpen()) &&
+      MessageBoxA(window, asked->RockOpen() ? "A rock is still open and not kept. Close and lose it, and what else is not saved?" : "This map has changes that are not saved. Close and lose them?", kTitle, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+    return 0;
+  return CallWindowProcW(askedBefore, window, message, wp, lp);
+}
+void AskBeforeClosing(HWND window, const maptool::MapCommands* commands, bool viewer) {
+  asked = commands, askedViewer = viewer;
+  askedBefore = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&AskingProc)));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -375,6 +396,9 @@ int main(int argc, char** argv) {
   std::string title;
   double tick = 0;
   int width = window->Width(), height = window->Height();
+  bool away = false;  // the graphics device is lost and not back yet
+  const std::string kAwayTitle = std::string(kTitle) + " - waiting for the graphics card";
+  if (!o.behind) AskBeforeClosing(static_cast<HWND>(window->Handle()), &commands, o.viewer);
   for (;;) {
     events.clear();
     if (!window->Pump(&events)) break;
@@ -384,12 +408,29 @@ int main(int argc, char** argv) {
     tick += seconds * 10;  // (the game's ten beats a second: the water and the wind go on)
     const bool front = GetForegroundWindow() == handle;
 #ifdef MAP_TOOL_PANELS
-    if (panels) panels->Frame(seconds);
+    if (panels && !away) panels->Frame(seconds);
 #endif
-    if (picture.DeviceLost() && !commands.Recover(&error)) {
-      std::fprintf(stderr, "moho64map: %s\n", error.c_str());
-      Sleep(1000);
+    // (a graphics device that is not back at the first try, or a map that did not open again with it: the picture has no world until it
+    // is, so nothing below may run, and the work of the sitting waits in the commands)
+    away = commands.Gone() && !commands.Recover(&error);
+    if (away) {
+      if (title != kAwayTitle) window->SetTitle(title = kAwayTitle);
+      commands.StepAway();
+      channel.Poll(&commands, 0);
+      if (commands.Quit() || closeAway) {
+        for (int i = 0; i < 10; ++i) channel.Poll(&commands, 10);  // (the last answer goes out)
+        break;
+      }
+      if (error.empty()) {  // (the map is opening)
+        picture.StepLoad();
+        Sleep(5);
+      } else {
+        std::fprintf(stderr, "moho64map: %s\n", error.c_str());
+        Sleep(1000);
+      }
+      continue;
     }
+    if (closeAway) closeAway = false, PostMessageW(handle, WM_CLOSE, 0, 0);  // (it came back while the question stood: asked as ever)
     if (!commands.MapName().empty()) {
       if (steering.Take(*window, events, front ? seconds : 0, picture, &commands.camera)) run("view_whole", "{}");
       commands.Settle();

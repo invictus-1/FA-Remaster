@@ -443,7 +443,8 @@ std::string MapCommands::LineSetsJson(const UnitPaint& paint, const render::Mode
   return "[" + json + "]";
 }
 
-void MapCommands::ReadLineSets(const JsonValue& list, const render::Model& model, UnitPaint* paint) {
+int MapCommands::ReadLineSets(const JsonValue& list, const render::Model& model, UnitPaint* paint) {
+  int left = 0;
   for (const JsonValue& v : list.items) {
     LineSet s;
     s.id = static_cast<uint32_t>(v["set"].NumberOr(0)), s.layer = static_cast<uint32_t>(v["layer"].NumberOr(0));
@@ -455,6 +456,7 @@ void MapCommands::ReadLineSets(const JsonValue& list, const render::Model& model
     r.gap = number("gap", r.gap), r.raise = number("raise", r.raise), r.border = static_cast<int>(number("border", 1)), r.bands = static_cast<int>(number("bands", 1)), r.seed = static_cast<int>(number("seed", 1));
     r.open = number("open", 0), r.slots = static_cast<int>(number("slots", 0)), r.grilles = static_cast<int>(number("grilles", 0)), s.cell = YesOf(v["cell"], false);  // (none in a file of before these: as it was)
     s.bend = number("bend", s.bend), s.least = number("least", s.least), s.whole = YesOf(v["whole"], false), s.mirror = YesOf(v["mirror"], true);
+    bool whole = true;
     auto read = [&](const JsonValue& of, std::vector<PaintPoint>* to) {
       for (const JsonValue& p : of.items) {
         if (p["at"].items.size() < 3 || p["normal"].items.size() < 3) continue;
@@ -462,12 +464,15 @@ void MapCommands::ReadLineSets(const JsonValue& list, const render::Model& model
         const auto at = std::find_if(model.bones.begin(), model.bones.end(), [&](const render::ModelBone& b) { return b.name == bone; });
         auto three = [](const JsonValue& t) { return Vec3{static_cast<float>(t.items[0].number), static_cast<float>(t.items[1].number), static_cast<float>(t.items[2].number)}; };
         if (at != model.bones.end()) to->push_back({static_cast<int>(at - model.bones.begin()), three(p["at"]), three(p["normal"]), false});
+        else whole = false;
       }
     };
     read(v["plates"], &s.plates), read(v["section"], &s.section);
     paint->next = std::max(paint->next, s.id + 1);
     paint->sets.push_back(std::move(s));
+    left += !whole;
   }
+  return left;
 }
 
 bool MapCommands::DoGenerate(const std::string& name, const JsonValue& v) {
