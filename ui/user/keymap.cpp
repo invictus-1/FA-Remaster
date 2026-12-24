@@ -2022,6 +2022,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     // The interface's own commands for the selected units (FA exe 0x833f90, 0x833c70, 0x833d60; user_units.cpp).
     if (key == "TELEPORTSELECTEDUNITS") return TeleportSelectedUnits(L);
+    if (key == "CREATEUNIT") return CreateUnitCommand(L, ConsoleWords(text));  // (0x832c50)
     if (key == "KILLSELECTEDUNITS") return SelectionOrdersItself(L, false);
     if (key == "DESTROYSELECTEDUNITS") return SelectionOrdersItself(L, true);
   }

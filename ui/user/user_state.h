@@ -1304,6 +1304,8 @@ bool PhotoModeOpen(lua_State* L);
 bool UnitsOnScreen(lua_State* L, std::vector<uint32_t>* ids);
 bool PlaceInCameraView(lua_State* L, const float place[3]);
 bool MouseWorldPlace(lua_State* L, float out[3]);
+// The ground under a point of the screen in the main world view; false when the point is not in it.
+bool ScreenWorldPlace(lua_State* L, float sx, float sy, float out[3]);
 // How the unit under the mouse is to be marked (the original's choice of bracket, FA exe
 // 0x7fd3f0): 0 not at all (no such unit, or it is selected and has its mark already), 1 the
 // player's own or an ally's, 2 an enemy's, 3 a neutral's.
@@ -1469,6 +1471,8 @@ std::string TakeOrders(lua_State* L);
 // command line as given), TeleportSelectedUnits, and KillSelectedUnits / DestroySelectedUnits (destroy).
 void SendSimCommand(lua_State* L, const std::string& command);
 void TeleportSelectedUnits(lua_State* L);
+// The console's CreateUnit <unit id> [army, 0-based] [x y]: `words` with the command's own name first (user_units.cpp).
+void CreateUnitCommand(lua_State* L, const std::vector<std::string>& words);
 void SelectionOrdersItself(lua_State* L, bool destroy);
 // The chat messages the script has sent since the last frame come back to it (session_bindings.cpp); in a network
 // game also what the other players sent, and the rest of the network game's NetEvents.
