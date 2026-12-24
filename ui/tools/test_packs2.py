@@ -10,7 +10,7 @@ a 256 texture, an uncompressed one, a truncated level chain; their data patterne
 something to find). Prints "ok" / "FAIL" lines and "TEST done: N failed (M ok)"; the exit code is the number of
 failures. The servers are this test's own processes, stopped by their ids.
 """
-import argparse, hashlib, json, os, random, re, shutil, struct, subprocess, sys, time, zipfile
+import argparse, hashlib, io, json, os, random, re, shutil, struct, subprocess, sys, time, zipfile
 
 TOOLS = os.path.abspath(os.path.dirname(__file__))
 PKG = os.path.join(TOOLS, "package.py")
@@ -206,6 +206,7 @@ def make_world(top):
     put(os.path.join(work, "_effects", "export", "moho64", "env", "common", "decals", "scorch_albedo.dds"), dds("BC7", 2048, 2048, seed=96))
     put(os.path.join(work, "_effects", "export", "moho64", "textures", "particles", "spark.dds"), dds("BC3", 256, 256, dx10=False, seed=97))
     put(os.path.join(work, "_effects", "CREDITS.md"), kCredits)
+    put(os.path.join(work, "_effects", "FROM_GAME.txt"), b"")
     # (the interface's own pictures, 2026-12-04: a faction's loading screen, one level, as the visuals track writes it)
     put(os.path.join(work, "_ui", "export", "moho64", "loading", "cybran_load.dds"), dds("BC7", 2048, 1152, mips=1, seed=98))
     # (the maps' drawn-only files, 2026-12-16 [packmaps]: laid out as under /maps, no export/moho64; its lab notes never ship)
@@ -218,8 +219,15 @@ def make_world(top):
         "env/props/rock_lod0.scm": {"licence": "CC0-1.0", "source": "test", "original_derived": False}}}).encode())
     os.makedirs(mods, exist_ok=True)
     with open(os.path.join(mods, "MODS.json"), "w") as f:
-        json.dump({"mods": {"some_mod": {"units": ["BEL0402"], "owner": "test: NEVER ships", "mod_uid": "x"}}}, f)
+        json.dump({"mods": {"some_mod": {"units": ["BEL0402"], "owner": "test: NEVER ships", "mod_uid": "x"}},
+                   "faf_base": {"units": ["ZEB9501"]}}, f)
     unit(os.path.join(mods, "faf_base"), "ZEB9501", seed=100)
+    # (planted beside it: a mod's unit, a unit of no list, loose files; nothing of these may stand in any pack)
+    unit(os.path.join(mods, "some_mod"), "UEL0777", seed=101)
+    unit(mods, "UEL0778", seed=102)
+    unit(os.path.join(mods, "faf_base"), "UEL0779", seed=103)
+    put(os.path.join(mods, "UEL0780_loose.dds"), dds("BC7", 64, 64, seed=104))
+    put(os.path.join(mods, "faf_base", "UEL0781_loose.dds"), dds("BC7", 64, 64, seed=105))
     mp = os.path.join(top, "visuals", "maps", "SETONS_R")
     put(os.path.join(mp, "SETONS_R.scmap"), random.Random(5).randbytes(50_000) + b"\0" * 50_000)
     put(os.path.join(mp, "env", "decal_albedo.dds"), dds("BC7", 2048, 2048, seed=110))
@@ -359,6 +367,17 @@ def test_world():
     check(folders == {"UEL0001", "URL0001", "XSL0001", "UAL0001", "QQX0001", "_terrain", "_effects", "_ui", "_maps"},
           f"the selection: the private unit, the mod unit, the held unit left out ({sorted(folders)})")
     check(not any(".bak" in p for p in paths), "no *.bak_* file packed")
+    planted = []
+    for n, args in enumerate([["units", work]] + [["units", work, "--faction", f] for f in ("uef", "cybran", "aeon", "seraphim")] +
+                             [["units", work, "--only", "_effects,_terrain,_ui,_maps"], ["units-faf", faf], ["maps", maps]]):
+        one = os.path.join(out, f"planted{n}.fapack")
+        code, _ = pkg("pack", "--kind", args[0], "--from", args[1], *args[2:], "--out", one, "--made", MADE)
+        planted.append((code, sum(re.search(r"077[789]|078[01]", f["path"]) is not None for f in listing(one)[1]["files"]) if code == 0 else -1))
+        if n == 6 and code == 0:
+            check({f["path"].split("/")[1] for f in listing(one)[1]["files"]} == {"ZEB9501"}, "FAF's units: the one MODS.json names, alone")
+    check(all(p == (0, 0) for p in planted), f"what was planted in work_mods stands in none of the eight packs: {planted}")
+    code, text = pkg("pack", "--kind", "units-mods", "--from", mods, "--out", os.path.join(out, "mods.fapack"), "--made", MADE)
+    check(code != 0, "a mod marked NEVER: no pack of it")
     in_maps = sorted(p for p in paths if p.startswith("units/_maps/"))
     check(in_maps == ["units/_maps/TESTMAP/LICENCES.json", "units/_maps/TESTMAP/env/props/rock_lod0.scm",
                       "units/_maps/TESTMAP/env/props/rock_prop.bp"],
@@ -1195,7 +1214,7 @@ def test_packset_and_fetch(work, mods, maps):
     check(srv.poll() is not None, "the test's server is stopped")
 
 
-kCredits = b"# sources\n\n| Folder | Where its pictures come from |\n|---|---|\n| particles | own |\n| env/common/decals, other (this, that) | own |\n"
+kCredits = b"# sources\n\n## export/moho64/\n\n| Folder | Where its pictures come from |\n|---|---|\n| textures/particles, effects/Entities/Shield, Section (this) | own |\n| env/common/decals, other (this, that) | own |\n"
 
 
 def lua(v):
@@ -1229,6 +1248,7 @@ def test_game_text(top):
     put(os.path.join(fx, "effects/emitters/of_ours_emit.bp"), b"EmitterBlueprint {\n\tTexture = '/textures/particles/test.dds',\n}\n")
     put(os.path.join(fx, "textures", "particles", "spark.dds"), dds("BC3", 64, 64, dx10=False, seed=7))
     put(os.path.join(work, "_effects", "CREDITS.md"), kCredits)
+    put(os.path.join(work, "_effects", "FROM_GAME.txt"), b"# the game's own reworked\n")
     out = os.path.join(top, "text.fapack")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
     check(code == 0, f"effects: packed ({text.splitlines()[-1] if text else ''})")
@@ -1251,6 +1271,32 @@ def test_game_text(top):
     code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
     check(code != 0 and "textures/unknown" in text and "textures/particles" not in text, "refused: a picture folder whose source nobody wrote down, by its name")
     os.remove(lost)
+    names = {"textures/particles", "textures/particles/below", "env/common/decals", "effects/Entities/Shield/Any", "effects/Entities/Section/this"}
+    strange = {"textures/new/this", "textures/new/section", "effects/Entities/Section/that", "textures", "env/common/decals2"}
+    check(game_text.folders_without_source(kCredits.decode(), names | strange) == sorted(strange), "a source line speaks for its own place alone")
+    glow, ours_too = os.path.join(fx, "textures", "particles", "glow.dds"), os.path.join(work, "_effects", "stock_pictures.json")
+    put(glow, dds("BC3", 64, 64, dx10=False, seed=9))
+    put(os.path.join(work, "_effects", "FROM_GAME.txt"), b"textures/particles/GLOW.dds | the game's glow, larger\n")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
+    check(code != 0 and "glow.dds" in text and "spark.dds" not in text, "refused: a picture of the game's reworked, with no word on how to make it")
+    put(ours_too, b'{"pictures": {"textures/particles/glow.dds": {"from": "/textures/particles/glow.dds", "steps": [["match"]]}}}')
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
+    listed = {f["path"].split("/moho64/")[-1] for f in listing(out)[1]["files"]} if code == 0 else set()
+    check(code == 0 and "textures/particles/glow.dds" not in listed and {"stock_pictures.json", "textures/particles/spark.dds"} <= listed,
+          f"with its recipe it is left out and the recipe goes along: {sorted(listed)}")
+    os.remove(os.path.join(work, "_effects", "FROM_GAME.txt"))
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
+    check(code != 0 and "FROM_GAME.txt" in text, "refused: no list of the game's pictures at all")
+    put(os.path.join(work, "_effects", "FROM_GAME.txt"), b"")
+    os.remove(ours_too)
+    os.remove(glow)
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as z:
+        z.writestr("a_emit.bp", theirs)
+    put(os.path.join(fx, "more.scd"), packed.getvalue())
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
+    check(code != 0 and "more.scd" in text, "refused: an archive in a pack")
+    os.remove(os.path.join(fx, "more.scd"))
     broken = "    VolumeReplaces = true,\n" + ours
     put(os.path.join(fx, rel), broken.encode())
     code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)

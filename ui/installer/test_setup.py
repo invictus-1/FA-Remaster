@@ -93,7 +93,7 @@ def package(*args):
 
 
 def publish(*args):
-    r = subprocess.run([sys.executable, "-X", "utf8", PUBLISH, "publish", *args], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-X", "utf8", PUBLISH, "publish", "--mods-packs", *args], capture_output=True, text=True)
     return r.returncode, (r.stdout + r.stderr)
 
 

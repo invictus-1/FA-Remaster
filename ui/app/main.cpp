@@ -18,6 +18,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -43,6 +44,8 @@
 #include "app/menu_flight.h"
 #include "app/interface_scripts.h"
 #include "app/stock_builds.h"
+#include "app/stock_pictures.h"
+#include "app/wait_notice.h"
 #include "app/window.h"
 #include "core/crash.h"
 #include "core/hostfs.h"
@@ -869,6 +872,20 @@ int main(int argc, char** argv) {
   }
   // (the remastered effects that are the game's own files with fields of ours: the same way as the maps' blueprints above)
   ui::MountStockBuilds(ui::MakeStockBuilds(vfs, false, nullptr, fafData ? ui::StockKind::EffectsFaf : ui::StockKind::EffectsPlain), &vfs);
+  // (their pictures that begin with one of the game's own: made at the first start, then kept: app/stock_pictures.h)
+  {
+    std::unique_ptr<ui::WaitNotice> notice;
+    const ui::StockPictures pictures =
+        ui::MakeStockPictures(vfs, BelowFolder("LOCAL_APPDATA", "FA Remastered/effect pictures"), fafData, [&](int done, int all) {
+          if (!windowed || all < 40) return;  // (a few after an update of the game: no window for a second's work)
+          if (!notice)
+            notice = std::make_unique<ui::WaitNotice>("FA Remastered", "Preparing the remastered effects from your game's own files.",
+                                                      "This happens once and takes up to a minute.");
+          notice->Share(static_cast<float>(done) / static_cast<float>(all));
+        });
+    if (!pictures.folder.empty() && !vfs.Mount(pictures.folder, "/remastered"))
+      Logf(LogLevel::Warning, "moho64ui: the effects' pictures in %s could not be mounted", hostfs::DisplayPath(pictures.folder).c_str());
+  }
 #endif
   // The remastered interface pictures (ours: the factions' loading screens, Chris 2026-12-04; docs/ui-options-layout.md, "Loading Screens"):
   // <remasters root>/_ui/export/moho64 at /remaster_ui, the first root that has the folder, unless it holds a file named

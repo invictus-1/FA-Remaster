@@ -721,6 +721,7 @@ def map_file_of(src, map_roots=()):
 # "unset": ["<dotted field>"]}}}. The pack leaves the named .bp out, ships STOCK_BUILDS.json (in the licence record like
 # any file) and says pack.json stock_builds: N.
 STOCK_BUILDS = "stock_builds.json"
+STOCK_PICTURES = "stock_pictures.json"
 
 
 def stock_builds(entries, extra, map_roots=()):
@@ -995,6 +996,12 @@ def select_files(a):
                  "the private faction in this folder cannot be told apart")
         refused = mods_json_units(mj)
         entries, ids, shared = unit_entries(src, arc_root, only, refused, notes)
+        named = {u.upper() for u in mj.get("faf_base", {}).get("units", [])} if kind == "units-faf" else None
+        if named:  # (what lies in FAF's folder beside the units that Chris named does not go along)
+            strange = [n for n in ids + shared if n.upper() not in named]
+            notes += [f"left out {n}: MODS.json does not name it among FAF's own units" for n in strange]
+            entries = [e for e in entries if e[1].split("/")[1] not in strange]
+            ids, shared = [n for n in ids if n not in strange], [n for n in shared if n not in strange]
         # (the narrowing, AFTER the refusals: a folder the rules left out never comes back by these)
         have = {n.lower() for n in ids + shared}
         missing = [e for e in excepted if e.lower() not in have and not os.path.isdir(os.path.join(src, e))]
@@ -1131,6 +1138,13 @@ def game_text_check(entries, extra, game):
                 unknown = game_text.folders_without_source(f.read(), pictures)
             if unknown:
                 fail(f"{len(unknown)} folder(s) of effect pictures without a line in {credits} on where they come from:\n  " + "\n  ".join(unknown[:12]))
+            entries, drawn, problems = game_text.picture_recipes(os.path.dirname(credits), entries, lambda arc: m[2] if (m := below.fullmatch(arc)) else None)
+            if problems:
+                fail(f"{len(problems)} effect picture(s) that are the game's own reworked, which never ship:\n  " + "\n  ".join(problems[:12]))
+            if drawn:
+                entries.append((json.dumps({"pictures": drawn}, separators=(",", ":"), ensure_ascii=False).encode("utf-8"), root + STOCK_PICTURES))
+                extra["effect_pictures"] = len(drawn)
+                say(f"effects: {len(drawn)} picture(s) left out, to be drawn on the player's PC from their own game's ({STOCK_PICTURES})")
         entries, made, problems = game_text.recipes(text, entries, lambda arc: m[2] if (m := below.fullmatch(arc)) else None)
         if problems:
             fail(f"{len(problems)} effect blueprint(s) that cannot be read as the game's own with fields of ours:\n  " + "\n  ".join(problems[:12]))
@@ -2026,6 +2040,8 @@ def cmd_publish(a):
         if info.get("lab_only"):
             fail(f"--packs {path}: made with --maps-unverified (pack.json lab_only): its _maps files have no licence check; "
                  "never published")
+        if info.get("kind") == "units-mods" and not getattr(a, "mods_packs", False):
+            fail(f"--packs {path}: remasters of other people's mods (kind units-mods): never published")
         if info.get("stock_builds") and not any(
                 str(f.get("path", "")).replace("\\", "/").lower().endswith("/" + STOCK_BUILDS) for f in listing.get("files", [])):
             fail(f"--packs {path}: {info['stock_builds']} blueprint(s) were left out of it to be built on the player's PC, but it "
@@ -2554,6 +2570,7 @@ def main():
                                    "name packs by pack.json's name). Nothing is uploaded by this command: the upload is a "
                                    "separate, manual step. Nothing in --out is deleted; an unchanged pack's parts are not written again.")
     p.add_argument("--packs", required=True, nargs="+", help="the pack files (.fapack)")
+    p.add_argument("--mods-packs", action="store_true", help="for the tests alone: list packs of kind units-mods too")
     p.add_argument("--out", required=True, help="the folder of the release's files")
     p.add_argument("--setup", help="the release's setup (build_setup.py --payload): copied into --out as " + SETUP_NAME +
                                    " and named in the list, so that the launcher can update the program from it")

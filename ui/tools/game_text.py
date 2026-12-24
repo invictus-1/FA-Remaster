@@ -5,6 +5,9 @@
    leaves them out and brings STOCK_BUILDS.json with our fields alone, inside a curve our numbers alone; the program makes the files in memory at each start from the
    game the player has (ui/app/stock_builds.cpp).
 2. check(): refuses any text of a pack that is mostly one of the game's files: a blueprint, a script, any kind.
+3. picture_recipes(): the effects' pictures that begin with one of the game's own (<effects>/FROM_GAME.txt names each) stay out too;
+   the pack brings how they are made (<effects>/stock_pictures.json), and the program draws them on the player's PC
+   (ui/app/stock_pictures.cpp).
 
 Reads Steam's archives (<game>/gamedata/*.scd, <game>/maps) and FAF's (*.nx2). Nothing of them is written anywhere."""
 import collections
@@ -199,9 +202,9 @@ def differences(ours, theirs, at=""):
     for k, v, w in pairs:
         if v != w:
             inner = differences(v, w, f"{at}{k}.") if isinstance(v, (dict, list)) else {at + k: as_json(v)}
-            if inner is None:
+            if inner is None and isinstance(ours, list):  # (a list's item is not given whole by its place: the list is)
                 return None
-            out.update(inner)
+            out.update({at + k: as_json(v)} if inner is None else inner)
     return out
 
 
@@ -248,14 +251,57 @@ def recipes(game, entries, inner):
 
 
 def folders_without_source(credits, folders):
-    """The picture folders no line of the effects' CREDITS.md names. Its tables' first column holds a folder, or several with
-    commas between and remarks in brackets; a folder above names those below it."""
-    named = set()
+    """The picture folders no line of the effects' CREDITS.md names. A table stands below a heading that ends with the folder it is
+    about ("## export/moho64/textures/particles/"); its first column holds a folder below that, or several with commas between
+    (one without a "/" lies beside the one before it), in brackets what is in it. A folder named covers those below it; one with
+    brackets only itself and what they name."""
+    whole, itself, top = set(), set(), ""
     for line in credits.split("\n"):
+        if line.startswith("#"):
+            m = re.search(r"export/moho64/(\S*)", line)
+            top = m[1].strip("/").lower() if m else ""
         cells = line.split("|")
-        if len(cells) > 3 and cells[2].strip().strip("-"):
-            named |= {n.strip(" *`/").lower() for n in re.sub(r"\(([^)]*)\)", r",\1,", cells[1]).split(",")} - {"", "folder"}
-    return sorted(f for f in folders if not any(f"/{n}/" in f"/{f.lower()}/" for n in named))
+        if len(cells) < 4 or not cells[2].strip().strip("-:"):
+            continue
+        above = top
+        for m in re.finditer(r"([^,()]+)(?:\(([^)]*)\))?", cells[1]):
+            name = m[1].strip(" *`/").lower()
+            if not name or name == "folder":
+                continue
+            path = "/".join(p for p in ((top if "/" in name else above), name) if p)
+            above = path.rpartition("/")[0]
+            if m[2] is None:
+                whole.add(path)
+            else:
+                itself.add(path)
+                whole |= {f"{path}/{n.strip(' *`/').lower()}" for n in m[2].split(",") if n.strip()}
+    return sorted(f for f in folders if f.lower() not in itself and not any(f"{f.lower()}/".startswith(n + "/") for n in whole))
+
+
+def picture_recipes(folder, entries, inner):
+    """(entries kept, the recipes for those left out, problems): the effects' pictures that <folder>/FROM_GAME.txt lists (a path
+    below the export folder on each line, more behind a "|" or a blank) or <folder>/stock_pictures.json makes."""
+    problems, listed = [], set()
+    try:
+        with open(os.path.join(folder, "FROM_GAME.txt"), encoding="utf-8-sig") as f:
+            for line in f:
+                path = line.split("|")[0].strip().replace("\\", "/")
+                if path and not path.startswith("#"):
+                    listed.add(re.sub(r"^.*export/moho64/", "", path).lower())
+    except OSError:
+        return entries, {}, [f"no {folder}/FROM_GAME.txt: it names the pictures that begin with one of the game's own (an empty file: none)"]
+    made = {}
+    if os.path.isfile(os.path.join(folder, "stock_pictures.json")):
+        with open(os.path.join(folder, "stock_pictures.json"), encoding="utf-8") as f:
+            made = {k.lower(): v for k, v in json.load(f)["pictures"].items()}
+    kept = []
+    for src, arc in entries:
+        rel = (inner(arc) or "").lower()
+        if rel in listed and rel not in made:
+            problems.append(f"{arc}: begins with a picture of the game's own, and stock_pictures.json does not say how to make it")
+        elif rel not in made:
+            kept.append((src, arc))
+    return kept, made, problems
 
 
 def check(game, entries):
@@ -265,6 +311,9 @@ def check(game, entries):
         if os.path.splitext(arc)[1].lower() in PICTURES or arc.lower() in ALLOWED or FORMAT.fullmatch(arc.lower()):
             continue
         data = bytes_of(src)
+        if data[:4] in (b"PK\x03\x04", b"PK\x05\x06") or data[:4] == b"Rar!" or data[:6] == b"7z\xbc\xaf\x27\x1c" or data[:2] == b"\x1f\x8b":
+            bad.append(f"{arc}: an archive, which this check does not look into")
+            continue
         if text_of(data[:4096]) is None:
             continue
         share, tell, name = game.nearest(data)
