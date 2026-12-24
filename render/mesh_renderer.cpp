@@ -2792,6 +2792,7 @@ void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shad
                             float smallest, float wish, std::vector<Item>* out, float coarser) const {
   {
     if (!(c.flags & needed)) return;
+    if (glass && ghostTurn != 0 && ((c.flags & kGhost) != 0) != (ghostTurn == 2)) return;  // [formlook]
     if (part != 0 && ((c.flags & kScenery) != 0) != (part == 1)) return;
     const Vec3 r{c.radius, c.radius, c.radius};
     if (!view.BoxVisible(c.centre - r, c.centre + r)) return;

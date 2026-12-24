@@ -95,6 +95,10 @@ class MeshRenderer {
   // ground and what stands behind showing through. It casts no shadow, and is left out of what the rest of the frame takes
   // from the list (ForEachAdded: the ground cover's discs, the rays' scene): it is not there.
   void SeeThroughGhost();
+  // [formlook] Which of the see-through pass Draw takes (its `glass`): 0 all, 1 all but those ghosts, 2 those ghosts alone. The
+  // ghosts lay their depth, so before the effects they cut their shape out of the smoke behind them; the original draws them
+  // after the effects (UnitPlace and UnitFormationPreview: STAGE_POSTEFFECT).
+  int ghostTurn = 0;
   // [fogbuild] The model just added (a building under construction) is one the army remembers under the fog of war: its
   // build look drawn still and faint (a photo of it as last seen, not at work: World's remembered buildings).
   void StillBuild();

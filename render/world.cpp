@@ -3260,7 +3260,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     bool twin = false;
     for (const Ghost* o : shown) {
       if (g.formation) break;  // [formlook] (hundreds, each one's own place)
-      twin = twin || (o->blueprint == g.blueprint && std::fabs(o->position.x - g.position.x) < 0.05f &&
+      twin = twin || (!o->formation && o->blueprint == g.blueprint && std::fabs(o->position.x - g.position.x) < 0.05f &&
                       std::fabs(o->position.z - g.position.z) < 0.05f && std::fabs(o->heading - g.heading) < 0.01f);
     }
     if (!twin) shown.push_back(&g);
@@ -5078,6 +5078,14 @@ void World::TellBuilds(const Frame& frame) {
 void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   TellBuilds(frame);
   auto colorOf = [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; };
+  // [formlook] the places of a held formation from far up: each unit's own symbol, half see-through, under the units' own (listed
+  // first)
+  if ((!sidePicture || extraView) && !camera.cinematic)
+    for (const Ghost& g : ghosts) {
+      if (!g.formation || g.unit == 0xffffffffu || OutsidePlayable(g.position.x, g.position.z)) continue;
+      const uint32_t army = (g.unit >> 20) & 0xff;
+      icons.Add(icons.ForBlueprint(models.UnitBlueprintPath(g.blueprint)), g.position, IconColor(army, colorOf(army)), false, false, false, 0.5f);
+    }
   TakeDueCombat(static_cast<double>(frame.tick) + frame.blend);  // (hits, impacts, health whose beat is shown now: combat_)
   PushShips(frame);  // [shipmotion]
   // [fogglow] who died and whether the army saw them (its own side's always; another's seen now or at some time)
@@ -5729,17 +5737,6 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const StrategicIcons::ShotKind*& kind = shotIcons_[p.blueprint];
       if (!kind) kind = icons.ShotFor((*frame.blueprints)[p.blueprint]);
       icons.AddShot(kind, {p.position[0], p.position[1], p.position[2]}, IconColor(p.army, colorOf(p.army)), clock_);
-    }
-  }
-
-  // [formlook] the places of a held formation from far up: each unit's own symbol, half see-through
-  if ((!sidePicture || extraView) && !camera.cinematic && std::any_of(ghosts.begin(), ghosts.end(), [](const Ghost& g) { return g.formation; })) {
-    std::unordered_map<uint32_t, uint32_t> armyOf;
-    for (const FrameUnit& u : frame.units) armyOf.emplace(u.id, u.Army());
-    for (const Ghost& g : ghosts) {
-      const auto unit = g.formation ? armyOf.find(g.unit) : armyOf.end();
-      if (unit == armyOf.end() || OutsidePlayable(g.position.x, g.position.z)) continue;
-      icons.Add(icons.ForBlueprint(models.UnitBlueprintPath(g.blueprint)), g.position, IconColor(unit->second, colorOf(unit->second)), false, false, false, 0.5f);
     }
   }
 
@@ -7213,7 +7210,9 @@ void World::Render() {
     lights.Bind();
     meshes.cloakBehind = post.Behind();
   }
+  meshes.ghostTurn = 1;  // [formlook] (the ghosts after the effects, below)
   meshes.Draw(view, environment_, false, true);
+  meshes.ghostTurn = 0;
   meshes.cloakBehind = {};
   if (!placed.empty() || placedDraw.AnyTaken())  // [pings] (and the CommandFeedback models taken: placed.h)
     placedDraw.Draw(view, placed, lights.night, PlacedMeshes::DepthPull(camera.zNear, placing.distance));
@@ -7320,6 +7319,12 @@ void World::Render() {
     if (!samples || post.CopyBehind()) glow.After(view, camera, samples ? post.Behind() : post.Color(), post.Depth());
     post.ContinueScene();
     lights.Bind();
+  }
+  if (!ghosts.empty()) {  // [formlook] the interface's ghosts, over the smoke and the fire as the original's
+    Stage("ghosts");
+    meshes.ghostTurn = 2;
+    meshes.Draw(view, environment_, false, true);
+    meshes.ghostTurn = 0;
   }
   Stage("rain, snow");
   // (cinecam) what falls is drawn in a box round what the game's camera looks at, as large as that is far off; a
