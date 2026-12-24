@@ -138,6 +138,7 @@ def run(top, *args, answer=None, env=None):
 class Slow(http.server.BaseHTTPRequestHandler):
     """Files of a folder, with Range, slowly when asked to; what was asked for is kept."""
     folder, wait, asked = "", 0.0, []
+    cut = 0  # (the line breaks after so many bytes of an answer; 0: never)
 
     def do_GET(self):
         p = os.path.join(self.folder, os.path.basename(self.path))
@@ -159,10 +160,13 @@ class Slow(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b) - at))
         self.end_headers()
         try:
-            for i in range(at, len(b), 1 << 18):
-                self.wfile.write(b[i:min(i + (1 << 18), len(b))])
+            end = min(len(b), at + Slow.cut) if Slow.cut and not p.endswith("packs.json") else len(b)
+            for i in range(at, end, 1 << 18):
+                self.wfile.write(b[i:min(i + (1 << 18), end)])
                 self.wfile.flush()
                 time.sleep(0 if p.endswith(("packs.json", ".001")) else Slow.wait)
+            if end < len(b):
+                self.close_connection = True
         except OSError:
             pass
 
@@ -236,6 +240,21 @@ def test_net(src, want):
     code, text = run(top, "--from", at, answer="y\n")
     check(code == 0 and all(tree(top).get(p) == sha(x) for p, x in want.items()) and "from 127.0.0.1" in text and "packs/download" not in tree(top),
           "from an address: where from is said, the packs whole, the parts gone afterwards", text)
+    # (a line that breaks more often than an attempt is repeated, a few megabytes each time: it goes on to the end)
+    long = os.urandom(20_000_000)
+    folder, Slow.folder = Slow.folder, os.path.join(T, "long")
+    publish(Slow.folder, {"long": (pack("long", {"units/LONG/a.dds": long}), {})}, part=30_000_000)
+    Slow.cut, Slow.asked, top = 2_500_000, [], program()
+    code, text = run(top, "--from", at, "--yes")
+    asked = [i for n, i in Slow.asked if n.endswith(".001")]
+    check(code == 0 and tree(top).get("units/LONG/a.dds") == sha(long) and len(asked) >= 8 and asked == sorted(asked), f"a line that breaks {len(asked) - 1} times, "
+          "2.5 MB each: the part is whole", text)
+    # (one that brings next to nothing each time: given up after the sixth attempt, as before)
+    Slow.cut, Slow.asked, top = 100_000, [], program()
+    code, text = run(top, "--from", at, "--yes")
+    check(code == 3 and "gave up after 6 attempts" in text and len([1 for n, _ in Slow.asked if n.endswith(".001")]) == 6 and "units/LONG/a.dds" not in tree(top),
+          "a line that brings next to nothing: given up after six attempts", text)
+    Slow.cut, Slow.folder = 0, folder
     if LINUX:  # (a signal to a child's group is Linux's way; parts of 11 MB, as the client writes down 4 MB at a time)
         big = os.urandom(24_000_000)
         Slow.folder, want = os.path.join(T, "big"), {"units/BIG/a.dds": big}

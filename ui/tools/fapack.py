@@ -541,7 +541,7 @@ def fetch_once(src, partial, size, name, prog):
             mode, have = "wb", 0
         with open(partial, mode) as w:
             while have < size:
-                b = r.read(min(CHUNK, size - have))
+                b = r.read(min(1 << 18, size - have))  # (small: what one read holds when the line breaks is lost)
                 if not b:
                     break
                 try:
@@ -562,11 +562,13 @@ def fetch_once(src, partial, size, name, prog):
 
 def fetch_bytes(src, partial, size, name, prog):
     """A part's bytes into <part>.partial, resuming what is there; a broken connection or a 5xx tried again RETRIES
-    times with a growing wait, each time resuming where the partial ends."""
+    times with a growing wait, each time resuming where the partial ends. An attempt that brought a megabyte or more was a
+    working line: the count and the wait begin again (as the Windows setup's, ui/installer/download.cpp)."""
     wait, tries, restarts = retry_wait(), 0, 0
     while True:
         if os.path.isfile(partial) and os.path.getsize(partial) > size:
             open(partial, "wb").close()  # (longer than the part: our own download, wrong; from zero)
+        before = os.path.getsize(partial) if os.path.isfile(partial) else 0
         try:
             if fetch_once(src, partial, size, name, prog) == "done":
                 return
@@ -575,6 +577,8 @@ def fetch_bytes(src, partial, size, name, prog):
                 raise FetchError(EXIT_PART, f"{name}: the server's size is not the list's ({restarts} tries)")
             open(partial, "wb").close()
         except Broken as e:
+            if os.path.isfile(partial) and os.path.getsize(partial) >= before + (1 << 20):
+                wait, tries = retry_wait(), 0
             tries += 1
             if tries > RETRIES:
                 raise FetchError(EXIT_PART, f"{name}: {e}; gave up after {tries} attempts")
