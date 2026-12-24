@@ -616,15 +616,15 @@ Each of these was shown in a scene without the mend and with it:
 
 Computer players that play as their scripts say (always on; what each does was counted in four matches of 15 minutes):
 
-- Whom they attack. Of three enemies and more the last in the list was taken, for the best one so far was never written down, and
+- Whom they attack. Of two enemies and more the last in the list was taken, for the best one so far was never written down, and
   at a match's start, where nothing is known of anybody, everyone took the first player and kept to it: with six players five
-  went for player 1. Now the strongest for its distance, and the nearest while nobody is known. Allies follow the strongest of
-  them (his strength was compared with a place, so that nobody followed).
+  went for player 1. Now the strongest for its distance, and the nearest while nobody is known; never the civilians. Allies follow
+  the first of them who has an enemy (his strength was compared with a place, so that nobody followed).
 - Fleets join up (they looked for partners under a plan name nobody has, some 500 times in a match at sea), and a group of 25
   to 50 land units attacks (its plan's name had a letter wrong).
-- A new base gets the ground and missile defences its list means (seven lists named buildings that are none).
+- A new base gets the ground and missile defences its list means (six names in four lists were of buildings that do not exist).
 - Of several builders helpers go to the one with the fewest (all went to the last in the list), and stay as long as their task
-  says (always a minute).
+  says (always a minute; it matters for the commander at a power plant, 20 seconds).
 - Short of many transports, they build some (the test read a field nobody writes).
 - A group on its way home goes home; it gave up at the second look because it came nearer.
 
