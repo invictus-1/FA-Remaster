@@ -183,7 +183,7 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       if (what == "hit" || what == "at") lines_.insert(lines_.begin(), {"wait 3", "down", "up", "wait 12", "ready"});
       else if (what == "pair") lines_.insert(lines_.begin(), {"twice " + std::to_string(x_) + " " + std::to_string(y_), "wait 12", "ready"});
       else {
-        slid_ = {name, c->value, c->value, c->value, commands->UndoSteps()};
+        slid_ = {name, c->value, c->value, c->value, commands->UndoPlace()};
         const std::string there = std::to_string(c->from.x + (c->to.x - c->from.x) * to) + " " + std::to_string(y_) + " " + std::to_string(std::max(frames, 1));
         lines_.insert(lines_.begin(), {"wait 3", "down"});
         auto at = lines_.begin() + 2;
@@ -211,7 +211,7 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       if (what == "set") slid_.set = now;
       else if (what == "after") {
         slid_.after = now;
-        slid_.undo = commands->UndoSteps() - slid_.undo;
+        slid_.undo = commands->UndoPlace() - slid_.undo;
         if (slid_.undo > 0) lines_.push_front("hit ##undo");
       } else {
         std::printf("takumi test: slid: {\"name\":\"%s\",\"before\":%.5g,\"set\":%.5g,\"after\":%.5g,\"steps\":%d,\"back\":%.5g}\n", slid_.name.c_str(), static_cast<double>(slid_.before), static_cast<double>(slid_.set), static_cast<double>(slid_.after), slid_.undo,
@@ -225,11 +225,11 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       while (!name.empty() && name.back() == ' ') name.pop_back();
       lines_.insert(lines_.begin(), {"mark", (what == "try" ? "hit " : "haul ") + name, "wait 10", "ready", "since " + name, "do " + read, "back", "wait 10", "ready"});
     } else if (what == "mark") {
-      slid_.undo = commands->UndoSteps();
+      slid_.undo = commands->UndoPlace();
     } else if (what == "since") {
-      std::printf("takumi test: tried: %d steps: %s\n", commands->UndoSteps() - slid_.undo, whole.c_str() + 6);
+      std::printf("takumi test: tried: %d steps: %s\n", commands->UndoPlace() - slid_.undo, whole.c_str() + 6);
     } else if (what == "back") {
-      if (commands->UndoSteps() > slid_.undo) lines_.push_front("hit ##undo");
+      if (commands->UndoPlace() > slid_.undo) lines_.push_front("hit ##undo");
     } else if (what == "sweep") {
       std::vector<std::string> all;
       for (const Control& c : seen_)
