@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <new>
 #include <sstream>
 #include <stdexcept>
 #ifdef _WIN32
@@ -26,7 +27,7 @@ static double Now() { return std::chrono::duration<double>(std::chrono::steady_c
 // "rivers.top=200": changes one value of the settings, for trying things.
 static void Set(Json* root, const std::string& what) {
   size_t eq = what.find('=');
-  if (eq == std::string::npos) throw std::runtime_error("--set needs name=value");
+  if (eq == std::string::npos || eq == 0 || what[0] == '.' || what[eq - 1] == '.' || what.substr(0, eq).find("..") != std::string::npos) throw std::runtime_error("--set needs name=value, as in rivers.top=200: " + what);
   Json* j = root;
   std::stringstream path(what.substr(0, eq));
   std::string part;
@@ -48,6 +49,33 @@ static void Known(const Json& j, const std::string& path) {
   }
 }
 
+// A part is {...} and a list [...]. Of another kind it would be passed over without a word, and its step would do as it does when it is not told anything.
+static const Json* At(const Json& root, const char* name) {
+  const Json* j = &root;
+  std::stringstream path(name);
+  for (std::string part; j && std::getline(path, part, '.');) {
+    const Json* next = nullptr;
+    for (auto& f : j->fields) if (f.first == part) next = &f.second;
+    j = next;
+  }
+  return j;
+}
+static void Kinds(const Json& root) {
+  if (root.kind != Json::kObject || root.fields.empty()) throw std::runtime_error("settings: there is nothing in them (they are {\"area\": {...}, \"shape\": {...}, ...})");
+  static const char* const kParts[] = {"area", "shape", "shape.edge", "fair", "rivers", "gravity", "gravity_after", "layers", "crags", "moving_water", "moving_water.between", "coast", "streams", "ground",
+      "scenery", "scenery.woods", "scenery.cliffs", "scenery.rockfall", "scenery.stones", "scenery.around", "game", "game.plants", "around", "pictures", "pictures.views"};
+  static const char* const kSwitched[] = {"fair", "rivers", "gravity", "gravity_after", "layers", "crags", "moving_water", "coast", "streams", "scenery", "scenery.woods", "scenery.cliffs", "scenery.rockfall", "scenery.stones", "scenery.around"};
+  static const char* const kLists[] = {"shape.open", "shape.sea", "shape.islands", "shape.ridges", "shape.valleys", "shape.ways", "shape.levels", "layers.beds", "layers.faults", "rivers.cells", "rivers.steps",
+      "game.starts", "game.mass", "game.hydrocarbon", "game.rock_from_the_side"};
+  for (const char* n : kParts)
+    if (const Json* j = At(root, n); j && j->kind != Json::kObject) {
+      const bool can = std::any_of(std::begin(kSwitched), std::end(kSwitched), [&](const char* s) { return std::string(s) == n; });
+      throw std::runtime_error("settings: " + std::string(n) + " is a part, {...}" + (can ? "; {\"on\": false} switches it off" : "; leave it out to do without"));
+    }
+  for (const char* n : kLists)
+    if (const Json* j = At(root, n); j && j->kind != Json::kList) throw std::runtime_error("settings: " + std::string(n) + " is a list, [...]");
+}
+
 // Numbers a run would drown in are refused at once, not found out about after hours. (Steps look at their own words themselves when they read them.)
 static void Limits(const Json& root) {
   struct { const char* name; double lowest, highest; } static const kLimits[] = {
@@ -55,15 +83,9 @@ static void Limits(const Json& root) {
       {"gravity.rounds", 0, 5000}, {"gravity_after.rounds", 0, 5000}, {"rivers.creep", 0, 50}, {"rivers.step", 0.001, 1000},
       {"streams.from", 1, 1e9}, {"scenery.around.reach", 160, 2048}, {"pictures.plan", 16, 16384}, {"coast.round", 0, 200},
       {"coast.cliffs", 0, 1}, {"coast.cliffs_reach", 1, 60}, {"coast.cliffs_ledges", 1, 40}, {"coast.cliffs_steep", 1, 20}, {"coast.stacks", 0, 1}, {"ground.patches", 0, 1.5},
-      {"streams.widest", 0.1, 100}, {"streams.wide", 0, 10}, {"streams.narrowest", 0.01, 100}};
+      {"water", 0, 500}, {"rivers.top", 0, 500}, {"streams.widest", 0.1, 100}, {"streams.wide", 0, 10}, {"streams.narrowest", 0.01, 100}};
   for (auto& l : kLimits) {
-    const Json* j = &root;
-    std::stringstream path(l.name);
-    for (std::string part; j && std::getline(path, part, '.');) {
-      const Json* next = nullptr;
-      for (auto& f : j->fields) if (f.first == part) next = &f.second;
-      j = next;
-    }
+    const Json* j = At(root, l.name);
     if (!j || j->kind != Json::kNumber || (j->number >= l.lowest && j->number <= l.highest)) continue;
     char t[160];
     std::snprintf(t, sizeof t, "settings: \"%s\" is %g; it may be %g to %g", l.name, j->number, l.lowest, l.highest);
@@ -84,7 +106,7 @@ static void Views(const Json& root) {
             std::string low = f.first;  // (Windows does not tell them apart)
             for (char& c : low) if (c >= 'A' && c <= 'Z') c += 32;
             for (auto& g : v.second.fields) if (&g < &f && g.first.size() == low.size() && std::equal(low.begin(), low.end(), g.first.begin(), [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? b + 32 : b); })) throw std::runtime_error("settings: two views are called " + f.first);
-            if (!IsName(f.first)) throw std::runtime_error("settings: a view's name may hold letters, digits, _ and - only, 64 at most: \"" + f.first + "\"");
+            if (!IsName(f.first)) throw std::runtime_error("settings: a view's name may hold letters, digits, _ and - only, 64 at most, and is none of Windows' own (con, nul, aux ...): \"" + f.first + "\"");
             if (low == "plan" || low == "around" || (low.size() > 5 && low.compare(low.size() - 5, 5, "_clay") == 0)) throw std::runtime_error("settings: a view cannot be called " + f.first + ": the tool's own picture is");
             if (f.second.Numbers().size() != 5) throw std::runtime_error("settings: a view is [x, z, distance, pitch, heading]");
           }
@@ -101,6 +123,7 @@ static Area Window(const Json& j, double from, double to, double cell) {
   Area a;
   a.x0 = j.Num("x0", from); a.z0 = j.Num("z0", from); a.cell = j.In("cell", cell, 0.125, 64);
   const double w = (j.Num("x1", to) - a.x0) / a.cell, h = (j.Num("z1", to) - a.z0) / a.cell;
+  if (std::fabs(a.x0) > 1e5 || std::fabs(a.z0) > 1e5) throw std::runtime_error("settings: an area begins within 100000 units of 0 (farther out places are too coarse to count with)");
   if (!(w >= 16 && h >= 16 && w <= 8192 && h <= 8192)) throw std::runtime_error("settings: an area is 16 to 8192 cells wide and deep (x0, z0, x1, z1, cell)");
   a.nx = int(std::lround(w)) + 1; a.nz = int(std::lround(h)) + 1;
   return a;
@@ -128,10 +151,15 @@ static int Run(int argc, char** argv) {
     if (i + 1 >= argc) throw std::runtime_error(o + " needs a value");
     if (o == "--out") out = argv[++i];
     else if (o == "--dxc") dxc = argv[++i];
-    else if (o == "--threads") SetThreads(std::atoi(argv[++i]));
+    else if (o == "--threads") {
+      const int n = std::atoi(argv[++i]);
+      if (n < 1) throw std::runtime_error("--threads needs a number, 1 or more: " + std::string(argv[i]));
+      SetThreads(n);
+    }
     else if (o == "--set") Set(&root, argv[++i]);
     else throw std::runtime_error("unknown: " + o);
   }
+  Kinds(root);
   Known(root, "");
   Sane(root, "");
   Limits(root);
@@ -143,15 +171,20 @@ static int Run(int argc, char** argv) {
     Set(&root, "rivers.cells=[16,8]"); Set(&root, "rivers.steps=[100,40]");
     Set(&root, "moving_water.on=false");
   }
-  fs::create_directories(out);
+  {
+    std::error_code no;
+    fs::create_directories(out, no);
+    if (no || !fs::is_directory(out, no)) throw std::runtime_error("cannot make the folder " + out + ": " + (no ? no.message() : "a file has its name"));
+  }
   Worker by;  // (card and reason: for run.json)
   by.Choose(card, dxc);
   std::printf("water and gravity by: %s%s%s\n", by.card.c_str(), by.why.empty() ? "" : "; ", by.why.c_str());
   static const Json none = [] { Json j; j.kind = Json::kObject; return j; }();
   auto part = [&](const char* n) -> const Json& { const Json* j = root.Find(n); return j ? *j : none; };
-  root.Num("version", 1);
+  if (root.Num("version", 1) != 1) throw std::runtime_error("settings: they are of another version (this program reads version 1)");
   root.Text("name", "");
-  const uint32_t seed = uint32_t(root.In("seed", 1, 0, 4294967295.0));
+  if (const double s = root.In("seed", 1, 0, 4294967295.0); s != std::floor(s)) throw std::runtime_error("settings: seed is a whole number");
+  const uint32_t seed = uint32_t(root.Num("seed", 1));
   Area area;
   {
     const Json& j = part("area");
@@ -170,6 +203,7 @@ static int Run(int argc, char** argv) {
     land.turn.x = j->Num("x", land.turn.x); land.turn.z = j->Num("z", land.turn.z);
     land.turn.half = j->Num("half", land.turn.half); land.turn.let = j->In("let", 140, 11, 1e6);
   }
+  if (const Json* v = root.Find("pictures")) { v->In("width", 1600, 16, 16384); v->In("height", 900, 16, 16384); v->In("plan", 1100, 16, 16384); }  // (used at the end; a wrong one is said before anything is made)
   std::string making, name;  // the map is made there, and put in its place when it is whole
   if (const Json* g = coarse ? nullptr : root.Find("game")) {
     const GameWindow w = CheckGame(*g, area);
@@ -184,6 +218,10 @@ static int Run(int argc, char** argv) {
   }
   const double fordMost = part("streams").In("ford_at_most", 1.7, 0.2, 6);  // how deep a stream may cut into kept ground on its way across
   land.beds.Read(root.Find("layers"), seed, land.turn);
+  {  // it says what lies in the folder: gone while that changes, so that a run that is stopped does not leave the last one's beside other pictures
+    std::error_code no;
+    if (fs::remove(out + "/run.json", no); no) throw std::runtime_error("cannot write in " + out + ": run.json: " + no.message());
+  }
   Area wide;
   const Json* outside = root.Find("around");
   if (outside) {  // the land beyond the map, in one piece with it
@@ -323,7 +361,12 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "test") return TestGpu(argc, argv);
     if (argc > 1 && std::string(argv[1]) == "words") return PrintWords();
     return Run(argc, argv);
+  } catch (const std::bad_alloc&) {
+    std::fflush(stdout);
+    std::fprintf(stderr, "terrain: there is not enough memory for so much land (a larger area.cell or around.cell, or a smaller area, needs less)\n");
+    return 1;
   } catch (const std::exception& e) {
+    std::fflush(stdout);
     std::fprintf(stderr, "terrain: %s\n", e.what());
     return 1;
   }

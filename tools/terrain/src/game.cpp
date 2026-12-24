@@ -78,6 +78,7 @@ void CheckPoints(const Json& g, const GameWindow& w, bool fair) {
   if (const std::string p = g.Text("planted_fault", ""); !p.empty() && p != "sides" && p != "file" && p != "kept") throw std::runtime_error("settings: game.planted_fault is sides, file or kept");
   if (const Json* l = g.Find("rock_from_the_side"))
     for (double k : l->Numbers()) if (k != std::floor(k) || k < 0 || k > 8) throw std::runtime_error("settings: game.rock_from_the_side is a list of layers, 0 to 8");
+  g.In("scenery_lod", 1, 0.25, 8);
   Plants(g, "", "");
   size_t count[3] = {};
   const char* const lists[3] = {"starts", "mass", "hydrocarbon"};
@@ -196,7 +197,13 @@ void WriteGame(const Json& g, const Json& scenery, const std::string& folder, ui
     const std::string look = folder + "/" + m.name + "/look.json";
     std::string text;
     for (double k : side) text += (text.empty() ? "" : ", ") + std::to_string(int(k));
-    if (!text.empty()) { text = "{ \"rock_from_the_side\": [" + text + "] }\n"; WriteWhole(look, text.data(), text.size()); }
+    if (!text.empty()) text = "\"rock_from_the_side\": [" + text + "]";
+    if (g.Find("scenery_lod")) {  // (left out: the renderer goes by the number of the map's props)
+      char n[48];
+      std::snprintf(n, sizeof n, "%s\"scenery_lod\": %g", text.empty() ? "" : ", ", g.Num("scenery_lod", 1));
+      text += n;
+    }
+    if (!text.empty()) { text = "{ " + text + " }\n"; WriteWhole(look, text.data(), text.size()); }
   }
   if (const std::string plants = Plants(g, scenery.GamePath("models", "/maps/SETONS_R/env/props/"), scenery.GamePath("tree_models", "/maps/TX_SCENERY/env/trees/")); !plants.empty()) {
     const std::string over = folder + "/" + m.name + "/overlay", text = "{\"version\": 1, \"props\": {\n  " + plants + "\n}}\n";

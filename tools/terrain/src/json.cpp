@@ -91,7 +91,9 @@ struct Reader {
 }  // namespace
 
 Json Json::Parse(const std::string& s) {
+  if (s.find('\0') != s.npos) throw std::runtime_error("settings: this is no plain text (saved as UTF-16? it must be UTF-8)");
   Reader r{s};
+  if (s.compare(0, 3, "\xef\xbb\xbf") == 0) r.p = 3;  // (the mark some editors put in front of UTF-8)
   Json j = r.Value();
   r.Skip();
   if (r.p != s.size()) r.Fail("something after the end");
@@ -121,7 +123,7 @@ std::string Json::Text(const char* name, const std::string& otherwise) const {
 }
 std::string Json::Name(const char* name, const std::string& otherwise) const {
   const std::string t = Text(name, otherwise);
-  if (!IsName(t)) throw std::runtime_error(std::string("settings: ") + name + " may hold letters, digits, _ and - only, 64 at most: \"" + t + "\"");
+  if (!IsName(t)) throw std::runtime_error(std::string("settings: ") + name + " may hold letters, digits, _ and - only, 64 at most, and is none of Windows' own (con, nul, aux ...): \"" + t + "\"");
   return t;
 }
 std::string Json::GamePath(const char* name, const std::string& otherwise) const {
@@ -131,7 +133,14 @@ std::string Json::GamePath(const char* name, const std::string& otherwise) const
   if (!good) throw std::runtime_error(std::string("settings: ") + name + " is a path of the game: / first, then letters, digits, _ - . and / only: \"" + t + "\"");
   return t;
 }
+// Windows opens a device, not a file, under these names, whatever stands behind a point.
+static bool Device(std::string t) {
+  for (char& c : t) if (c >= 'A' && c <= 'Z') c += 32;
+  if (t == "con" || t == "prn" || t == "aux" || t == "nul") return true;
+  return t.size() == 4 && (t.compare(0, 3, "com") == 0 || t.compare(0, 3, "lpt") == 0) && t[3] >= '0' && t[3] <= '9';
+}
 bool IsName(const std::string& t) {
+  if (Device(t)) return false;
   for (char c : t) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
   return !t.empty() && t.size() <= 64;
 }

@@ -291,6 +291,7 @@ function compare(T, parts, px, ss, from = views) {
 
 // ---- files
 function scm(path, m, bones) {   // version 5; bones: [{ name, at }]
+  if (bones.length > 256) throw new Error(`${path}: ${bones.length} plants, a model holds 256 bones`)
   const nv = m.P.length / 3, names = bones.map((b) => Buffer.from(b.name + '\0', 'latin1')); if (nv > 65535) throw new Error(`${path}: ${nv} corners, a file holds 65,535`)
   const pad = (o, tag) => { const n = 32 - ((o + 4) % 32 || 32); return Buffer.concat([Buffer.alloc(n, 0xc5), Buffer.from(tag)]) }, out = []; let o = 48; const push = (b) => { out.push(b); o += b.length }
   push(pad(o, 'NAME')); const nameAt = names.map((b) => { const x = o; push(b); return x }); push(pad(o, 'SKEL')); const boneAt = o
@@ -351,17 +352,19 @@ for (const T of trees) T.leaf.tone = tone
 const q = S / 4, twigs = choose(ready(T0, n0), 8), boughs = choose(ready(T0, n2), 4)
 lay(twigs.slice(0, 4), 0, barkH, q, 1); lay(twigs.slice(4), 0, barkH + q, q, 1); lay(boughs, 0, barkH + 2 * q, q, 2)
 const fw = S / 8; let slot = 0
-for (const T of trees.slice(0, 4)) { T.far = []; for (const v of trees.length > 2 ? [0, 1] : [0, 1, 2]) { const above = v === 2, r = v === 1 ? [0, 0, -1] : [1, 0, 0], u = above ? [0, 0, -1] : [0, 1, 0], n = cross(r, u), g = above ? { c: [0, T.mid[1], 0], x0: -T.reach, x1: T.reach, y0: -T.reach, y1: T.reach } : { c: [0, 0, 0], x0: -T.reach, x1: T.reach, y0: 0, y1: T.tall }; Object.assign(g, { r, u, n, w: g.x1 - g.x0, h: g.y1 - g.y0 }); const uv = picture([{ ...T.wood, tone: null }, { ...T.leaf, tone: null }], g, slot++ * fw, barkH + 3 * q, fw, fw, tone, 3); regions.push(uv); T.far.push({ g, uv, above }) } }
+// (eight places: one or two trees have two sides and the top each; three share the first one's top; of four the last two show one side twice, and two tops are shared)
+// (the fifth to the eighth show the first four's, each at its own size)
+for (const [ti, T] of trees.entries()) { T.far = []; for (const v of [0, 1, 2]) { const from = ti > 3 ? trees[ti % 4].far[v] : v === 2 && ti > 1 ? trees[trees.length === 3 ? 0 : ti - 2].far[2] : v === 1 && ti > 1 && trees.length > 3 ? T.far[0] : null; const above = v === 2, r = v === 1 ? [0, 0, -1] : [1, 0, 0], u = above ? [0, 0, -1] : [0, 1, 0], n = cross(r, u), g = above ? { c: [0, T.mid[1], 0], x0: -T.reach, x1: T.reach, y0: -T.reach, y1: T.reach } : { c: [0, 0, 0], x0: -T.reach, x1: T.reach, y0: 0, y1: T.tall }; Object.assign(g, { r, u, n, w: g.x1 - g.x0, h: g.y1 - g.y0 }); const uv = from ? from.uv : picture([{ ...T.wood, tone: null }, { ...T.leaf, tone: null }], g, slot++ * fw, barkH + 3 * q, fw, fw, tone, 3); if (!from) regions.push(uv); T.far.push({ g, uv, above, own: !from }) } }
 say('atlas: bark,', twigs.length, 'twigs,', boughs.length, 'boughs,', slot, 'whole trees'); spread(); const mips = chain(), look = { tex: mips[0], mips, cut: 127, ours: true }; say('atlas ready')
 const fits = (groups) => { for (const g of groups) { let e = 1e9; for (const p of protos) { const [d, f] = unlike(g, p); if (d < e) { e = d; g.proto = p; g.mirror = f } } } return groups }
 const report = { name: order.name, species: order.species, seeds, height: tall, folder: VP, atlas: S, colours, variants: [] }, letters = 'abcdefgh', nameOf = (i) => (order.own ? (i ? `${order.name}_${letters[i]}` : order.name) : `${order.name}_${letters[i]}`), GF = order.own ? '' : 'groups/'   // (own: Takumi's folder for props of one's own, a folder a set, its first plant called as the folder)
 // the pictures as light as the full tree looks from where one plays (flat pictures catch the sun otherwise than a round crown), so that no level is lighter or darker than the next
 function lighten(uvs, k) { for (const q of mips) for (const uv of uvs) { const x0 = Math.floor(uv.u0 * q.w), x1 = Math.ceil(uv.u1 * q.w); if (x1 - x0 < 2) continue; for (let y = Math.floor(uv.v0 * q.h); y < Math.ceil(uv.v1 * q.h); y++) for (let x = x0; x < x1; x++) { const o = y * q.w + x; for (let j = 0; j < 3; j++) q.data[4 * o + j] = Math.round(255 * srgb(q.q.rgb[3 * o + j] *= k)) } } }
-for (const T of trees.slice(0, 4)) for (let i = 0; i < 2; i++) { const m = mesh(); whole(T, T.far, m); lighten(T.far.map((p) => p.uv), clamp(1 / compare(T, [{ ...typed(m), ...look }], 24, 6)[2], 0.5, 1.6)) }
+for (const T of trees.slice(0, 4)) for (let i = 0; i < 2; i++) { const m = mesh(); whole(T, T.far, m); lighten(T.far.filter((p) => p.own).map((p) => p.uv), clamp(1 / compare(T, [{ ...typed(m), ...look }], 24, 6)[2], 0.5, 1.6)) }
 // one level of a tree: the best of a few ways to share the triangles out
 function level(T, ti, target, px, ways = null) {
     let best = null
-    if (target <= 6) { const m = mesh(); whole(T, T.far ?? trees[ti % 4].far, m); const g = { ...typed(m), ...look }, [e, c, l] = compare(T, [g], px, 6); best = { m: g, wood: 0, grow: 1, e, c, l, cards: m.I.length / 6 } }
+    if (target <= 6) { const m = mesh(); whole(T, T.far, m); const g = { ...typed(m), ...look }, [e, c, l] = compare(T, [g], px, 6); best = { m: g, wood: 0, grow: 1, e, c, l, cards: m.I.length / 6 } }
     else for (const [two, share] of ways ?? [false, true].flatMap((two) => (T.B[0]?.ok ? (target >= 500 ? [0.18, 0.3] : [0.1, 0.22]) : [0]).map((share) => [two, share]))) {
       const base = mesh(), wood = share ? tubes(T, Math.max(5, Math.round(target * share)), base, strip) : 0, groups = fits(ready(T, Math.floor((target - wood) / 2), two)); let lo = 0.75, hi = 1.7, grow = 1
       const build = (k) => { const m = { P: [...base.P], N: [...base.N], T: [...base.T], B: [...base.B], U: [...base.U], I: [...base.I] }; cards(T, groups, protos, m, k); return { ...typed(m), ...look } }
@@ -389,8 +392,9 @@ trees.forEach((T, ti) => {
 if (order.curve !== false) { const w = trees[0].levels[0]; report.curve = [0.25, 0.5, 1, 2, 4].map((k) => { const n = Math.round(targets[0] * k), b = k === 1 ? w : level(trees[0], 0, n, 160, [[w.two, w.share]]); return { triangles: b.m.I.length / 3, loss: +b.e.toFixed(4) } }); say('curve', report.curve.map((c) => `${c.triangles}: ${(c.loss * 100).toFixed(1)} %`).join('  ')) }
 // groups: several of the trees in one model, a bone a tree (they sway each on their own)
 for (const G of order.groups ?? []) {
-  mkdirSync(`${OUT}/${GF}`, { recursive: true }); const r = chance(G.seed ?? 1), at = (G.places ?? []).map(([x, z, high], i) => { const t = i % trees.length; return { p: [x, 0, z], t, yaw: r() * 2 * Math.PI, k: high ? high / trees[t].tall : 1 } }), reach = at.reduce((a, q) => Math.max(a, len(q.p)), 0); let tries = 0
+  mkdirSync(`${OUT}/${GF}`, { recursive: true }); const r = chance(G.seed ?? 1), at = (G.places ?? []).map(([x, z, high], i) => { const t = (i + Math.max(0, (G.seed ?? 1) - 1)) % trees.length; return { p: [x, 0, z], t, yaw: r() * 2 * Math.PI, k: high ? high / trees[t].tall : 1 } }), reach = at.reduce((a, q) => Math.max(a, len(q.p)), 0); let tries = 0
   while (!G.places && at.length < G.count && tries++ < 20000) { const a = r() * 2 * Math.PI, d = Math.sqrt(r()) * G.radius, p = [Math.cos(a) * d * (G.long ?? 1), 0, Math.sin(a) * d]; if (at.every((q) => len(sub(p, q.p)) > (G.apart ?? 0.8) * (0.8 + 0.5 * r()))) at.push({ p, t: Math.floor(r() * trees.length), yaw: r() * 2 * Math.PI, k: mix(G.low ?? 0.7, G.high ?? 1.1, r()) }) }
+  if (!G.places && at.length < G.count) say('group', G.name, 'has room for', at.length, 'of', G.count, 'trees only: a larger radius or a smaller apart holds more')
   const levels = targets.map((_, li) => { const m = { P: [], N: [], T: [], B: [], U: [], I: [], bone: [] }; at.forEach((q, b) => { const s = trees[q.t].levels[li].m, c = Math.cos(q.yaw), z = Math.sin(q.yaw), o = m.P.length / 3, rot = (M, i, k = 1) => [(M[3 * i] * c + M[3 * i + 2] * z) * k, M[3 * i + 1] * k, (M[3 * i + 2] * c - M[3 * i] * z) * k]; for (let i = 0; i < s.P.length / 3; i++) { m.P.push(...add(rot(s.P, i, q.k), q.p)); m.N.push(...rot(s.N, i)); m.T.push(...rot(s.T, i)); m.B.push(...rot(s.B, i)); m.U.push(s.U[2 * i], s.U[2 * i + 1]); m.bone.push(b) } for (const i of s.I) m.I.push(i + o) }); return m })
   levels.forEach((m, i) => scm(`${OUT}/${GF}${G.name}_lod${i}.scm`, m, at.map((q, b) => ({ name: `tree_${b}`, at: q.p })))); blueprint(`${OUT}/${GF}${G.name}_prop.bp`, G.name, levels, { folder: GF, trees: at.length, help: order.species, size: [(G.radius ?? reach) * (G.long ?? 1), tall * 0.5, G.radius ?? reach] })
   ;(report.groups ??= []).push({ name: G.name, trees: at.length, triangles: levels.map((m) => m.I.length / 3) }); say('group', G.name, at.length, 'trees,', levels.map((m) => m.I.length / 3).join(' / '), 'triangles')
@@ -406,5 +410,5 @@ for (const [ti, T] of trees.entries()) {
   pics.forEach((d, i) => paste(d, i * W, 0)); small.forEach(([a, b], i) => { paste(a, (i + 1) * W, H + 8); paste(b, (i + 1) * W + Math.min(a.w + 4, W - b.w), H + 8) }); png(`${OUT}/${order.name}_${letters[ti]}_sheet.png`, wide, H + h2 + 8, rgb)
 }
 { const m = mips[1], rgb = new Uint8Array(m.w * m.h * 3); for (let i = 0; i < m.w * m.h; i++) for (let j = 0; j < 3; j++) rgb[3 * i + j] = m.data[4 * i + 3] > 127 ? m.data[4 * i + j] : 200; png(`${OUT}/${order.name}_atlas.png`, m.w, m.h, rgb) }
-for (const [path, text] of prints) writeFileSync(path, text)
-report.seconds = +((performance.now() - t00) / 1000).toFixed(1); writeFileSync(`${OUT}/${order.name}.json`, JSON.stringify(report, null, 1)); say('done')
+for (const [path, text] of prints) writeFileSync(path + '.new', text)   // (plant_make.mjs gives them their names when all is there)
+report.seconds = +((performance.now() - t00) / 1000).toFixed(1); writeFileSync(`${OUT}/${order.name}.json.new`, JSON.stringify(report, null, 1)); say('done')
