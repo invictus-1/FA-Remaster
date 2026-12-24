@@ -37,6 +37,19 @@
 
 namespace render {
 
+// [scenlod] How much sooner still scenery goes to its simpler levels: its level is chosen as if it stood `times` as far
+// (MeshRenderer::sceneryLod), what is not scenery never. `of`: 0 the groups of trees alone, 1 all but units' wrecks, 2 all.
+struct SceneryLod {
+  float times = 1;
+  int of = 1;
+  float For(const Model& m) const {
+    if (of == 0 && !m.treeGroup) return 1;
+    if (of == 1 && m.unitWreck) return 1;  // (it lies where its unit stood, which keeps its levels)
+    return times;
+  }
+  bool operator==(const SceneryLod& o) const { return times == o.times && of == o.of; }
+};
+
 class CardScenery {
  public:
   explicit CardScenery(gfx::Device* device, int nearFrom = 32) : nearPixels(nearFrom), device_(device) {}
@@ -64,6 +77,12 @@ class CardScenery {
   void SetGroup(uint32_t group, uint32_t order, const Member* members, size_t count, std::vector<uint32_t>* left);
   // [rocks] A model was made anew in its place (ModelCache::Renew): its levels' numbers are told the card again.
   void Renewed() { layoutDirty_ = true; }
+  // [scenlod] (in the levels' table, where each model goes on to its next level: the card's tests stay as they are)
+  void SetLod(const SceneryLod& lod) {
+    if (lod == lod_) return;
+    lod_ = lod;
+    layoutDirty_ = true;
+  }
   // Whether a group has been given (SetGroup) at all.
   bool Has(uint32_t group) const;
 
@@ -146,6 +165,7 @@ class CardScenery {
   std::vector<std::pair<uint32_t, uint32_t>> freeSlots_;
   std::vector<std::pair<uint32_t, uint32_t>> dirtySlots_;  // slot ranges written since the last upload (first, count)
   bool layoutDirty_ = true, rebuild_ = true;
+  SceneryLod lod_;  // [scenlod]
   uint64_t lastSweep_ = 0;
 
   // the layout's tables (words), as on the card after the slots

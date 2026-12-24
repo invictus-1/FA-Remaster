@@ -837,6 +837,8 @@
 // --record-threads <n>  [mcrec] the units' and scenery's draws of a pass recorded on at most n threads at once
 //           (MeshRenderer::recordThreads, gfx.h's Device::BeginParallel; the same picture): 0 (the default) as many as
 //           the processor gives (the jobs pool's workers and the frames' thread), 1 all on the frames' thread, as before
+// --scenery-lod <n>  [scenlod] still scenery's levels of detail chosen as if it stood n times as far (World::sceneryLod; 1: by
+//           its size, as units), on any map (without it: 2 on the maps of World::sceneryLodFrom props); --scenery-lod-of <0..2>: groups of trees alone, all but wrecks, all (World::sceneryLodOf)
 // --card-scenery  [gpuscenery] the still scenery kept on the card and picked there each frame by compute passes, drawn by
 //           indirect draws (MeshRenderer::cardScenery, card_scenery.h): the processor no longer tests and lists the map's
 //           trees and rocks for the camera's pass and the sun's cascades. [step2b] By default only where it pays (World::
@@ -1565,6 +1567,8 @@ struct Options {
   bool emitBehind = false;              // --emit-behind ([emitahead])
   float surroundSceneryPixels = -1;     // --surround-scenery-pixels (-1: World's own)
   float surroundSceneryLod = -1;        // --surround-scenery-lod (-1: World's own)
+  float sceneryLod = -1;                // --scenery-lod [scenlod] (-1: World's own)
+  int sceneryLodOf = -1;                // --scenery-lod-of [scenlod] (-1: World's own)
   float surroundSceneryReach[2] = {-1, -1};  // --surround-scenery-reach (-1: World's own)
   int surroundForestFloor = -1;         // --surround-forest-floor
   float surroundEdgeBand = -1;          // --surround-edge-band [edgeband] (-1: the world's own)
@@ -2518,6 +2522,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--surround-hand-over") o->surroundHandOver = static_cast<float>(atof(v));             // [edgehand]
     else if (a == "--surround-grain") o->surroundGrain = static_cast<float>(atof(v));                    // [surgrain]
     else if (a == "--surround-shore-lap") o->surroundShoreLap = static_cast<float>(atof(v));             // [surshore]
+    else if (a == "--scenery-lod") o->sceneryLod = static_cast<float>(atof(v));                         // [scenlod]
+    else if (a == "--scenery-lod-of") o->sceneryLodOf = atoi(v);                                        // [scenlod]
     else if (a == "--surround-scenery-lod") o->surroundSceneryLod = static_cast<float>(atof(v));         // (surround)
     else if (a == "--surround-scenery-reach") {  // (surround) <from>,<to>
       if (sscanf(v, "%f,%f", &o->surroundSceneryReach[0], &o->surroundSceneryReach[1]) != 2) return false;
@@ -3661,6 +3667,8 @@ int main(int argc, char** argv) {
   if (opt.surroundFarForm >= 0) world.surroundFarForm = opt.surroundFarForm;  // [farform]
   if (opt.surroundIceFrom >= 0) world.surroundIceFrom = opt.surroundIceFrom;     // [snowsur]
   if (opt.surroundSceneryLod > 0) world.surroundSceneryLod = opt.surroundSceneryLod;
+  if (opt.sceneryLod > 0) world.sceneryLod = opt.sceneryLod, world.sceneryLodFrom = 0;  // [scenlod]
+  if (opt.sceneryLodOf >= 0) world.sceneryLodOf = opt.sceneryLodOf;
   if (opt.surroundSceneryReach[0] >= 0) {
     world.surroundSceneryFrom = opt.surroundSceneryReach[0];
     world.surroundSceneryTo = opt.surroundSceneryReach[1];

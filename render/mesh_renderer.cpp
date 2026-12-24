@@ -2709,7 +2709,8 @@ void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shad
     const float pixels = 2 * c.sizeRadius * focal / std::max(Length(c.centre - view.eye), 0.01f);  // its diameter on screen
     if (pixels < smallest) return;
     // [lodscale] the level is chosen as if it stood view.lodScale times as far (the camera's LOD scale; 1: its size)
-    const float sized = pixels / (view.lodScale * coarser);  // ((surround) `coarser`: scenery listed apart, MeshRenderer::apartLod)
+    // ((surround) `coarser`: scenery listed apart, MeshRenderer::apartLod; [scenlod] all scenery, sceneryLod)
+    const float sized = pixels / (view.lodScale * coarser * (c.flags & kScenery ? sceneryLod.For(*e.model) : 1.0f));
     const float wanted = wish * sized * sized;
     // the level whose triangle count is nearest to that wish (nearest by ratio: a step down is taken
     // at the geometric mean of two neighbours, so chains with big gaps - a tree and its flat card -
@@ -3672,6 +3673,7 @@ bool MeshRenderer::CardPrepare(const std::vector<const View*>& views) {
     cardSway_ = n;
     set(views[0], false, true);
   }
+  card_->SetLod(sceneryLod);  // [scenlod]
   if (!card_->Pick(groupsListed_, passes, n, divertStream, cardFrame_)) return false;
   static bool told = false;  // (once: from when)
   if (!told)
