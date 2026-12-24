@@ -1985,3 +1985,12 @@ tr: Die Grafikeinheit dieses PCs ist in den Prozessor eingebaut: Mit einer Remas
 
 en: its screen could not be made; a mod with a mistake in it can be the cause
 tr: sein Bildschirm konnte nicht erstellt werden; ein Mod mit einem Fehler kann die Ursache sein
+
+en: Seraphim Construction
+tr: Bau der Seraphim
+
+en: How the Seraphim's units and buildings take shape. Drawn in Light: their lines are drawn in light from the ground up, then the armour comes in plate by plate. Earlier: they grow from a small, dark shape lit from within. Needs Remastered Effects and Battle Effects.
+tr: Wie die Einheiten und Gebäude der Seraphim entstehen. „In Licht gezeichnet“: Ihre Linien werden vom Boden aufwärts in Licht gezeichnet, dann kommt die Panzerung Platte für Platte hinzu. „Früher“: Sie wachsen aus einer kleinen, dunklen, von innen leuchtenden Form. Braucht „Remastered-Effekte“ und „Kampfeffekte“.
+
+en: Drawn in Light
+tr: In Licht gezeichnet

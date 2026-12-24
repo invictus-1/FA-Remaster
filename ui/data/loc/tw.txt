@@ -1981,3 +1981,12 @@ tr: 此電腦的顯示卡整合在處理器中：重製版預設集高於「低�
 
 en: its screen could not be made; a mod with a mistake in it can be the cause
 tr: 無法建立遊戲介面；可能是某個有錯誤的模組造成的
+
+en: Seraphim Construction
+tr: 熾天使建造特效
+
+en: How the Seraphim's units and buildings take shape. Drawn in Light: their lines are drawn in light from the ground up, then the armour comes in plate by plate. Earlier: they grow from a small, dark shape lit from within. Needs Remastered Effects and Battle Effects.
+tr: 熾天使的單位與建築如何成形。光線描繪：先以光線自下而上描出輪廓，再逐片裝上裝甲板。早期：由內部發光的小而暗的形體逐漸長大。需要「重製版特效」和「戰鬥特效」。
+
+en: Drawn in Light
+tr: 光線描繪

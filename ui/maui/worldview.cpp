@@ -114,6 +114,7 @@ class Camera : public ScriptObject {
   // pitch in modes 3 and 4. The camera is an event for WaitFor (+0x10): unsignalled when a timed
   // command begins, signalled when it ends. Spin's rates: turns and map units a second.
   int mode = 0;
+  bool toldTracking = false;  // (the script was told it follows units: TellTracking)
   bool signalled = false;
   bool ease = true;
   int accMode = 0;  // 0 Linear, 1 FastInSlowOut, 2 SlowInOut
@@ -520,6 +521,7 @@ void TargetEntities(lua_State* L, Camera* c, const std::vector<uint32_t>& ids, b
   c->toZoom = zoom;
   c->toHeading = c->heading, c->toPitch = PitchOf(c);
   c->mode = track ? 2 : 0;
+  if (track) c->toldTracking = false;  // (told each time, followed already or not: 0x7a882e)
   if (!track) c->entities.clear();
   if (seconds <= 0) {
     for (int i = 0; i < 3; ++i) c->focus[i] = c->toFocus[i];
@@ -1385,6 +1387,12 @@ class WorldView : public Control {
     std::copy(UserState::From(L)->playableRect, UserState::From(L)->playableRect + 4, scene.playableRect);
     if (Camera* jumped = GetCameraObject(L, cameraName)) scene.cameraCut = jumped->cut, jumped->cut = false;
     lap("(the picture's scene: meshes)");
+    // The held order's formation, each unit's place in it, once the button has been held half a second (READ 2026-12-24:
+    // RenderMeshPreviews 0x8599d0; the formation begins with any order the right press keeps, 0x870f7c..0x870fed. OURS: none for "Invalid",
+    // which gives no order; the original shows them there too).
+    if (WorldView* held = dynamic_cast<WorldView*>(user->ui().engineDragger);
+        held && held->rightHeld_ && held->rightOrder_ != "Invalid" && held->RightHeldLong(L))
+      HeldFormationForWorld(L, held->rightAt_, held->rightHeading_, &scene.ghosts);
     handedGhosts_ = scene.ghosts, handedFrame_ = user->frame();  // (for tests: moho64ui_HandedGhosts)
     source->SetScene(scene);
     lap("(the picture's scene: SetScene)");
@@ -2131,6 +2139,7 @@ class WorldView : public Control {
   // A dragger posted over this one (UICommandDragger::DragCancel 0x824290): the waypoint back to its order's place.
   void DragCancel(lua_State* L) override {
     if (photoTurn_) EndPhotoTurn(L);
+    rightHeld_ = false;  // (else the next drag of another button would turn, and give, the old order)
     if (!waypointDrag_) return;
     waypointDrag_ = false;
     CancelWaypointDrag(L);
@@ -2183,6 +2192,20 @@ class WorldView : public Control {
     source->SetPhotoLens(s.lens);
     Logf(LogLevel::Debug, "moho64ui: the photo mode's focus by a click at %.0f %.0f: %.1f", x, y, d);
   }
+  // The held order's formation turns to face from its place towards the pointer, once the button has been held half a
+  // second: with each move of the drag, and once a frame, the pointer still or not (CFormation::UpdateOrientation
+  // 0x838860, called by the session's frame at 0x895bc6).
+  void TurnHeldFormation(lua_State* L, float x, float y) {
+    if (!rightHeld_ || dead() || !RightHeldLong(L)) return;
+    float to[3];
+    Unproject(L, x, y, to);
+    auto far = [](const float* a, const float* b) {
+      return (a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]) >= 0.0025f;
+    };
+    if (!far(to, rightAt_) || !far(to, rightLast_)) return;
+    rightHeading_ = std::atan2(to[0] - rightAt_[0], to[2] - rightAt_[2]);
+    for (int i = 0; i < 3; ++i) rightLast_[i] = to[i];
+  }
   void DragMove(lua_State* L, const UiEvent& e) override {
     spinX_ = e.x, spinY_ = e.y;  // (a turn with Space goes on from where this drag ends)
     if (photoTurn_) {  // (the photo mode's turn: the drag's pixels since the last frame)
@@ -2197,18 +2220,8 @@ class WorldView : public Control {
       MoveWaypointDrag(L, to);
       return;
     }
-    if (rightHeld_) {  // (the formation's facing, once the button has been held half a second)
-      if (!RightHeldLong(L)) return;
-      float to[3];
-      Unproject(L, e.x, e.y, to);
-      auto far = [](const float* a, const float* b) {
-        return (a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]) >= 0.0025f;
-      };
-      if (far(to, rightAt_) && far(to, rightLast_)) {
-        rightHeading_ = std::atan2(to[0] - rightAt_[0], to[2] - rightAt_[2]);
-        rightTurned_ = true;
-        for (int i = 0; i < 3; ++i) rightLast_[i] = to[i];
-      }
+    if (rightHeld_) {
+      TurnHeldFormation(L, e.x, e.y);
       return;
     }
     if (miniDrag_) {  // the left button held on a minimap: the main camera looks where the pointer is
@@ -2286,7 +2299,7 @@ class WorldView : public Control {
   // formation's (FormMove and the like) at the press point.
   // `rightDouble_`: the press was a double click's second (+0x144 == 6); `rightHovered_` the waypoint hovered at the
   // press (the action's +0x58) and (rightX_, rightY_) the mouse's place on the screen there (+0x28).
-  bool rightHeld_ = false, rightShift_ = false, rightCtrl_ = false, rightAlt_ = false, rightTurned_ = false, rightDouble_ = false;
+  bool rightHeld_ = false, rightShift_ = false, rightCtrl_ = false, rightAlt_ = false, rightDouble_ = false;
   // The right button's kept action is a command mode's end (kind 7; HandleEvent, the right press and the release).
   bool rightEndsMode_ = false;
   std::string rightOrder_;
@@ -2300,14 +2313,15 @@ class WorldView : public Control {
     const std::string order = rightOrder_;
     const uint32_t under = rightUnder_;
     const bool clear = !rightShift_, held = RightHeldLong(L);
-    const float heading = rightTurned_ ? rightHeading_ : NAN;
+    const float heading = rightHeading_;  // (the press's, or the pointer's since: TurnHeldFormation)
     if (order == "Invalid") return true;  // (an enemy the selection cannot attack: no order, FA exe 0x821a24)
     if ((order == "CallTransport" || order == "Transport") && IssueTransportOrderAt(L, order, under, clear)) return true;
     // A tree, a rock or a wreck right under the cursor with no unit there, and the selection can
     // reclaim: the click reclaims it (below). (As players know it from the original; its code for what
     // is under the cursor beside units is not read. The cursor must be ON it, within a few pixels: a
-    // click beside a tree stays a move.)
-    const bool reclaims = under == 0xffffffffu && !held && !miniMap && CanReclaimAtPlace(L, rightAt_, MapUnitsOf(L, 4));
+    // click beside a tree stays a move.) Held long or not: the hold's rest is asked of only for Attack, Guard, Move and
+    // Patrol (HandleEvent 0x81fcd0 reads the formation's +0x5c at 0x81fe59, 0x82013f, 0x820755 and 0x8209d3 alone).
+    const bool reclaims = under == 0xffffffffu && !miniMap && CanReclaimAtPlace(L, rightAt_, MapUnitsOf(L, 4));
     // A Move on a waypoint of the selection's moves: they become a patrol instead (0x8207c2; user_units.cpp).
     if (order == "Move" && !reclaims && ConvertMovesToPatrol(L, rightHovered_, rightX_, rightY_)) return true;
     // With Alt held, a right click that would be a move is FAF's attack-move: an AggressiveMove, as FAF's program sends
@@ -2549,7 +2563,13 @@ class WorldView : public Control {
     // (another button pressed while a drag of this view is open: not taken, nor shown to the script's handler, which
     // may post a dragger of its own and so cancel the open one; the reasons are at the press's handling below)
     if (!dead() && (e.type == EventType::ButtonPress || e.type == EventType::ButtonDClick))
-      if (UiManager& uim = UserState::From(L)->ui(); uim.engineDragger == this && uim.draggerKey != e.keyCode) return true;
+      if (UiManager& uim = UserState::From(L)->ui(); uim.engineDragger == this && uim.draggerKey != e.keyCode) {
+        // (The left button while the right one holds an order: the selection's next formation, and the order counts as
+        // held from now on, no half second to wait for. FA exe 0x870cbc, a press, and 0x870bdb, a double click's second:
+        // LuaFinalize 0x838a80, which sets the hold's rest, +0x5c, to 0.)
+        if (rightHeld_ && e.left && !inputLocked && NextFormation(L)) rightSince_ = -kFormationHold;
+        return true;
+      }
     if (Control::HandleEvent(L, e)) return true;
     if (dead() || inputLocked) return false;
     // Each event the script leaves to the view works out again whether the selection's moves could become a patrol
@@ -2640,15 +2660,16 @@ class WorldView : public Control {
       if (order.rfind("RULEUCC_", 0) != 0) return false;
       rightOrder_ = order.substr(8);
       rightUnder_ = under;
-      rightShift_ = e.shift, rightCtrl_ = e.ctrl, rightAlt_ = e.alt, rightTurned_ = false;
+      rightShift_ = e.shift, rightCtrl_ = e.ctrl, rightAlt_ = e.alt;
       rightDouble_ = e.type == EventType::ButtonDClick;            // (0x870f2c: +0x144, the event's type)
       rightHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81f59b: the action's +0x58)
       rightX_ = e.x, rightY_ = e.y;
       for (int i = 0; i < 3; ++i) rightAt_[i] = rightLast_[i] = world[i];
+      rightHeading_ = HeldFormationHeading(L, rightAt_, rightOrder_ == "Attack" ? under : 0xffffffffu, rightShift_);
       rightSince_ = UserState::From(L)->clockNow();
       if (miniMap) return IssueRightClick(L);  // (the minimap: at once, no formation to turn)
-      rightHeld_ = true;
       UserState::From(L)->ui().PostEngineDragger(L, this, e.keyCode);
+      rightHeld_ = true;  // (after it: a drag of this view's still open is cancelled by it, and would forget this one)
       return true;
     }
     if (!e.left) return false;
@@ -3357,7 +3378,7 @@ int l_BuildGhostsForTests(lua_State* L) {
 }
 // moho64ui_HandedGhosts(): not an engine function of the original. The host's own for tests: every building ghost the
 // main view handed to the picture with its scene as last made (WorldScene::ghosts: the cursor's and the ordered sites'),
-// {{blueprint =, x =, y =, z =, free =, placing =}, ...}; and second the frame that scene was made in.
+// {{blueprint =, x =, y =, z =, free =, placing =, formation = (a held formation's: the unit's id)}, ...}; and second the frame that scene was made in.
 int l_HandedGhostsForTests(lua_State* L) {
   WorldView* v = MainView(UserState::From(L)->ui().GetFrame(0));
   lua_newtable(L);
@@ -3383,6 +3404,11 @@ int l_HandedGhostsForTests(lua_State* L) {
     lua_pushstring(L, "placing");
     lua_pushboolean(L, g.placing);
     lua_rawset(L, -3);
+    if (g.formation) {
+      lua_pushstring(L, "formation");
+      lua_pushstring(L, std::to_string(g.unit).c_str());
+      lua_rawset(L, -3);
+    }
     lua_rawseti(L, -2, ++n);
   }
   lua_pushnumber(L, v->handedFrame_);
@@ -4518,9 +4544,45 @@ int l_ViewNumberForTests(lua_State* L) {
 }
 }  // namespace
 
+// The game's script hears when a camera begins to follow units (mode 2) and when it ends, tracking.lua OnTrackUnit(camera,
+// tracking), which shows the word "Tracking" under the clock (FA exe, READ 2026-12-24: every way into and out of mode 2
+// tells CameraTrackingListener::Receive 0x8714b0; calls of 0x7ae2b0 in TargetEntities 0x7a882e / 0x7a886a, TargetNothing,
+// CameraReset, TargetLocation, TargetBox, TargetNoseCam, TargetManual, and when the last unit is gone). Here once a frame,
+// by what the camera does then.
+void TellTracking(lua_State* L, const std::string& name) {
+  UserState* user = UserState::From(L);
+  auto it = user->cameras.find(name);  // (by name: another's script may have done anything to the cameras)
+  if (it == user->cameras.end() || !user->gameInterface) return;
+  Camera* c = static_cast<Camera*>(it->second.get());
+  const bool tracking = c->mode == 2;
+  if (tracking == c->toldTracking) return;
+  c->toldTracking = tracking;
+  const int top = lua_gettop(L);
+  lua_pushcfunction(L, ScriptTraceback);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/ui/game/tracking.lua");
+  if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, "OnTrackUnit");
+    lua_gettable(L, -2);
+    if (lua_isfunction(L, -1)) {
+      lua_pushstring(L, name.c_str());
+      lua_pushboolean(L, tracking);
+      if (lua_pcall(L, 2, 0, top + 1) != 0)
+        Logf(LogLevel::Warning, "Error running '/lua/ui/game/tracking.lua:OnTrackUnit': %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+    }
+  }
+  lua_settop(L, top);
+}
+
 void AdvanceCameras(lua_State* L, float seconds) {
   UserState* user = UserState::From(L);
   for (auto& entry : user->cameras) AdvanceCamera(L, static_cast<Camera*>(entry.second.get()), seconds);
+  if (WorldView* held = dynamic_cast<WorldView*>(user->ui().engineDragger); held && held->Head() == user->ui().mouseHead)
+    held->TurnHeldFormation(L, user->ui().mouseX, user->ui().mouseY);
+  std::vector<std::string> turnedOver;  // (told after the walk: a script may make a camera)
+  for (auto& entry : user->cameras)
+    if (Camera* c = static_cast<Camera*>(entry.second.get()); (c->mode == 2) != c->toldTracking) turnedOver.push_back(entry.first);
+  for (const std::string& name : turnedOver) TellTracking(L, name);
   for (auto& entry : user->cameras) {
     Camera* c = static_cast<Camera*>(entry.second.get());
     if (c->name.rfind("WorldCamera", 0) != 0) continue;

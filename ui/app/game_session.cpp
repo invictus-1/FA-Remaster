@@ -181,6 +181,7 @@ void NewLooks(render::WorldPicture& p, const LookSettings& looks) {
   p.SetNewLook(Look::kEffectsLight, looks.effectsLight ? 1 : 0);
   p.SetNewLook(Look::kShallowLight, looks.shallowLight ? 1 : 0);
   p.SetNewLook(Look::kDeepSea, looks.openSea ? 1 : 0);
+  p.SetNewLook(Look::kSeraBuild, looks.seraBuild ? 1 : 0);  // (Seraphim Construction)
   p.SetNewLook(Look::kAeonBuild, looks.aeonBuild);  // (Aeon Construction; its domes, kAeonDomes, go with Energy Shields)
 }
 // The player's looks that are the picture's own switches, all of them (Picture::SetScene gives each when it changes).
@@ -624,6 +625,7 @@ struct GameSession::Picture : WorldSource {
     static const std::vector<WorldRangeGroup> kNoRanges;
     std::vector<render::WorldPicture::BuildPreview> previews;
     for (const WorldGhost& g : cineShows ? kNoGhosts : scene.ghosts) {
+      if (g.formation) continue;  // (a held formation's places: the picture has no look for them yet)
       render::WorldPicture::BuildPreview p;
       p.blueprint = g.blueprint;
       p.position[0] = g.position[0], p.position[1] = g.position[1], p.position[2] = g.position[2];
@@ -772,7 +774,7 @@ struct GameSession::Picture : WorldSource {
     if (!lookApplied || looks.wreckPoses != lookNow.wreckPoses) picture.SetWreckPoses(looks.wreckPoses);
     if (!lookApplied || looks.strongWaterMirror != lookNow.strongWaterMirror) picture.SetStrongWaterMirror(looks.strongWaterMirror);
     if (!lookApplied || looks.snowBake != lookNow.snowBake) picture.SetSnowBake(looks.snowBake);  // (render request 99)
-    if (!lookApplied || looks.aeonBuild != lookNow.aeonBuild || looks.deepClouds != lookNow.deepClouds || looks.effectsLight != lookNow.effectsLight || looks.shallowLight != lookNow.shallowLight ||
+    if (!lookApplied || looks.aeonBuild != lookNow.aeonBuild || looks.seraBuild != lookNow.seraBuild || looks.deepClouds != lookNow.deepClouds || looks.effectsLight != lookNow.effectsLight || looks.shallowLight != lookNow.shallowLight ||
         looks.openSea != lookNow.openSea)
       NewLooks(picture, looks);  // (Deeper Clouds, Light of Fires and Shots, Light in the Shallows, Open Sea, Aeon Construction)
     // (the minimap stamps the script's meshes while cam_DefaultMiniLOD is not 0: render 4a061d2)
@@ -5696,6 +5698,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("snowBake", w->terrain.snowBake > 0);
     boolean("clearWater", w->water.clearWater != 0);
     // (the looks of 2026-12-22, in the option's own numbers: 0 off, 1 light, 2 full; the shallows and the open sea as the map was opened)
+    boolean("seraBuild", w->seraBuild);
     num("aeonBuild", !w->aeonBuild ? 0 : w->meshes.aeonTint > 0.5f ? 2 : 1);
     num("deepClouds", !w->deepClouds ? 0 : w->clouds.deepLook.shrink > 2 ? 1 : 2);
     boolean("effectsLight", w->glowLight);

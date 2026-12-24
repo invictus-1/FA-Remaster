@@ -312,7 +312,7 @@ ForkThread(function()
         local wrong = {}
         for _, k in { "originalLook", "tracers", "snowTracks", "bloom", "waterRipples", "battleEffects", "energyShields", "lampsTeamColour",
                       "stormCells", "starryNight", "remasteredGate", "waterFxMirror", "wreckPoses", "strongWaterMirror", "clearWater", "shipMotion", "clearStreams", "shipWaves",
-                      "deepClouds", "effectsLight", "shallowLight", "openSea", "aeonBuild",
+                      "deepClouds", "effectsLight", "shallowLight", "openSea", "aeonBuild", "seraBuild",
                       "contrailVapour", "outsideShadows", "snowBake" } do
             if world[k] ~= looks[k] then table.insert(wrong, k .. " " .. tostring(world[k]) .. "/" .. tostring(looks[k])) end
         end
@@ -351,6 +351,7 @@ ForkThread(function()
     ConExecute("remaster_deep_clouds 1")  -- (these two 2026-12-22)
     ConExecute("remaster_effects_light 0")
     ConExecute("remaster_aeon_build gold")
+    ConExecute("remaster_sera_build earlier")
     WaitFrames(2)
     draw()
     WaitFrames(2)
@@ -370,6 +371,7 @@ ForkThread(function()
     check("and Deeper Clouds at Light and no Light of Fires and Shots, the world's own (World::deepClouds, World::glowLight)",
         tostring(world0 and world0.deepClouds) .. " " .. tostring(world0 and world0.effectsLight), "1 false")
     check("and Aeon Construction in gold, the world's own (World::aeonBuild, meshes.aeonTint)", world0 and world0.aeonBuild, 2)
+    check("and Seraphim Construction, the earlier one, the world's own (World::seraBuild)", tostring(world0 and world0.seraBuild), "false")
     -- (Light in the Shallows and Open Sea are built into the water as a map opens: switched off, this map keeps them)
     ConExecute("remaster_shallow_light 0")
     ConExecute("remaster_open_sea 0")

@@ -46,6 +46,9 @@ struct WorldGhost {
   // The ghost under the cursor (the building being placed, or a building's order whose waypoint is dragged), not an
   // ordered site: the renderer draws it brighter (render::WorldPicture::BuildPreview::placing, ui request 41).
   bool placing = false;
+  // A unit's place in the formation an order is held with (HeldFormationForWorld), and whose place it is; no building.
+  bool formation = false;
+  uint32_t unit = 0xffffffffu;
 };
 // A standing building's site and its unit (StandingSitesForWorld, ui/user/user_state.h).
 struct StandingSite {

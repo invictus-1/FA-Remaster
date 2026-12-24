@@ -31,6 +31,7 @@
 #include "script/script_state.h"
 #include "sim/blueprints.h"
 #include "sim/command_writer.h"
+#include "sim/formation.h"
 #include "sim/session.h"
 #include "sim/sim.h"
 #include "sim/sim_view.h"
@@ -203,6 +204,8 @@ struct UnitStore : UserState::Extra {
   // beat's OnSync, finds the selection smaller than this.
   size_t selectionSetSize = 0;
   std::vector<UserUnit*> loadedOff;  // (units that left the selection in this sync because they were loaded or docked)
+  // The focus army's units with less health than a sync ago, and that health (ReportDamagedUnits).
+  std::vector<std::pair<UserUnit*, float>> damaged;
   // (units a selected unit became in this sync, its upgrade made, with the old one's selection sets: RefreshUserUnits
   // notes them, CheckForNecessaryUIRefresh hands the selection and the sets over)
   std::vector<std::pair<UserUnit*, std::vector<std::string>>> handedOver;
@@ -278,6 +281,16 @@ struct UnitStore : UserState::Extra {
   std::vector<std::pair<int, std::string>> sentForTests;
   // The last attack sent coordinated with another (AttackClick), for the tests (moho64ui_OrderGraph's coordinated).
   uint32_t coordinatedOrder = 0xffffffffu, coordinatedWith = 0xffffffffu;
+  // Which of the game's formations a group's orders name (CFormation+0x3c): the first until the player takes the next
+  // (NextFormation), then that one for every later order of the game.
+  // The held formation's places as last worked out, and what for (HeldFormationForWorld).
+  struct HeldForm {
+    float at[2] = {0, 0}, heading = 0;
+    int index = -1;
+    std::vector<uint32_t> ids;
+    std::vector<WorldGhost> ghosts;
+  } heldForm;
+  int formIndex = 0;
   // The build template being placed (see BuildTemplate), and the units a script has added to
   // the selection's marks without selecting them (AddToSessionExtraSelectList).
   BuildTemplate buildTemplate;
@@ -562,6 +575,26 @@ int MotionTypeOf(lua_State* L, const std::string& blueprint) {
   lua_pop(L, 1);
   store.motionTypes[blueprint] = type;
   return type;
+}
+// How many formations the game's /lua/formations.lua has for these units (FA exe 0x575a30 with the kind of 0x8381e0, READ
+// 2026-12-24: SurfaceFormations without an air unit (Physics.MotionType 2), AirFormations with nothing else,
+// ComboFormations for both). The game's own and FAF's have two of each: the attack's, then the growth's.
+int FormationCount(lua_State* L, const std::vector<UserUnit*>& units) {
+  bool air = false, other = false;
+  for (const UserUnit* u : units) (MotionTypeOf(L, u->view.blueprint) == 2 ? air : other) = true;
+  const int top = lua_gettop(L);
+  int n = 0;
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/formations.lua");
+  if (lua_pcall(L, 1, 1, 0) != 0) {
+    Logf(LogLevel::Warning, "the formations' script: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+  } else if (lua_istable(L, -1)) {
+    lua_pushstring(L, air ? (other ? "ComboFormations" : "AirFormations") : "SurfaceFormations");
+    lua_rawget(L, -2);
+    if (lua_istable(L, -1)) n = luaL_getn(L, -1);
+  }
+  lua_settop(L, top);
+  return n;
 }
 bool Moves(lua_State* L, const UserUnit* u) {
   const int type = MotionTypeOf(L, u->view.blueprint);
@@ -1251,6 +1284,40 @@ int l_GetUnitId(lua_State* L) {
   lua_pushstring(L, CheckUnit(L, 1)->view.blueprint.c_str());
   return 1;
 }
+// UserUnit:GetFootPrintSize() (FA exe 0x8c2250, READ 2026-12-24: the larger of the blueprint's Footprint.SizeX and
+// SizeZ, the bytes bp+0xd8 and +0xd9; where the blueprint names none, its SizeX and SizeZ rounded up).
+void FootprintOf(lua_State* L, const std::string& blueprint, int* x, int* z) {
+  int* out[2] = {x, z};
+  const char* fields[2] = {"SizeX", "SizeZ"};
+  const int top = lua_gettop(L);
+  PushBlueprint(L, blueprint);
+  for (int i = 0; i < 2; ++i) {
+    *out[i] = 1;
+    if (!lua_istable(L, top + 1)) continue;
+    float size = 0;
+    lua_pushstring(L, "Footprint");
+    lua_rawget(L, top + 1);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, fields[i]);
+      lua_rawget(L, -2);
+      size = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : 0;
+    }
+    if (size <= 0) {
+      lua_pushstring(L, fields[i]);
+      lua_rawget(L, top + 1);
+      size = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : 1;
+    }
+    *out[i] = std::max(1, std::min(255, static_cast<int>(std::ceil(size))));
+    lua_settop(L, top + 1);
+  }
+  lua_settop(L, top);
+}
+int l_GetFootPrintSize(lua_State* L) {
+  int x, z;
+  FootprintOf(L, CheckUnit(L, 1)->view.blueprint, &x, &z);
+  lua_pushnumber(L, std::max(x, z));
+  return 1;
+}
 int l_GetBlueprint(lua_State* L) {
   PushBlueprint(L, CheckUnit(L, 1)->view.blueprint);
   return 1;
@@ -1898,7 +1965,7 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
       if (it != Store(L).units.end()) to[0] = it->second->view.position[0], to[1] = it->second->view.position[2];
     }
     const float heading = std::isnan(headingGiven) ? std::atan2(to[0] - mean[0], to[1] - mean[1]) : headingGiven;
-    d.formIndex = 0;
+    d.formIndex = Store(L).formIndex;
     d.scale = 1;
     d.qw = std::cos(heading * 0.5f), d.qx = 0, d.qy = std::sin(heading * 0.5f), d.qz = 0;
   }
@@ -2001,6 +2068,17 @@ bool IssueToSelection(lua_State* L, const std::string& order, float x, float y, 
 bool IssueFormationOrder(lua_State* L, const std::string& order, float x, float y, float z, uint32_t entity, bool clear,
                          bool ctrl, bool form, float heading) {
   return IssueOrder(L, order, x, y, z, entity, clear, std::string(), ctrl, form, heading);
+}
+bool NextFormation(lua_State* L) {
+  UnitStore& store = Store(L);
+  std::vector<UserUnit*> units;
+  for (UserUnit* u : store.selection)
+    if (!u->gone && !u->view.dead) units.push_back(u);
+  const int count = FormationCount(L, units);
+  if (count <= 1) return false;
+  store.formIndex = (store.formIndex + 1) % count;
+  Logf(LogLevel::Debug, "moho64ui: formation %d of %d", store.formIndex + 1, count);
+  return true;
 }
 
 // A Script order at a place, or at the unit under the mouse (0x821acf; real replays hold both, with the unit's own place
@@ -2772,6 +2850,24 @@ int l_ExecLuaInSim(lua_State* L) {
   return 0;
 }
 
+// A blueprint's Physics.Elevation (0: none).
+float PhysicsElevation(lua_State* L, const std::string& blueprint) {
+  float elevation = 0;
+  PushBlueprint(L, blueprint);
+  if (lua_istable(L, -1)) {
+    lua_pushstring(L, "Physics");
+    lua_rawget(L, -2);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, "Elevation");
+      lua_rawget(L, -2);
+      if (lua_isnumber(L, -1)) elevation = static_cast<float>(lua_tonumber(L, -1));
+      lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+  }
+  lua_pop(L, 1);
+  return elevation;
+}
 // IUnit::CalcSpawnElevation 0x541540 as the interface's TeleportSelectedUnits calls it (READ): by the unit's layer
 // now (not the new place's), Land or Seabed: the terrain's height there (STIMap::GetElevation 0x44fb90); Water: the
 // water's (none on the map: -10000); Sub: that plus the unit's elevation; Air or Orbit: the surface there (GetSurface
@@ -2786,22 +2882,7 @@ float SpawnElevation(lua_State* L, const UserUnit* u, float x, float z) {
   const int layer = u->view.layer;
   if (layer & 3) return terrain;
   if (layer & 8) return water;
-  float elevation = 0;
-  if (layer & (4 | 0x30)) {
-    PushBlueprint(L, u->view.blueprint);
-    if (lua_istable(L, -1)) {
-      lua_pushstring(L, "Physics");
-      lua_rawget(L, -2);
-      if (lua_istable(L, -1)) {
-        lua_pushstring(L, "Elevation");
-        lua_rawget(L, -2);
-        if (lua_isnumber(L, -1)) elevation = static_cast<float>(lua_tonumber(L, -1));
-        lua_pop(L, 1);
-      }
-      lua_pop(L, 1);
-    }
-    lua_pop(L, 1);
-  }
+  const float elevation = layer & (4 | 0x30) ? PhysicsElevation(L, u->view.blueprint) : 0.0f;
   if (layer & 4) return water + elevation;
   if (layer & 0x30) return (user->hasWaterCopy && water > terrain ? water : terrain) + elevation;
   return 0;
@@ -4181,6 +4262,7 @@ float BlueprintNumber(lua_State* L, const std::string& blueprint, const char* fi
   lua_pop(L, 1);
   return value;
 }
+
 // Whether the original would take this unit as one the mouse may point at (UpdateSelection 0x86f520, its test of
 // each entity in the volume under the mouse, 0x86f7f3 .. 0x86fa7f): not one that is not SELECTABLE nor a
 // FERRYBEACON and is UNTARGETABLE (a drone's guard dummy, ZXA0003, hangs on every FAF drone with the drone's own
@@ -4232,6 +4314,98 @@ bool BoxNearPoint(lua_State* L, const UserUnit* u, float sx, float sy, float tol
   return sx >= x0 - tolerance && sx <= x1 + tolerance && sy >= y0 - tolerance && sy <= y1 + tolerance;
 }
 }  // namespace
+
+// The held formation (READ 2026-12-24: CFormation::ChooseFormation 0x8384c0 at the press, Finalize 0x8382a0 then, with
+// each turn and with the next formation; RenderMeshPreviews 0x8599d0 draws the places).
+// Its facing until the pointer turns it, worked out once, at the press, and sent as it is (+0x48, 0x838713..0x838735):
+// from the units' middle (0x838583; with Shift the place of each one's last order, where it has one: its own queue's, a
+// factory's too, 0x838552) to the place, for an attack to the unit attacked.
+float HeldFormationHeading(lua_State* L, const float at[3], uint32_t attacked, bool after) {
+  UnitStore& store = Store(L);
+  store.heldForm = {};  // (a new press: nothing kept from the one before)
+  float middle[2] = {0, 0}, to[2] = {at[0], at[2]};
+  int n = 0;
+  for (UserUnit* u : store.selection) {
+    if (u->gone) continue;
+    float from[2] = {u->view.position[0], u->view.position[2]};
+    if (UnitStateView st; after && StateOf(L, u, &st) && !st.queue.empty() && st.queue.back().hasPosition)
+      from[0] = st.queue.back().position[0], from[1] = st.queue.back().position[2];
+    middle[0] += from[0], middle[1] += from[1], ++n;
+  }
+  if (!n) return NAN;
+  if (auto it = store.units.find(attacked); attacked != 0xffffffffu && it != store.units.end())
+    to[0] = it->second->view.position[0], to[1] = it->second->view.position[2];
+  return std::atan2(to[0] - middle[0] / static_cast<float>(n), to[1] - middle[1] / static_cast<float>(n));
+}
+// The whole selection says which kind of formation it is (0x8381e0); a place in it have those that live, stand
+// finished, hang on nothing and can move (0x83834f..0x838369). One unit alone stands at the place itself.
+// Each stands at the higher of ground and water, raised by its blueprint's Physics.Elevation and SizeY (0x859b6c).
+void HeldFormationForWorld(lua_State* L, const float at[3], float heading, std::vector<WorldGhost>* out) {
+  UserState* user = UserState::From(L);
+  UnitStore& store = Store(L);
+  UnitStore::HeldForm& kept = store.heldForm;
+  const auto Stands = [L](const UserUnit* u) { return !u->view.dead && !u->view.beingBuilt && !u->view.attached && Moves(L, u); };
+  std::vector<uint32_t> ids;  // (the order's units; one with no place in it with its id's top bit, so that a change is seen)
+  std::vector<UserUnit*> units;
+  for (UserUnit* u : store.selection) {
+    if (u->gone) continue;
+    units.push_back(u);
+    ids.push_back(Stands(u) ? u->view.id : u->view.id | 0x80000000u);
+  }
+  if (std::isnan(heading)) return;
+  const bool same = kept.at[0] == at[0] && kept.at[1] == at[2] && kept.index == store.formIndex && kept.heading == heading &&
+                    kept.ids == ids;
+  if (!same) {
+    kept.at[0] = at[0], kept.at[1] = at[2], kept.index = store.formIndex, kept.heading = heading;
+    kept.ids = ids;
+    kept.ghosts.clear();
+    SimBlueprints* bps = SimBlueprints::From(L);
+    std::vector<FormationUnit> in;
+    std::map<std::string, std::pair<int, int>> prints;  // (a kind's footprint asked of the script's blueprint once)
+    for (UserUnit* u : units) {
+      const UnitView& v = u->view;
+      FormationUnit f;
+      f.id = v.id;
+      f.at.x = v.position[0], f.at.y = v.position[1], f.at.z = v.position[2];
+      f.facing.x = v.orientation[0], f.facing.y = v.orientation[1], f.facing.z = v.orientation[2], f.facing.w = v.orientation[3];
+      f.blueprint = BlueprintOf(bps, u);
+      f.air = MotionTypeOf(L, v.blueprint) == 2;
+      f.stands = Stands(u);
+      auto [print, fresh] = prints.try_emplace(v.blueprint, f.footprintX, f.footprintZ);
+      if (fresh) FootprintOf(L, v.blueprint, &print->second.first, &print->second.second);
+      f.footprintX = print->second.first, f.footprintZ = print->second.second;
+      if (f.blueprint) in.push_back(f);
+    }
+    Quat facing;
+    facing.x = 0, facing.y = std::sin(heading * 0.5f), facing.z = 0, facing.w = std::cos(heading * 0.5f);
+    std::vector<FormationPlace> places;
+    const int top = lua_gettop(L);
+    if (in.size() == 1 && in[0].stands) places.push_back({in[0].id, at[0], at[2]});
+    if (in.size() > 1) FormationPlaces(L, in, [](lua_State* l, uint32_t id) {
+      auto it = Store(l).units.find(id);
+      if (it != Store(l).units.end() && !it->second->gone) PushObject(l, it->second.get());
+      else lua_pushnil(l);
+    }, store.formIndex, at[0], at[2], facing, 1.0f, &places);
+    lua_settop(L, top);
+    const auto& height = user->config().groundHeight;
+    for (const FormationPlace& p : places) {
+      auto it = store.units.find(p.id);
+      if (it == store.units.end()) continue;
+      const std::string& blueprint = it->second->view.blueprint;
+      WorldGhost g;
+      g.blueprint = blueprint;
+      float y = height ? height(p.x, p.z) : 0.0f;
+      if (user->hasWaterCopy) y = std::max(y, user->waterElevationCopy);
+      g.position[0] = p.x, g.position[2] = p.z;
+      g.position[1] = y + PhysicsElevation(L, blueprint) + BlueprintNumber(L, blueprint, "SizeY", 0);
+      g.heading = heading;
+      g.formation = true;
+      g.unit = p.id;
+      kept.ghosts.push_back(g);
+    }
+  }
+  out->insert(out->end(), kept.ghosts.begin(), kept.ghosts.end());
+}
 
 // The unit the mouse points at, as the original chooses it (CWldSession::UpdateSelection 0x86f520, read
 // 2026-11-03): of the units in the volume under the mouse's square (ui_SelectTolerance pixels each way) that may be
@@ -6483,6 +6657,7 @@ void RefreshUserUnits(lua_State* L) {
   // lies in memory.)
   auto at = store.units.begin();
   uint32_t lastId = 0;
+  store.damaged.clear();
   for (size_t i = 0; i < views.size(); ++i) {
     UnitView& v = views[i];
     if (i && v.id <= lastId) at = store.units.lower_bound(v.id);
@@ -6504,6 +6679,7 @@ void RefreshUserUnits(lua_State* L) {
     } else {
       oldCreator = slot->view.creator;
       if (!slot->view.attached && v.attached) nowAttached.push_back(slot.get());
+      if (v.health < slot->view.health && v.army == reconArmy) store.damaged.emplace_back(slot.get(), slot->view.health);
       std::swap(slot->view, v);
     }
     slot->gone = false;
@@ -6587,6 +6763,45 @@ void RefreshUserUnits(lua_State* L) {
   static const bool here = std::getenv("MOHO64UI_VIEWS_HERE") != nullptr;  // (nothing is read on the beats' thread then: nothing to ask for)
   RefreshUnitCopies(L, *sim, store, reconArmy, states, ready && !here ? &ready->asked : nullptr);
   ReportQueueChange(L);
+}
+
+// The game's script hears of each unit of the focus army that lost health since the last sync:
+// /lua/ui/game/gamemain.lua OnFocusArmyUnitDamaged(unit), from which its UserMusic.lua counts up to the battle music (FA
+// exe, READ 2026-12-24: UserEntity::UpdateEntityData 0x8b8fb2 .. 0x8b8ff5, a UserUnit whose old health is above the
+// beat's and whose army is the session's focus army, calls vt+0x38, UserUnit::NotifyFocusArmyUnitDamaged 0x8c1350: one
+// call a unit and beat, an error logged as a warning). After the beat's own numbers are here (GameTick is this beat's,
+// as in the original, which sets the session's tick first, 0x8945a3) and before OnSync. The script is looked up once a
+// sync, not once a unit.
+void ReportDamagedUnits(lua_State* L) {
+  UserState* user = UserState::From(L);
+  if (!user->units) return;
+  std::vector<std::pair<UserUnit*, float>> damaged;
+  damaged.swap(Store(L).damaged);  // (a script's own doing in the call cannot change the list under the walk)
+  if (damaged.empty()) return;
+  const int top = lua_gettop(L);
+  lua_pushcfunction(L, ScriptTraceback);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/ui/game/gamemain.lua");
+  if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, "OnFocusArmyUnitDamaged");
+    lua_gettable(L, -2);
+    const int fn = lua_gettop(L);
+    if (lua_isfunction(L, fn))
+      for (auto [u, before] : damaged) {
+        // (During the call the unit has the health it had before: the original tells it at 0x8b8ff5 and takes the new
+        // values after, 0x8b9038.)
+        const float now = u->view.health;
+        u->view.health = before;
+        lua_pushvalue(L, fn);
+        PushObject(L, u);
+        if (lua_pcall(L, 1, 0, top + 1) != 0)
+          Logf(LogLevel::Warning, "Error running '/lua/ui/game/gamemain.lua:OnFocusArmyUnitDamaged': %s",
+               lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+        u->view.health = now;
+        lua_settop(L, fn);
+      }
+  }
+  lua_settop(L, top);
 }
 
 // CWldSession::CheckForNecessaryUIRefresh (FA exe 0x8943e0, READ 2026-10-21), once a beat, after the beat's OnSync()
@@ -6734,6 +6949,7 @@ void RegisterUserUnitBindings(lua_State* L) {
   const char* cls = "UserUnit";
   SetMethod(L, cls, "GetEntityId", l_GetEntityId);
   SetMethod(L, cls, "GetUnitId", l_GetUnitId);
+  SetMethod(L, cls, "GetFootPrintSize", l_GetFootPrintSize);
   SetMethod(L, cls, "GetBlueprint", l_GetBlueprint);
   SetMethod(L, cls, "GetArmy", l_GetArmy);
   SetMethod(L, cls, "GetPosition", l_GetPosition);

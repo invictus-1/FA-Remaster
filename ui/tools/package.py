@@ -288,6 +288,9 @@ def readme_text(commit, date, made, stamp):
         "  dxcompiler.dll, Microsoft's DirectX Shader Compiler, is under the LLVM Release License (University of",
         "  Illinois/NCSA Open Source License): dxcompiler-LICENSE.txt in this folder.",
         "",
+        "  The bushes, trees and grasses of our own large maps (maps\\TX_SCENERY) were grown with TreeGen Studio by",
+        "  SamG-Coder and contributors, which is under the MIT licence: its text comes with them, in that folder.",
+        "",
         "  mods\\ultra-shields-fix is our fix for FreyaGroup's Ultra Shields mod; it holds none of that mod's",
         "  files and does nothing unless that mod is installed and enabled.",
         "",
@@ -662,6 +665,9 @@ def faction_doubt(folder, faction):
 # maps_<mark>). --maps-unverified packs without the check for the lab only: the
 # pack says "lab_only" and publish refuses it.
 MAPS_LICENCES = "licences.json"
+# Another's licence text beside that record, for what our files were made with (LICENSE_<name>.txt at the top of a
+# shared scenery's folder, and only there): it travels with the files and needs no record of its own.
+LICENCE_TEXT = re.compile(r"licen[cs]e_[a-z0-9_.-]+\.txt")
 # Forged Alliance's own map folders (the Steam install's maps/, 2026-12-16): a map folder WITHOUT its .scmap ships only
 # as side files for one of these, which the player has.
 STOCK_MAPS = ({f"SCMP_{i:03d}" for i in range(1, 41)} | {f"X1CA_{i:03d}" for i in range(1, 7)} | {"X1CA_TUT"}
@@ -833,7 +839,7 @@ def maps_licences(entries, unverified, extra, map_roots=()):
             problems.append(f"{m}/{MAPS_LICENCES.upper()}: unreadable or not {{\"files\": {{...}}}} ({e})")
             continue
         for rel in files:
-            if rel.lower() == MAPS_LICENCES:
+            if rel.lower() == MAPS_LICENCES or (os.path.basename(folder).upper() in SCENERY and LICENCE_TEXT.fullmatch(rel.lower())):
                 continue
             e = listed.get(rel.lower())
             if not isinstance(e, dict):
@@ -934,9 +940,13 @@ def select_files(a):
                      "as a map of ours (its own map stays the player's)")
             if name.upper() in SCENERY:
                 files = [r for r in walk_files(folder) if os.path.basename(r).lower() not in MAPS_LAB_NOTES]
-                bad = [r for r in files if os.path.splitext(r.lower())[1] not in SCENERY_TYPES]
+                bad = [r for r in files if os.path.splitext(r.lower())[1] not in SCENERY_TYPES and not LICENCE_TEXT.fullmatch(r.lower())]
                 if bad:
-                    fail(f"maps/{name}: the shared scenery holds {', '.join(bad[:6])}: only {', '.join(sorted(SCENERY_TYPES))}, never a map or a script")
+                    fail(f"maps/{name}: the shared scenery holds {', '.join(bad[:6])}: only {', '.join(sorted(SCENERY_TYPES))} and LICENSE_<name>.txt at its top, never a map or a script")
+                texts = [r for r in files if LICENCE_TEXT.fullmatch(r.lower())]
+                if not texts:
+                    fail(f"maps/{name}: no LICENSE_<name>.txt at its top: the program's README says the licence of what its plants were made with comes along")
+                say(f"maps/{name}: with the licence text(s) {', '.join(texts)}")
                 entries.extend((os.path.join(folder, r), f"{arc_root}/{name}/{r}") for r in files)
                 extra.setdefault("scenery", []).append(name)
                 say(f"maps/{name}: scenery that maps of ours share ({len(files)} files), not a map")

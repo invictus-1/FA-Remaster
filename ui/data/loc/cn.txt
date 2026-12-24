@@ -1985,3 +1985,12 @@ tr: 此电脑的显卡集成在处理器中：重制版预设高于“低”时�
 
 en: its screen could not be made; a mod with a mistake in it can be the cause
 tr: 无法创建游戏界面；可能是某个有错误的模组造成的
+
+en: Seraphim Construction
+tr: 炽天使建造特效
+
+en: How the Seraphim's units and buildings take shape. Drawn in Light: their lines are drawn in light from the ground up, then the armour comes in plate by plate. Earlier: they grow from a small, dark shape lit from within. Needs Remastered Effects and Battle Effects.
+tr: 炽天使的单位与建筑如何成形。光线描绘：先以光线自下而上描出轮廓，再逐片装上装甲板。早期：由内部发光的小而暗的形体逐渐长大。需要“重制版特效”和“战斗特效”。
+
+en: Drawn in Light
+tr: 光线描绘

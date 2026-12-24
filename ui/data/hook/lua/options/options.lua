@@ -772,6 +772,22 @@ local looks = {
         },
     },
     {
+        -- the renderer's WorldPicture::NewLook::kSeraBuild (Chris, 2026-12-24: "The build effect that one is really good").
+        -- A taste, as the Aeon's: in no preset level.
+        title = "Seraphim Construction",
+        key = 'remaster_sera_build',
+        tip = "How the Seraphim's units and buildings take shape. Drawn in Light: their lines are drawn in light from the ground up, then the armour comes in plate by plate. Earlier: they grow from a small, dark shape lit from within. Needs Remastered Effects and Battle Effects.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_sera_build"),
+        custom = {
+            states = {
+                { text = "Drawn in Light", key = 1 },
+                { text = "Earlier", key = 0 },
+            },
+        },
+    },
+    {
         -- the renderer's WorldPicture::NewLook::kEffectsLight (its request 104)
         title = "Light of Fires and Shots",
         key = 'remaster_effects_light',
@@ -1341,7 +1357,7 @@ local remasterSections = {  -- [texts]
                  'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
                  'remaster_land_mirror', 'remaster_water_mirror' } },
     { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',
-                            'remaster_aeon_build', 'remaster_effects_light', 'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',
+                            'remaster_aeon_build', 'remaster_sera_build', 'remaster_effects_light', 'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',
                             'remaster_warpin_colours' } },
     { "Units & Readability", { 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_unit_glow', 'remaster_lamp_colour', 'remaster_head_lamp_colour',
                                'remaster_hidden_outlines', 'remaster_ghost_look', 'remaster_guide', 'remaster_cloak_look',
