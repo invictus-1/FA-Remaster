@@ -350,6 +350,8 @@
 //           unless given: the ball as by day; VolumeBlasts::nightPower)
 // --dust-night old|<share>  [dustnight] the ground's dust (kicked up by treads and feet, thrown up by shells) lit by the
 //           night's air light in full, as before (old), or by that share of it (0.3 unless given; Particles::dustNight)
+// --harbour-foam <share>  [harbourfoam] the foam round what lies still on the water (shipyards) that dense, of what the game's
+//           emitter says, in the modern look (1: all of it; Particles::harbourFoam)
 // --hover-exhaust old|<share>  [hoverglow] the Cybran gunships' hover exhaust as bright as before (old: 2.5 times its
 //           texture), or that share of it (0.3 unless given; Particles::hoverExhaust)
 // --lamp-budget even  [lampbudget] every unit in reach lights the same share of its lamps, as before (World::lampsNearFirst:
@@ -1395,6 +1397,7 @@ struct Options {
   float statusLights = -1;              // --status-lights ([statuslights]; -1: its own; old: 1)
   float hoverExhaust = -1;              // --hover-exhaust ([hoverglow]; -1: its own; old: 1)
   float scathisStealth = -1;            // --scathis-stealth <share> ([scathisstealth]; -1: its own; 1: as before)
+  float harbourFoam = -1;               // --harbour-foam ([harbourfoam]; -1: its own)
   float dustNight = -1;                 // --dust-night ([dustnight]; -1: its own; old: 1)
   float volumeNight = -1;               // --volume-night ([volnight]; -1: its own; old: 1)
   float volumeGlow = -1;                // --volume-glow ([volnight]; -1: its own)
@@ -2177,6 +2180,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--status-lights") o->statusLights = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [statuslights]
     else if (a == "--volume-glow") o->volumeGlow = std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
     else if (a == "--volume-night") o->volumeNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
+    else if (a == "--harbour-foam") o->harbourFoam = std::max(0.0f, static_cast<float>(atof(v)));  // [harbourfoam]
     else if (a == "--dust-night") o->dustNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [dustnight]
     else if (a == "--scathis-stealth") o->scathisStealth = std::max(0.0f, static_cast<float>(atof(v)));  // [scathisstealth]
     else if (a == "--hover-exhaust") o->hoverExhaust = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [hoverglow]
@@ -3470,6 +3474,7 @@ int main(int argc, char** argv) {
   if (opt.statusLights >= 0) world.particles.statusLights = opt.statusLights;  // [statuslights]
   if (opt.hoverExhaust >= 0) world.particles.hoverExhaust = opt.hoverExhaust;  // [hoverglow]
   if (opt.scathisStealth >= 0) world.scathisVeil = opt.scathisStealth;  // [scathisstealth]
+  if (opt.harbourFoam >= 0) world.particles.harbourFoam = opt.harbourFoam;  // [harbourfoam]
   if (opt.dustNight >= 0) world.particles.dustNight = opt.dustNight;  // [dustnight]
   if (opt.volumeNight >= 0) world.volumes.nightPower = opt.volumeNight;  // [volnight]
   if (opt.volumeGlow >= 0) world.volumes.glowUnit = opt.volumeGlow;  // [volnight]
