@@ -351,7 +351,7 @@
 // --dust-night old|<share>  [dustnight] the ground's dust (kicked up by treads and feet, thrown up by shells) lit by the
 //           night's air light in full, as before (old), or by that share of it (0.3 unless given; Particles::dustNight)
 // --harbour-foam old|<share>  [harbourfoam] the foam round what lies still on the water (shipyards, ships at rest) that dense, of what the game's
-//           emitter says, in the modern look (1: all of it; Particles::harbourFoam)
+//           emitter says, in the modern look (0.15 unless given; 1 or old: all of it; Particles::harbourFoam)
 // --hover-exhaust old|<share>  [hoverglow] the Cybran gunships' hover exhaust as bright as before (old: 2.5 times its
 //           texture), or that share of it (0.3 unless given; Particles::hoverExhaust)
 // --lamp-budget even  [lampbudget] every unit in reach lights the same share of its lamps, as before (World::lampsNearFirst:

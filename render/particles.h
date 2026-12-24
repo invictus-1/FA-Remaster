@@ -375,8 +375,9 @@ class Particles {
   float dustNight = 0.3f;
   // [harbourfoam] How dense the foam round what lies still on the water is in the modern look, of what the game's emitter says.
   // The modern look blends in linear light and its sea is darker than the original's: a thin white over it comes out much
-  // brighter than in the original, a pale cloud beside every shipyard. 1: as the emitter says (before).
-  float harbourFoam = 1;
+  // brighter than in the original, a pale cloud beside every shipyard. 0.15: about as faint as there (Chris, 2026-12-24, on
+  // the pictures: "Yes, weaker"). 1: as the emitter says (viewer --harbour-foam old).
+  float harbourFoam = 0.15f;
   int liveParticles = 0;  // after the last Draw
   int liveEmitters = 0;   // after the last Update
   int quietEmitters = 0;  // of those: out of sight or too far away in the last Update
