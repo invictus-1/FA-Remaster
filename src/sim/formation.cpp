@@ -1175,10 +1175,12 @@ int FormationScriptIndex(lua_State* L, const std::string& name, const std::vecto
 // its own Lua state (session+0x10), and draws each unit at vt+0x18's place (0x859afa). There that is the slot as it
 // lies: the search for a free spot (0x59aa20) begins with "is it a unit of the simulation" (vt+0, 0x59aa3b) and ends for
 // the interface's units.
-bool FormationPlaces(lua_State* L, const std::vector<FormationUnit>& units, const std::function<void(lua_State*, uint32_t)>& push,
+bool FormationPlaces(lua_State* L, std::vector<FormationUnit> units, const std::function<void(lua_State*, uint32_t)>& push,
                      int index, float x, float z, const Quat& facing, float scale, std::vector<FormationPlace>* out) {
   out->clear();
   if (units.empty() || index < 0) return false;
+  // (the simulation's order, GenerateFormation: of two units equally near a slot the first takes it)
+  std::sort(units.begin(), units.end(), [](const FormationUnit& a, const FormationUnit& b) { return a.id < b.id; });
   Formation F;  // (no simulation: only what the layout reads)
   F.cx = x, F.cz = z;
   F.qw = facing.w, F.qx = facing.x, F.qy = facing.y, F.qz = facing.z;
@@ -1186,7 +1188,8 @@ bool FormationPlaces(lua_State* L, const std::vector<FormationUnit>& units, cons
   double fx = 0, fz = 0;
   bool air = false, other = false;
   for (const FormationUnit& u : units) {
-    (u.air ? air : other) = true;
+    (u.air ? air : other) = true;  // (the type counts every unit of the order, 0x8381e0)
+    if (!u.stands) continue;
     const Vec3 f = vm::Forward(u.facing);
     fx += f.x;
     fz += f.z;
@@ -1199,7 +1202,7 @@ bool FormationPlaces(lua_State* L, const std::vector<FormationUnit>& units, cons
     std::vector<uint32_t> ids;
     std::vector<LayUnit> lay;
     for (const FormationUnit& u : units)
-      if (u.air == (k == 1)) ids.push_back(u.id), lay.push_back({u.at, u.blueprint});
+      if (u.stands && u.air == (k == 1)) ids.push_back(u.id), lay.push_back({u.at, u.blueprint});
     std::vector<ScriptSlot> slots;
     bool rotate = false;
     if (ids.empty() || !RunScript(L, F.script, ids.size(), [&](size_t i) { push(L, ids[i]); }, &slots, &rotate) || slots.empty())

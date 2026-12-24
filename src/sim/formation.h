@@ -138,8 +138,10 @@ int FormationScriptIndex(lua_State* L, const std::string& name, const std::vecto
 // The interface's preview of a formation (CFormation::Finalize 0x8382a0): where each unit would stand. It reads and
 // changes nothing of the simulation: L is the INTERFACE's Lua state (its own /lua/formations.lua is run there),
 // push(L, id) puts that state's object of the unit on the stack, and the blueprints are those whose entityIndex fits that
-// state's categories. The caller leaves out units that are dead, being built, carried or cannot move. False: no such
-// formation. A unit the formation has no slot for is not in out. The heights are the caller's: the original draws at
+// state's categories. units: every unit the order would go to, in any order; stands is false for one that is dead, being
+// built, carried or cannot move (it counts for the kind of formation, but takes no place). False: no such formation. A
+// unit the formation has no slot for is not in out. An order for one unit makes no formation (GenerateFormation): the
+// caller asks for two and more. The heights are the caller's: the original draws at
 // max(ground, water) + Physics.Elevation + SizeY, turned as the formation, material UnitFormationPreview (0x859b00..0x859b9b).
 struct FormationUnit {
   uint32_t id = 0;
@@ -147,13 +149,14 @@ struct FormationUnit {
   Quat facing;
   const BlueprintInfo* blueprint = nullptr;
   bool air = false;  // Physics.MotionType RULEUMT_Air
+  bool stands = true;
   int footprintX = 1, footprintZ = 1;
 };
 struct FormationPlace {
   uint32_t id = 0;
   float x = 0, z = 0;
 };
-bool FormationPlaces(lua_State* L, const std::vector<FormationUnit>& units, const std::function<void(lua_State*, uint32_t)>& push,
+bool FormationPlaces(lua_State* L, std::vector<FormationUnit> units, const std::function<void(lua_State*, uint32_t)>& push,
                      int index, float x, float z, const Quat& facing, float scale, std::vector<FormationPlace>* out);
 // DispatchTask: CUnitCommand::GenerateFormation for u (>= 2 units and an index).
 void GenerateFormation(Sim& sim, UnitCommand& c, Unit* u);
