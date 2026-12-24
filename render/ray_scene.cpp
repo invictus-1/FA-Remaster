@@ -461,6 +461,7 @@ void RayScene::Build(const MeshRenderer& meshes) {
       o.mask = level.leaves ? 0x11 : 0x05;
       // [aeonbuild] (no ray meets a building whose liquid has not closed over it yet, or its pool would mirror the finished one)
       if (meshes.aeonBuild && seen.lod->faction == 1 && !seen.scenery && seen.color[3] < 0.42f) o.mask = 0;
+      if (meshes.seraBuild && seen.lod->buildMap && !seen.scenery && seen.color[3] < 0.7f) o.mask = 0;  // [serabuild] (nor one still drawn in light)
       uint32_t* to = info_.data() + i * 4;
       to[0] = level.colour;
       to[1] = (seen.scenery ? 4u : 0u) | (level.leaves ? 8u : 0u);

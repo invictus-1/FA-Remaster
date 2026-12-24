@@ -456,6 +456,8 @@
 // --blast-test n[,radius]  with --blasts (or --blast-waves, --blast-dust): blasts at random round where the camera starts
 //           (within radius, 40), of sizes 0.5 to 4, one after another so that about n are under way at once: to see and
 //           time many at once
+// --sera-build new|today  [serabuild] the Seraphim's newer build look (World::seraBuild), with --remastered-build, which it turns
+//           on; --sera-build-plates <reach>,<turn>: how far its plates come from (1) and the most each is turned (radians)
 // --aeon-build new|today  [aeonbuild] the Aeon's newer build look (World::aeonBuild), with --remastered-build, which it
 //           turns on; --aeon-build-look name=value,...: tint (0 pale blue .. 1 gold), veins, edge, rings, plates (1 each)
 // --dome-flow n  [aeondomes] the Aeon's domes with light flowing over them (0.3), --dome-rings 1 and a hit's rings in their own
@@ -1353,6 +1355,8 @@ struct Options {
   bool remasteredBuild = false;         // --remastered-build
   bool aeonBuild = false;               // [aeonbuild] --aeon-build
   std::string aeonBuildLook;            // --aeon-build-look
+  bool seraBuild = false;               // [serabuild] --sera-build
+  float seraReach = -1, seraTurn = -1;  // --sera-build-plates
   float domeFlow = 0, domeRings = 0;    // [aeondomes] --dome-flow, --dome-rings
   bool realExhausts = false;            // --exhausts (unitsfx)
   float exhaustTune[3] = {1, 1, 1};     // --exhaust-tune (unitsfx)
@@ -2384,6 +2388,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     } else if (a == "--fx-build-seconds") o->fx.buildSeconds = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--aeon-build") o->aeonBuild = std::string(v) == "new", o->remasteredBuild |= o->aeonBuild;  // [aeonbuild]
     else if (a == "--aeon-build-look") o->aeonBuildLook = v;
+    else if (a == "--sera-build") o->seraBuild = std::string(v) == "new", o->remasteredBuild |= o->seraBuild;  // [serabuild]
+    else if (a == "--sera-build-plates") sscanf(v, "%f,%f", &o->seraReach, &o->seraTurn);
     else if (a == "--dome-flow") o->domeFlow = static_cast<float>(atof(v)), o->energyShields |= o->domeFlow > 0;  // [aeondomes]
     else if (a == "--dome-rings") o->domeRings = static_cast<float>(atof(v)), o->energyShields |= o->domeRings > 0;
     else if (a == "--fx-build-side") o->fx.buildSide = static_cast<float>(atof(v));  // (buildfx)
@@ -3001,6 +3007,7 @@ int main(int argc, char** argv) {
   std::unique_ptr<Window> pictureWindow;  // --picture-window (before the picture, whose device draws into it and goes first)
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
+  if (opt.seraBuild) picture.SetNewLook(WorldPicture::NewLook::kSeraBuild, 1);  // [serabuild]
   if (!opt.newLooks) {  // [newlooks]
     using Look = WorldPicture::NewLook;
     picture.SetNewLook(Look::kDeepClouds, opt.cloudsDeep ? (opt.cloudsDeepLook == "shrink=4" ? 2 : 1) : 0);
@@ -3502,6 +3509,9 @@ int main(int argc, char** argv) {
   }
   world.remasteredBuild = opt.remasteredBuild;
   world.aeonBuild = opt.aeonBuild;  // [aeonbuild]
+  world.seraBuild = opt.seraBuild;  // [serabuild]
+  if (opt.seraReach >= 0) world.meshes.seraReach = opt.seraReach;
+  if (opt.seraTurn >= 0) world.meshes.seraTurn = opt.seraTurn;
   for (size_t at = 0; at < opt.aeonBuildLook.size();) {
     const size_t end = std::min(opt.aeonBuildLook.find(',', at), opt.aeonBuildLook.size()), eq = opt.aeonBuildLook.find('=', at);
     if (eq >= end) break;

@@ -303,6 +303,10 @@ class MeshRenderer {
   // [aeonbuild] with it, the Aeon's newer build look (build_effects.h, World::aeonBuild): its colour (0 pale blue .. 1 gold),
   // and the weights of its threads, its plates' edges, the rings on its pool and its plates' size (1: as tuned).
   bool aeonBuild = false;
+  // [serabuild] with it, the Seraphim's newer build look (build_effects.h, World::seraBuild), for the units with build files: how far
+  // its plates come from (1: as their files say) and the most each is turned on its way (radians).
+  bool seraBuild = false;
+  float seraReach = 1, seraTurn = 0.14f;
   float aeonTint = 0, aeonVeins = 1, aeonEdge = 1, aeonRings = 1, aeonPlates = 1;
   bool PrepareLooks();  // [unitlook] (unit_look.h: the map tool alone) false: they cannot be made
   bool PrepareBuild();  // false: they cannot be made (then the build look stays as it was)

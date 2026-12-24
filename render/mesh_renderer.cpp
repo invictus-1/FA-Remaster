@@ -154,6 +154,9 @@ cbuffer MeshKind : register(b3) {
   // rings' weight), y: 0 pale blue .. 1 gold, z: a plate's size in world units (the pool: its radius in heights of its
   // mesh), w: 1 / the unit's height in world units; the second's x: the threads' weight, y: the plates' edges'
   float4 aeonBuild, aeonBuildMore;
+  // [serabuild] (build_effects.cpp, SeraBuildSolid) x: 1 = the Seraphim's newer build look, 2 and its plates move; y: the length its
+  // plates' distances count in (model units); z: the most a plate is turned
+  float4 seraBuild;
 #endif
 #ifdef UNIT_LOOK
   float4 unitLook[61];  // [unitlook] (unit_look.h, UnitLookDraw; never with PLANTS)
@@ -213,6 +216,9 @@ struct VOut {
   nointerpolation float4 wear : TEXCOORD6;  // (the instance's: unit_wear.h)
   nointerpolation float belt : TEXCOORD10;   // [machinery] how far its belt has moved along its strip (-1: not on a belt)
   nointerpolation float glow : TEXCOORD11;   // [machinery] how strongly it glows (1: as its texture says)
+#ifdef REMASTERED_BUILD
+  nointerpolation float part : TEXCOORD13;   // [serabuild] when its plate comes (0: not a plate that moves)
+#endif
 #ifdef PLANTS
   nointerpolation float4 plants : TEXCOORD7;  // [plants] how it is burnt (PlantsBurnLook: black, brown, lower, embers)
 #endif
@@ -247,6 +253,14 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
 #endif
   float4 p = float4(i.position, 1);
   float3 normal = i.normal, tangent = i.tangent, binormal = i.binormal;
+#ifdef REMASTERED_BUILD
+  // [serabuild] a plate still under way (at rest, before its bone takes it along)
+  float seraPart = 0;
+  [branch] if (seraBuild.x > 1.5 && n.color.a < 0.999 && i.bones.y > 0) {
+    seraPart = i.bones.y / 255.0;
+    SeraPlace(n.color.a, i.bones, seraBuild, p.xyz, normal, tangent, binormal);
+  }
+#endif
   [branch] if (n.bones.x >= 0) {  // (a real branch: a model at rest must not read the buffer at all)
     uint at = (uint)n.bones.x + i.bones.x * 3;
     float4 b0 = boneRows[at], b1 = boneRows[at + 1], b2 = boneRows[at + 2];
@@ -271,10 +285,14 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   o.rest = i.position * length(n.row0.xyz);
   o.restNormal = i.normal;
   o.shape = float3(p.x, p.y - kind3.z, p.z) * kind3.w;
+#ifdef REMASTERED_BUILD
+  // [serabuild] (by where it is at rest: a factory's script holds its first bone high over the pad while it is built)
+  [branch] if (seraBuild.x > 0.5) o.shape = float3(i.position.x, i.position.y - kind3.z, i.position.z) * kind3.w;
+#endif
   [branch] if (n.color.a < 0.999 && kind.z < 0.5) {  // a unit under construction
     int whose = int(kind2.x + 0.5);
 #ifdef REMASTERED_BUILD
-    if (whose == 1 && aeonBuild.x > 0.5) whose = 0;  // ([aeonbuild] at its place and size)
+    if ((whose == 1 && aeonBuild.x > 0.5) || (whose == 3 && seraBuild.x > 0.5)) whose = 0;  // ([aeonbuild] [serabuild] at its place and size)
 #endif
     if (whose == 1) {  // Aeon: out of the ground, a little smaller at first
       p.xyz *= max(0.75, n.color.a);
@@ -423,6 +441,10 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
     }
   }
 #endif
+#ifdef REMASTERED_BUILD
+  o.part = seraPart;  // [serabuild] (one not yet under way: none of it)
+  if (seraPart > 0 && n.color.a <= SeraLands(seraPart) - kSeraFlight) o.position = float4(0, 0, -1, 1);
+#endif
   return o;
 }
 
@@ -467,6 +489,16 @@ float BuildSolid(int faction, float f, float3 shape, out float3 work) {
 #ifdef REMASTERED_BUILD
 // (buildfx: the remastered build look's in its place, build_effects.h, kBuildShaderBlock; with the place on the model at rest)
 #define BuildSolid(whose, f, shape, work) RemasteredBuildSolid(whose, f, shape, i.rest, aeonBuild, aeonBuildMore, work)
+// [serabuild] what SeraBuildSolid goes by, before BuildSolid is called (its unit's build picture in the baked debris' first slot,
+// which nothing under construction has)
+void SeraTake(VOut i) {
+  [branch] if (seraBuild.x > 0.5) {
+    seraOn = true;
+    float2 dx = ddx(i.uv.xy), dy = ddy(i.uv.xy);
+    seraAt = float4(burntAlbedoMap.SampleGrad(samplerAniso, i.uv.xy, dx, dy).xy, i.part, sqrt(max(dot(dx, dx), dot(dy, dy))));
+    seraPixel = i.position.xy;
+  }
+}
 #endif
 
 // [foliage] Foliage right at the eye (a cinematic camera low among trees, cinecam.h): its cards would fill the screen
@@ -554,6 +586,9 @@ void ShadowPS(VOut i) {
     buildStill = i.tint.x < -2.5 ? 1 : 0;  // ([fogbuild] as Shade's: the same holes)
 #ifdef REMASTERED_BUILD
     if (kind2.x > 0.5 && kind2.x < 1.5 && aeonBuild.x > 0.5) there = 0;  // ([aeonbuild] its liquid skin throws a shadow)
+    seraShadow = true;
+    SeraTake(i);  // [serabuild]
+    if (seraOn) there = 0;
 #endif
     clip(BuildSolid(int(kind2.x + 0.5), i.color.a, i.shape, work) - there);
   }
@@ -578,6 +613,7 @@ float4 DepthPS(VOut i) : SV_Target {
     float3 work;
 #ifdef REMASTERED_BUILD
     aeonHolesOnly = true;
+    SeraTake(i);  // [serabuild]
 #endif
     buildStill = i.tint.x < -2.5 ? 1 : 0;  // ([fogbuild] as Shade's: the same holes)
     clip(BuildSolid(int(kind2.x + 0.5), min(i.color.a, 1), i.shape, work));
@@ -1056,6 +1092,9 @@ float4 Shade(VOut i, bool front) {
   float3 work = 0;
   if (building) {
     buildStill = i.tint.x < -2.5 ? 1 : 0;  // [fogbuild]
+#ifdef REMASTERED_BUILD
+    SeraTake(i);  // [serabuild]
+#endif
     solid = BuildSolid(faction, i.color.a, i.shape, work);
     work *= 1 - 0.6 * buildStill;  // ([fogbuild] remembered, not at work: its build light faint)
     clip(solid);
@@ -1065,6 +1104,7 @@ float4 Shade(VOut i, bool front) {
     float painted = saturate((i.color.a - 0.9) * 10);
 #ifdef REMASTERED_BUILD
     if (faction == 1 && aeonBuild.x > 0.5) painted = 1;  // ([aeonbuild] each plate sets in its army's colour)
+    if (faction == 3 && seraBuild.x > 0.5) painted = 1;  // ([serabuild] so do its)
 #endif
     teamMask *= painted;
     if (faction == 3) albedo.a = teamMask;
@@ -2668,7 +2708,7 @@ void MeshRenderer::Draw(const View& view, gfx::Texture environment, bool shadowP
     }
     for (const ModelLod* lod : wanted_)
       for (gfx::Texture t : {lod->albedo, lod->normals, lod->specular, lod->secondary, lod->damageAlbedo, lod->damageNormal, lod->burntAlbedo,
-                             lod->burntNormals, lod->burntSpecular, lod->burntSecondary})
+                             lod->burntNormals, lod->burntSpecular, lod->burntSecondary, seraBuild ? lod->buildMap : gfx::Texture{}})
         textures_->Want(t, lod->wantPixels);
   }
   if (motion && !shadowPass && !glass) {  // (the keyed models the scene draws, for DrawMotion; [leftover] and what sways, large enough)
@@ -3154,6 +3194,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
       if (shadowPass) kind[38] = 0;  // (shadows: bent as the plants are, but not burnt: it would cost the sun's maps too much)
     }
     if (sinks) std::copy(s.snowK, s.snowK + 12, kind + 40);  // [undersnow] (kind9..11; kind7, kind8 nought when nothing reacts)
+    bool buildsPlates = false;  // [serabuild]
     if (looks) {  // [unitlook]
       float more[32 + UnitLookDraw::kRows * 4];
       std::copy(kind, kind + 32, more);
@@ -3176,7 +3217,9 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
         kind[35] = 1 / std::max(size.y, 1e-3f);
         kind[36] = std::max(aeonVeins, 0.0f), kind[37] = std::max(aeonEdge, 0.0f);
       }
-      to.SetConstants(3, kind, static_cast<uint32_t>(sizeof(float) * (sinks ? 52 : reacts || builds ? 40 : 32)));
+      buildsPlates = builds && seraBuild && lod->buildMap && lod->faction == 3;  // [serabuild]
+      if (buildsPlates) kind[40] = lod->buildPlates ? 2.0f : 1.0f, kind[41] = lod->buildReach * std::max(seraReach, 0.0f), kind[42] = seraTurn;
+      to.SetConstants(3, kind, static_cast<uint32_t>(sizeof(float) * (sinks ? 52 : builds ? 44 : reacts ? 40 : 32)));
     }
     to.SetTexture(0, lod->albedo);
     if (!shadowPass) {
@@ -3194,6 +3237,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
         burntBound = lod->heatMask;
       }
     }
+    if (buildsPlates) to.SetTexture(12, lod->buildMap), burntBound = true;  // [serabuild] (in the shadow maps too: the same holes)
     to.SetVertexBuffer(lod->vertices);
     to.SetIndexBuffer(lod->indices);
     if (card) {  // [gpuscenery] the card's list: as many as the card found, its record's arguments
