@@ -202,5 +202,6 @@ Supreme Commander and Forged Alliance are trademarks of their owners.
 - The FAF community, for keeping the game alive and its scripts maintained for over a decade.
 - maudlin27, for M28AI, the opponent most of the tests are played against.
 - axisrow, for the Mac fixes and the detailed bug reports.
+- SimonSchick, for the rest of the no-rush rule and for finding faults in games without FAF.
 - The authors of Lua, zlib, mimalloc, FidelityFX Super Resolution, the Vulkan headers, the
   DirectX Shader Compiler, pl_mpeg, SDL, stb and the Tracy Profiler.
