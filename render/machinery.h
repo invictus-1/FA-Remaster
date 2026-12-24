@@ -133,7 +133,7 @@ struct MachinerySpec {
   // it and how long it is (texture units), how fast it moves (texture units a second); beltBone -1: none
   int beltBone = -1, beltAxis = 1;
   float beltFrom = 0, beltLength = 1, beltSpeed = 0;
-  float wheelsAlone = 0;  // [manyunits] nothing but wheels: the largest one's radius (model units); else 0
+  float wheelsAlone = 0;  // [manyunits] nothing but wheels, each on the unit's root: the largest one's radius (model units); else 0
 };
 
 // Reads a side file against the model's bones (the extras appended). Null, with why, when nothing in it can be used.
@@ -148,7 +148,8 @@ class Machinery {
   // Once a frame, before the first view lists its units (`first`: the first view; the others keep its lists). The units
   // not drawn in the frame before are let go (their emitters stopped). `eye`: where the camera is; a factory farther from it
   // than kFar is not worked out (its parts stand at rest and its emitters stop: from there its parts are a few pixels).
-  void Begin(double clock, bool first, Vec3 eye);
+  // (`fovY`: the camera's; `second`: another view of the same scene, not a side picture)
+  void Begin(double clock, bool first, Vec3 eye, float fovY, bool second);
   // [restart] (World::RestartGame, the interface's request 45 R1; with the particles cleared) A new game on the same map,
   // whose units' numbers are used again: every unit's parts at rest, its emitters' handles forgotten.
   void Forget() {
@@ -157,7 +158,8 @@ class Machinery {
   }
   static constexpr float kFar = 250;
   // [manyunits] ... and a unit whose machinery is its wheels alone, only as far as the largest is a pixel in radius on a 4K screen
-  // (this many of its radii away): in a battle of 16,000 units seen from 250 up every wheel of thousands of tanks was turned, a
+  // (this many of its radii away through the usual lens, more through a longer one; not while a second view is
+  // drawn, whose camera may be nearer): in a battle of 16,000 units seen from 250 up every wheel of thousands of tanks was turned, a
   // tenth of a pixel each
   static constexpr float kWheelTo = 2400;
   static constexpr float kWiresTo = 30;  // [wires]
@@ -199,6 +201,8 @@ class Machinery {
   std::deque<std::vector<float>> scaleLists_, glowLists_;
   double clock_ = 0;
   bool first_ = true;
+  float wheelTo_ = kWheelTo;  // [manyunits] (kWheelTo through this frame's lens)
+  bool second_ = false;       // (a second view drawn since the last first one)
   Vec3 eye_;
 };
 
