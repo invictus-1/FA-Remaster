@@ -1102,11 +1102,10 @@ def game_text_check(entries, extra, game):
     """The entries without the effect blueprints that are the game's own with fields of ours, those fields in a
     STOCK_BUILDS.json in their place (the program makes the files on the player's PC); then no text of the pack may be
     mostly a file of the game's, of any kind (game_text.py)."""
-    import game_in_maps
     import game_text
-    if not any(os.path.splitext(arc)[1].lower() in game_text.TEXTS for _, arc in entries):
+    if all(os.path.splitext(arc)[1].lower() in game_text.PICTURES for _, arc in entries):
         return entries
-    game = game or game_in_maps.GAME
+    game = game if game and os.path.isdir(os.path.join(game, "gamedata")) else game_text.STEAM  # (--game may be a folder of maps alone)
     if game not in _GAME_TEXT:
         try:
             _GAME_TEXT[game] = game_text.Game(game)
@@ -1114,7 +1113,10 @@ def game_text_check(entries, extra, game):
             fail(f"the pack's texts cannot be held against the game's own ({e}); --game <Forged Alliance's folder>")
     text = _GAME_TEXT[game]
     below = re.compile(r"(.*/_effects/export/moho64/)(.+)", re.I)
-    root = next((m[1] for _, arc in entries if (m := below.fullmatch(arc))), None)
+    roots = {m[1] for _, arc in entries if (m := below.fullmatch(arc))}
+    if len(roots) > 1:  # (mods with effects of their own: no such pack is made; the program looks for one list alone)
+        fail(f"{len(roots)} folders of effects in one pack: {', '.join(sorted(roots))}")
+    root = next(iter(roots), None)
     if root:
         entries, made, problems = game_text.recipes(text, entries, lambda arc: m[2] if (m := below.fullmatch(arc)) else None)
         if problems:

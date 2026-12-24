@@ -2,7 +2,7 @@
 
 1. recipes(): the visuals track's effect blueprints are mostly the game's own with a few fields of ours. Those files are not ours to
    give away (Chris, 2026-12-16, on the maps' props; FAF's have no licence at all, so not one number of theirs ships). So the pack
-   leaves them out and brings STOCK_BUILDS.json with our fields alone; the program makes the files in memory at each start from the
+   leaves them out and brings STOCK_BUILDS.json with our fields alone, inside a curve our numbers alone; the program makes the files in memory at each start from the
    game the player has (ui/app/stock_builds.cpp).
 2. check(): refuses any text of a pack that is mostly one of the game's files: a blueprint, a script, any kind.
 
@@ -14,8 +14,10 @@ import re
 import sys
 import zipfile
 
+STEAM = "C:/Program Files (x86)/Steam/steamapps/common/Supreme Commander Forged Alliance"
 FAF = os.environ.get("PACKAGE_FAF_GAMEDATA") or "C:/ProgramData/FAForever/gamedata"
 TEXTS = {".bp", ".lua", ".txt", ".json", ".xml", ".csv", ".fx", ".hlsl", ".md", ".cfg", ".ini", ".scd"}
+PICTURES = {".dds", ".png", ".scm", ".sca", ".scmap", ".jpg", ".tga", ".wav", ".ogg", ".mpg", ".sfd"}  # (no text: not read for it)
 # Files of the game that Chris allowed by name (2026-10-18 and 2026-12-16, "stock_data": the remaster of the game's own Seton's).
 ALLOWED = {"maps/setons_r/setons_r_save.lua", "maps/setons_r/setons_r_script.lua", "maps/setons_r/setons_r_scenario.lua"}
 # Maps wholly ours: their save and scenario files hold the format's own words, as any two maps of the game do (0.8 of the lines).
@@ -152,9 +154,20 @@ class Game:
         return best
 
 
+def text_of(data):
+    """The words of a file, or None when it holds no text: what tells it is its bytes, not its name."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", "replace")
+    head = data[:4096]
+    return None if b"\0" in head or sum(b < 9 or 13 < b < 32 for b in head) > len(head) // 50 else data.decode("utf-8", "replace")
+
+
 def lines_of(data):
     """The text's lines without blanks, letter case and the ways to write a number or a text; short ones left out."""
-    text = re.sub(r"(-?\d+)\.(\d*?)0+(?=\D)", lambda m: m[1] + ("." + m[2] if m[2] else ""), data.decode("utf-8", "replace"))
+    text = re.sub(r"(-?\d+)\.(\d*?)0+(?=\D)", lambda m: m[1] + ("." + m[2] if m[2] else ""), text_of(data) or "")
+    text = re.sub(r"\[\s*(['\"])([A-Za-z_]\w*)\1\s*\](?=\s*=)", r"\2", text)
+    if len(text) > 200 * (text.count("\n") + 1):  # (written on few long lines: a line for each field)
+        text = re.sub(r"([,;{}])", r"\1\n", text)
     out = []
     for line in text.split("\n"):
         line = re.sub(r"\s+", "", line).lower().rstrip(",").replace("[[", "'").replace("]]", "'").replace('"', "'")
@@ -168,6 +181,28 @@ def bytes_of(src):
         return src
     with open(src, "rb") as f:
         return f.read()
+
+
+# What a picture of ours cannot do without: where only FAF's file says it, the effect is not made for a game without FAF.
+LOOK = ("Blendmode", "BlendMode", "Texture", "TextureName", "RampTexture", "TextureFramecount", "TextureStripcount")
+
+
+def differences(ours, theirs, at=""):
+    """{path: value} that turns theirs into ours; None: not to be said so (another shape), the whole value is ours to give."""
+    if isinstance(ours, dict) and isinstance(theirs, dict) and ours.keys() == theirs.keys():
+        pairs = [(k, v, theirs[k]) for k, v in ours.items()]
+    elif isinstance(ours, list) and isinstance(theirs, list) and len(ours) == len(theirs):
+        pairs = [(str(n), v, w) for n, (v, w) in enumerate(zip(ours, theirs), 1)]
+    else:
+        return None
+    out = {}
+    for k, v, w in pairs:
+        if v != w:
+            inner = differences(v, w, f"{at}{k}.") if isinstance(v, (dict, list)) else {at + k: as_json(v)}
+            if inner is None:
+                return None
+            out.update(inner)
+    return out
 
 
 def recipes(game, entries, inner):
@@ -193,8 +228,22 @@ def recipes(game, entries, inner):
         if kind != kind_:
             problems.append(f"{arc}: a {kind}, the game's {base} is a {kind_}")
             continue
-        made[rel.replace("\\", "/")] = {"base": base, "set": {k: as_json(v) for k, v in ours.items() if k not in theirs or theirs[k] != v},
-                                        **({"unset": gone} if (gone := sorted(k for k in theirs if k not in ours)) else {})}
+        change = {}
+        for k, v in ours.items():
+            if k not in theirs or theirs[k] != v:
+                inside = differences(v, theirs[k], k + ".") if k in theirs else None
+                change.update({k: as_json(v)} if inside is None else inside)
+        gone = sorted(k for k in theirs if k not in ours)
+        if not change and not gone:  # (the game's own, word for word: the program takes that by itself)
+            continue
+        made[rel.replace("\\", "/")] = r = {"base": base, "set": change}
+        if gone:
+            r["unset"] = gone
+        stock = game.effects["game"].get(base)
+        if stock is not None and base in game.effects["faf"]:
+            old = read_blueprint(stock)[1]
+            if any(k in ours and k not in change and old.get(k) != ours[k] for k in LOOK):
+                r["faf"] = True
     return kept, made, problems
 
 
@@ -202,9 +251,12 @@ def check(game, entries):
     """What of `entries` is mostly the game's own: "path: 96 % of <the game's file>"."""
     bad = []
     for src, arc in entries:
-        if os.path.splitext(arc)[1].lower() not in TEXTS or arc.lower() in ALLOWED or FORMAT.fullmatch(arc.lower()):
+        if os.path.splitext(arc)[1].lower() in PICTURES or arc.lower() in ALLOWED or FORMAT.fullmatch(arc.lower()):
             continue
-        share, tell, name = game.nearest(bytes_of(src))
+        data = bytes_of(src)
+        if text_of(data[:4096]) is None:
+            continue
+        share, tell, name = game.nearest(data)
         if share > 0.7 or (share > 0.5 and tell > 0.5):
             bad.append(f"{arc}: {share:.0%} of its lines stand in {name}")
     return bad

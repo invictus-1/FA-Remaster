@@ -868,7 +868,7 @@ int main(int argc, char** argv) {
       Logf(LogLevel::Info, "moho64ui: the game's files are not FAF's: FAF's units' remasters not mounted (%s)", hostfs::DisplayPath(folder).c_str());
   }
   // (the remastered effects that are the game's own files with fields of ours: the same way as the maps' blueprints above)
-  ui::MountStockBuilds(ui::MakeStockBuilds(vfs, false, nullptr, true), &vfs);
+  ui::MountStockBuilds(ui::MakeStockBuilds(vfs, false, nullptr, fafData ? ui::StockKind::EffectsFaf : ui::StockKind::EffectsPlain), &vfs);
 #endif
   // The remastered interface pictures (ours: the factions' loading screens, Chris 2026-12-04; docs/ui-options-layout.md, "Loading Screens"):
   // <remasters root>/_ui/export/moho64 at /remaster_ui, the first root that has the folder, unless it holds a file named

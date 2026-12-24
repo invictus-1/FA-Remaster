@@ -194,6 +194,32 @@ int main(int argc, char** argv) {
   Check("a player's maps: " + std::to_string(made.size()) + " made, all listed and read (" + std::to_string(lists) + " lists)",
         bad == 0 && made.size() == all.size() && listed == all.size() && read == all.size() && found.size() == all.size());
   // The remastered effects, made from FAF's files: each equal to the visuals track's own; from the original's: all made but FAF's alone
+  {  // a number in a list, a field that does not fit, one for FAF alone, a base that is cut off
+    Vfs v;
+    v.MountMemoryFile("/effects/a.bp", "EmitterBlueprint {\n  Size = 1,\n  C = { XRange = 5, Keys = { { x = 0, y = 1, z = 0 }, { x = 5, y = 2, z = 0 } } },\n}\n");
+    v.MountMemoryFile("/effects/cut.bp", "EmitterBlueprint {\n  Size = 1,\n  C = { XRange = 5, Keys = { { x = 0, y = 1");
+    v.MountMemoryFile("/remastered/stock_builds.json",
+                      R"({"files": {"one.bp": {"base": "/effects/a.bp", "set": {"C.Keys.2.y": 2.5, "Size": 3}},
+                          "two.bp": {"base": "/effects/a.bp", "set": {"C.Keys.1.y": 9, "C.Keys.3.y": 9, "Size": 3}},
+                          "three.bp": {"base": "/effects/a.bp", "set": {"Size": 3}, "faf": true},
+                          "four.bp": {"base": "/effects/cut.bp", "set": {}}, "five.bp": {"base": "/effects/none.bp", "set": {}}}})");
+    int wrong = 0;
+    const auto faf = ui::MakeStockBuilds(v, false, &wrong, ui::StockKind::EffectsFaf);
+    const auto text = [&](const char* path) {
+      for (const auto& b : faf)
+        if (b.path == std::string("/remastered/") + path) return b.text;
+      return std::string();
+    };
+    const auto is = [&](const char* path, const char* want) {
+      int count = 0;
+      return SameTables(L, text(path), std::string("got = ") + want, &count) || SameTables(L, text(path), std::string("EmitterBlueprint ") + want, &count);
+    };
+    Check("a number in a curve's list", is("one.bp", "{ Size = 3, C = { XRange = 5, Keys = { { x = 0, y = 1, z = 0 }, { x = 5, y = 2.5, z = 0 } } } }"));
+    Check("a curve that does not fit stays the game's, whole; the rest is ours", is("two.bp", "{ Size = 3, C = { XRange = 5, Keys = { { x = 0, y = 1, z = 0 }, { x = 5, y = 2, z = 0 } } } }"));
+    Check("a file that is cut off gives none, and is said", text("four.bp").empty() && wrong == 1);
+    Check("one of a base that is not there: none, and no error", text("five.bp").empty() && faf.size() == 3);
+    Check("the one for FAF alone: not without FAF", ui::MakeStockBuilds(v, false, &wrong, ui::StockKind::EffectsPlain).size() == 2);
+  }
   const char* fx = std::getenv("MOHO64_FX_BUILDS");
   const char* fxLab = std::getenv("MOHO64_FX_LAB");
   const char* scd = std::getenv("MOHO64_FX_SCD");
@@ -203,7 +229,7 @@ int main(int argc, char** argv) {
     Vfs game, lab;
     Check("FAF's effects are there", game.Mount(faf, "/") && game.MountMemoryFile("/remastered/stock_builds.json", list));
     Check("the lab's effects are there", lab.Mount(fxLab, "/remastered"));
-    const auto effects = ui::MakeStockBuilds(game, false, &bad, true);
+    const auto effects = ui::MakeStockBuilds(game, false, &bad, ui::StockKind::EffectsFaf);
     int equal = 0;
     values = 0;
     for (const auto& b : effects) {
@@ -222,7 +248,7 @@ int main(int argc, char** argv) {
     if (scd) {
       Vfs plain;
       Check("the original's effects are there", plain.Mount(scd, "/") && plain.MountMemoryFile("/remastered/stock_builds.json", list));
-      const auto old = ui::MakeStockBuilds(plain, false, &bad, true);
+      const auto old = ui::MakeStockBuilds(plain, false, &bad, ui::StockKind::EffectsPlain);
       int whole = 0;
       for (const auto& b : old) {
         render::BpValue x;
