@@ -5319,14 +5319,26 @@ int l_ShowHideBone(lua_State* L) {
 int l_DetachAll(lua_State* L) {
   Entity* e = ToObject<Entity>(L, 1);
   if (!e) return 0;
-  int bone = lua_isnoneornil(L, 2) ? -2 : BoneIndex(L, e, 2);
+  // (0x68c785 -> 0x692580 with al 0: a bone there is none of ends the call with an error and nothing is let go; no bone at all
+  // is no "every bone" here)
+  int bone = -1;
+  if (lua_type(L, 2) == LUA_TNUMBER) {
+    bone = static_cast<int>(lua_tonumber(L, 2));
+    const int count = e->skeleton ? e->skeleton->Count() : 1;
+    if (bone < 0 || bone >= count) return luaL_error(L, "Invalid bone index %d (0 to %d)", bone, count - 1);
+  } else if (lua_isstring(L, 2)) {
+    bone = e->skeleton ? e->skeleton->Find(lua_tostring(L, 2)) : -1;
+    if (bone < 0) return luaL_error(L, "Invalid bone name \"%s\"", lua_tostring(L, 2));
+  } else {
+    return luaL_error(L, "Invalid bone: a name or an index is needed");
+  }
   const bool skip = lua_toboolean(L, 3) != 0;
   std::vector<Unit*> children;  // (a copy: a detach may run scripts)
   for (Unit* o : S(L)->units())
-    if (o->parentId == EntityRef(e) && (bone == -2 || o->parentBone == bone)) children.push_back(o);
+    if (o->parentId == EntityRef(e) && o->parentBone == bone) children.push_back(o);
   // (the entity's list +0x58 holds plain entities too, 0x68c7d7..0x68c839, each tested by its bone alone, 0x68c856: as DetachFrom of one)
   for (uint32_t r : S(L)->attachedEntities)
-    if (Entity* o = S(L)->FindEntity(r); o && !o->destroyQueued && o->attachParent == EntityRef(e) && (bone == -2 || o->attachBone == bone)) o->attachParent = 0;
+    if (Entity* o = S(L)->FindEntity(r); o && !o->destroyQueued && o->attachParent == EntityRef(e) && o->attachBone == bone) o->attachParent = 0;
   for (Unit* o : children)
     if (o->parentId == EntityRef(e) && (skip || !DetachFromFalls(*S(L), o))) Detach(*S(L), o);
   return 0;
@@ -5394,6 +5406,7 @@ int l_IssueMoveOffFactory(lua_State* L) {
     // OnStopBuild handed the upgrade (StopBuild), FAF's roll-off gave that factory shell a Move the original's never has.
     if (!(LiveCommandCaps(L, u) & 0x1u) || IsImmobileFactory(*sim, u)) continue;
     if (c->units.count(u)) continue;
+    if (RefusesScriptOrder(*sim, u, CommandType::Move, &p, nullptr)) continue;  // (0x6f2bcc: through IssueToUnits, clear 0)
     if (c->units.empty()) {  // (made for the first unit that takes it, as IssueToUnits 0x6f12c0)
       AssignEngineCommandId(*sim, c);
     }
@@ -5529,9 +5542,11 @@ struct SiloState : public ScriptObject {
 
 bool HasSiloBuilder(Sim& sim, const Unit* u) { return Cat(sim, u, "SILO"); }
 
+namespace { SiloState* GetSilo(Sim& sim, Unit* u); }
 // The silo's Stop (unit+0x558 vt+0x2c): Unit:StopSiloBuild, and the Stop order (0x60a4b2), a guard's with no target too.
 void SiloStopBuild(Sim& sim, Unit* u) {
-  if (SiloState* s = u->silo) {
+  // (the original makes the silo with the unit, 0x6a628f: one paused before its first silo beat has none here yet)
+  if (SiloState* s = u->silo ? u->silo : u->autoMode && !u->weapons.empty() && HasSiloBuilder(sim, u) ? GetSilo(sim, u) : nullptr) {
     // SiloStopBuild 0x5cf130..0x5cf1d7 (silo vt+0x2c), in its order (READ, not run: order audit D1.9): auto mode
     // goes off with the script's OnAutoModeOff; in stage 1 or 2 the consumption shown is zeroed; the state, the
     // work progress, the stage (whatever it was: a missile done in stage 3 and not yet stored is dropped), the

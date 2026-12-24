@@ -1139,8 +1139,9 @@ void StartHead(Sim& sim, Unit* u) {
       AttackerStop(sim, u);
       const std::shared_ptr<UnitCommand> stop = u->commands.front();
       SiloStopBuild(sim, u);  // (0x60a4a3..0x60a4b2: the silo's missile and its build list are given up too)
+      if (u->dead || u->destroyQueued) return;  // (OnAutoModeOff is a script's)
       sim.RequestRefreshUI(u);  // (0x60a4b9: byte unit+0xa2 = 1; ui REQUESTS 54)
-      if (!u->commands.empty() && u->commands.front() == stop) PopHead(u);  // (OnAutoModeOff is a script's)
+      if (!u->commands.empty() && u->commands.front() == stop) PopHead(u);
       SetMoving(u, false);
       continue;
     }
@@ -1283,6 +1284,7 @@ void StartHead(Sim& sim, Unit* u) {
       AttackerStop(sim, u);
       const std::shared_ptr<UnitCommand> guard = u->commands.front();
       SiloStopBuild(sim, u);  // (0x60a4a3, as the Stop case above)
+      if (u->dead || u->destroyQueued) return;
       sim.RequestRefreshUI(u);
       if (!u->commands.empty() && u->commands.front() == guard) PopHead(u);
       continue;
@@ -1859,9 +1861,11 @@ bool RefusesWhileEnhancing(const Unit* u, bool clear, int type) {
 // refused by a unit when the target's position (the entity's +0xac, else the order's point +0x18) is not inside the
 // playable rect (STIMap::IsWithin 0x6efcf9, margin 0, the unit's army's whole-map flag): 0x6efe44, the unit does not
 // take the order. Every way an order reaches a unit goes through it (UNIT_IssueCommand 0x6f12c0: the command
-// stream, the scripts' Issue* functions, the platoons, the factories, the auto-attack).
+// stream, the scripts' Issue* functions, the platoons, the factories, the auto-attack). The same place, right after
+// (0x6efd09..0x6efd83, read 2026-12-24): while the no-rush time runs, one outside the army's no-rush circle (OutsideNoRush).
 bool RefusesTargetOutside(Sim& sim, const Unit* u, const Vec3* target) {
-  return target && sim.map() && !sim.IsWithin(target->x, target->z, 0.0f, Sim::UseWholeMap(u->army));
+  if (!target) return false;
+  return (sim.map() && !sim.IsWithin(target->x, target->z, 0.0f, Sim::UseWholeMap(u->army))) || OutsideNoRush(sim, u, *target);
 }
 
 // ProcessUnitCommand, the Guard case (0x6f08a7: the type switch 0x6efdc2, index type - 2 = 13; IssueGuard, the
@@ -2028,11 +2032,14 @@ std::shared_ptr<UnitCommand> Issue(lua_State* L, const std::vector<Unit*>& units
     const Entity* seen = TargetSeenWhileBuilt(*sim, u, targetEntity);  // (FAF's hook: CQUEMOV while built)
     if (type == CommandType::Guard && RefusesGuard(*sim, L, u, seen)) continue;
     if (type == CommandType::Repair && RefusesRepair(*sim, u, seen)) continue;
-    if (RefusesTargetOutside(*sim, u, target)) continue;
+    // (no entity seen: the order's own point, which an order on an entity leaves at (0, 0, 0); IssueFromStream has the example)
+    const Vec3 noPoint{};
+    if (RefusesTargetOutside(*sim, u, seen == targetEntity ? target : &noPoint)) continue;
     if (MoveCaseType(static_cast<int>(type)) && RefusesMoveOrder(*sim, u, target || targetEntity, target)) continue;
     if ((type == CommandType::Attack || type == CommandType::FormAttack) && RefusesAttackOrder(u, seen)) continue;
     if (RefusesByType(*sim, u, static_cast<int>(type), seen)) continue;
     if (upgradeTo && RefusesUpgradeAgain(*sim, u, *upgradeTo)) continue;
+    if (u->commands.size() > 500) continue;  // (0x6f13bf: a queue of more than 500 takes no order that does not clear it)
     // IssueToUnits 0x6f12c0 makes the command for the first unit that takes it (0x6f13ca..0x6f13fb): an order no
     // unit takes uses no id of the command database's pool (CommandIdPool)
     if (c->units.empty()) {
@@ -2044,7 +2051,18 @@ std::shared_ptr<UnitCommand> Issue(lua_State* L, const std::vector<Unit*>& units
   }
   return c;
 }
+}  // namespace
 
+bool RefusesScriptOrder(Sim& sim, Unit* u, CommandType type, const Vec3* at, const Entity* target) {
+  if (u->dead || RefusesOrderWhileBuilt(sim, u)) return true;
+  const Entity* seen = TargetSeenWhileBuilt(sim, u, target);
+  const Vec3 noPoint{};
+  return RefusesTargetOutside(sim, u, seen == target ? at : &noPoint) ||
+         (MoveCaseType(static_cast<int>(type)) && RefusesMoveOrder(sim, u, at || target, at)) ||
+         RefusesByType(sim, u, static_cast<int>(type), seen) || u->commands.size() > 500;
+}
+
+namespace {
 // ---- the command stream's orders (engine-ref command_stream.md 5) ----------------------------------------------
 
 // A command's entity target. The player's orders on an enemy name its recon blip (the UI only knows blips), and so
@@ -2654,7 +2672,10 @@ std::shared_ptr<UnitCommand> IssueAutoAttack(Sim& sim, Unit* u, Entity* target, 
   {
     const Entity* f = viaBlip && fakeId ? sim.FindEntity(fakeId) : nullptr;
     const Vec3 at = f ? f->position : target->position;
-    if (RefusesTargetOutside(sim, u, &at)) return nullptr;
+    // (UNIT_IssueCommand's tests, 0x5d945f with clear 1; CheckAutoInitiate let it come here: only these can still say no)
+    if (RefusesOrderWhileBuilt(sim, u) || RefusesTargetOutside(sim, u, &at) ||
+        RefusesWhileEnhancing(u, true, static_cast<int>(CommandType::Attack)))
+      return nullptr;
   }
   auto c = std::make_shared<UnitCommand>();
   AssignEngineCommandId(sim, c);
@@ -3027,7 +3048,7 @@ int l_IssueFactoryAssist(lua_State* L) {
   for (Unit* u : UnitsArg(L, 1)) {
     if (!(LiveCommandCaps(L, u) & 0x8u) || !u->isFactoryBuilder || u->dead) continue;  // RULEUCC_Guard
     if (RefusesGuard(sim, L, u, e)) continue;  // (the Guard case of ProcessUnitCommand, above)
-    if (RefusesTargetOutside(sim, u, hasTarget ? &targetAt : nullptr)) continue;
+    if (RefusesTargetOutside(sim, u, hasTarget ? &targetAt : nullptr) || u->commands.size() > 500) continue;
     if (!c) {
       c = std::make_shared<UnitCommand>();
       AssignEngineCommandId(sim, c);
