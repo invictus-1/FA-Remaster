@@ -3040,6 +3040,10 @@ bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, s
       bt.SrcBlend = D3D12_BLEND_SRC_ALPHA;
       bt.DestBlend = bt.DestBlendAlpha = D3D12_BLEND_ONE;
       break;
+    case Blend::Sum:
+      bt.BlendEnable = TRUE;
+      bt.DestBlend = bt.DestBlendAlpha = D3D12_BLEND_ONE;
+      break;
     case Blend::Multiply:
       bt.BlendEnable = TRUE;
       bt.SrcBlend = D3D12_BLEND_ZERO;

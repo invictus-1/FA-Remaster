@@ -413,6 +413,16 @@ float Effects::DyingWidth(const FrameEffectEvent& event, const Frame& frame) {
   return 0.5f * std::max(size.x, size.z);
 }
 
+float Effects::BuiltScale(const FrameEffectEvent& event, const Frame& frame) {
+  if (!seraBuild || event.entity == kNone || !frame.blueprints || event.blueprint.find("seraphim_being_built_ambient_") == std::string::npos) return 1;
+  auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), event.entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
+  if (unit == frame.units.end() || unit->id != event.entity || unit->blueprint >= frame.blueprints->size()) return 1;
+  const Model* model = models_->UnitTogether((*frame.blueprints)[unit->blueprint]);  // [freshkinds]
+  if (!model || !model->ok || model->lods.empty() || !model->lods[0].buildMap) return 1;
+  const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
+  return std::clamp(0.5f * std::sqrt(size.x * size.z) / 0.6f, 1.0f, 5.0f);  // (0.6: the T1 tank's)
+}
+
 std::string Effects::FactionOf(const FrameEffectEvent& event, const Frame& frame) {
   if (!event.faction.empty()) return event.faction;
   if (!frame.blueprints) return std::string();
@@ -752,7 +762,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       const std::string snow = SnowKick(event.blueprint);
       if (!snow.empty()) e.handle = particles_->Start(snow, e.position, e.orientation, 1, at, e.attached, e.faction, unseen);
     }
-    if (!e.handle) e.handle = particles_->Start(e.blueprint, e.position, e.orientation, 1, at, e.attached, e.faction, unseen);
+    if (!e.handle) e.handle = particles_->Start(e.blueprint, e.position, e.orientation, BuiltScale(event, frame), at, e.attached, e.faction, unseen);
     if (VolfxLog* log = VolfxLog::Get()) log->ClearOrigin();
     if (!e.handle) return;
   } else if (f == "CreateTrail") {

@@ -65,7 +65,9 @@ float4 PS(VOut i) : SV_Target {
   if (shows <= 0) discard;
 #endif
   // [beamwidth] a beam's vertex alpha: what a beam widened to a pixel and a half lacks in width (1: none)
-  float thin = options.z < 0.5 ? i.color.a : 1;
+  // ([beamglow] an adding beam in the original look carries its file's alpha there: how much it glows, below)
+  bool glows = options.w > 0.5 && look < 0.5;
+  float thin = options.z < 0.5 && !glows ? i.color.a : 1;
   float4 c = bandTexture.Sample(samplerLinear, i.uv) * rampTexture.Sample(samplerLinearClamp, i.rampUv) * float4(i.color.rgb, options.z < 0.5 ? 1 : i.color.a);
   if (options.x > 0.5 && options.x < 1.5) return float4(saturate(c.rgb) * thin, 1);
   [branch] if (look > 0.5 && options.z > 2.5) {
@@ -103,7 +105,13 @@ float4 PS(VOut i) : SV_Target {
     float lost = MistLost(i.world);
     c.rgb = options.x > 1.5 && options.x < 2.5 ? c.rgb * (1 - lost) : lerp(c.rgb, MistColor(), lost);
   }
+#if FX_MIRROR
   if (options.w > 0.5) c.a = 1;  // (the device's adding blend weighs by alpha)
+#else
+  // [beamglow] added as it is, its colour and its alpha each (Blend::Sum). The alpha is what the original look's bloom takes the
+  // picture by: as much as the beam's file says (the reclaim beams 0.03). With 1 the ground under a beam shone by itself.
+  if (options.w > 0.5) c = float4(c.rgb * thin, glows ? c.a * i.color.a : 1);
+#endif
   if (options.x > 2.5) c.rgb *= thin;
   c.a *= thin;
 #if FX_MIRROR
@@ -149,9 +157,10 @@ bool Ribbons::Init(std::string* error) {
                 {"bands, premultiplied", gfx::Blend::Premultiplied}};
   for (int i = 0; i < 4; ++i) {
     pd.name = kinds[i].name;
-    pd.blend = kinds[i].blend;
+    pd.blend = i == 2 ? gfx::Blend::Sum : kinds[i].blend;  // [beamglow]
     pipelines_[i] = device_->CreatePipeline(pd, error);
     if (!pipelines_[i]) return false;
+    pd.blend = kinds[i].blend;
     pd.alphaWrite = false;  // (a trail's: the original's trails leave the glow as it is; its beams add theirs)
     trailPipelines_[i] = device_->CreatePipeline(pd, error);
     if (!trailPipelines_[i]) return false;
@@ -659,8 +668,9 @@ int Ribbons::LayRun(const View& view, size_t from, size_t to, std::vector<std::v
       const float c[4] = {beam.color.x, beam.color.y, beam.color.z, 1};
       colorA = colorB = Pack(c);
     } else {
-      colorA = Pack(k.startColor) | 0xff000000u;  // (many beams give alpha 0: they add their colour as it is)
-      colorB = Pack(k.endColor) | 0xff000000u;
+      const uint32_t whole = k.blend == 2 && view.constants.look < 0.5f ? 0 : 0xff000000u;  // [beamglow] (its file's alpha: its glow)
+      colorA = Pack(k.startColor) | whole;  // (many beams give alpha 0: they add their colour as it is)
+      colorB = Pack(k.endColor) | whole;
     }
     // [beamwidth] (Chris, 2026-12-07: "I noticed the adjacency lines are flickering") in the modern look never thinner than a
     // pixel and a half, and the fainter for it: an adjacency's line (0.015 wide) fell between the places where the picture

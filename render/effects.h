@@ -102,6 +102,9 @@ class Effects {
   bool OnEntity(uint32_t entity) const { return hanging_.count(entity) != 0; }
 
   int live = 0;        // effects being kept
+  // [serabuild] The Seraphim's newer build look (World::seraBuild): the curls and motes round what is built as large as it is. The game
+  // makes them at its middle at one size, a tank's: round a ship they stayed inside the hull.
+  bool seraBuild = false;
   // The tracks in lying snow (tracks.h): the prints the game lays under units are pressed into it too.
   void SetTracks(Tracks* tracks) { tracks_ = tracks; }
   // The blasts' list (blasts.h): told of every flash of light and every scorch or crater a script makes.
@@ -334,6 +337,7 @@ class Effects {
   // (volume explosions) Half the width of the unit a flash is made on, when that unit is dying (its model's, the larger of
   // across and along, in world units); 0 otherwise.
   float DyingWidth(const FrameEffectEvent& event, const Frame& frame);
+  float BuiltScale(const FrameEffectEvent& event, const Frame& frame);  // [serabuild]
   // Whose effects an event makes in the remastered look ("uef", ...; "" none known). See the top.
   std::string FactionOf(const FrameEffectEvent& event, const Frame& frame);
   // [wakes] Whose a unit is by its blueprint id: the id's (effect_files.h UnitFaction), else, for a mod's unit with an id

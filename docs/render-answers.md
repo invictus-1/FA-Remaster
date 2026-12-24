@@ -4,6 +4,25 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-24: two faults in the armies' colours, fixed (issue 28; the engine, ui)
+
+Reported by SimonSchick (issue 28, pull request 29).
+
+1. Without FAF a computer player's units had player 1's colour. An army has two numbers, PlayerColor and ArmyColor; the game's own lobby changes only
+the first for a computer player and leaves the other at 1. The original colours the units by PlayerColor (list PlayerColors of /lua/GameColors.lua); ours
+asked ArmyColor first. The list also names colours ("DarkGreen"): ours left those out, so that every later number took its neighbour's colour.
+2. Neutral civilians stood in player 1's red under FAF, whose lobby gives them the numbers 1 and 1. The original asks for a civilian army first (0x6fe9b9)
+and takes CivilianArmyColor, a sand colour. Hostile civilians are coloured red by FAF's script and stay so. The campaign's armies are not civilian ones
+there, and its scripts set their colours: unchanged.
+
+Now, in SimFrames::ReadArmies: a colour a script set, then civilian, then PlayerColor, then ArmyColor. Units, strategic icons and what else takes an
+army's colour from the frames take it from this one place.
+
+## 2026-12-24: the glow under beams in the original look, fixed
+
+The ground under every adding beam shone by itself in the original look (a reclaim beam was a yellow-white blaze). The game adds a beam's colour and its alpha
+each as they are, and the alpha is what the bloom takes the picture by; ours added alpha 1. Now the file's (Blend::Sum). The modern look is unchanged.
+
 ## 2026-12-23: a ball of plasma on a unit's bone (visuals' 215)
 
 `<ID>_plasma.bp` beside a remastered unit's meshes (a file of its own: the map tool writes `_lights.bp` anew as it saves):
