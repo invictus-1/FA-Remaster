@@ -11,6 +11,7 @@ Entries = {
     { date = "2026-12-24", lines = {
         "Fixed: without FAF, a computer player in a skirmish had the first player's colour. Now it has the colour its lobby shows. Reported by SimonSchick, thank you!",
         "Fixed: without FAF, the cheats' window that creates units closed without making one. Reported by SimonSchick too.",
+        "Fixed: without FAF, sub-commanders told to guard a building did nothing. Now they help with its upgrade, repair it, and build it again when it is destroyed. Found by SimonSchick.",
         "Fixed: while the no-rush time runs, a waypoint could be dragged outside your circle. This fix is SimonSchick's own.",
         "Fixed: neutral civilians' buildings had the first player's colour. Now they have their own, as in the original.",
     } },
