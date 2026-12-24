@@ -2927,11 +2927,13 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         if (!w) return kTaskFailed;
         w->unitStates.Insert(US("NoReclaim"));
         SetFocus(sim, L, u, w, t);
+        // (0x5f9bc3..0x5f9bd6: set whatever OnStartBuild did. A script that clears the orders there leaves the unit
+        // Repairing with no order. Seen in the original, case1224; ours had returned before it.)
+        u->unitStates.Insert(US("Repairing"));
         if (t.ended) {  // (as a joined structure; 0x5f9be8 answers 0)
           u->headAgain = true;
           return kTaskRunning;
         }
-        u->unitStates.Insert(US("Repairing"));
         t.state = 4;
         continue;
       }
@@ -3667,6 +3669,15 @@ void GuardRepairChildrenCommandEvent(Sim& sim, UnitCommand& c, Unit* self) {
         TaskWalkCommandEvent(sim, c, h);
         sim.ResumeCommandThread(h);
       }
+      continue;
+    }
+    if (ch.type == CommandType::Attack && ch.adata) {
+      // A guard's attack child (SetEnemy 0x61390f) links the same listener into the Guard order (ctor 0x5f2ab7..0x5f2b1e:
+      // the unit's first command, whoever made the task). 0x5f4000: the order's target, the guarded unit, becomes the
+      // attack's (AttackTaskCommandEvent), so a helper in a fight lets go of its enemy when its assist order is moved, or
+      // handed to what an upgrade made.
+      AttackTaskCommandEvent(sim, h, ch, c, true);
+      gt->gdata->childFrom = 0;  // (0x5f410c: woken)
       continue;
     }
     if (ch.type != CommandType::Repair) continue;
