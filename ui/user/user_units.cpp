@@ -194,6 +194,10 @@ struct UnitStore : UserState::Extra {
   bool reclaimAnswer = false;
   bool reporting = false;  // inside OnSelectionChanged
   std::map<std::string, float> iconFrom;  // (IconFrom's answers, by blueprint)
+  // The unit kinds of the avatars' lists (FocusKinds): entity indexes, sorted; and an avatar kind's rank.
+  bool kindsRead = false;
+  std::vector<int> avatarKinds, engineerKinds, factoryKinds;
+  std::map<int, int> avatarRank;
   // The selection's size as SetSelection last left it (the session's +0x4ac, written at 0x896387): a unit gone from
   // the simulation leaves the selection without a word (RefreshUserUnits), and CheckForNecessaryUIRefresh, after the
   // beat's OnSync, finds the selection smaller than this.
@@ -311,6 +315,7 @@ UnitStore& Store(lua_State* L) {
 }
 Sim* TheSim(lua_State* L) { return UserState::From(L)->LiveSim(); }
 bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out);  // further down: a unit's state from the simulation
+bool NothingToDo(lua_State* L, const UserUnit* u);  // further down: not on a parent, and its queue as the interface has it empty
 const std::vector<std::string>& RestrictionsOf(lua_State* L, const UserUnit* u);  // further down: what it may not build
 bool Builds(lua_State* L, UnitStore& store, const std::string& blueprint);  // further down: whether it builds anything
 
@@ -808,7 +813,7 @@ bool SelectUnitsByCategory(lua_State* L, const char* expr, bool add, bool inView
     if (!IsSelectable(L, u) || u->view.army != focusArmy + 1) continue;
     // (idle, FA exe 0x8664c6: not hanging on a parent, docked, loaded or stored (UserUnit+0x1a2),
     // and nothing in its queue; until 2026-10-16 this read "being built", a wrong reading)
-    if (idle && (u->view.attached || u->view.queueLength != 0)) continue;
+    if (idle && !NothingToDo(L, u)) continue;
     const BlueprintInfo* bp = bps->Find(u->view.blueprint);
     if (!bp || bp->entityIndex < 0 || static_cast<size_t>(bp->entityIndex >> 6) >= bits.size() ||
         !(bits[bp->entityIndex >> 6] >> (bp->entityIndex & 63) & 1))
@@ -892,26 +897,63 @@ int l_UISelectAndZoomTo(lua_State* L) {
   return 0;
 }
 
-// The focus army's units of a category that fit a test.
+// The kinds in the three lists at the screen's edge, as the original's UserUnit sorts itself into them (its constructor,
+// FA exe 0x8bf676 .. 0x8bf8cd, READ 2026-12-24): a FACTORY that is a STRUCTURE is a factory (not the Fatboy, nor a
+// carrier); a kind with General.QuickSelectPriority above 0 is an avatar (the game's four commanders); of the rest an
+// ENGINEER is an engineer unless it is COMMAND, SCOUT or UNTARGETABLE (the Cybran build drone).
+void ReadFocusKinds(lua_State* L, const SimBlueprints* bps, UnitStore* store) {
+  store->kindsRead = true;
+  auto in = [&](const char* category, int kind) {
+    const auto it = bps->Categories().find(category);
+    return it != bps->Categories().end() && std::binary_search(it->second.begin(), it->second.end(), kind);
+  };
+  for (int kind = 0; kind < bps->EntityCount(); ++kind) {
+    const BlueprintInfo* bp = bps->ByEntityIndex(kind);
+    if (!bp) continue;
+    int rank = 0;
+    PushBlueprint(L, bp->id);
+    if (lua_istable(L, -1)) {
+      lua_getfield(L, -1, "General");
+      if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "QuickSelectPriority");
+        if (lua_isnumber(L, -1)) rank = static_cast<int>(lua_tonumber(L, -1));
+        lua_pop(L, 1);
+      }
+      lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    if (in("FACTORY", kind) && in("STRUCTURE", kind)) store->factoryKinds.push_back(kind);
+    if (rank > 0) {
+      store->avatarKinds.push_back(kind);
+      store->avatarRank[kind] = rank;
+      continue;
+    }
+    if (in("ENGINEER", kind) && !in("COMMAND", kind) && !in("SCOUT", kind) && !in("UNTARGETABLE", kind)) store->engineerKinds.push_back(kind);
+  }
+}
+// The focus army's units of one of those lists that fit a test.
 template <class Test>
-void FocusUnits(lua_State* L, const char* category, Test test, std::vector<UserUnit*>* out) {
+void FocusUnits(lua_State* L, std::vector<int> UnitStore::* kinds, Test test, std::vector<UserUnit*>* out) {
   int army = FocusArmyNow(L) + 1;
   const SimBlueprints* bps = SimBlueprints::From(L);
   if (!bps) return;
-  auto cat = bps->Categories().find(category);  // (once, not for each unit)
-  if (cat == bps->Categories().end()) return;
-  for (auto& [id, u] : Store(L).units)
-    if (!u->gone && !u->view.dead && u->view.army == army && InCategoryList(bps, u.get(), cat->second) && test(*u))
+  UnitStore& store = Store(L);
+  if (!store.kindsRead) ReadFocusKinds(L, bps, &store);
+  for (auto& [id, u] : store.units)
+    if (!u->gone && !u->view.dead && u->view.army == army && InCategoryList(bps, u.get(), store.*kinds) && test(*u))
       out->push_back(u.get());
 }
-// GetArmyAvatars(): the focus army's commanders, nil when it has none; nothing at all without a
+// GetArmyAvatars(): the focus army's commanders (the lowest QuickSelectPriority first, 0x8b2300), nil when it has none; nothing at all without a
 // focus army (a replay, an observer): FA exe 0x8bccb0 returns no value then, and pushes nil
 // (0x8bce0d) for an empty list. (/lua/ui/game/gamemain.lua's OnFirstUpdate tests the result
 // before taking avatars[1]: with an empty table the replay's start stopped there.)
 int l_GetArmyAvatars(lua_State* L) {
   if (FocusArmyNow(L) < 0) return 0;
   std::vector<UserUnit*> list;
-  FocusUnits(L, "COMMAND", [](const UserUnit&) { return true; }, &list);
+  FocusUnits(L, &UnitStore::avatarKinds, [](const UserUnit&) { return true; }, &list);
+  const SimBlueprints* bps = SimBlueprints::From(L);
+  const auto rank = [&](const UserUnit* u) { return Store(L).avatarRank[BlueprintOf(bps, u)->entityIndex]; };
+  std::stable_sort(list.begin(), list.end(), [&](const UserUnit* a, const UserUnit* b) { return rank(a) < rank(b); });
   PushUnitList(L, list, true);
   return 1;
 }
@@ -919,13 +961,13 @@ int l_GetArmyAvatars(lua_State* L) {
 // nothing to do, or nil
 int l_GetIdleEngineers(lua_State* L) {
   std::vector<UserUnit*> list;
-  FocusUnits(L, "ENGINEER", [](const UserUnit& u) { return !u.view.beingBuilt && u.view.queueLength == 0; }, &list);
+  FocusUnits(L, &UnitStore::engineerKinds, [&](const UserUnit& u) { return !u.view.beingBuilt && NothingToDo(L, &u); }, &list);
   PushUnitList(L, list, true);
   return 1;
 }
 int l_GetIdleFactories(lua_State* L) {
   std::vector<UserUnit*> list;
-  FocusUnits(L, "FACTORY", [](const UserUnit& u) { return !u.view.beingBuilt && u.view.queueLength == 0; }, &list);
+  FocusUnits(L, &UnitStore::factoryKinds, [&](const UserUnit& u) { return !u.view.beingBuilt && NothingToDo(L, &u); }, &list);
   PushUnitList(L, list, true);
   return 1;
 }
@@ -1272,7 +1314,7 @@ int l_IsDead(lua_State* L) {
   return 1;
 }
 int l_IsIdle(lua_State* L) {
-  lua_pushboolean(L, CheckUnit(L, 1)->view.queueLength == 0);
+  lua_pushboolean(L, NothingToDo(L, CheckUnit(L, 1)));
   return 1;
 }
 int l_IsInCategory(lua_State* L) {
@@ -2989,7 +3031,7 @@ int l_IssueDockCommand(lua_State* L) {
     if (u->gone || u->view.army != focus + 1 || u->view.beingBuilt || u->view.dead) continue;
     if (!InCategory(L, u.get(), "AIRSTAGINGPLATFORM")) continue;
     foundAny = true;
-    if (u->view.layer == 2 || u->view.layer == 4 || u->view.attached || u->view.queueLength != 0) continue;
+    if (u->view.layer == 2 || u->view.layer == 4 || !NothingToDo(L, u.get())) continue;
     int storage = 0, docking = 0;
     int top = lua_gettop(L);
     PushBlueprint(L, u->view.blueprint);
@@ -3241,6 +3283,21 @@ bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out) {
   DropRemovedOrders(L, u, out);
   RetypeSentOrders(L, out);
   return true;
+}
+
+// Whether a unit has nothing to do, as the original asks it in four places (the lists' Tick 0x8c0b01, IsIdle 0x8c460c,
+// UISelectionByCategory 0x8664c6, IssueDockCommand 0x8c0d00): it hangs on no parent, is not docked or loaded (+0x1a2),
+// and its queue is empty with the orders just given and taken out (0x8b6f60). The original's two lists follow at the
+// next beat's Tick, ours at once.
+bool NothingToDo(lua_State* L, const UserUnit* u) {
+  if (u->view.attached) return false;
+  if (!QueueChangesFor(L, u->view.id)) {
+    if (u->view.queueLength == 0) return true;  // (an order taken out can only make a queue shorter)
+    const std::vector<UnitStore::Removal>& removals = Store(L).removals;
+    if (std::none_of(removals.begin(), removals.end(), [&](const UnitStore::Removal& r) { return r.unit == u->view.id; })) return false;
+  }
+  UnitStateView s;
+  return StateOf(L, u, &s) ? s.queue.empty() : u->view.queueLength == 0;
 }
 
 // What a unit itself may not build (UnitRestrictedBlueprints), by the same rules as its state's copy (StateOf): the

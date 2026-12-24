@@ -19,6 +19,7 @@ Entries = {
         "Fixed: when a transport is shot down, a commander on board that is protected from dying stays with it and takes the damage, as in the original.",
         "Fixed: with the Remastered Preset off, the remastered units were far too bright, boulders were white, and trees showed only their shadows.",
         "A custom map with a mistake in its start script starts now, as in the original, where it was refused before.",
+        "Fixed: the idle engineers' list and its key held your commander too, and an engineer on board a transport. And a drag no longer lays a whole row of buildings the original places one by one, such as radars.",
     } },
     { date = "2026-12-23", lines = {
         "The open sea looks alive: gusts of wind run over it, smooth streaks lie between them, and light comes through the wave crests. The earlier sea: Options > Remastered > Open Sea, Off.",

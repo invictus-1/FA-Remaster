@@ -2358,10 +2358,20 @@ class WorldView : public Control {
   // length, the larger of the building's two skirt sides, measured along the side the row mostly runs along, so a row
   // at an angle is as close as a straight one that way; a template's step is its width when the row runs more along x,
   // else its depth. As many as whole steps fit, and the first; each at the nearest cell. The drawn row ends at the
-  // edge of the map; there is no other limit (kMostInRow is ours, a map's length of walls).
+  // edge of the map; there is no other limit (kMostInRow is ours, a map's length of walls). Only a kind of the category
+  // DRAGBUILD makes a row: of any other (the base game's extractors, FAF's radars) the drag's end stays at the press
+  // (0x8230a0, called as the mouse moves 0x823bb0 and at the release 0x823bd0; READ 2026-12-24), so one is placed there.
   static constexpr int kMostInRow = 1024;
+  static bool MakesRows(lua_State* L, const std::string& name) {
+    const SimBlueprints* bps = SimBlueprints::From(L);
+    const BlueprintInfo* bp = bps ? bps->Find(name) : nullptr;
+    if (!bp) return false;
+    const auto it = bps->Categories().find("DRAGBUILD");
+    return it != bps->Categories().end() && std::binary_search(it->second.begin(), it->second.end(), bp->entityIndex);
+  }
   void BuildRow(lua_State* L, const std::string& name, const float from[3], const float to[3], std::vector<WorldGhost>* row,
                 bool adding) {
+    if (to != from && !MakesRows(L, name)) to = from;
     float sizeX = 1, sizeZ = 1;
     FootprintOf(L, name, &sizeX, &sizeZ);
     float x = CellOf(from[0], sizeX), z = CellOf(from[2], sizeZ);
