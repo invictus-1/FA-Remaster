@@ -4,6 +4,19 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-24: our units, rocks and trees in the original look, fixed (the engine, visuals)
+
+With the preset Off (look "Original") and the unit packs installed:
+
+1. Remastered units were too bright: the Seraphim burned out to white, UEF and Cybran units pale. Our second texture holds metal, ROUGHNESS, glow and
+team mask, the game's mirroring, GLOSS, glow and team mask, and the original look read ours as the game's. It has a formula of its own for our material now.
+Eight units of four factions against the game's own models: 1.28 to 2.06 times as bright before, 0.70 to 1.18 now. Missiles of ours too.
+2. Our boulders on SETONS_R were chalk white, for the same reason: stone again. Scenery is told from units by ModelLod::ownScenery.
+3. Our trees (shader LabPBRAlpha) were not drawn at all in that look, only their shadows: their draw takes how much of a pixel a leaf covers from the
+alpha, and the original look wrote its glow there. The game's own trees were never touched by it.
+
+The modern look is unchanged. Nothing to do for a texture or a map: they stay as they are made for the modern look.
+
 ## 2026-12-24: two faults in the armies' colours, fixed (issue 28; the engine, ui)
 
 Reported by SimonSchick (issue 28, pull request 29).

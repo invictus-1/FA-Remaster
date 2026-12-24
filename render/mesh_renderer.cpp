@@ -1492,7 +1492,9 @@ float4 Shade(VOut i, bool front) {
     if (faction == 1 && kind.z < 0.5) return float4(lerp(float3(0.55, 0.58, 0.62) * (0.4 + environment * 1.2 + pow(highlight, 12)), lit, solid), glowAlpha);
     // (the Seraphim's glowing lines are painted wide for the modern look; in this one's bloom they flooded the whole hull)
     if (faction == 3 && kind.z < 0.5) return float4(lit * built + work * (0.3 + edge), kind4.x > 0.5 ? 0.01 : 0.2 * spec.b + 0.01);
-    return float4(lit * built + work, glowAlpha);
+    // (leaves: how much of the pixel they cover, which their draw's edges are cut by. The glow in its place, 0.01, left nothing
+    // of them: our trees had a shadow and no tree)
+    return float4(lit * built + work, kind2.y > 0.5 ? cover : glowAlpha);
   }
   if (kind.z < 0.5 && faction == 3) {  // Seraphim
     float3 ambience = sunAmbience + (1 - sunAmbience) * shadowFill;
