@@ -55,6 +55,11 @@ class Water {
   // shallows came up bright again and the water looked lifted off the beach). False: the bed as before (viewer
   // --no-shore-soak).
   bool shoreSoak = true;
+  // [lowshore] Without the surf (World::surf off: the Low and Medium presets, Weather Effects off): the water's own foam along a
+  // shore as thin as a sheltered bay's, in patches, and the light's net on a shallow bed made of cells (water.cpp). False: the hard white
+  // line round everything and the loose scribbles, as before. Built in: set it before a map is loaded (viewer --low-shore 1). Off until
+  // Chris has seen the pair (2026-12-24).
+  bool lowShore = false;
   // [seamirror] The mirror WITHOUT ray tracing made stronger (a card like the GTX 1080: seen low over the sea the water
   // barely mirrors cliffs and rocks; water.cpp says how, at marchAlone). ON by default (Chris, 2026-11-17: "Yes, default
   // on", on the picture of it beside the old mirror and the rays'): from a low eye its level and its flicker match the

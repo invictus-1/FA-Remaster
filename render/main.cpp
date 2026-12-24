@@ -1402,6 +1402,7 @@ struct Options {
   float statusLights = -1;              // --status-lights ([statuslights]; -1: its own; old: 1)
   float hoverExhaust = -1;              // --hover-exhaust ([hoverglow]; -1: its own; old: 1)
   float scathisStealth = -1;            // --scathis-stealth <share> ([scathisstealth]; -1: its own; 1: as before)
+  int lowShore = -1;                    // --low-shore 0|1 ([lowshore] Water::lowShore)
   float harbourFoam = -1;               // --harbour-foam ([harbourfoam]; -1: its own)
   float dustNight = -1;                 // --dust-night ([dustnight]; -1: its own; old: 1)
   float volumeNight = -1;               // --volume-night ([volnight]; -1: its own; old: 1)
@@ -2190,6 +2191,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--status-lights") o->statusLights = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [statuslights]
     else if (a == "--volume-glow") o->volumeGlow = std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
     else if (a == "--volume-night") o->volumeNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
+    else if (a == "--low-shore") o->lowShore = atoi(v);  // [lowshore]
     else if (a == "--harbour-foam") o->harbourFoam = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [harbourfoam]
     else if (a == "--dust-night") o->dustNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [dustnight]
     else if (a == "--scathis-stealth") o->scathisStealth = std::max(0.0f, static_cast<float>(atof(v)));  // [scathisstealth]
@@ -3486,6 +3488,7 @@ int main(int argc, char** argv) {
   if (opt.statusLights >= 0) world.particles.statusLights = opt.statusLights;  // [statuslights]
   if (opt.hoverExhaust >= 0) world.particles.hoverExhaust = opt.hoverExhaust;  // [hoverglow]
   if (opt.scathisStealth >= 0) world.scathisVeil = opt.scathisStealth;  // [scathisstealth]
+  if (opt.lowShore >= 0) world.water.lowShore = opt.lowShore != 0;  // [lowshore]
   if (opt.harbourFoam >= 0) world.particles.harbourFoam = opt.harbourFoam;  // [harbourfoam]
   if (opt.dustNight >= 0) world.particles.dustNight = opt.dustNight;  // [dustnight]
   if (opt.volumeNight >= 0) world.volumes.nightPower = opt.volumeNight;  // [volnight]

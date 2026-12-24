@@ -375,6 +375,25 @@ float UnderAfloat(float2 xz) {
   }
   return under;
 }
+#if LOW_SHORE
+// [lowshore] The light's net on a shallow bed: how near `at` is to the edge between two cells whose middles wander (0..1).
+float BedCells(float2 at, float t) {
+  float2 cell = floor(at), in1 = at - cell;
+  float near1 = 9, near2 = 9;
+  for (int y = -1; y <= 1; ++y)
+    for (int x = -1; x <= 1; ++x) {
+      float2 o = float2(x, y);
+      float2 h = frac(sin(float2(dot(cell + o, float2(127.1, 311.7)), dot(cell + o, float2(269.5, 183.3)))) * 4375.85);
+      float2 to = o + 0.5 + 0.38 * sin(t + 6.2832 * h) - in1;
+      float d = dot(to, to);
+      if (d < near1) near2 = near1, near1 = d;
+      else near2 = min(near2, d);
+    }
+  float edge = saturate(1 - (sqrt(near2) - sqrt(near1)) * 2.6);
+  return edge * edge;
+}
+#endif
+
 // Whether what lies behind the water at `bed` goes up through the surface right there, as a hull's side does at its
 // waterline: the place straight above it, a hand's breadth over the water's level, is on what the eye sees there (the
 // scene about as far from the eye as that place). Over a float under the water it is open (the scene there lies
@@ -1005,6 +1024,11 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float n2 = CloudNoise(float3(q * 1.3 - time * 0.25 + 7, time * 0.20 + 3));
   float net = pow(saturate(1 - abs(n1 - n2) * 5), 4);
   float netStrength = 0.6;
+#if LOW_SHORE
+  // [lowshore] (without World::waterDetail: a net of cells, as the light under waves makes, their edges bright and drifting, in
+  // place of one noise's level lines, which lay on the bed as loose scribbles)
+  [branch] if (shore.x <= 0.5) net = BedCells(q * 0.55 + (n1 - 0.5) * 0.9, time * 0.55), netStrength = 0.34;
+#endif
   [branch] if (shore.x > 0.5) {  // (World::waterDetail: a sharper net, a finer one over it, stronger)
     float n3 = CloudNoise(float3(q * 3.1 + time * 0.45 + 13, time * 0.35 + 5));
     float n4 = CloudNoise(float3(q * 3.1 - time * 0.40 + 29, time * 0.30 + 9));
@@ -1153,6 +1177,12 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     shoreLap = lerp(shoreLap, surfLook3.z, saturate(-min(within.x, within.y) / 16));
   }
   much *= shoreLap;
+#elif LOW_SHORE
+  // [lowshore] without the surf nothing brings white water to the shore: the even band along the waterline, and round what stands
+  // in the water, as a sheltered bay keeps it, in patches that come and go. (At its full strength it was a hard white line drawn
+  // round every river, rock and building's pad: what Low and Medium showed, the surf being off there)
+  float shoreLap = 0.16 + 0.42 * smoothstep(0.45, 0.8, CloudNoise(float3(xz * 0.22, time * 0.12)));
+  much *= shoreLap;
 #endif
   // (open water, away from every shore: only wisps of it are left, soft at their edges, on the
   // swell's crests and near the eye; from far up the sea is one blue - Chris, 2026-10-13: "too
@@ -1166,10 +1196,14 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #endif
   float foam = smoothstep(1.05 - much * 1.1 - 0.04 * open, 1.30 - much * 1.1 + 0.14 * open, lace + 0.42) * (0.55 + 0.45 * edge) * lerp(1, wisps, open);
   float fronts = pow(saturate(sin(deep * 20 - time * 1.5 + lace * 3.0) * 0.5 + 0.5), 5) * edge;
-#if SURF
+#if SURF || LOW_SHORE
   fronts *= shoreLap;  // [coast] (its fronts as well: the surf's waves run in there)
 #endif
   foam = saturate(foam + fronts * smoothstep(0.42, 0.66, lace) * 0.55 + crest * saturate(swell.x * 14 + 0.25));
+#if LOW_SHORE
+  // (between the patches none at all: what was left of it there stood as a row of dashes, a pixel each, along the waterline)
+  foam *= lerp(1, smoothstep(0.16, 0.32, shoreLap), edge);
+#endif
 #if RIPPLES
   foam = saturate(foam + rippleFoam * smoothstep(0.35, 0.7, lace) * 0.35);
   // [shipwaves] what ships leave white: a web of fine threads where the foam was made, closed while it is fresh, wider and
@@ -1709,6 +1743,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   // World::waterDetail.)
   std::string modern = std::string(ripples ? "#define RIPPLES 1\n" : "") + (winter ? "#define WINTER 1\n" : "") + (surf ? "#define SURF 1\n" : "") +
                        (surf && wet ? "#define SURF_WET 1\n" : "") +  // [shore]
+                       (!surf && !ocean && lowShore ? "#define LOW_SHORE 1\n" : "") +  // [lowshore]
                        (ocean ? "#define OCEAN 1\n" : "") +           // [ocean]
                        (ocean && lift ? "#define LIFT 1\n" : "") +    // [lift]
                        (ocean && foamGridBuilt_ ? "#define FOAM_GRID 1\n" : "") +  // [foamgrid] (PrepareOcean)
