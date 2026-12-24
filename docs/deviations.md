@@ -619,7 +619,12 @@ Missions (their own scripts under `/maps`, hooked the same way), nothing meant t
 - X1CA_002: a second ping while the Czar flies made it stop and unload where it was; it goes on to the new place now. The
   reminder of the attack ping and the two of the first mission's second objective are heard (the latter asked for the first
   objective, which is always done by then).
-- X1CA_006: headquarters say that the control centre was lost, or has changed hands.
+- X1CA_001: Fletcher calls a Cybran or an Aeon player for help when the fort is hit (5 % of its health), not when it is nearly
+  gone (95 %); headquarters' line about the fallen experimentals no longer counts the enemy's commander as one of them.
+- X1CA_005: Amalia's two reminders of the science facility come before the time for it is over, not after.
+- X1CA_006: headquarters say that the control centre was lost, or has changed hands. Thel-Uuthow's lines about his victims wait
+  for his victims, not for those of Fletcher, who is dead by then; two lines of Vendetta's in his mouth are two of his own
+  that were never heard; and one of Fletcher's that stood there twice is his other one the second time.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
