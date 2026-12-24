@@ -1945,6 +1945,7 @@ int TickUnload(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
               mv->formQw = mv->formQx = mv->formQy = mv->formQz = 0;
               mv->formScale = 1.0f;
             }
+            if (RefusesScriptOrder(sim, u, CommandType::Move, &mv->pos, nullptr, true)) continue;  // (0x6269fc: as the carrier's launch)
             ForgetUnitCommands(u);
             Append(u, mv);
             // The launched unit's dispatcher asks only for state Attached (IAiCommandDispatchImpl::TaskTick
@@ -2917,7 +2918,7 @@ int TickCarrierLaunch(Sim& sim, Unit* C, BuildTask& t, TransportTaskData& d) {
           if (Unit* x = UnitRef(sim, r)) {
             if (x->dead) continue;
             // (0x6071e0: UNIT_IssueCommand 0x6f12c0 with clear 1; a refused aircraft keeps its queue and is launched all the same)
-            if (RefusesScriptOrder(sim, x, CommandType::Guard, &p, nullptr)) continue;
+            if (RefusesScriptOrder(sim, x, CommandType::Guard, &p, nullptr, true)) continue;
             ForgetUnitCommands(x);
             Append(x, c);
           }

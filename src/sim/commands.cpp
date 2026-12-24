@@ -2054,13 +2054,14 @@ std::shared_ptr<UnitCommand> Issue(lua_State* L, const std::vector<Unit*>& units
 }
 }  // namespace
 
-bool RefusesScriptOrder(Sim& sim, Unit* u, CommandType type, const Vec3* at, const Entity* target) {
+bool RefusesScriptOrder(Sim& sim, Unit* u, CommandType type, const Vec3* at, const Entity* target, bool clear) {
   if (u->dead || RefusesOrderWhileBuilt(sim, u)) return true;
   const Entity* seen = TargetSeenWhileBuilt(sim, u, target);
   const Vec3 noPoint{};
-  return RefusesTargetOutside(sim, u, seen == target ? at : &noPoint) ||
+  return RefusesTargetOutside(sim, u, seen == target ? at : &noPoint) || RefusesWhileEnhancing(u, clear, static_cast<int>(type)) ||
+         (type == CommandType::Guard && RefusesGuard(sim, sim.L(), u, seen)) ||
          (MoveCaseType(static_cast<int>(type)) && RefusesMoveOrder(sim, u, at || target, at)) ||
-         RefusesByType(sim, u, static_cast<int>(type), seen) || u->commands.size() > 500;
+         RefusesByType(sim, u, static_cast<int>(type), seen) || (!clear && u->commands.size() > 500);
 }
 
 namespace {
