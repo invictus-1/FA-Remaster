@@ -10,10 +10,12 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 Entries = {
     { date = "2026-12-24", lines = {
         "Fixed: the key left of the 1 opens the console again, and Enter opens the chat, as in the original. Reported by NukemD, thank you!",
+        "Fixed: when a factory was told to upgrade and then to build, most of the units behind the upgrade were never built. Reported by NukemD too.",
         "Fixed: without FAF, a campaign mission did not start from its briefing.",
         "Fixed: without FAF, the Stop key (S) did nothing, and the Key Bindings window did not open.",
         "Without FAF, about twenty-five old faults of the original's screens are mended too. A few: a click on an order's button takes the order back, Shift and a group's number adds a Fatboy or a carrier, the minimap keeps showing the mass points, and announcements that come close together are all shown.",
         "Fixed: a campaign mission you had won and then lost counted as lost, and the next one was locked again. And Cancel in the Options takes the volumes back on every tab.",
+        "Escape skips the campaign's films.",
         "Closing the window during a game asks first, as in the original, and the end of a game is announced again.",
         "If files of the game or of FAF are missing, FA Remastered now names them at the start and says how to get them back.",
         "Fixed: several quick clicks on a unit in a build queue, or clicks while the game is paused, counted only once.",

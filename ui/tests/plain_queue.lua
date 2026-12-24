@@ -38,11 +38,13 @@ ForkThread(function()
     for i = 0, 3 do spawn("ueb1303", 30 + i * 4, 50) spawn("ueb1301", 30 + i * 10, 62) end
     spawn("ueb0101", 14, 34)
     spawn("ueb0101", 34, 34)
+    spawn("ueb0101", 54, 34)
+    spawn("ueb0101", 14, 48)
     for i = 0, 7 do spawn("uel0301", 12 + i * 4, 20) end  -- (help for the upgrades: the enemy comes after nine minutes)
     WaitSeconds(3)
     local made = all("ueb0101")
-    check("two factories", table.getn(made), 2)
-    local one, two = made[1], made[2]
+    check("four factories", table.getn(made), 4)
+    local one, two, three, four = made[1], made[2], made[3], made[4]
     local panel = import("/lua/ui/game/construction.lua")
     -- the choices the panel shows on all its stages' pages, and a click on one
     local function offered(id)
@@ -81,6 +83,28 @@ ForkThread(function()
     click("uel0303", {Shift = true})
     LOG("TEST note the queue: " .. queue(two))
     check("all of it is in the queue", queue(two), "ueb0201x1 uel0202x2 ueb0301x1 uel0303x5 ")
+    -- less and more on an entry of single orders, two at once in one tick (the original's: one order each)
+    DecreaseBuildCountInQueue(4, 1)
+    DecreaseBuildCountInQueue(4, 1)
+    WaitSeconds(0.5)
+    check("two taken away, one after the other", queue(two), "ueb0201x1 uel0202x2 ueb0301x1 uel0303x3 ")
+    IncreaseBuildCountInQueue(4, 2)
+    WaitSeconds(0.5)
+    check("two more", queue(two), "ueb0201x1 uel0202x2 ueb0301x1 uel0303x5 ")
+    local orders = 0
+    for _, c in two:GetCommandQueue() do if c.type == "BuildFactory" then orders = orders + 1 end end
+    check("the orders behind them: two tanks and three bots by themselves", orders, 5)
+    -- one click for two factories: each builds them all
+    SelectUnits({three, four})
+    WaitSeconds(0.5)
+    click("uel0106", {Shift = true})
+    check("one Shift click, two factories: five for the first", queue(three), "uel0106x5 ")
+    check("and five for the second", queue(four), "uel0106x5 ")
+    SelectUnits({four})
+    DecreaseBuildCountInQueue(1, 2)
+    WaitSeconds(0.5)
+    check("two fewer in the second", queue(four), "uel0106x3 ")
+    check("the first keeps its five", queue(three), "uel0106x5 ")
     ClearCurrentFactoryForQueueDisplay()
     SelectUnits(all("uel0301"))
     local at = view:Project(two:GetPosition())
@@ -93,18 +117,20 @@ ForkThread(function()
     SelectUnits(nil)
 
     SetGameSpeed(10)
-    local waited, tanks, bots, t2, shown = 0, 0, 0, 0, ""
-    while waited < 600 and (tanks < 15 or bots < 5) do
+    local waited, tanks, bots, t2, bots1, shown = 0, 0, 0, 0, 0, ""
+    while waited < 600 and (tanks < 15 or bots < 5 or bots1 < 8) do
         WaitSeconds(2)
         waited = waited + 2
         tanks, t2 = math.max(tanks, table.getn(all("uel0201"))), math.max(t2, table.getn(all("uel0202")))
         bots = math.max(bots, table.getn(all("uel0303")))
+        bots1 = math.max(bots1, table.getn(all("uel0106")))
         local s = tanks .. " T1 tanks, " .. t2 .. " T2 tanks, " .. bots .. " T3 bots"
         if s ~= shown then LOG("TEST note tick " .. GameTick() .. ": " .. s) shown = s end
     end
     check("the 15 T1 tanks came", tanks, 15)
     check("the 2 T2 tanks", t2, 2)
     check("and the 5 T3 bots", bots, 5)
+    check("5 and 3 T1 bots from the two factories of one click", bots1, 8)
     check("the factory is a T3 factory now", table.getn(all("ueb0301")), 1)
     LOG("TEST done: " .. failed .. " failed")
     ConExecute("exit")

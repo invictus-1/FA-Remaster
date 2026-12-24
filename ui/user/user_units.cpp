@@ -2795,13 +2795,28 @@ bool IssuePlain(lua_State* L, const std::vector<UserUnit*>& list, const std::str
   StreamIssueData d;
   d.type = static_cast<int>(type);
   d.blueprint = blueprint;
-  d.count = d.maxCount = count;
   if (params && lua_istable(L, params)) SerializeLua(L, params, &d.lua);
   // Scripts issue Stop without saying "clear" and expect the units to stop at once, so a Stop
   // empties the queue. (Inferred: where the original decides that.)
   if (type == CommandType::Stop) clear = true;
-  IssueToUnits(L, ids, d, clear);
-  ReportCommandIssued(L, plain, units, 0, 0, 0, clear, blueprint, 0xffffffffu, params && lua_istable(L, params) ? params : 0, false);
+  // READ (cfunc_IssueBlueprintCommandL 0x841c10): a count is that many orders of one each, never one order with a
+  // count. A factory's build order goes to every selected FACTORY by itself (0x841e13..0x841f2b), any other order to
+  // all the units together (0x841f57..0x841fa4), each issue with the `clear` given; the script hears of each. One
+  // order of five behind an upgrade was lost but for one unit: the finished upgrade hands the queue on, and the old
+  // factory's last beat takes one off its first order, which the new one holds too.
+  const int luaParams = params && lua_istable(L, params) ? params : 0;
+  auto issue = [&](const std::vector<uint32_t>& to, const std::vector<UserUnit*>& told) {
+    for (int i = 0; i < count; ++i) {
+      IssueToUnits(L, to, d, clear);
+      ReportCommandIssued(L, plain, told, 0, 0, 0, clear, blueprint, 0xffffffffu, luaParams, false);
+    }
+  };
+  if (type == CommandType::BuildFactory) {
+    for (size_t i = 0; i < ids.size(); ++i)
+      if (InCategory(L, units[i], "FACTORY")) issue({ids[i]}, {units[i]});
+  } else {
+    issue(ids, units);
+  }
   return true;
 }
 
