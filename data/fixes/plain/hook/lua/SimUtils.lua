@@ -25,3 +25,20 @@ do
         return new
     end
 end
+
+-- A defeated army's unit cap goes to the others in equal parts, as the script means it: its sum counted only the living, so that
+-- nobody ever got more. The option that leaves it out (the campaign's) holds; civilians neither give nor get any.
+function UpdateUnitCap()
+    if ScenarioInfo.Options.DoNotShareUnitCap then return end
+    local cap, armies, living = tonumber(ScenarioInfo.Options.UnitCap), 0, {}
+    for _, brain in ArmyBrains do
+        local army = brain:GetArmyIndex()
+        if not ArmyIsCivilian(army) then
+            armies = armies + 1
+            if not brain:IsDefeated() then table.insert(living, army) end
+        end
+    end
+    local left = table.getn(living)
+    if not cap or left == 0 then return end
+    for _, army in living do SetArmyUnitCap(army, math.floor(armies * cap / left)) end
+end

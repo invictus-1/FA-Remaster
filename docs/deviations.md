@@ -603,6 +603,9 @@ Each of these was shown in a scene without the mend and with it:
   again instead), the UEF support commander's high explosive ordnance (the same), the Cybran support commander's focus
   convertor (the damage stayed). The Cybran commanders' cloak left the stealth under it on, and free.
 - An unfinished Loyalist stunned the units round it when it was shot.
+- A defeated army's unit cap was meant to go to all who are left, in equal parts (`UpdateUnitCap`), but the sum counted only
+  the living: nobody ever got more. Four players at 500: now 666 each after the first, 1000 after the second. The option
+  `DoNotShareUnitCap` (the campaign sets it) holds; civilians neither give nor get any. With FAF its own lobby option decides.
 - Computer players: a land platoon asked for transports by the ground at the map's edge instead of at its goal (on a map with
   water along that edge it never asked), and an engineer in no platoon with no way to its place ended with an error.
 
