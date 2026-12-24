@@ -2003,3 +2003,33 @@ tr: FA Remastered hat keine Spielersuche über Steam. Für Spiele über das Inte
 
 en: and %d more
 tr: und %d weitere
+
+en: The game is running on your %s with the open driver that came with the system (NVK). It can be much slower than NVIDIA's own driver.
+tr: Das Spiel läuft auf Ihrer %s mit dem offenen Treiber, der mit dem System kam (NVK). Er kann viel langsamer sein als der Treiber von NVIDIA selbst.
+
+en: The game is running on %s, not on your %s. Expect it to be slow.
+tr: Das Spiel läuft auf %s, nicht auf Ihrer %s. Es wird wahrscheinlich langsam laufen.
+
+en: Most likely the card's driver is missing or too old.
+tr: Wahrscheinlich fehlt der Treiber der Karte oder ist zu alt.
+
+en: No graphics card could be used: the processor itself draws the picture (%s). Expect it to be very slow.
+tr: Keine Grafikkarte konnte benutzt werden: Der Prozessor selbst zeichnet das Bild (%s). Es wird wahrscheinlich sehr langsam laufen.
+
+en: Most likely the graphics driver is missing or too old.
+tr: Wahrscheinlich fehlt der Grafiktreiber oder ist zu alt.
+
+en: Install the newest driver from the maker of your graphics card, then start the game again.
+tr: Installieren Sie den neuesten Treiber vom Hersteller Ihrer Grafikkarte und starten Sie das Spiel dann neu.
+
+en: The README that came with the game says which driver your system needs. Install it, then start the game again.
+tr: In der README-Datei, die mit dem Spiel kam, steht, welchen Treiber Ihr System braucht. Installieren Sie ihn und starten Sie das Spiel dann neu.
+
+en: Your graphics card's driver
+tr: Der Treiber Ihrer Grafikkarte
+
+en: Your graphics card is not being used
+tr: Ihre Grafikkarte wird nicht benutzt
+
+en: Don't show again
+tr: Nicht mehr zeigen

@@ -1000,6 +1000,11 @@ struct LookSettings {
   // start's settings (moho64ui_CardKind, /moho64ui/lua/firstadvice.lua StartLow; Chris, 2026-12-22: built-in graphics
   // start at Low).
   int cardKind = 0;
+  // Whether the player should be told what draws the picture (WorldPicture::CardConcern, asked after a picture opened): 0 no,
+  // 1 the processor itself, 2 the graphics in the processor although there is the card `cardPassed`, 3 an NVIDIA card on
+  // Linux's open driver; the names as the drivers give them. Said once by the main menu (/moho64ui/lua/cardnotice.lua).
+  int cardConcern = 0;
+  std::string cardTaken, cardPassed;
   // The scene's samples a pixel of the game's picture now drawn (render::gSceneSamples, taken when its world was made
   // and fixed while it lives; set by GameSession's picture with every scene it is given; 0 before any), and whether
   // FSR 3 and Frame Generation are given to it (the player's choice, or kept on until the next map: GameSession's

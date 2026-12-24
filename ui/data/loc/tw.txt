@@ -1999,3 +1999,33 @@ tr: FA Remastered 不提供 Steam 配對。如需進行網際網路對戰，請�
 
 en: and %d more
 tr: 以及另外 %d 項
+
+en: The game is running on your %s with the open driver that came with the system (NVK). It can be much slower than NVIDIA's own driver.
+tr: 遊戲正在您的 %s 上執行，使用的是系統內建的開放原始碼驅動程式（NVK）。它可能比 NVIDIA 官方驅動程式慢得多。
+
+en: The game is running on %s, not on your %s. Expect it to be slow.
+tr: 遊戲正在 %s 上執行，而不是您的 %s。執行速度可能會很慢。
+
+en: Most likely the card's driver is missing or too old.
+tr: 很可能是顯示卡的驅動程式遺失或過舊。
+
+en: No graphics card could be used: the processor itself draws the picture (%s). Expect it to be very slow.
+tr: 沒有可用的顯示卡：畫面由處理器本身繪製（%s）。執行速度可能會非常慢。
+
+en: Most likely the graphics driver is missing or too old.
+tr: 很可能是顯示卡驅動程式遺失或過舊。
+
+en: Install the newest driver from the maker of your graphics card, then start the game again.
+tr: 請安裝顯示卡廠商提供的最新驅動程式，然後重新啟動遊戲。
+
+en: The README that came with the game says which driver your system needs. Install it, then start the game again.
+tr: 遊戲附帶的 README 檔案說明了您的系統需要哪個驅動程式。請安裝後重新啟動遊戲。
+
+en: Your graphics card's driver
+tr: 您的顯示卡驅動程式
+
+en: Your graphics card is not being used
+tr: 您的顯示卡未被使用
+
+en: Don't show again
+tr: 不再顯示
