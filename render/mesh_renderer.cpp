@@ -2514,11 +2514,11 @@ void MeshRenderer::StillBuild() {
   e.instance.bones[1] = -3;  // (the vertex shader: y -3, its build look still)
 }
 
-void MeshRenderer::SeeThroughGhost() {
+void MeshRenderer::SeeThroughGhost(bool ofInterface) {
   if (entries_.empty()) return;
   Entry& e = entries_.back();
   // (only the see-through pass takes it: none of the solid passes', the shadows' among them)
-  e.flags = static_cast<uint8_t>((e.flags & ~kHasSolid) | kHasGlass | kGhost);
+  e.flags = static_cast<uint8_t>((e.flags & ~kHasSolid) | kHasGlass | kGhost | (ofInterface ? kOfInterface : 0));
   culls_.back().flags = e.flags;
 }
 
@@ -2792,6 +2792,7 @@ void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shad
                             float smallest, float wish, std::vector<Item>* out, float coarser) const {
   {
     if (!(c.flags & needed)) return;
+    if (glass && ghostTurn != 0 && ((c.flags & kOfInterface) != 0) != (ghostTurn == 2)) return;  // [formlook]
     if (part != 0 && ((c.flags & kScenery) != 0) != (part == 1)) return;
     const Vec3 r{c.radius, c.radius, c.radius};
     if (!view.BoxVisible(c.centre - r, c.centre + r)) return;

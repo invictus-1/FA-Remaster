@@ -2360,6 +2360,7 @@ void WorldPicture::SetBuildPreviews(const std::vector<BuildPreview>& previews) {
     g.heading = p.heading;
     g.tint = p.free ? Vec3{0.3f, 1.0f, 0.4f} : Vec3{1.0f, 0.25f, 0.2f};
     if (p.placing) g.tint = g.tint * 1.4f;  // [ghost] (ui request 41: the cursor's ghost brighter than the ordered sites)
+    if (p.formation) g.formation = true, g.unit = p.unit, g.tint = World::kFormationTint;  // [formlook]
     ghosts.push_back(std::move(g));
   }
 }
@@ -2484,6 +2485,10 @@ void WorldPicture::SetLightPrototype(int which) {  // [lightproto]
 }
 
 int WorldPicture::CardKind() const { return impl_->device ? impl_->device->CardKind() : 0; }  // [cardkind]
+int WorldPicture::CardConcern(std::string* taken, std::string* passed) const {  // [cardpick]
+  taken->clear(), passed->clear();
+  return impl_->device ? impl_->device->CardConcern(taken, passed) : 0;
+}
 bool WorldPicture::RayTracingSupported() const { return impl_->device && impl_->device->RayTracing(); }
 
 // [req102] SINCE 2026-12-18 (SuggestedByMemory) the thresholds are the late game's NEED without what is made ahead, against the room with a tenth

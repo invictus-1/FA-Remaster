@@ -421,7 +421,13 @@ class World {
     Vec3 position;
     float heading = 0;      // radians about the upright axis
     Vec3 tint{0.3f, 1.0f, 0.4f};
+    // [formlook] a unit's place in a formation an order is held with, as the original's CWldSession::RenderMeshPreviews (0x8599d0)
+    // and RenderStrategicIcons (0x85c3c2..0x85c851) show it: the unit's model in white by the same see-through shader as a site's
+    // (UnitFormationPreview = UnitPlacePS), and past its symbol's zoom the unit's own symbol there at half strength (0x85dd90)
+    bool formation = false;
+    uint32_t unit = 0xffffffffu;
   };
+  static constexpr Vec3 kFormationTint{0.85f, 0.85f, 0.85f};
   std::vector<Ghost> ghosts;
   // [glitches] How a ghost is drawn (Chris's big test, ui's request 41: "when queued it shouldn't show the finished structure
   // only a green outline like a ghost of it"): 1 see-through, as the original's UnitPlace (MeshRenderer::SeeThroughGhost:

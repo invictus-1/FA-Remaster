@@ -441,12 +441,13 @@ void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
   under_.push_back({x, y, icon, (static_cast<uint32_t>(std::min(alpha, 1.0f) * 255.0f + 0.5f) << 24) | 0xffffffu, 0});
 }
 
-void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known) {
+void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float share) {
   if (kind->icon < 0) return;
   const int icon = blip && !known && kind->iconBlip >= 0 ? kind->iconBlip : selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
   // how far it has come in ([iconzoom] ComeIn: by the zoom, as the original measures it)
   float alpha = ComeIn(kind, position);
   if (blip || always) alpha = 1;  // (a blip is all there is to see of the unit; or the player wants them at every distance)
+  alpha *= share;
   if (alpha <= 0) return;
   float x, y;
   if (!OnScreen(position, &x, &y)) return;
