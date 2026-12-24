@@ -1464,6 +1464,7 @@ void ForgetUnitCommands(Unit* u) {
   u->commands.clear();
   for (auto& c : drop) ReleaseCommandImpl(u, *c);
   u->headState = kNotStarted;
+  u->headSleepUntil = 0;  // (ClearCommandQueue's event 2, sent for an empty queue too: OnEvent 0x599054)
   auto& q = Sim::From(u->luaState())->pathQueue;
   q.erase(std::remove(q.begin(), q.end(), u), q.end());
 }
@@ -1555,7 +1556,10 @@ void CommandStep(Sim& sim, Unit* u) {
   // BuildFactory dispatch).
   if (u->commands.empty()) return;
   int& st = u->headState;
-  if (st == kNotStarted) StartHead(sim, u);
+  if (st == kNotStarted) {
+    if (sim.tick() < u->headSleepUntil) return;
+    StartHead(sim, u);
+  }
   if (u->task && st == kRunning) {
     // a finished task is popped and the dispatcher starts the next command at once; a new task's
     // first Execute is in the same pass (beat_order.md 2.6). IAiCommandDispatchImpl::TaskTick 0x598e80 has no count:
@@ -2118,6 +2122,7 @@ bool RemoveCommandFromUnit(Sim& sim, Unit* u, UnitCommand& c) {
       ReleaseCommandImpl(u, *first);
     }
     u->headState = kNotStarted;
+    u->headSleepUntil = 0;  // (event 3)
     auto& pq = sim.pathQueue;
     pq.erase(std::remove(pq.begin(), pq.end(), u), pq.end());
     if (!stopped && !undispatched) MotionStop(u);
@@ -2617,6 +2622,7 @@ std::shared_ptr<UnitCommand> IssueAutoAttack(Sim& sim, Unit* u, Entity* target, 
   static const bool dbgAutoAttack = getenv("MOHO64_DEBUG_AUTOATTACK") != nullptr;  // (read once)
   if (dbgAutoAttack)
     Logf(LogLevel::Info, "autoattack %u unit %u -> %u target point %d", sim.tick(), u->id, target->id, c->targetPoint);
+  u->headSleepUntil = 0;  // (the clear's, on an empty queue too)
   if (!u->commands.empty()) {
     ForgetUnitCommands(u);
     SetMoving(u, false);

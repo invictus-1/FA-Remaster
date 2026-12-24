@@ -3841,7 +3841,7 @@ Unit* TransferUnit(Sim& sim, lua_State* L, Unit* u, Army* army) {
   uint8_t layer = u->layer == "Land" ? kLayerLand : u->layer == "Seabed" ? kLayerSeabed : u->layer == "Sub" ? kLayerSub
                 : u->layer == "Water" ? kLayerWater : u->layer == "Air" ? kLayerAir : 0;
   Unit* n = nullptr;
-  if (!army || army->ignoreUnitCap || army->unitCost + GetUnitBpData(L, *u->blueprint).capCost <= army->unitCap)
+  if (!army || army->ignoreUnitCap || ArmyUnitCost(*army) + GetUnitBpData(L, *u->blueprint).capCost <= army->unitCap)
     n = sim.CreateUnit(L, *u->blueprint, army, u->position, u->orientation, true, nullptr, true, layer);
   if (!n) {
     if (army && !army->ignoreUnitCap && army->brain) sim.CallMethod(L, army->brain, "OnFailedUnitTransfer", 0);

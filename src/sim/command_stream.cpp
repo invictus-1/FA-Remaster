@@ -413,8 +413,9 @@ void CommandStream::Apply(Sim& sim, int type, const std::string& payload) {
       const BlueprintInfo* b = sim.blueprints().Find(bp);
       if (!b) break;
       Quat q{0, dmath::Sin(heading * 0.5f), 0, dmath::Cos(heading * 0.5f)};  // EulerRollToQuat 0x570750 about +Y
+      if (RefusedByUnitCap(sim, L, a, *b)) break;  // (Sim::CreateUnit 0x7489e0 from 0x748bec)
       sim.CreateUnit(L, *b, a, {x, 0, z}, q, true);
-      unhandled("CreateUnit (unit cap test, height: inferred)");
+      unhandled("CreateUnit (height: inferred)");
       break;
     }
     case 8: {  // CreateProp 0x748c00 (cheats)

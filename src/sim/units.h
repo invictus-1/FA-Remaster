@@ -103,6 +103,12 @@ struct UnitBpData {
   bool hasBuilder = false;          // it can build (non-empty BuildableCategory)
 };
 const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp);
+// CArmyImpl::GetArmyUnitCostTotal 0x6fdd60: the General.CapCost of the army's units, summed at each call in the order of
+// their ids, without those in the state NoCost (killed, or giving way to their upgrade).
+float ArmyUnitCost(const Army& a);
+// Sim::CreateUnit 0x7489e0's first test (0x7489f6..0x748a4c): the army's units and this one's General.CapCost above its
+// unit cap, on an army that does not ignore it: no unit, and the brain's OnUnitCapLimitReached runs.
+bool RefusedByUnitCap(Sim& sim, lua_State* L, Army* army, const BlueprintInfo& bp);
 // While one lives, a host's view is reading (sim/sim_view.cpp BuildSiteOf): GetUnitBpData reads a blueprint the sim
 // has not read yet into a cache of the views' own, through reads that make and check nothing in the state, so the
 // sim's own first read of it (its collector checks, a key string it makes) stays where it would be without the
@@ -369,6 +375,9 @@ class Unit : public Entity {
   // Within one command step: the task is over because a script it called has cleared the orders, and the dispatcher goes on
   // in the same beat (CommandStep).
   bool headAgain = false;
+  // The dispatcher starts no order before this beat: the ended task still answered a wait (0x40932f writes it over the 0 that
+  // the clear put there, 0x599054). A new order does not wake it (0x599096); a clear or a removal does.
+  uint32_t headSleepUntil = 0;
   // Factories: commands for the units they build (rally point, patrols): Issue* of move-like
   // commands to a factory land here; a finished unit takes them over.
   std::deque<std::shared_ptr<UnitCommand>> factoryCommands;

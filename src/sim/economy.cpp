@@ -434,7 +434,7 @@ void EconomyBeginBeat(Sim& sim) {
     if (sim.tick() > 10) EvaluateStatTriggers(sim, *a);
     // then every tick the unit cap statistics, as floats (0x6ffe3d, 0x6ffe62: army vt+0x4c GetArmyUnitCostTotal,
     // vt+0xa4 GetArmyUnitCap)
-    a->stats["UnitCap_Current"] = a->unitCost;
+    a->stats["UnitCap_Current"] = ArmyUnitCost(*a);
     a->stats["UnitCap_MaxCap"] = a->unitCap;
   }
 }
