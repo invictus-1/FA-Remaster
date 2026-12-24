@@ -2883,7 +2883,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   meshes.divertStream = streamNow_;
   // [step2b] the still scenery picked on the card: where it pays, or every frame (and the 3D plants' draws by their lists'
   // counts with it)
-  meshes.sceneryLod = {map.props.size() >= static_cast<size_t>(std::max(sceneryLodFrom, 0)) ? std::max(sceneryLod, 0.1f) : 1.0f, sceneryLodOf};  // [scenlod]
+  const float ownLod = sceneryLodFrom > 0 ? mapLook.sceneryLod : 0.0f;  // [scenlod] (the map's own word; from 0 up: the viewer's option)
+  meshes.sceneryLod = {ownLod > 0 ? ownLod : map.props.size() >= static_cast<size_t>(std::max(sceneryLodFrom, 0)) ? std::max(sceneryLod, 0.1f) : 1.0f, sceneryLodOf};
   meshes.cardScenery = cardScenery > 0;
   meshes.cardByNeed = cardScenery == 1;
   grass.indirectModels = cardScenery > 0;

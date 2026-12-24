@@ -705,6 +705,7 @@ class World {
   // Only on a map of at least sceneryLodFrom props (the .scmap's and the render-only ones; none the map tool laid over it: SETONS_R 55,000, the game's and the
   // campaign's 2,000 to 8,000): there it takes two thirds of the picture's triangles off; elsewhere it saves nothing, and a
   // pine under snow shows a little less of it at the simpler level (mission 3).
+  // (a map's look file may say its own number, "scenery_lod", map_look.h: it goes before this rule, not before the viewer's option)
   float sceneryLod = 2.0f;
   int sceneryLodOf = 1;
   int sceneryLodFrom = 20000;

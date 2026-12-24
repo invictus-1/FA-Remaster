@@ -199,6 +199,7 @@ bool MapLook::Read(const std::string& text, std::string* why) {
       for (const JsonValue& n : j["rock_from_the_side"].items)
         if (const int layer = Whole(n, 0, 8, -1); layer >= 0) ground.side |= 1u << layer;
   }
+  if (double times = 0; Finite(j["scenery_lod"], &times) && times > 0) sceneryLod = static_cast<float>(std::clamp(times, 0.25, 8.0));  // [scenlod]
   return true;
 }
 
@@ -220,6 +221,7 @@ std::string MapLook::Describe() const {
     for (int n = 0; n < 9; ++n)
       if (ground.side >> n & 1) o << " " << n;
   }
+  if (sceneryLod > 0) o << ", scenery's levels as if " << sceneryLod << " times as far";  // [scenlod]
   return o.str();
 }
 
