@@ -4267,18 +4267,20 @@ float BlueprintNumber(lua_State* L, const std::string& blueprint, const char* fi
 // The held formation's places (READ 2026-12-24: CFormation::ChooseFormation 0x8384c0 at the press, Finalize 0x8382a0
 // then, with each turn and with the next formation; RenderMeshPreviews 0x8599d0 draws them). Its facing before the
 // pointer has turned it: from the units' middle (0x838583: with Shift each unit's last order's place, where it has one)
-// to the place. In it the selected units that live, stand finished, hang on nothing and can move (0x83834f..0x838369).
+// to the place. The whole selection says which kind of formation it is (0x8381e0); a place in it have those that live,
+// stand finished, hang on nothing and can move (0x83834f..0x838369). One unit alone makes none.
 // Each stands at the higher of ground and water, raised by its blueprint's Physics.Elevation and SizeY (0x859b6c).
 void HeldFormationForWorld(lua_State* L, const float at[3], float heading, bool after, std::vector<WorldGhost>* out) {
   UserState* user = UserState::From(L);
   UnitStore& store = Store(L);
   UnitStore::HeldForm& kept = store.heldForm;
-  std::vector<uint32_t> ids;
+  const auto Stands = [L](const UserUnit* u) { return !u->view.dead && !u->view.beingBuilt && !u->view.attached && Moves(L, u); };
+  std::vector<uint32_t> ids;  // (the order's units; one with no place in it with its id's top bit, so that a change is seen)
   std::vector<UserUnit*> units;
   for (UserUnit* u : store.selection) {
-    if (u->gone || u->view.dead || u->view.beingBuilt || u->view.attached || !Moves(L, u)) continue;
+    if (u->gone) continue;
     units.push_back(u);
-    ids.push_back(u->view.id);
+    ids.push_back(Stands(u) ? u->view.id : u->view.id | 0x80000000u);
   }
   const bool same = kept.at[0] == at[0] && kept.at[1] == at[2] && kept.index == store.formIndex && kept.after == after &&
                     (std::isnan(heading) ? std::isnan(kept.heading) : kept.heading == heading) && kept.ids == ids;
@@ -4301,10 +4303,11 @@ void HeldFormationForWorld(lua_State* L, const float at[3], float heading, bool 
       f.facing.x = v.orientation[0], f.facing.y = v.orientation[1], f.facing.z = v.orientation[2], f.facing.w = v.orientation[3];
       f.blueprint = BlueprintOf(bps, u);
       f.air = MotionTypeOf(L, v.blueprint) == 2;
+      f.stands = Stands(u);
       FootprintOf(L, v.blueprint, &f.footprintX, &f.footprintZ);
       if (f.blueprint) in.push_back(f);
     }
-    if (in.empty()) return;
+    if (in.size() < 2) return;
     const float n = static_cast<float>(units.size());
     const float turn = std::isnan(heading) ? std::atan2(at[0] - middle[0] / n, at[2] - middle[1] / n) : heading;
     Quat facing;
