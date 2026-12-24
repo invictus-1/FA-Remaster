@@ -1715,6 +1715,12 @@ void RequestSessionPause(lua_State* L, bool pause) {
   if (pause) Writer(L).RequestPause();
   else Writer(L).Resume();
 }
+void SingleStepSession(lua_State* L) {
+  UserState* user = UserState::From(L);
+  if (!user->HasSim()) return;
+  if (user->economyCopied ? user->isReplayCopy : TheSim(L)->isReplay) return StepCommand(L, "");
+  Writer(L).SingleStep();
+}
 
 // commandmode.OnCommandIssued(command) (FA exe 0x83e770): the script hears of every order the
 // engine issued for the player, as a table (func_UserScriptCommandObj 0x83e150, READ 2026-10-21): Units, the

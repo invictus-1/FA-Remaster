@@ -1420,6 +1420,19 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     SetGameSpeedTo(L, rate > 50 ? 50 : rate < -10 ? -10 : rate);
     return;
   }
+  // wld_RunWithTheWind [0|1] ("If true, run beats as fast as we can.", the exe's byte 0x10a6467, read by the session's
+  // frame at 0x895b78 and 0x895cda: a beat is due with every frame): FAF's chat command /to-tick sets and clears it.
+  if (Upper(name) == "WLD_RUNWITHTHEWIND") {
+    GamePace* pace = UserState::From(L)->config().pace;
+    if (!pace || UserState::From(L)->config().net) return;
+    const std::vector<std::string> words = Words(rest);
+    pace->wind = words.empty() ? !pace->wind : !(words[0] == "0" || Upper(words[0]) == "FALSE" || Upper(words[0]) == "OFF");
+    return;
+  }
+  // WLD_SingleStep ("Single-step the sim one tick."): one beat of a paused game, by the command stream's SingleStep
+  // (0x6e5f70, message 6; Sim::SingleStep 0x7489c0: nothing in a game that is not paused). FAF has it among its keys. A
+  // replay takes no orders: there the step is our own (remaster_step).
+  if (Upper(name) == "WLD_SINGLESTEP") return SingleStepSession(L);
   // The numbered groups' commands (FA exe 0x834a80, 0x834c10): the engine only passes the name
   // on, as a string, to the game's selection script, which keeps the sets. Without a session they
   // print the engine's "no session" line (0x834a98, 0x834c28), without a name their usage

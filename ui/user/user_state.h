@@ -1556,6 +1556,8 @@ void ArmyColorsForWorld(lua_State* L, std::vector<uint32_t>* out);
 // like every command, so the simulation pauses with a beat (CWldSession::RequestPause / Resume,
 // FA exe 0x8942b0 / 0x894330).
 void RequestSessionPause(lua_State* L, bool pause);
+// WLD_SingleStep: one beat of the paused game (a paused replay: remaster_step's).
+void SingleStepSession(lua_State* L);
 void RequestSessionEnd(lua_State* L);  // the command stream's EndGame
 // The game's speed in the speed keys' steps, and setting it (session_bindings.cpp): only where
 // the game's option lets the players change it (the client manager's byte +0x454).

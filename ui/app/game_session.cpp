@@ -3937,6 +3937,7 @@ bool GameSession::FinishLoad(std::string* why) {
   }
   pace.rate = pace.asked = session.gameSpeed;
   pace.adjustable = session.adjustableSpeed;
+  pace.wind = false;
   // This program's maxSP afresh (the original's sim driver and client manager are made anew for each session): in a
   // local game or a replay the local client's 50 until the first measure sent, or a test's value (MOHO64UI_FORCE_MAXSP,
   // as if sent before the first beat).
@@ -6812,6 +6813,10 @@ void GameSession::Advance(double seconds) {
     due_ = std::min<uint32_t>(std::max(fastForwardTo, seekTo_) - sim_->tick(), 50) * 0.1 + 0.01;
   } else {
     AdvanceClock(seconds);  // (after a long stall, catch up by at most a second of beats)
+    // (wld_RunWithTheWind: beats are due whatever the clock says, as at the highest speed; none is owed once it ends)
+    const bool wind = pace.wind && !net_ && !sim_->Paused();
+    if (wind || wind_) due_ = wind ? 1.0 : std::min(due_, 0.1);
+    wind_ = wind;
   }
   const bool begun = RunDueBeats(catchingUp);
   GiveBeatSync();  // (the last beat's sync, now that the next may be running: TakeBeatSync)
