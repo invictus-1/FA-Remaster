@@ -99,6 +99,7 @@ inline constexpr const char* kSnowPuffCloud = "/effects/emitters/tt_snowy01_land
 
 // What a unit wears in one frame, as the model renderer hands it to its shader (MeshRenderer::Wear).
 struct WearLook {
+  bool operator==(const WearLook&) const = default;  // [manyunits] (its check)
   float general = 0;  // its wear over all: 0 none .. 3 the third tier's (and its burning's soot)
   float snow = -1;    // the share of the lying snow it holds, 0..1; -1: as the weather lays it (the option off)
   int count = 0;      // its marks
@@ -236,6 +237,7 @@ class UnitWear {
   // beats begin again near 0). The ground's kinds stay (they are the map's); the counts begin again.
   void Forget() {
     units_.clear();
+    ready_.clear();
     shots_.clear();
     kinds_.clear();
     told_.clear();
@@ -246,6 +248,16 @@ class UnitWear {
     toldHits = shotHits = beamHits = blastHits = unseenHits = marksMade = heals = 0;
   }
   bool HasGround() const { return groundMade_; }
+  // [manyunits] What Look would answer for the `index`th unit of the frame Dirt was last given, worked out there on the workers: true
+  // where it is (nullptr in `look`: nothing to show), false: ask Look. Until the next Dirt, or DropReady.
+  bool Ready(size_t index, uint32_t id, double clock, const WearLook** look) const {
+    if (index >= ready_.size() || clock != readyClock_ || !ready_[index].known || ready_[index].id != id) return false;
+    *look = ready_[index].look;
+    return true;
+  }
+  void DropReady() { ready_.clear(); }
+  // (1: Dirt goes unit by unit on the calling thread alone, and readies nothing, as before 2026-12-24; World sets it from its unitThreads)
+  int threads = 0;
   // The kinds there (shares as above; without a grid all dirt).
   void GroundAt(float x, float z, float out[6]) const;
   // A unit's dirt told straight (the viewer's --dirt-test, for its placed units): known as `id`, with that model, its
@@ -279,6 +291,7 @@ class UnitWear {
 
  private:
   struct Mark {
+    bool operator==(const Mark&) const = default;  // [manyunits] (its check)
     Vec3 at, way;  // on the model at rest, world units; the shot's way there
     float radius = 0.3f;
     int kind = Kinetic;
@@ -288,6 +301,7 @@ class UnitWear {
     double born = 0;     // (energy: when it was last hit, for its glow)
   };
   struct Unit {
+    bool operator==(const Unit&) const = default;  // [manyunits] (its check)
     uint32_t blueprint = 0xffffffffu;  // FrameUnit::blueprint (another unit under the same id is another one)
     const Model* model = nullptr;
     float health = -1, most = 0;
@@ -328,6 +342,15 @@ class UnitWear {
   static int TierOf(float taken) { return taken <= 0 ? 0 : taken < 0.35f ? 1 : taken < 1.0f ? 2 : 3; }
   void AddMark(Unit& u, Vec3 rest, Vec3 way, Kind kind, float share, float damage, double clock);
   std::unordered_map<uint32_t, Unit> units_;
+  struct ReadyLook {
+    uint32_t id = 0;
+    bool known = false;
+    const WearLook* look = nullptr;  // (in its Unit)
+  };
+  std::vector<ReadyLook> ready_;  // [manyunits] (Ready's, by the frame's units)
+  double readyClock_ = -1;
+  const WearLook* LookOf(Unit& u, uint32_t id, double clock, const Model* drawn);  // (Look, its unit found)
+  void DirtAll(const Frame& frame, double clock, const DirtWeather& weather, const std::function<const Model*(uint32_t, bool)>& modelOf, bool workers);
   // shots by id: the beat each was last seen (top bit: its stop was counted), to tell new shots (who fired) and
   // stops counted once
   std::unordered_map<uint32_t, uint32_t> shots_;

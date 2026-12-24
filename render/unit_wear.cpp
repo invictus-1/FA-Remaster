@@ -12,6 +12,8 @@
 #include "dds.h"
 #include "models.h"
 #include "scmap.h"
+#include "core/fpenv.h"
+#include "jobs.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
 namespace render {
@@ -474,9 +476,17 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
     boxOf(h);
     here.push_back(h);
   }
-  for (const HitEvent& t : told_)
-    for (Here& h : here)
-      if (h.f->id == t.unit) h.told.push_back(&t);
+  if (told_.size() > 8) {  // [manyunits] (each hit looked for among all units: a battle of thousands has hundreds of hits a beat)
+    std::unordered_map<uint32_t, size_t> places;
+    places.reserve(here.size());
+    for (size_t i = 0; i < here.size(); ++i) places[here[i].f->id] = i;
+    for (const HitEvent& t : told_)
+      if (const auto at = places.find(t.unit); at != places.end()) here[at->second].told.push_back(&t);
+  } else {
+    for (const HitEvent& t : told_)
+      for (Here& h : here)
+        if (h.f->id == t.unit) h.told.push_back(&t);
+  }
   // where on the model at rest a shot through a point of the world along a way lies: in the unit's own frame, the
   // first part of the model it meets on that line (its hit shape, each part as its bone is posed), or, where the line
   // misses the model (the game's collision box is larger), the first part toward the model's middle from the point;
@@ -804,8 +814,10 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
 
 const WearLook* UnitWear::Look(uint32_t id, double clock, const Model* drawn) {
   auto it = units_.find(id);
-  if (it == units_.end()) return nullptr;
-  Unit& u = it->second;
+  return it == units_.end() ? nullptr : LookOf(it->second, id, clock, drawn);
+}
+
+const WearLook* UnitWear::LookOf(Unit& u, uint32_t id, double clock, const Model* drawn) {
   if (!u.box && drawn && drawn->ok) {  // [unit dirt] (its box, from the model it is drawn with)
     u.lo = drawn->boundsMin * drawn->scale;
     u.hi = drawn->boundsMax * drawn->scale;
@@ -946,15 +958,55 @@ int UnitWear::MovesOf(const std::string& blueprint) {
 }
 
 void UnitWear::Dirt(const Frame& frame, double clock, const DirtWeather& weather, const std::function<const Model*(uint32_t, bool)>& modelOf) {
+  // [manyunits] (checks: MOHO64_CHECK_WEAR=1: every frame both ways from the same start, every number of every unit compared; the frame
+  // goes on with what the old way left)
+  static const bool check = std::getenv("MOHO64_CHECK_WEAR") != nullptr;
+  if (!check) return DirtAll(frame, clock, weather, modelOf, threads != 1);
+  static long long rounds = 0, compared = 0, looks = 0, differ = 0;
+  const std::unordered_map<uint32_t, Unit> was = units_;
+  const double swept = dirtSwept_;
+  DirtAll(frame, clock, weather, modelOf, true);
+  std::vector<std::pair<uint32_t, const WearLook*>> got;
+  for (size_t i = 0; i < frame.units.size(); ++i)
+    if (const WearLook* look = nullptr; Ready(i, frame.units[i].id, clock, &look)) got.push_back({frame.units[i].id, look});
+  std::vector<std::pair<bool, WearLook>> kept;
+  for (const auto& [id, look] : got) kept.push_back({look != nullptr, look ? *look : WearLook{}});
+  std::unordered_map<uint32_t, Unit> now = units_;
+  units_ = was;
+  dirtSwept_ = swept;
+  DirtAll(frame, clock, weather, modelOf, false);
+  for (size_t i = 0; i < got.size(); ++i) {
+    const WearLook* old = Look(got[i].first, clock, nullptr);
+    if ((old != nullptr) != kept[i].first || (old && !(*old == kept[i].second))) ++differ;
+    ++looks;
+  }
+  if (now.size() != units_.size()) ++differ;
+  for (const auto& [id, u] : units_) {
+    const auto it = now.find(id);
+    if (it == now.end() || !(it->second == u)) ++differ;
+    ++compared;
+  }
+  if (++rounds % 200 == 0) printf("UNITWEAR %lld rounds, %lld units and %lld looks both ways, %lld differ\n", rounds, compared, looks, differ);
+}
+
+void UnitWear::DirtAll(const Frame& frame, double clock, const DirtWeather& weather, const std::function<const Model*(uint32_t, bool)>& modelOf, bool workers) {
   const float rain = std::clamp(weather.rain, 0.0f, 1.0f), groundWet = std::clamp(weather.wet, 0.0f, 1.0f);
   const float sun = std::clamp(weather.sun, 0.0f, 1.0f), lying = std::clamp(weather.snowLying, 0.0f, 1.0f);
   const float pace = std::max(weather.pace, 0.0f);
-  for (const FrameUnit& f : frame.units) {
+  ready_.clear();
+  readyClock_ = clock;
+  // One unit's step. `known`: its state, on a worker: what is not a plain step there (first seen, another one, no box yet) is left alone,
+  // false, for the calling thread afterwards.
+  auto step1 = [&](const FrameUnit& f, Unit* known) -> bool {
+    if (known) {
+      const bool made = f.fractionComplete >= 1 && !f.beingBuilt;
+      if (known->dirtGone || (known->dirtBuilt && !made) || known->dirtBlueprint != f.blueprint || clock < known->dirtClock - 1 || !known->box) return false;
+    }
     if (f.dead) {  // (a dying unit keeps what it had; [lightcheck] what comes under its number next is another)
       if (const auto it = units_.find(f.id); it != units_.end()) it->second.dirtGone = true;
-      continue;
+      return true;
     }
-    Unit& u = units_[f.id];
+    Unit& u = known ? *known : units_[f.id];
     const Vec3 at{f.position[0], f.position[1], f.position[2]};
     const bool built = f.fractionComplete >= 1 && !f.beingBuilt;
     u.seen = clock;
@@ -985,7 +1037,7 @@ void UnitWear::Dirt(const Frame& frame, double clock, const DirtWeather& weather
       }
     const float step = static_cast<float>(std::clamp(clock - u.dirtClock, 0.0, 0.5));
     u.dirtClock = clock;
-    if (step <= 0) continue;
+    if (step <= 0) return true;
     // its speed (a jump of more than 20 world units in a step: put there, not driven)
     const float moved = Length(at - u.dirtPlace);
     u.dirtPlace = at;
@@ -994,7 +1046,7 @@ void UnitWear::Dirt(const Frame& frame, double clock, const DirtWeather& weather
     const float dt = step * pace;
     if (!built) {  // (under construction: as it comes out of the factory)
       u.wet = u.mud = u.dust = 0;
-      continue;
+      return true;
     }
     // under water (an amphibious unit on the bottom, or wading): soaked, and the water washes it
     const bool onGround = u.moves == Rolls || u.moves == Walks;
@@ -1055,6 +1107,33 @@ void UnitWear::Dirt(const Frame& frame, double clock, const DirtWeather& weather
     u.mud = std::max(0.0f, u.mud - dt * (dry * dry / 480 * (1 + 0.15f * std::min(v, 4.0f)) + rain / 90 + (underWater ? 0.2f : 0.0f)));
     // its dust: blown off slowly, washed off by rain or water within seconds
     u.dust = std::max(0.0f, u.dust - dt * (1.0f / 400 + rain / 15 + (underWater ? 0.3f : 0.0f)));
+    return true;
+  };
+  constexpr size_t kFew = 256, kPiece = 128;
+  if (!workers || frame.units.size() < kFew) {
+    for (const FrameUnit& f : frame.units) step1(f, nullptr);
+  } else {
+    // (each unit is its own: in pieces on the workers, its look worked out along with it, both while its state is at hand)
+    ready_.resize(frame.units.size());
+    const size_t pieces = (frame.units.size() + kPiece - 1) / kPiece;
+    std::vector<std::vector<uint32_t>> left(pieces);
+    const moho::FpState fp = moho::GetFpState();  // (the frames' thread's rounding and denormals on every worker)
+    Jobs::Shared().Run(static_cast<int>(pieces), [&](int p) {
+      struct Here {  // (put back whatever happens)
+        moho::FpState was = moho::GetFpState();
+        explicit Here(const moho::FpState& to) { moho::SetFpState(to); }
+        ~Here() { moho::SetFpState(was); }
+      } here(fp);
+      const size_t from = static_cast<size_t>(p) * kPiece, to = std::min(from + kPiece, frame.units.size());
+      for (size_t i = from; i < to; ++i) {
+        const FrameUnit& f = frame.units[i];
+        const auto it = f.dead ? units_.end() : units_.find(f.id);
+        if (it == units_.end() || !step1(f, &it->second)) left[p].push_back(static_cast<uint32_t>(i));
+        else ready_[i] = {f.id, true, LookOf(it->second, f.id, clock, nullptr)};
+      }
+    });
+    for (const std::vector<uint32_t>& piece : left)
+      for (uint32_t i : piece) step1(frame.units[i], nullptr);
   }
   static const bool debug = std::getenv("MOHO64_DEBUG_DIRT") != nullptr;
   if (debug && static_cast<int64_t>(clock) / 5 != static_cast<int64_t>(dirtSwept_) / 5)

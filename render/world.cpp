@@ -4726,6 +4726,8 @@ void World::SmoothProps(double clock) {
 }
 
 void World::WatchWear(const Frame& frame) {
+  wear.DropReady();  // [manyunits]
+  wear.threads = unitThreads;
   wear.scars = unitScars;
   wear.snow = unitSnow;
   wear.dirt = unitDirt;  // [unit dirt]
@@ -5565,7 +5567,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
           r.wearKept = true;
         }
         if (r.hasWear) meshes.Wear(r.wear);
-      } else if (const WearLook* w = WearOf(u.id, model)) {
+      } else if (const WearLook* w = nullptr; wear.Ready(static_cast<size_t>(&u - frame.units.data()), u.id, clock_, &w) ? w != nullptr : (w = WearOf(u.id, model)) != nullptr) {  // ([manyunits] worked out by WatchWear)
         meshes.Wear(*w);
       }
       // (its outline where it is hidden, hidden_outlines.h: only what the player may see of it now - his own, an ally's,

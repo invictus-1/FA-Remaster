@@ -133,6 +133,7 @@ struct MachinerySpec {
   // it and how long it is (texture units), how fast it moves (texture units a second); beltBone -1: none
   int beltBone = -1, beltAxis = 1;
   float beltFrom = 0, beltLength = 1, beltSpeed = 0;
+  float wheelsAlone = 0;  // [manyunits] nothing but wheels: the largest one's radius (model units); else 0
 };
 
 // Reads a side file against the model's bones (the extras appended). Null, with why, when nothing in it can be used.
@@ -155,6 +156,10 @@ class Machinery {
     clock_ = 0;
   }
   static constexpr float kFar = 250;
+  // [manyunits] ... and a unit whose machinery is its wheels alone, only as far as the largest is a pixel in radius on a 4K screen
+  // (this many of its radii away): in a battle of 16,000 units seen from 250 up every wheel of thousands of tanks was turned, a
+  // tenth of a pixel each
+  static constexpr float kWheelTo = 2400;
   static constexpr float kWiresTo = 30;  // [wires]
   // A unit drawn with a model that has machinery, standing at `at`, turned `turn`, of that faction (its emitters'): its
   // parts posed into `pose` (the simulation's bones and then the parts', in lists kept until the frame's last draw); its

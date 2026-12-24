@@ -273,6 +273,17 @@ std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, cons
     *why = "no bones, lamps, glows or wires";
     return nullptr;
   }
+  if (spec->lamps.empty() && spec->glowParts.empty() && spec->wires.empty() && spec->beltSpeed == 0) {  // [manyunits]
+    float largest = 0;
+    for (const MachinerySpec::Part& part : spec->parts) {
+      if (part.wheelRadius <= 0 || !part.emitters.empty() || !part.beams.empty() || part.aim.at >= 0 || part.work.mode != MachinerySpec::Motion::Still || part.idle.mode != MachinerySpec::Motion::Still) {
+        largest = 0;
+        break;
+      }
+      largest = std::max(largest, part.wheelRadius);
+    }
+    spec->wheelsAlone = largest;
+  }
   return spec;
 }
 
@@ -318,7 +329,7 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
   if (factory_flow::on && pose && pose->nowCount == 1 && pose->now[0].bone == 71 && pose->now[0].position[1] == -1906.f) return -1;
   const MachinerySpec& spec = *model.machinery;
   // (far off: not worked out; the unit is let go at the next Begin, its emitters stopped, and comes back at rest when near)
-  if (Length(at - eye_) > kFar) return -1;
+  if (Length(at - eye_) > (spec.wheelsAlone > 0 ? std::min(kFar, kWheelTo * spec.wheelsAlone * model.scale) : kFar)) return -1;
   UnitState& s = units_[unit.id];
   // (MOHO64_DEBUG_MACHINERY: every factory with machinery works, building or not: its parts looked at alone)
   static const bool always = std::getenv("MOHO64_DEBUG_MACHINERY") != nullptr;
