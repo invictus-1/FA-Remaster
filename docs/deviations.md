@@ -599,6 +599,7 @@ Each of these was shown in a scene without the mend and with it:
 - A Colossus, Megalith or Ythotha that was hardly begun went up with the blast of a finished one (7,500 / 7,500 / 10,000; the Ythotha
   left its lightning storm too). Only a finished one does, as with the other experimentals.
 - The three fighter-bombers without fuel flew on at full speed once their bomb found or lost a target; now at a quarter, as all aircraft.
+  An aircraft without fuel stays slow when it is given to another army.
 - An extractor whose upgrade was taken back lost what the storages beside it add, for good (with four: 3 mass a second, then 2).
 - Stuns with a radius held the allies' units too (`GetEnemyUnitsInSphere`).
 - The UEF commander's two drones: one's death took the other with it.
@@ -647,12 +648,16 @@ Missions (their own scripts under `/maps`, hooked the same way). What is heard a
   for his victims, not for those of Fletcher, who is dead by then; two lines of Vendetta's in his mouth are two of his own
   that were never heard; and one of Fletcher's that stood there twice is his other one the second time.
 
-Any mission: an objective whose targets were all destroyed while its dialogue was still spoken was done in the moment it was given,
-and the mission never heard of it and stood still (shown in X1CA_002: its second part never began). It is told now.
+Any mission: an objective whose targets, named beforehand, were all destroyed while its dialogue was still spoken was done in the
+moment it was given, and the mission never heard of it and stood still (shown in X1CA_002: its second part never began). It is told
+now. The camera flight to a dead commander of whom nothing is left is left out (it ended with an error, and what follows it was
+never done).
 
 What makes a mission a little harder, or fairer, than it came out (each a slip in its script, mended as the script says it was
 meant, the Czar as the one of X1CA_002 does it; always on, for the campaign is not a hard one):
 
+- Any mission: the enemy's answer to an experimental, a nuke launcher or a heavy gun of the player's is a hunt for just that unit; it was
+  an ordinary patrol (measured: X1CA_002 at Medium, a Monkeylord: 2 to 6 aircraft at a time, 5,500 damage in 18 minutes).
 - Any mission: engineers the enemy sent to a new base are replaced when they die, as at its old ones.
 - X1CA_003: the bombers meant for the Princess are counted once each. One whose builder was killed counted twice: with one
   builder killed the attack came after four bombers instead of five, with three or more killed it never came. One shot down
