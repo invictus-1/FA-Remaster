@@ -38,6 +38,7 @@ struct FrameUnit {
   uint32_t layer = 0;                   // 1 land, 2 seabed, 4 sub, 8 water, 0x10 air, 0x20 orbit
   bool dead = false;
   bool beingBuilt = false;
+  uint32_t hitTick = 0;  // [hitblink] the last beat its health was below the beat before's (0: never; SimFrames)
   // How far its work is (a build, an upgrade, an enhancement), 0..1; 0: none. And whether the
   // player has paused it.
   float workProgress = 0;
@@ -102,6 +103,7 @@ struct FrameProjectile {
   float previous[3] = {0, 0, 0};
   bool hasPrevious = false;
   bool seen = true;               // by the army the picture is for
+  bool hidden = false;            // [projicons] its script hides it from that army (SetViz...; `seen` is then false too)
   // The size its mesh is drawn at, per axis, as the simulation holds it (the engine's
   // ProjectileView::size, docs/engine-answers.md, render 16): the blueprint's UniformScale at
   // launch, grown by its scale velocity every beat, or whatever a script's SetScale / SetDrawScale

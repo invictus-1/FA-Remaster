@@ -641,7 +641,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
     if (focus > 0) p.seen = (moho::ReconOf(sim, focus, v.id) & moho::kReconSeenNow) != 0;  // (a projectile: its place's answer)
     // (a shell its script hides: FAF's ShieldCollider, a box ten across hung on a crashing plane so that
     // the plane can hit a shield, hidden from everybody; drawn, it was a black square at shields under fire)
-    if (never(v.army, v.vizFocus, v.vizAllies, v.vizEnemies, v.vizNeutrals)) p.seen = false;
+    if (never(v.army, v.vizFocus, v.vizAllies, v.vizEnemies, v.vizNeutrals)) p.seen = false, p.hidden = true;
     std::memcpy(p.position, v.position, sizeof p.position);
     std::memcpy(p.orientation, v.orientation, sizeof p.orientation);
     std::memcpy(p.velocity, v.velocity, sizeof p.velocity);
@@ -898,6 +898,16 @@ void SimFrames::Beat(const moho::Sim& sim) {
     for (size_t i = 0; i < propEvents_.size(); ++i) {
       if (propEvents_[i].kind == FramePropEvent::Change) propWaiting_[propEvents_[i].id] = i;
       else if (propEvents_[i].kind != FramePropEvent::Seen && propEvents_[i].kind != FramePropEvent::Pose) propWaiting_.erase(propEvents_[i].id);
+    }
+  }
+  // [hitblink] when each unit was last hit: its health less than a beat before (both lists in the order of the ids)
+  if (!beats_.empty()) {
+    const std::vector<FrameUnit>& before = beats_.back().units;
+    size_t j = 0;
+    for (FrameUnit& u : beat.units) {
+      while (j < before.size() && before[j].id < u.id) ++j;
+      if (j < before.size() && before[j].id == u.id && before[j].blueprint == u.blueprint)
+        u.hitTick = u.health < before[j].health ? static_cast<uint32_t>(beat.tick) : before[j].hitTick;
     }
   }
   beats_.push_back(std::move(beat));
