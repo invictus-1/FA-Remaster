@@ -968,10 +968,12 @@ float4 Shade(VOut i, bool front) {
   }
   if (kind.y > 2.5) {
     // [ogshield] the original look: each faction's bubble as the game draws it (OriginalShield)
+    // (no brighter than 1 before it is laid over what is behind, as the game's target of 256 levels cuts it: ours keeps more,
+    // and a bright sky mirrored in an Aeon shield whitened the unit inside)
     [branch] if (look < 0.5)
-      return OriginalShieldLook(int(kind2.x + 0.5), i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
-                                normalize(i.world - cameraPosition), time, 1, false, albedoMap, normalsMap, specularMap, secondaryMap,
-                                environmentMap);  // (original_shield.h)
+      return min(OriginalShieldLook(int(kind2.x + 0.5), i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
+                                    normalize(i.world - cameraPosition), time, 1, false, albedoMap, normalsMap, specularMap, secondaryMap,
+                                    environmentMap), 1);  // (original_shield.h)
     // a shield's bubble: a faint shell in its faction's tint, stronger where it is seen edge on,
     // with its texture's pattern drifting over it at two sizes against each other
     float rim = pow(1 - abs(dot(normalize(i.normal), normalize(cameraPosition - i.world))), 2.5);
@@ -1992,11 +1994,13 @@ bool MeshRenderer::Init(std::string* error) {
   pd.cull = gfx::Cull::None;  // (a bubble's far side shows through its near side)
   pd.depthWrite = false;
   pd.alphaWrite = true;
+  pd.blend = gfx::Blend::AlphaAll;  // [shieldglow] (the glow it leaves for the original look's bloom, as the original's)
   glass_ = device_->CreatePipeline(pd, error);
   if (!glass_) return false;
   buildVariants_.push_back({glass_, pd, {}});  // (buildfx: a unit's glass is built too)
   pd.name = "models, see-through, colour alone";
   pd.alphaWrite = false;
+  pd.blend = gfx::Blend::Alpha;
   glassRgb_ = device_->CreatePipeline(pd, error);
   if (!glassRgb_) return false;
   buildVariants_.push_back({glassRgb_, pd, {}});
@@ -2007,10 +2011,12 @@ bool MeshRenderer::Init(std::string* error) {
   pd.alphaWrite = true;
   pd.depthWrite = true;
   pd.name = "models, a ball of fire";  // (seen from outside only, and it hides what burns inside it)
+  pd.blend = gfx::Blend::AlphaAll;  // [shieldglow]
   dome_ = device_->CreatePipeline(pd, error);
   if (!dome_) return false;
   pd.name = "models, a ball of fire, colour alone";
   pd.alphaWrite = false;
+  pd.blend = gfx::Blend::Alpha;
   domeRgb_ = device_->CreatePipeline(pd, error);
   if (!domeRgb_) return false;
   pd.alphaWrite = true;
