@@ -2786,6 +2786,15 @@ void SendSimCommand(lua_State* L, const std::string& command) {
   Writer(L).DebugCommand(command, mouse[0], mouse[1], mouse[2], FocusArmyNow(L), ids);
 }
 
+// The console's CreateUnit (keymap.cpp): the stream's CreateUnit (7), which the simulation carries out only with cheats
+// on (0x748aae), for the ground under that point of the screen; a point over no ground makes nothing.
+void CreateUnitOnScreen(lua_State* L, const std::string& blueprint, int army0, float x, float y) {
+  if (!UserState::From(L)->HasSim() || army0 < 0 || army0 > 254) return;
+  float at[3] = {0, 0, 0};
+  if (!ScreenToWorld(L, x, y, at)) return;
+  Writer(L).CreateUnit(army0, blueprint, at[0], at[2], 0);
+}
+
 // The console's TeleportSelectedUnits (FA exe 0x833f90, READ): no session, the engine's "no session" line; else each
 // selected unit of the focus army (the unit's army +0x120 the session's army, 0x8340e2: an observer moves none) goes
 // to the place under the mouse (+0x4b4..+0x4bc) as the stream's WarpEntity (10; the sim driver's vtable +0x5c), turned

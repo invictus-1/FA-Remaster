@@ -2024,6 +2024,16 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     if (key == "TELEPORTSELECTEDUNITS") return TeleportSelectedUnits(L);
     if (key == "KILLSELECTEDUNITS") return SelectionOrdersItself(L, false);
     if (key == "DESTROYSELECTEDUNITS") return SelectionOrdersItself(L, true);
+    // CreateUnit <blueprint> <zero based army> <x> <y>: what the base game's own create unit window sends for each unit
+    // (createunit.lua's ConExecuteSave; FAF's window asks the simulation's script instead). x and y are the screen's:
+    // the place the window was opened with, which it also stands at. INFERRED from that window, not read in the exe.
+    if (key == "CREATEUNIT") {
+      const std::vector<std::string> words = ConsoleWords(text);
+      if (words.size() < 5) return ConsolePrint(L, "usage: CreateUnit <blueprint> <zero based army index> <screen x> <screen y>");
+      if (!UserState::From(L)->HasSim()) return ConsoleNoSession(L);
+      return CreateUnitOnScreen(L, words[1], std::atoi(words[2].c_str()), static_cast<float>(std::atof(words[3].c_str())),
+                                static_cast<float>(std::atof(words[4].c_str())));
+    }
   }
   // SetFocusArmy <zero based army index or -1> (FA exe: the ConCommand 0xf5b0d0, "Pass in army index or -1", registered
   // at 0xbe43f0; its Execute 0x834e50, READ 2026-10-27): with anything but one word after the name its usage, the name

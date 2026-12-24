@@ -1470,6 +1470,8 @@ std::string TakeOrders(lua_State* L);
 void SendSimCommand(lua_State* L, const std::string& command);
 void TeleportSelectedUnits(lua_State* L);
 void SelectionOrdersItself(lua_State* L, bool destroy);
+// The console's CreateUnit: a unit for a 0-based army on the ground under a point of the screen (cheats).
+void CreateUnitOnScreen(lua_State* L, const std::string& blueprint, int army0, float x, float y);
 // The chat messages the script has sent since the last frame come back to it (session_bindings.cpp); in a network
 // game also what the other players sent, and the rest of the network game's NetEvents.
 void DeliverChat(lua_State* L);
