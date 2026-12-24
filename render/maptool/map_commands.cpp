@@ -1899,16 +1899,17 @@ struct MapCommands::Away {
 
 bool MapCommands::Recover(std::string* why) {
   StopPlay();
-  // (another map being opened behind: until it is shown, what is here belongs to the one before)
-  struct Shown {
-    Ground *a, *b;
-    bool on;
-    void Turn() {
-      if (on) std::swap(*a, *b);
-    }
-    Shown(Ground* now, Ground* was, bool o) : a(now), b(was), on(o) { Turn(); }
-    ~Shown() { Turn(); }
-  } shownOnes(&ground_, &before_, there_ && begun_ && opening_ && !again_);
+  // (a map being opened behind the one shown: given up and said so. What is shown comes back by itself, from its own file: maps of ours
+  // are all served under one name, so the one shown could not be opened again while that name stood for the other)
+  if (there_ && begun_ && opening_) {
+    picture_->CancelMap();
+    ground_ = before_;
+    ServeOwn();  // [ownmap]
+    again_ = opening_ = begun_ = false;
+    settle_ = 0;
+    Failed("the graphics card was lost while the map opened: ask for it again");
+    queue_.pop_front();
+  }
   // (what stands there is kept beyond this try: one that fails leaves no world to take it from at the next)
   if (HaveMap() && picture_->world()) {
     // (the map's own heights on it as it goes: ours are laid on again below, and what stands on the ground goes up with them)
@@ -1928,14 +1929,6 @@ bool MapCommands::Recover(std::string* why) {
     why->clear();
     if (!reopening_) {
       picture_->CancelMap();
-      if (begun_ && opening_) {  // (a command was opening another, or this one with other materials)
-        if (!shownOnes.on) ground_ = before_;
-        shownOnes.on = false;
-        ServeOwn();
-        again_ = opening_ = begun_ = false;
-        Failed("the graphics card was lost while the map opened");
-        queue_.pop_front();
-      }
       reopening_ = OpenMap(ground_.path);
       opening_ = false;
       if (!reopening_) return *why = "the map could not be begun again", false;
@@ -6051,7 +6044,6 @@ bool MapCommands::GoOn(double tick) {
       ground_ = before_;
       ServeOwn();  // [ownmap]
       again_ = false;
-      if (there_ && picture_->world()) ShowHeights(true);  // (the device may have been lost and made again meanwhile)
       Failed("the map did not open: " + why);
       return true;
     }
