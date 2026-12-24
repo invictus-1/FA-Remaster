@@ -399,6 +399,7 @@ bool MapCommands::OwnPropFiles(const std::string& folder, std::vector<std::pair<
       if (path.ends_with("_order.json") || path.ends_with("_sheet.png") || path.ends_with("_atlas.png")) continue;  // [plantmaker] (for making it, and to judge it by: nothing the game reads, and an order names folders of this computer)
       // (one that is known and cannot be read - its folder was put away, another program holds it - would go over the map's good copy as an empty file)
       auto bytes = vfs_->ReadFile(path);
+      if (std::error_code no; !bytes && vfs_->ReadFile(OwnPropPath(name)) && !std::filesystem::exists(std::filesystem::path(PropFolder() + path.substr(std::strlen(render::kOwnProps) - 1)), no) && !no) continue;  // (one of a prop of that name removed before: TakeProp)
       if (!bytes) return *why = "the file " + path.substr(path.rfind('/') + 1) + " of your own prop " + name + " cannot be read: nothing was saved. Take that prop off the map, or put its folder back into " + PropFolder(), false;
       files.emplace_back(path.substr(path.rfind('/') + 1), std::move(*bytes));
     }

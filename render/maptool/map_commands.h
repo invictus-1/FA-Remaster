@@ -96,8 +96,14 @@ class MapCommands {
   float windowShape = 16.0f / 9.0f;  // the window's width by its height, for a unit put in its frame
   // The map shown; empty while there is none.
   std::string MapName() const { return there_ ? ground_.map : std::string(); }
-  // The graphics device was lost (WorldPicture::DeviceLost): made again, with the map as it was shown.
+  // The graphics device was lost (WorldPicture::DeviceLost), or it is back and the map did not open again with it: until Recover says
+  // true there is no world, and neither Step nor Settle may be called. Each call tries on; `why` empty: the map is opening (it needs
+  // the window's frames).
+  bool Gone() const { return picture_->DeviceLost() || (there_ && !picture_->world()); }
   bool Recover(std::string* why);
+  // In place of Step meanwhile: what is asked for is answered with why it cannot be done; quit with discard is done.
+  void StepAway();
+  bool RockOpen() const { return rock_ != nullptr; }
 
   // What the panels show, without asking by a command (all of it as of the last Step).
   int UndoSteps() const { return static_cast<int>(undo_.size()); }
@@ -433,9 +439,9 @@ class MapCommands {
   void DrawPaint(render::gfx::Device& device);
   std::map<std::string, std::shared_ptr<const UnitPaint>> paints_, paintSaved_;
   // By the file a unit's paint or parts were read from: how many strokes or parts of it were left out. A save would write the file
-  // without them: before the first one, KeepWhole puts a copy of the file aside.
+  // without them: before the first one, KeepWhole puts a copy of the file aside, and of those written with it (`with`).
   std::map<std::string, int> leftOut_;
-  bool KeepWhole(const std::string& file, std::string* json, std::string* why);
+  bool KeepWhole(const std::string& file, const std::vector<std::string>& with, std::string* json, std::string* why);
   std::map<std::string, std::unique_ptr<UnitSkin>> skins_;  // of those that stand there
   std::string paintOpen_;
   bool paintHidden_ = false;
@@ -456,7 +462,7 @@ class MapCommands {
   // a set with its values and made again with others; what is there already is built round.
   bool DoGenerate(const std::string& name, const render::JsonValue& v);
   static std::string LineSetsJson(const UnitPaint& paint, const render::Model& model, bool points);  // (a list)
-  static void ReadLineSets(const render::JsonValue& list, const render::Model& model, UnitPaint* paint);
+  static int ReadLineSets(const render::JsonValue& list, const render::Model& model, UnitPaint* paint);  // (how many lost places)
   std::pair<std::shared_ptr<const render::UnitSurface>, std::map<float, std::shared_ptr<const UnitFaces>>> plates_;  // by bend
   // [lines] The original's own painted lines in its colour texture (a byte a pixel, 255 on a line), as the paint's wipe finds them; kept by unit.
   struct OldLines {
@@ -610,6 +616,7 @@ class MapCommands {
   // (Recover: what stood and shone on the map, kept until a device is there again)
   struct Away;
   std::shared_ptr<Away> away_;
+  bool opening_ = false, reopening_ = false;  // (a map is being opened for a command; Recover opens the one that was shown)
   int undoGone_ = 0;  // (UndoPlace: the steps let go of at the front)
   mutable std::string hullOf_;  // (the last one made: its unit and pose)
   mutable std::shared_ptr<const Hull> hull_;

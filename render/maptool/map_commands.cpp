@@ -1908,15 +1908,52 @@ bool MapCommands::Recover(std::string* why) {
     ground_.shown = shown;
     away_ = std::make_shared<Away>(Away{picture_->world()->figures, picture_->world()->lightMarks});
   }
-  skins_.clear();  // [unitpaint] (their textures went with the device)
-  if (!picture_->RecoverDevice(why)) return false;
-  if (!HaveMap() || !picture_->world()) return true;
+  if (picture_->DeviceLost()) {
+    skins_.clear();  // [unitpaint] (their textures went with the device)
+    reopening_ = false;
+    if (!picture_->RecoverDevice(why)) return false;
+  }
+  if (!HaveMap()) return true;
+  if (!picture_->world()) {  // (the device is there and the map did not open again with it: opened here, as often as it takes)
+    why->clear();
+    if (!reopening_) {
+      picture_->CancelMap();
+      if (begun_ && opening_) {  // (a command was opening another, or this one with other materials)
+        ground_ = before_;
+        ServeOwn();
+        again_ = opening_ = begun_ = false;
+        Failed("the graphics card was lost while the map opened");
+        queue_.pop_front();
+      }
+      reopening_ = OpenMap(ground_.path);
+      opening_ = false;
+      if (!reopening_) return *why = "the map could not be begun again", false;
+    }
+    std::string failed;
+    if (picture_->MapFailed(&failed)) {
+      picture_->CancelMap();
+      reopening_ = false;
+      return *why = "the map could not be opened again: " + failed, false;
+    }
+    if (!picture_->MapReady() || !picture_->SwapMap()) return false;
+    reopening_ = false;
+  }
   if (away_) picture_->world()->figures = std::move(away_->figures), picture_->world()->lightMarks = std::move(away_->marks);
   away_.reset();
   TryLightsAgain();
   ShowHeights(true);
   if (!ownLight_) picture_->SetPhotoMoment(hour_, weather_, strength_, afterRain_ ? 1.0f : -1.0f);
   return true;
+}
+
+void MapCommands::StepAway() {
+  while (!quit_ && queue_.size() > (begun_ ? 1u : 0u)) {  // (one already begun waits)
+    const auto at = queue_.begin() + (begun_ ? 1 : 0);
+    const Job job = std::move(*at);
+    queue_.erase(at);
+    if (job.name == "quit" && Yes(job.values["discard"], false)) quit_ = true, job.answer(true, "{\"closing\":true}");
+    else job.answer(false, Quoted(job.name + ": the graphics card is not back yet. What is not saved waits in the program and can be saved once it is; quit with discard closes the program without it"));
+  }
 }
 
 // [surroundcam] The ground a camera's height over the ground (`up`, `lift`) is measured from: past the map's edge the
@@ -2133,7 +2170,7 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
 
 bool MapCommands::OpenMap(const std::string& path) {
   picture_->SetLoadBudget(12);  // (nothing is played beside it: the map's share of each frame may be large)
-  return picture_->BeginMap(path, [looks = Shown(), stock = ground_.shown == "game", decals = ground_.decals](render::World& w) {
+  return opening_ = picture_->BeginMap(path, [looks = Shown(), stock = ground_.shown == "game", decals = ground_.decals](render::World& w) {
     w.terrain.looks = looks;
     w.terrain.stockGround = stock;
     w.mapDecalsWanted = decals;
@@ -3111,6 +3148,7 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     for (const auto& [part, values] : j["parts"].members)
       if (part.size() < 100 && tries.size() < 500) read(values, &tries[Lower(part)]);
     for (auto& [part, t] : tries) t.size = std::clamp(t.size, 0.05f, 10.0f), t.time = std::clamp(t.time, 0.1f, 10.0f), t.strength = std::clamp(t.strength, 0.0f, 10.0f), t.count = std::clamp(t.count, 0.0f, 10.0f), t.speed = std::clamp(t.speed, 0.0f, 10.0f);
+    effectsSaved_[unit] = tries;  // (as the file has them)
     return changed(false);
   }
   // play_part
@@ -3855,7 +3893,7 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
     paint->wipeAll = v["wipe"]["where"].StringOr("under") == "all";
     paint->wipeNear = static_cast<int>(v["wipe"]["near"].NumberOr(0));
   }
-  ReadLineSets(v["sets"], *model, paint.get());  // [generate]
+  left += ReadLineSets(v["sets"], *model, paint.get());  // [generate]
   for (const std::string& bone : gone) std::fprintf(stderr, "moho64map: paint:%s has no bone %s any more: the points on it are left out\n", unit.c_str(), bone.c_str());
   if (left) leftOut_[PaintFile(unit, ".json")] = left;
   paints_[unit] = paintSaved_[unit] = paint;
@@ -3865,20 +3903,26 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
 std::string MapCommands::LeftOut(const std::string& unit) const {
   std::string out;
   const auto paint = leftOut_.find(PaintFile(unit, ".json")), parts = leftOut_.find(PiecesFile(unit, ".json"));
-  if (paint != leftOut_.end()) out = std::to_string(paint->second) + (paint->second == 1 ? " stroke of its paint" : " strokes of its paint");
+  if (paint != leftOut_.end()) out = std::to_string(paint->second) + (paint->second == 1 ? " stroke or set of lines of its paint" : " strokes or sets of lines of its paint");
   if (parts != leftOut_.end()) out += (out.empty() ? "" : " and ") + std::to_string(parts->second) + (parts->second == 1 ? " part" : " parts");
   return out;
 }
 
-bool MapCommands::KeepWhole(const std::string& file, std::string* json, std::string* why) {
+bool MapCommands::KeepWhole(const std::string& file, const std::vector<std::string>& with, std::string* json, std::string* why) {
   const auto left = leftOut_.find(file);
   if (left == leftOut_.end()) return true;
   std::error_code error;
-  std::string aside;
-  for (int n = 1; aside.empty() || (std::filesystem::exists(std::filesystem::path(aside), error) && !error); ++n) aside = file + ".whole" + std::to_string(n);
-  if (!error) std::filesystem::copy_file(std::filesystem::path(file), std::filesystem::path(aside), std::filesystem::copy_options::none, error);
+  auto there = [&](const std::string& f) { return !error && std::filesystem::exists(std::filesystem::path(f), error) && !error; };
+  if (!there(file) && !error) return leftOut_.erase(left), true;  // (gone from the disk since it was read: nothing to keep)
+  std::vector<std::string> files = {file};
+  for (const std::string& f : with)
+    if (there(f)) files.push_back(f);
+  std::string aside;  // (one number for all of them)
+  for (int n = 1; aside.empty() || std::any_of(files.begin(), files.end(), [&](const std::string& f) { return there(f + aside); }); ++n) aside = ".whole" + std::to_string(n);
+  for (const std::string& f : files)
+    if (!error) std::filesystem::copy_file(std::filesystem::path(f), std::filesystem::path(f + aside), std::filesystem::copy_options::none, error);
   if (error) return *why = file + " holds " + std::to_string(left->second) + " that have no place on the model any more, and no copy of it could be put aside: " + error.message(), false;
-  *json = ",\"left_out\":" + std::to_string(left->second) + ",\"the_whole_file\":" + Quoted(aside);
+  *json = ",\"left_out\":" + std::to_string(left->second) + ",\"the_whole_file\":" + Quoted(file + aside);
   leftOut_.erase(left);
   return true;
 }
@@ -3973,7 +4017,7 @@ bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::stri
   const std::string to = PaintFile(unit, ".json");
   std::string left;
   if (!set.Add(to, recipe)) return *why = to + " could not be written", false;
-  if (!KeepWhole(to, &left, why)) return false;
+  if (!KeepWhole(to, {PaintFile(unit, "_color.png"), PaintFile(unit, "_relief.png"), PaintFile(unit, "_material.png"), PaintFile(unit, "_tint.png"), PaintFile(unit, "_wipe.png")}, &left, why)) return false;
   if (!set.Place(why)) return *why = "the paint could not be written: " + *why, false;
   set.Keep();
   for (const char* name : {"_color.png", "_relief.png", "_material.png", "_tint.png", "_wipe.png"})
@@ -5992,6 +6036,7 @@ bool MapCommands::GoOn(double tick) {
     }
     if (picture_->MapFailed(&why)) {
       picture_->CancelMap();
+      opening_ = false;
       ground_ = before_;
       ServeOwn();  // [ownmap]
       again_ = false;
@@ -6004,6 +6049,7 @@ bool MapCommands::GoOn(double tick) {
     for (render::World::Figure& f : figures) f.position.y -= picture_->GroundHeight(f.position.x, f.position.z);
     const render::World::LightMarks marks = again_ ? picture_->world()->lightMarks : render::World::LightMarks();
     if (!picture_->SwapMap()) return false;
+    opening_ = false;
     ShowHeights(true);
     for (render::World::Figure& f : figures) f.position.y += picture_->GroundHeight(f.position.x, f.position.z);
     if (!ownLight_) picture_->SetPhotoMoment(hour_, weather_, strength_, afterRain_ ? 1.0f : -1.0f);

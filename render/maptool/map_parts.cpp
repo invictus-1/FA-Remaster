@@ -814,7 +814,7 @@ bool MapCommands::SaveParts(const std::string& unit, std::string* why, std::stri
   std::string gone;
   for (uint32_t t : hides) gone += (gone.empty() ? "" : ",") + std::to_string(t);
   std::string whole;
-  if (!KeepWhole(PiecesFile(unit, ".json"), &whole, why)) return false;
+  if (!KeepWhole(PiecesFile(unit, ".json"), {PiecesFile(unit, "_mesh.json")}, &whole, why)) return false;
   if (!WriteFile(PiecesFile(unit, ".json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\",\"parts\":[" + recipe + "\n]}\n", why)) return false;
   if (!WriteFile(PiecesFile(unit, "_mesh.json"), "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"all in the model's own units and axes, at rest; bones: the wires' links, to go after the unit's own; wires: for <ID>_machinery.json; roles: kit/role; bodies: a face's plate or barrel, like: those with the same number are the same shape; hides: triangles of the unit's finest mesh, from 0, that a part is in place of; remade: those that keep their shape and get a tone of ours in place of the old texture; levels: the coarser ones, of what has any\",\"roles\":{" + tones + "},\"bones\":" +
                                                      Listed(bones, false) + ",\"wires\":[" + wires + "],\"hides\":[" + gone + "],\"remade\":[" + remade + "],\"wheels\":[" + rolling + "]" + (glows.empty() ? "" : ",\"light_bones\":[" + still + "],\"glow\":[" + glows + "]") + (strip.empty() ? "" : ",\"tread\":" + strip) + ",\"levels\":[" + coarser + "],\"pieces\":[" + mesh + "\n]}\n", why))
