@@ -13,6 +13,7 @@
 #include "hitch_log.h"  // [spikes]
 
 #include "core/vfs.h"
+#include "script/script_state.h"
 #include "sim/sim.h"
 #include "sim/sim_view.h"
 #include "sim/units.h"  // [byunit] (a shell's launcher)
@@ -24,12 +25,10 @@ namespace {
 
 constexpr size_t kBeatsKept = 6;
 
-// A colour of the game's list: "ffRRGGBB".
-bool HexColor(const std::string& s, Vec3* out) {
-  if (s.size() != 8) return false;
-  char* end = nullptr;
-  unsigned long v = std::strtoul(s.c_str(), &end, 16);
-  if (!end || *end) return false;
+// A colour of the game's list: "ffRRGGBB", or a name (the base game's own list has "DarkGreen", "Goldenrod" ...).
+bool ListColor(const std::string& s, Vec3* out) {
+  uint32_t v = 0;
+  if (!moho::DecodeColor(s.c_str(), &v)) return false;
   *out = {static_cast<float>((v >> 16) & 0xff) / 255.0f, static_cast<float>((v >> 8) & 0xff) / 255.0f, static_cast<float>(v & 0xff) / 255.0f};
   return true;
 }
@@ -104,14 +103,17 @@ void SimFrames::ReadArmies(const moho::Sim& sim, const moho::Vfs& vfs) {
   std::vector<Vec3> palette;
   if (auto text = vfs.ReadFile("/lua/gamecolors.lua")) {
     for (const std::string& s : QuotedList(*text, "ArmyColors")) {
-      Vec3 c;
-      if (HexColor(s, &c)) palette.push_back(c);
+      Vec3 c{0.6f, 0.6f, 0.6f};  // (an unknown one keeps its place: those after it are found by their number)
+      ListColor(s, &c);
+      palette.push_back(c);
     }
   }
   std::vector<Vec3> colors;
   for (const moho::ArmyView& a : moho::ArmyViews(sim)) {
     Vec3 c{0.6f, 0.6f, 0.6f};
-    const int index = a.armyColor > 0 ? a.armyColor : a.playerColor;
+    // (the player's number first: the base game's own lobby, without FAF, gives a computer player only that one and leaves
+    // its ArmyColor at 1 until its colour is clicked, so the enemy came in the first player's colour)
+    const int index = a.playerColor > 0 ? a.playerColor : a.armyColor;
     if (a.rgb[0] >= 0) c = {static_cast<float>(a.rgb[0]) / 255.0f, static_cast<float>(a.rgb[1]) / 255.0f, static_cast<float>(a.rgb[2]) / 255.0f};
     else if (index >= 1 && index <= static_cast<int>(palette.size())) c = palette[static_cast<size_t>(index) - 1];
     else if (a.civilian) c = {0.87f, 0.72f, 0.53f};  // the list's CivilianArmyColor, "BurlyWood"

@@ -322,7 +322,8 @@ void ArmyColorsGiven(lua_State* L, const ArmyView& a, std::string* color, std::s
     return;
   }
   if (a.playerColor > 0) *color = GameColor(L, "PlayerColors", a.playerColor);
-  if (a.armyColor > 0) *icon = GameColor(L, "ArmyColors", a.armyColor);
+  // (the player's number here too: the base game's lobby leaves ArmyColor at 1 for a computer player; render/sim_frames.cpp)
+  if (const int number = a.playerColor > 0 ? a.playerColor : a.armyColor; number > 0) *icon = GameColor(L, "ArmyColors", number);
   if (color->empty()) *color = *icon;
   if (icon->empty()) *icon = *color;
   if (color->empty()) *color = *icon = "ff808080";
