@@ -108,7 +108,7 @@ ForkThread(function()
             local factory = GetSelectedUnits()
             check("a factory", factory ~= nil, true)
             if factory then
-                IssueBlueprintCommand("UNITCOMMAND_BuildFactory", "uel0201", 3, true)
+                IssueBlueprintCommand("UNITCOMMAND_BuildFactory", "uel0201", 3)
                 local before = scores[me].general.currentunits.count
                 WaitSeconds(40)
                 note("units after three tanks were ordered", scores[me].general.currentunits.count)
