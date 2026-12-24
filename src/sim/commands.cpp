@@ -2903,7 +2903,10 @@ int l_IssueTarget(lua_State* L) {
     }
   }
   if (kGetTarget) CheckScriptTarget(L, 2);
-  Entity* te = ToObject<Entity>(L, 2);
+  // The four without SCR_GetTarget take their argument by func_GetEntity 0x5a8020 (0x6f6af0, 0x6f61ed, 0x6f6db0,
+  // 0x6f1f16): one destroyed meanwhile, a position or nil is a script error. Ours gave the order with nothing to work
+  // on, and the unit kept it for good.
+  Entity* te = kGetTarget ? ToObject<Entity>(L, 2) : CheckObject<Entity>(L, 2);
   TargetPointDraw(*S(L), te);
   constexpr const char* kBadPoint = InvalidTargetPointError(T);
   constexpr bool kForm = T == CommandType::FormMove || T == CommandType::FormAttack || T == CommandType::FormPatrol ||
@@ -3003,6 +3006,7 @@ int l_IssueOther(lua_State* L) {
       lua_pushnil(L);
       return 1;
     }
+    CheckObject<Entity>(L, 2);  // (0x6f64c0: func_GetEntity, as l_IssueTarget)
   }
   // the target as ProcessUnitCommand tests it (RefusesTargetOutside): the entity argument's position, else the
   // first position table's (the loop below takes them in the same way)
@@ -3056,27 +3060,31 @@ int l_IssueOther(lua_State* L) {
 // is what links a factory to the factory it assists (its guard chain).
 int l_IssueFactoryAssist(lua_State* L) {
   Sim& sim = *S(L);
-  Entity* e = ToObject<Entity>(L, 2);
+  // the units with the Guard cap whose builder is a factory's (0x6eedb0); none left: nil, before the target is looked at
+  std::vector<Unit*> units = UnitsArg(L, 1);
+  units.erase(std::remove_if(units.begin(), units.end(),
+                             [&](Unit* u) { return !(LiveCommandCaps(L, u) & 0x8u) || !u->isFactoryBuilder; }),
+              units.end());
+  if (units.empty()) {  // 0x6f34ff
+    lua_pushnil(L);
+    return 1;
+  }
+  Entity* e = CheckObject<Entity>(L, 2);  // func_GetEntity 0x5a8020 (0x6f3533), as l_IssueTarget
   TargetPointDraw(sim, e);  // UpdateTarget 0x5d55b0 on the target arg
   std::shared_ptr<UnitCommand> c;
-  Vec3 targetAt{};
-  const bool hasTarget = e ? (targetAt = e->position, true) : PosArg(L, 2, &targetAt);
-  for (Unit* u : UnitsArg(L, 1)) {
-    if (!(LiveCommandCaps(L, u) & 0x8u) || !u->isFactoryBuilder || u->dead) continue;  // RULEUCC_Guard
+  const Vec3 targetAt = e->position;
+  for (Unit* u : units) {
+    if (u->dead) continue;
     if (RefusesGuard(sim, L, u, e)) continue;  // (the Guard case of ProcessUnitCommand, above)
-    if (RefusesTargetOutside(sim, u, hasTarget ? &targetAt : nullptr) || u->commands.size() > 500) continue;
+    if (RefusesTargetOutside(sim, u, &targetAt) || u->commands.size() > 500) continue;
     if (!c) {
       c = std::make_shared<UnitCommand>();
       AssignEngineCommandId(sim, c);
       c->type = CommandType::Guard;
-      if (e) {
-        c->targetId = EntityRef(e);
-        c->pos = e->position;
-        c->hasPos = true;
-        c->targetPoint = TargetPointDraw(sim, e);  // the CUnitCommand ctor's decode
-      } else {
-        c->hasPos = PosArg(L, 2, &c->pos);
-      }
+      c->targetId = EntityRef(e);
+      c->pos = e->position;
+      c->hasPos = true;
+      c->targetPoint = TargetPointDraw(sim, e);  // the CUnitCommand ctor's decode
     }
     u->commands.push_back(c);
     c->units.insert(u);

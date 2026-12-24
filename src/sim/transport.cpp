@@ -24,6 +24,7 @@
 #include "sim/entity_grid.h"
 #include "sim/enum_arg.h"
 #include "sim/navigation.h"
+#include "sim/replay.h"
 #include "sim/sim.h"
 #include "sim/sim_cache.h"
 #include "sim/skeleton.h"
@@ -3909,8 +3910,10 @@ Unit* TransferUnit(Sim& sim, lua_State* L, Unit* u, Army* army) {
   return n;
 }
 
-// cfunc ChangeUnitArmy 0x75b650 (unit, army) -> the new unit, or nil. FAF's patch takes out the stock refusal
-// of units being built, dead or of the COMMAND category; a unit that carries a commander is still refused.
+// cfunc ChangeUnitArmy 0x75b650 (unit, army) -> the new unit, or nil. The stock program refuses a unit that is being
+// built, dead or about to be destroyed, and a commander (0x75b794..0x75b7ec: vt+0x34, +0x28, +0x2c, category COMMAND).
+// FAF's patch blanks the jump (0x75b816), for its scripts ask themselves; the game's own scripts leave it to the program
+// (SimUtils.lua's TransferUnitsOwnership), so without FAF the refusal stands. A unit that carries a commander: refused in both.
 int l_ChangeUnitArmy(lua_State* L) {
   if (lua_gettop(L) != 2) return luaL_error(L, "%s\n  expected %d args, but got %d", "ChangeUnitArmy(unit,army)", 2, lua_gettop(L));
   Sim& sim = *S(L);
@@ -3918,6 +3921,10 @@ int l_ChangeUnitArmy(lua_State* L) {
   Army* a = sim.GetArmy(L, 2);
   if (!a) return luaL_error(L, "Invalid army %d", static_cast<int>(lua_tonumber(L, 2)));
   if (u->army == a) return luaL_error(L, "Unit already belongs to army %d", a->index - 1);
+  if ((u->dead || u->beingBuilt || u->destroyQueued || InCat(sim, u, "COMMAND")) && sim.vfs() && PlainGameFiles(*sim.vfs())) {
+    lua_pushnil(L);
+    return 1;
+  }
   uint32_t ref = EntityRef(u);
   for (Unit* x : sim.units())
     if (x->parentId == ref && InCat(sim, x, "COMMAND")) {
