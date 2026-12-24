@@ -2962,6 +2962,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // the models are drawn by their build look's shaders (made the first frame it is on); a frame for something else
   // leaves the sparks under way as they are
   buildNow_ = remasteredBuild && look == Look::Modern && effectsLook == EffectsLook::Remastered && !sidePicture;
+  meshes.shieldsAdd = look == Look::Original;  // [shieldglow]
   meshes.remasteredGate = remasteredGate && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [glitches]
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();

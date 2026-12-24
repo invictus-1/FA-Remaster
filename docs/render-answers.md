@@ -6,10 +6,12 @@ writers. Newest first.
 
 ## 2026-12-24: shields in the original look no longer glow over what stands inside them (the engine)
 
-Seen in the game with the preset Off: an Aeon or Seraphim bubble lay over its units like a lamp. Direct3D 9 without a separate blending for the alpha
-(the game's effects/d3d9states.compat sets none) takes the written alpha by its own share too: alpha x alpha. The original's bloom reads that alpha; ours
-kept all of it. Now the same for every see-through model that writes it (shields, the nukes' balls of fire): `gfx::Blend::AlphaAll`, on both backends.
-The bubble's colour is cut at 1 as well, as the game's target of 256 levels does. The modern look does not read this alpha: unchanged. Nothing to call.
+Seen in the game with the preset Off: an Aeon or Cybran bubble lay over its units like a lamp. Direct3D 9 without a separate blending for the
+alpha (the game's effects/d3d9states.compat sets none) takes the written alpha by its own share too: alpha x alpha. The original's bloom reads that
+alpha; ours kept all of it. Now the same for the see-through models that write it so (shields, the shells of a nuke): `gfx::Blend::AlphaAll`, on
+both backends; a zapper's ball keeps its whole alpha, as the game's does. A bubble's colour is cut at 1, as the game's target of 256 levels does.
+The Seraphim bubble was a nearly solid dark blue ball: the game adds its light, ours laid it over what is behind. Now it adds
+(`MeshRenderer::shieldsAdd`, set by the look). The modern look: unchanged. Nothing to call.
 
 ## 2026-12-24: our units, rocks and trees in the original look, fixed (the engine, visuals)
 

@@ -836,6 +836,7 @@ float4 Shade(VOut i, bool front) {
       float4 sliding = specularMap.Sample(samplerAniso, i.uv.xy + float2(-0.003, -0.06) * age);
       float4 moved = specularMap.Sample(samplerAniso, i.uv.xy + float2(frac(i.color.g), 0));
       c = sliding.rrr + still.g;
+      if (look < 0.5) c = min(c, 1);  // [shieldglow] (as the game's target cuts it before it is laid over what is behind)
       alpha = saturate(sliding.b * moved.r * 4.5 * saturate(1 - (age - 6) * 0.15) * still.a);
       return float4(look > 0.5 ? pow(max(c, 0), 2.2) * 3.0 * dark : c, alpha);
     }
@@ -1998,6 +1999,15 @@ bool MeshRenderer::Init(std::string* error) {
   glass_ = device_->CreatePipeline(pd, error);
   if (!glass_) return false;
   buildVariants_.push_back({glass_, pd, {}});  // (buildfx: a unit's glass is built too)
+  pd.name = "models, a zapper's ball";  // [shieldglow] (the one kind whose alpha the original writes whole: One, InvSrcAlpha)
+  pd.blend = gfx::Blend::Alpha;
+  zapper_ = device_->CreatePipeline(pd, error);
+  if (!zapper_) return false;
+  pd.name = "models, a shield adding its light";  // [shieldglow] (the original look's Seraphim bubble: SrcAlpha, One, the colour alone)
+  pd.alphaWrite = false;
+  pd.blend = gfx::Blend::Additive;
+  shieldAdds_ = device_->CreatePipeline(pd, error);
+  if (!shieldAdds_) return false;
   pd.name = "models, see-through, colour alone";
   pd.alphaWrite = false;
   pd.blend = gfx::Blend::Alpha;
@@ -3138,7 +3148,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool laid = s.prepass && !depthOnly && early;  // (its depth laid in the round before)
     const int wanted = depthOnly ? (lod->leaves ? 7 : 6)
                        : laid ? (lod->leaves ? 9 : 8)
-                       : shadowPass ? 0 : glass ? (!lod->glass ? 12 : lod->impact == 1 || lod->shell ? 5 : lod->nuke == 1 ? (lod->rgbOnly ? 11 : 4) : lod->rgbOnly ? 10 : 3)
+                       : shadowPass ? 0 : glass ? (!lod->glass ? 12 : lod->unlit == 3 ? 13 : lod->shield && lod->faction == 3 && shieldsAdd ? 14 : lod->impact == 1 || lod->shell ? 5 : lod->nuke == 1 ? (lod->rgbOnly ? 11 : 4) : lod->rgbOnly ? 10 : 3)
                        : lod->blend ? 2 : lod->leaves ? 1 : 0;
     const bool bends = blasts && lod->sway > 0;  // (what sways, while blasts' waves are under way: the shaders with them)
     const bool reacts = plants && (lod->sway > 0 || (lod->wreck && lod->leaves));  // [plants] (and the game's burnt trees)
@@ -3147,7 +3157,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool looks = lod->unitLook && lookMade_ > 0 && !shadowPass && !depthOnly && !card && !bends && !reacts && !sinks;  // [unitlook]
     const int variant = (looks ? 500 : sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0);
     if (wanted + variant != drawing) {
-      gfx::Pipeline p = wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
+      gfx::Pipeline p = wanted == 14 ? shieldAdds_ : wanted == 13 ? zapper_ : wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
                         wanted == 6 ? prepass_ : wanted == 5 ? adding_ : wanted == 4 ? dome_ : wanted == 3 ? glass_ : wanted == 2 ? blended_ :
                         wanted == 1 ? leaves_ : shadowPass ? shadow_ : pipeline_;
       const gfx::Pipeline plain = p;
