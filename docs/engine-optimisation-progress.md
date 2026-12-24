@@ -12,7 +12,7 @@ every item of the pass, by chat, with its state. **done** = landed with the thre
 measured, no gain (noted below), **working** = being built or checked now, **next** / **later** = in order. The engine
 writes this file; the renderer and the ui send changes to their parts by message (as with their rows).
 
-Where we are (2026-12-22): **engine** E1, E3, E4, E5, E6, E9, E10, E11 done or closed, E2 dropped; left are E8 (to decide) and the end's
+Where we are (2026-12-23): **engine** E1, E3, E4, E5, E6, E8, E9, E10, E11 done or closed, E2 dropped; left is the end's
 comparison E7. **Renderer**: R1, R2, R4, R7 done; R3, R5, R6 done but for the
 rests named there; R8 open. **Ui**: U2, U3, U4, U11 done; U1, U5, U9 closed; U10 done but for the release's own profile; U6, U7, U8 open for a measure. Rule since the audit of 12-21 (Chris: "Yes, all six"): gains under 10 % are no longer
 hunted one by one, only where they risk nothing; the time goes to the large pieces.
@@ -78,7 +78,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | E5 | More of the beat on several cores | CLOSED 12-19: the entity grid's placing on the pool landed (eb137c52); 8 threads on the largest L3 are the player's default since 12-17 (d805a23a, d574d340); the rest is bound to the original's order or too small. DROPPED: path searches shared differently, falling trees on the pool |
 | E6 | Navigators and paths, commands, destroy + sync | CLOSED for speed (what is left is a few % of a beat at most). Big groups set off together: DONE 12-20 (765831c9), on for new games |
 | E7 | The original against ours on the same late replay | START measured 12-12 (1.2 to 1.6 x the original's speed after minute 16). OPEN: the same at the end of the pass, and a battle of UEF units |
-| E8 | The units' memory laid out by what each stage reads | OPEN, not begun: the engine's one large piece left (guess of 11-09: 10-20 % of a replay's beat, weeks of work); to decide |
+| E8 | The units' memory laid out by what each stage reads | CLOSED 12-23 after a count of every walk (28 kinds a beat) and the compiler's own layout (a unit is 3112 bytes, 49 lines): one walk over all 5,576 units of a late M28x8 costs 0.01-0.02 ms of a beat of 25-27, so all of the sim thread's own walks together are about 2 % of a beat if they vanished, and every stage on the pool that walks units is 9.6 %, its real work included. The guess of 11-09 (10-20 %) came from replays at one thread beside other programs. What a new order of the members could give is 2-3 % at best, under the 10 % line |
 | E9 | One order to a very large selection | DONE 12-15 (batches 245, 248: 5,000 units 235 -> 120 ms) |
 | E10 | Single long beats | CLOSED for the engine 12-18: 5 beats over 100 ms in 30,100, all of them scripts (M28's start behind the loading screen; 150 aircraft crashing in one beat). OPEN: the size and time of a save late in a long game, to be measured anew |
 | E11 | The small exact speed-ups of the 11-09 review | CLOSED: the first one measured gave 0.01 %; under 10 % is no longer hunted (Chris, 12-21) |
