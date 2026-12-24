@@ -786,7 +786,9 @@ class Sim {
   // the worker pool when it has more than one thread (or its order check is on) and the write trap is off, each
   // worker's deferred calls in its own list, merged after; else one after another. The caller runs the commit
   // (RunDeferredScriptCalls). The path grids' pending terrain changes are taken first (a grid's first reader would).
-  void RunTurns(const char* stage, size_t n, const std::function<void(size_t)>& turn);
+  // alone (null: none): the places, ascending, of turns that write something shared: they run after all the others, one
+  // after another on the sim's thread, their deferred calls with their own places' keys.
+  void RunTurns(const char* stage, size_t n, const std::function<void(size_t)>& turn, const std::vector<uint32_t>* alone = nullptr);
   void RunDeferredScriptCalls();
   // script calls still made at once inside a deferring phase (by method; logged at the end): what step 4.6 must
   // still defer before the phases go to the worker pool

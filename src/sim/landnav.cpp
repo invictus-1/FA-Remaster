@@ -1680,13 +1680,16 @@ static void LandNavTickParallel(Sim& sim, const std::vector<Unit*>& all) {
   // cache, made at its first read) are made afterwards on the sim's thread, by the same units in the same order as the
   // one loop made them: nothing the parts copy depends on them.)
   const size_t n = all.size();
-  std::vector<uint8_t> needGrid(n, 0);
+  std::vector<uint8_t> needGrid(n, 0);  // (1 a footprint grid is lacking, 2 the unit's turn runs alone)
   const void* navp = &sim.navigation();
+  const std::vector<bool>& favorsWater = BpCategoryMask(sim, "FAVORSWATER");
   sim.workers().ParallelFor("navigators snapshot", n, 256, [&](size_t b, size_t e, int) {
     for (size_t i = b; i < e; ++i) {
       Unit* u = all[i];
       if (const MotionBlueprint* bp = u->motion.bp)
-        needGrid[i] = bp->gridOwner != navp || (!bp->altFootprint.name.empty() && bp->altGridOwner != navp);
+        needGrid[i] = bp->gridOwner != navp || (!bp->altFootprint.name.empty() && bp->altGridOwner != navp) ? 1 : 0;
+      if (const int at = u->blueprint ? u->blueprint->entityIndex : -1; at >= 0 && static_cast<size_t>(at) < favorsWater.size() && favorsWater[static_cast<size_t>(at)])
+        needGrid[i] |= 2;
       u->snapLayer = u->layer;
       u->snapStates = u->unitStates.Bits();
       u->snapForm = u->form;
@@ -1697,12 +1700,17 @@ static void LandNavTickParallel(Sim& sim, const std::vector<Unit*>& all) {
       SteeringSnapshotUnit(u);
     }
   });
-  for (size_t i = 0; i < n; ++i)
-    if (needGrid[i]) {
+  // A unit in FAVORSWATER asks its order's formation for places in its turn (UpdateWaterFavor), its fellows' too, and a
+  // place first asked for is chosen and written into the formation then: those turns run alone (Sim::RunTurns).
+  std::vector<uint32_t> alone;
+  for (size_t i = 0; i < n; ++i) {
+    if (needGrid[i] & 1) {
       const MotionBlueprint& bp = *all[i]->motion.bp;
       FootprintGrid(sim, bp);
       if (!bp.altFootprint.name.empty()) AltFootprintGrid(sim, bp);
     }
+    if (needGrid[i] & 2) alone.push_back(static_cast<uint32_t>(i));
+  }
   sim.EnsureUnitGrid();
   std::optional<wtrap::Phase> trap;  // (MOHO64_PAR_WRITETRAP: the turns; the snapshot before and the commit after are serial)
   if (wtrap::On()) trap.emplace(sim.tick(), "navigators");
@@ -1734,7 +1742,7 @@ static void LandNavTickParallel(Sim& sim, const std::vector<Unit*>& all) {
     }
     tl_navTurn = nullptr;
     tl_steerTurn = nullptr;
-  });
+  }, &alone);
   trap.reset();
   sim.RunDeferredScriptCalls();
 }

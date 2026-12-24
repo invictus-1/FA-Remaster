@@ -5311,6 +5311,9 @@ int l_DetachAll(lua_State* L) {
   std::vector<Unit*> children;  // (a copy: a detach may run scripts)
   for (Unit* o : S(L)->units())
     if (o->parentId == EntityRef(e) && (bone == -2 || o->parentBone == bone)) children.push_back(o);
+  // (the entity's list +0x58 holds plain entities too, 0x68c7d7..0x68c839, each tested by its bone alone, 0x68c856: as DetachFrom of one)
+  for (uint32_t r : S(L)->attachedEntities)
+    if (Entity* o = S(L)->FindEntity(r); o && !o->destroyQueued && o->attachParent == EntityRef(e) && (bone == -2 || o->attachBone == bone)) o->attachParent = 0;
   for (Unit* o : children)
     if (o->parentId == EntityRef(e) && (skip || !DetachFromFalls(*S(L), o))) Detach(*S(L), o);
   return 0;
@@ -5436,7 +5439,9 @@ int l_GetNumBuildOrders(lua_State* L) {
 namespace {
 int l_task_GetUnit(lua_State* L) {
   BuildTask* t = CheckObject<BuildTask>(L, 1);
-  PushObject(L, FindUnit(*S(L), t->unitId));
+  // 0x6234c8..0x6234d4: the task's unit's script object, dead or not: a commander killed in an upgrade is dead when its task's
+  // OnDestroy asks (EnhanceTask: the states Enhancing and Upgrading off, then the unit's OnWorkFail, which ends the upgrade's effects)
+  PushObject(L, FindUnitAny(*S(L), t->unitId));
   return 1;
 }
 int l_task_SetAIResult(lua_State* L) {
