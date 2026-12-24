@@ -121,8 +121,8 @@ void SimFrames::ReadArmies(const moho::Sim& sim, const moho::Vfs& vfs) {
   for (const moho::ArmyView& a : moho::ArmyViews(sim)) {
     Vec3 c{0.6f, 0.6f, 0.6f};
     if (a.rgb[0] >= 0) c = {static_cast<float>(a.rgb[0]) / 255.0f, static_cast<float>(a.rgb[1]) / 255.0f, static_cast<float>(a.rgb[2]) / 255.0f};
-    else if (pick(ofPlayers, a.playerColor, &c) || pick(ofArmies, a.armyColor, &c)) {
-    } else if (a.civilian) c = {0.87f, 0.72f, 0.53f};  // the list's CivilianArmyColor, "BurlyWood"
+    else if (a.civilian) c = {0.87f, 0.72f, 0.53f};  // the list's CivilianArmyColor, "BurlyWood", whatever its numbers say (0x6fe9b9)
+    else if (!pick(ofPlayers, a.playerColor, &c)) pick(ofArmies, a.armyColor, &c);
     colors.push_back(c);
   }
   // how the blueprints look (src/sim/sim_view.h, BlueprintDisplays); [spikes] the unit blueprints AskBuildable asks about
