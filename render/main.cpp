@@ -4710,7 +4710,7 @@ int main(int argc, char** argv) {
             world.inspect = (world.inspect + 1) % 11;
             printf("render: inspect: %s\n", world.inspect ? kInspect[world.inspect] : "off");
           }
-          if (e.key == 'I') iconsOn = !iconsOn;
+          if (e.key == 'I') iconsOn = !iconsOn, world.icons.shots.on = iconsOn && opt.shotIcons != "off";  // [projicons]
           if (e.key == 'O') ao.strength = ao.strength > 0 ? 0 : (opt.ao > 0 ? opt.ao : 1);
           break;
         case InputEvent::MouseDown:

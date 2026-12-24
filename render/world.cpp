@@ -5691,7 +5691,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       if (m.seen && m.kind == FrameImpact::Projectile && (m.type == "Water" || m.type == "Underwater")) waterShots.emplace(m.source, -1.0f);
   // [projicons] the shots seen from far up: symbols and small squares over the finished picture. An own or an allied shot
   // always, another army's where the army sees the place now, as the original's.
-  if ((!sidePicture || extraView) && !camera.cinematic && icons.ShotsShown(camera)) {
+  if ((!sidePicture || extraView) && !camera.cinematic && icons.ShotsShown(camera, view.width, view.height)) {
     for (const FrameProjectile& p : frame.projectiles) {
       const bool friendly = p.army < 64 && (static_cast<int>(p.army) == focusArmy || ((alliedArmies >> p.army) & 1) != 0);
       if (p.hidden || (!p.seen && !friendly) || OutsidePlayable(p.position[0], p.position[2])) continue;

@@ -24,13 +24,15 @@ own values are the original's):
 | UI_RenProjectileGlowMin / Max / Period | `glowMin` 0.01, `glowMax` 0.15, `glowSeconds` 2 |
 | (ours) | `on` true: false shows none at all |
 
-Two differences: the original's glow comes from its bloom over the picture's alpha, ours is a soft light round the symbol (none on the minimap); and its
+`SetStrategicIcons(false)` leaves the shots, as the original's switch does. Three differences: none outside the playable part of the map, as nothing else
+of the game there (the original's pass has no such test); the original's glow comes from its bloom over the picture's alpha, ours is a soft light round the symbol (none on the minimap); and its
 glow's clock ran once per symbol, so that two nukes pulsed twice as fast, ours is one clock.
 2. The symbol of a focus army's unit goes out in some frames for half a second after a hit (0x85dc06; the hit time as UserEntity::UpdateEntityData
 0x8b8fb2 keeps it: health below the beat before's), on the minimap too: `WorldPicture::SetIconBlink(seconds, rate)`, at first 0.5 and 0.6
 (ui_StrategicIconBlinkDuration, ui_StrategicIconBlinkRate); 0 seconds: off.
 3. No life bar over a unit whose blueprint says LifeBarRender = false or Display.HideLifebars = true (ferry beacons; 0x85c00d, 0x85c08c). Read from the
-blueprint's file: a mod's script that sets them after loading is not seen.
+blueprint's file: a script that sets them after loading, or makes a blueprint with no file
+(FAF's spawn_dummy units), is not seen.
 
 Viewer: `--shot-icons off|army|noglow`, `--icon-blink <seconds>`; `--noicons` shows no shots either.
 

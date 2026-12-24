@@ -6,7 +6,7 @@ namespace render {
 
 struct ShotIconSettings {
   bool on = true;             // (ours: false: none at all)
-  float fromZoom = 128;       // UI_StrategicProjectileLOD: from this zoom on (twice the camera's distance times tan(fovY / 2))
+  float fromZoom = 128;       // UI_StrategicProjectileLOD: from this zoom on (the interface's: the width of the ground in view)
   bool symbols = true;        // UI_RenProjectileIcons: the named symbols (off: those shots show nothing, as the original's)
   float size = 1;             // ui_ProjectileIconScale: symbols and squares this many times as large
   bool yellow = true;         // UI_forceWeaponsToYellow: the squares yellow; off: in the army's icon colour

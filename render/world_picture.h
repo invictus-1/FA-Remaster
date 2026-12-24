@@ -407,6 +407,7 @@ class WorldPicture {
   void SetAlliesPauseMarks(bool on);
   // [projicons] The shots seen from far up (a nuke's symbol, yellow squares), in every view and on the minimap: the
   // original's console switches in one struct (shot_icons.h names each), its values at first.
+  // SetStrategicIcons(false) leaves them, as the original's switch does: `on` false for a picture without any.
   void SetProjectileIcons(const ShotIconSettings& settings);
   // [hitblink] How long the symbol of a unit of the focus army blinks after a hit, in seconds, and how fast
   // (ui_StrategicIconBlinkDuration 0.5, ui_StrategicIconBlinkRate 0.6); 0 seconds: not at all.

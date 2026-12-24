@@ -141,8 +141,8 @@ class StrategicIcons {
     uint32_t glow = 0;        // the symbol's light: 0x00BBGGRR, the mean of its bright pixels
   };
   const ShotKind* ShotFor(const std::string& blueprintPath);
-  // Is the camera far enough out for them?
-  bool ShotsShown(const Camera& camera) const;
+  // Is the camera far enough out for them? `width`, `height`: its picture's (the zoom counts across the longer side).
+  bool ShotsShown(const Camera& camera, int width, int height) const;
   // One shot, over all else of the symbols; `color`: its army's icon colour. `clock`: seconds, for the glow.
   void AddShot(const ShotKind* kind, Vec3 position, Vec3 color, double clock);
   // The same into plain pixels, its middle at the pixel (x, y), without the glow (the minimap; as Blit).

@@ -3201,7 +3201,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       const bool blinkedOut = u.hitTick != 0 && w.focusArmy >= 0 && static_cast<int>(u.Army()) == w.focusArmy && w.icons.BlinkedOut(u.hitTick, m.frame.tick, m.frame.blend);  // [hitblink]
       if (!blinkedOut) w.icons.Blit(kind, color, w.selected.count(u.id) != 0, static_cast<int>(x), static_cast<int>(y), m.mapPixels.data(), width, height, u.Blip() && !remembered, u.SeenBefore());
     }
-    if (m.mapWidth && w.icons.ShotsShown(m.mapCamera)) {  // [projicons] the shots over them (World::Render's rules)
+    if (m.mapWidth && w.icons.ShotsShown(m.mapCamera, m.mapWidth, m.mapHeight)) {  // [projicons] the shots over them (World::Render's rules)
       for (const FrameProjectile& p : m.frame.projectiles) {
         const bool friendly = p.army < 64 && (static_cast<int>(p.army) == w.focusArmy || ((w.alliedArmies >> p.army) & 1) != 0);
         if (p.hidden || (!p.seen && !friendly) || w.OutsidePlayable(p.position[0], p.position[2])) continue;

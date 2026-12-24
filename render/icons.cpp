@@ -326,10 +326,11 @@ const StrategicIcons::ShotKind* StrategicIcons::ShotFor(const std::string& path)
   return kind;
 }
 
-// (the camera's zoom, the ui's: worldview.cpp EyeDistance; the original asks its target zoom, which a zoom under way reaches
-// a moment later)
-bool StrategicIcons::ShotsShown(const Camera& camera) const {
-  return shots.on && 2 * camera.distance * std::tan(camera.fovY * 0.5f) >= shots.fromZoom;
+// (the camera's zoom, the ui's: worldview.cpp EyeDistance and FovYOf, whose upright field of view is the camera's own over
+// the picture's aspect; the original asks its target zoom, which a zoom under way reaches a moment later)
+bool StrategicIcons::ShotsShown(const Camera& camera, int width, int height) const {
+  const float aspect = std::max(1.0f, static_cast<float>(width) / static_cast<float>(std::max(height, 1)));
+  return shots.on && 2 * camera.distance * std::tan(camera.fovY * 0.5f) * aspect >= shots.fromZoom;
 }
 
 void StrategicIcons::AddShot(const ShotKind* kind, Vec3 position, Vec3 color, double clock) {
