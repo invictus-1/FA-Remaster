@@ -1388,10 +1388,11 @@ class WorldView : public Control {
     if (Camera* jumped = GetCameraObject(L, cameraName)) scene.cameraCut = jumped->cut, jumped->cut = false;
     lap("(the picture's scene: meshes)");
     // The held order's formation, each unit's place in it, once the button has been held half a second (READ 2026-12-24:
-    // RenderMeshPreviews 0x8599d0; the formation begins with any order the right press keeps, 0x870f7c..0x870fed).
+    // RenderMeshPreviews 0x8599d0; the formation begins with any order the right press keeps, 0x870f7c..0x870fed. OURS: none for "Invalid",
+    // which gives no order; the original shows them there too).
     if (WorldView* held = dynamic_cast<WorldView*>(user->ui().engineDragger);
         held && held->rightHeld_ && held->rightOrder_ != "Invalid" && held->RightHeldLong(L))
-      HeldFormationForWorld(L, held->rightAt_, held->rightTurned_ ? held->rightHeading_ : NAN, held->rightShift_, &scene.ghosts);
+      HeldFormationForWorld(L, held->rightAt_, held->rightHeading_, &scene.ghosts);
     handedGhosts_ = scene.ghosts, handedFrame_ = user->frame();  // (for tests: moho64ui_HandedGhosts)
     source->SetScene(scene);
     lap("(the picture's scene: SetScene)");
@@ -2203,7 +2204,6 @@ class WorldView : public Control {
     };
     if (!far(to, rightAt_) || !far(to, rightLast_)) return;
     rightHeading_ = std::atan2(to[0] - rightAt_[0], to[2] - rightAt_[2]);
-    rightTurned_ = true;
     for (int i = 0; i < 3; ++i) rightLast_[i] = to[i];
   }
   void DragMove(lua_State* L, const UiEvent& e) override {
@@ -2299,7 +2299,7 @@ class WorldView : public Control {
   // formation's (FormMove and the like) at the press point.
   // `rightDouble_`: the press was a double click's second (+0x144 == 6); `rightHovered_` the waypoint hovered at the
   // press (the action's +0x58) and (rightX_, rightY_) the mouse's place on the screen there (+0x28).
-  bool rightHeld_ = false, rightShift_ = false, rightCtrl_ = false, rightAlt_ = false, rightTurned_ = false, rightDouble_ = false;
+  bool rightHeld_ = false, rightShift_ = false, rightCtrl_ = false, rightAlt_ = false, rightDouble_ = false;
   // The right button's kept action is a command mode's end (kind 7; HandleEvent, the right press and the release).
   bool rightEndsMode_ = false;
   std::string rightOrder_;
@@ -2313,7 +2313,7 @@ class WorldView : public Control {
     const std::string order = rightOrder_;
     const uint32_t under = rightUnder_;
     const bool clear = !rightShift_, held = RightHeldLong(L);
-    const float heading = rightTurned_ ? rightHeading_ : NAN;
+    const float heading = rightHeading_;  // (the press's, or the pointer's since: TurnHeldFormation)
     if (order == "Invalid") return true;  // (an enemy the selection cannot attack: no order, FA exe 0x821a24)
     if ((order == "CallTransport" || order == "Transport") && IssueTransportOrderAt(L, order, under, clear)) return true;
     // A tree, a rock or a wreck right under the cursor with no unit there, and the selection can
@@ -2660,15 +2660,16 @@ class WorldView : public Control {
       if (order.rfind("RULEUCC_", 0) != 0) return false;
       rightOrder_ = order.substr(8);
       rightUnder_ = under;
-      rightShift_ = e.shift, rightCtrl_ = e.ctrl, rightAlt_ = e.alt, rightTurned_ = false;
+      rightShift_ = e.shift, rightCtrl_ = e.ctrl, rightAlt_ = e.alt;
       rightDouble_ = e.type == EventType::ButtonDClick;            // (0x870f2c: +0x144, the event's type)
       rightHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81f59b: the action's +0x58)
       rightX_ = e.x, rightY_ = e.y;
       for (int i = 0; i < 3; ++i) rightAt_[i] = rightLast_[i] = world[i];
+      rightHeading_ = HeldFormationHeading(L, rightAt_, rightOrder_ == "Attack" ? under : 0xffffffffu, rightShift_);
       rightSince_ = UserState::From(L)->clockNow();
       if (miniMap) return IssueRightClick(L);  // (the minimap: at once, no formation to turn)
-      rightHeld_ = true;
       UserState::From(L)->ui().PostEngineDragger(L, this, e.keyCode);
+      rightHeld_ = true;  // (after it: a drag of this view's still open is cancelled by it, and would forget this one)
       return true;
     }
     if (!e.left) return false;

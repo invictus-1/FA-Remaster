@@ -1,7 +1,7 @@
 -- The held formation's places (READ 2026-12-24: CFormation 0x8382a0, RenderMeshPreviews 0x8599d0): while the right button
 -- holds an order for half a second and longer, each selected unit's place is handed to the picture; the next formation
 -- (a left press) and a turn change them; the order given then sends each unit to the place shown.
--- A launched game with cheats (session_ai_cheats.lua), with FAF and with --files plain; --frames 9000.
+-- A launched game with cheats (session_ai_cheats.lua), with FAF and with --files plain; --frames 12000.
 local failed = 0
 local function check(what, got, want)
     if got == want then
@@ -77,14 +77,57 @@ ForkThread(function()
     moho64ui_MouseButton("Right", false, tx, ty)
     WaitSeconds(0.2)
     check("gone with the button", (function() local _, c = places() return c end)(), 0)
-    WaitSeconds(25)
-    local near, far = 0, 0
-    for _, u in units do
-        local g, q = turned[u:GetEntityId()], u:GetPosition()
-        local d = g and math.sqrt((g.x - q[1]) * (g.x - q[1]) + (g.z - q[3]) * (g.z - q[3])) or 999
-        if d < 2 then near = near + 1 else far = far + 1 LOG("TEST note " .. u:GetEntityId() .. " stands " .. d .. " from its place") end
+    local function arrived(what, shown)
+        WaitSeconds(25)
+        local near, far = 0, 0
+        for _, u in units do
+            local g, q = shown[u:GetEntityId()], u:GetPosition()
+            local d = g and math.sqrt((g.x - q[1]) * (g.x - q[1]) + (g.z - q[3]) * (g.z - q[3])) or 999
+            if d < 2 then near = near + 1 else far = far + 1 LOG("TEST note " .. u:GetEntityId() .. " stands " .. d .. " from its place") end
+        end
+        check(what, near .. " " .. far, "8 0")
     end
-    check("each unit went to the place shown", near .. " " .. far, "8 0")
+    arrived("each unit went to the place shown", turned)
+
+    -- The facing is the press's (0x838713), also when the units drive past the place while the button is held.
+    local ax, ay = at(8, 36)
+    moho64ui_MouseMove(ax, ay)
+    moho64ui_MouseButton("Right", true, ax, ay)
+    WaitSeconds(0.1)
+    moho64ui_MouseButton("Right", false, ax, ay)
+    WaitSeconds(0.5)
+    local bx, by = at(20, 27)
+    moho64ui_MouseMove(bx, by)
+    moho64ui_MouseButton("Right", true, bx, by)
+    WaitSeconds(0.7)
+    local before = places()
+    WaitSeconds(4)
+    local still, s = places()
+    check("driving past: still eight", s, 8)
+    check("and at the same places", moved(before, still), 0)
+    moho64ui_MouseButton("Right", false, bx, by)
+    WaitSeconds(0.2)
+    -- (the same place again at once: they come from its other side now)
+    moho64ui_MouseButton("Right", true, bx, by)
+    WaitSeconds(0.7)
+    check("held there again: other places", moved(still, (places())) > 0, true)
+    local again = places()
+    moho64ui_MouseButton("Right", false, bx, by)
+    arrived("and went to the places shown last", again)
+
+    -- One unit alone has its place too: the place itself.
+    SelectUnits({units[1]})
+    WaitSeconds(0.2)
+    local ox, oy = at(24, 20)
+    moho64ui_MouseMove(ox, oy)
+    moho64ui_MouseButton("Right", true, ox, oy)
+    WaitSeconds(0.8)
+    local one, c = places()
+    local mine = one[units[1]:GetEntityId()]
+    check("one unit: one place", c, 1)
+    check("where the pointer is", mine and math.abs(mine.x - (p[1] + sx * 24)) < 1 and math.abs(mine.z - (p[3] + sz * 20)) < 1, true)
+    moho64ui_MouseButton("Right", false, ox, oy)
+    WaitSeconds(0.2)
     LOG("TEST done: " .. failed .. " failed")
     ConExecute("exit")
 end)
