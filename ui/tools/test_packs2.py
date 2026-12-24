@@ -205,6 +205,7 @@ def make_world(top):
     terrain_record(os.path.join(work, "_terrain"))
     put(os.path.join(work, "_effects", "export", "moho64", "env", "common", "decals", "scorch_albedo.dds"), dds("BC7", 2048, 2048, seed=96))
     put(os.path.join(work, "_effects", "export", "moho64", "textures", "particles", "spark.dds"), dds("BC3", 256, 256, dx10=False, seed=97))
+    put(os.path.join(work, "_effects", "CREDITS.md"), kCredits)
     # (the interface's own pictures, 2026-12-04: a faction's loading screen, one level, as the visuals track writes it)
     put(os.path.join(work, "_ui", "export", "moho64", "loading", "cybran_load.dds"), dds("BC7", 2048, 1152, mips=1, seed=98))
     # (the maps' drawn-only files, 2026-12-16 [packmaps]: laid out as under /maps, no export/moho64; its lab notes never ship)
@@ -1194,6 +1195,9 @@ def test_packset_and_fetch(work, mods, maps):
     check(srv.poll() is not None, "the test's server is stopped")
 
 
+kCredits = b"# sources\n\n| Folder | Where its pictures come from |\n|---|---|\n| particles | own |\n| env/common/decals, other (this, that) | own |\n"
+
+
 def lua(v):
     if isinstance(v, dict):
         return "{\n" + "".join(f"{k} = {lua(x)},\n" for k, x in v.items()) + "}"
@@ -1224,6 +1228,7 @@ def test_game_text(top):
     put(os.path.join(fx, rel), ours.encode())
     put(os.path.join(fx, "effects/emitters/of_ours_emit.bp"), b"EmitterBlueprint {\n\tTexture = '/textures/particles/test.dds',\n}\n")
     put(os.path.join(fx, "textures", "particles", "spark.dds"), dds("BC3", 64, 64, dx10=False, seed=7))
+    put(os.path.join(work, "_effects", "CREDITS.md"), kCredits)
     out = os.path.join(top, "text.fapack")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
     check(code == 0, f"effects: packed ({text.splitlines()[-1] if text else ''})")
@@ -1241,6 +1246,11 @@ def test_game_text(top):
     want = {"Texture": "/textures/particles/test.dds", "LightStrength": 0.6, f"{curve}.Keys.1.y": changed[curve]["Keys"][0]["y"]}
     check(list(made) == [rel] and made[rel]["base"] == name and made[rel]["set"] == want and set(made[rel]) <= {"base", "set", "faf"},
           f"effects: the list holds the two fields of ours, the one number of the curve and nothing else: {made}")
+    lost = os.path.join(fx, "textures", "unknown", "a.dds")
+    put(lost, dds("BC3", 64, 64, dx10=False, seed=8))
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
+    check(code != 0 and "textures/unknown" in text and "textures/particles" not in text, "refused: a picture folder whose source nobody wrote down, by its name")
+    os.remove(lost)
     broken = "    VolumeReplaces = true,\n" + ours
     put(os.path.join(fx, rel), broken.encode())
     code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)

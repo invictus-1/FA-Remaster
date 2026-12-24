@@ -1118,6 +1118,19 @@ def game_text_check(entries, extra, game):
         fail(f"{len(roots)} folders of effects in one pack: {', '.join(sorted(roots))}")
     root = next(iter(roots), None)
     if root:
+        pictures, credits = set(), None
+        for src, arc in entries:
+            m = below.fullmatch(arc)
+            if m and os.path.splitext(arc)[1].lower() in (".dds", ".png") and isinstance(src, str):
+                pictures.add(os.path.dirname(m[2]))
+                credits = credits or os.path.join(re.split(r"[\\/]export[\\/]moho64[\\/]", src, flags=re.I)[0], "CREDITS.md")
+        if pictures:
+            if not os.path.isfile(credits):
+                fail(f"no {credits}: it says where the effects' pictures come from, a line for each folder")
+            with open(credits, encoding="utf-8-sig") as f:
+                unknown = game_text.folders_without_source(f.read(), pictures)
+            if unknown:
+                fail(f"{len(unknown)} folder(s) of effect pictures without a line in {credits} on where they come from:\n  " + "\n  ".join(unknown[:12]))
         entries, made, problems = game_text.recipes(text, entries, lambda arc: m[2] if (m := below.fullmatch(arc)) else None)
         if problems:
             fail(f"{len(problems)} effect blueprint(s) that cannot be read as the game's own with fields of ours:\n  " + "\n  ".join(problems[:12]))

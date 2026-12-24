@@ -247,6 +247,17 @@ def recipes(game, entries, inner):
     return kept, made, problems
 
 
+def folders_without_source(credits, folders):
+    """The picture folders no line of the effects' CREDITS.md names. Its tables' first column holds a folder, or several with
+    commas between and remarks in brackets; a folder above names those below it."""
+    named = set()
+    for line in credits.split("\n"):
+        cells = line.split("|")
+        if len(cells) > 3 and cells[2].strip().strip("-"):
+            named |= {n.strip(" *`/").lower() for n in re.sub(r"\(([^)]*)\)", r",\1,", cells[1]).split(",")} - {"", "folder"}
+    return sorted(f for f in folders if not any(f"/{n}/" in f"/{f.lower()}/" for n in named))
+
+
 def check(game, entries):
     """What of `entries` is mostly the game's own: "path: 96 % of <the game's file>"."""
     bad = []
