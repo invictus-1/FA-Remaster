@@ -4731,8 +4731,12 @@ void Sim::UpdateIdPools() {
   commandsEmptied.clear();
   commandIds->Update();
   // (an order that is gone leaves its entry, and with it the order's memory: taken out now and then)
-  if (tick_ % 600 == 0)
+  if (tick_ % 600 == 0) {
     for (auto it = commandsById.begin(); it != commandsById.end();) it = it->second.expired() ? commandsById.erase(it) : std::next(it);
+    // (the players' orders the same; their entries stay, empty: the fingerprint counts them)
+    for (auto& [id, order] : streamCommands)
+      if (order.expired()) order.reset();
+  }
   for (auto& [key, p] : idPools_) {
     if ((p.tail + 1) % 100 == p.head) {
       for (uint32_t s : p.ring[p.head]) p.free.insert(s);
