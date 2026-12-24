@@ -1463,6 +1463,28 @@ float4 Shade(VOut i, bool front) {
   float3 environment = environmentMap.SampleLevel(samplerLinear, reflect(-toCamera, N), 0).rgb;
   float highlight = saturate(dot(reflect(-sunDirection, N), toCamera));
   if (kind4.x > 1.5) return float4(float3(0.55, 0.58, 0.62) * (0.4 + environment * 1.2 + pow(highlight, 12)), glowAlpha);  // liquid metal
+  // [oldlook] a remastered unit in the original look. Its second texture says other things than the game's: red how much
+  // of it is metal (not how strongly it mirrors), green how ROUGH it is (not how strongly it gleams). Read as the game's,
+  // its dullest places gleamed the most (the Seraphim burned out to white, the UEF's and the Cybran's tanks went pale).
+  // Its colours are painted for the modern look, brighter than the game's: kOldLookPaint takes them to the game's level.
+  if (kind.w > 0.5 && kind.z < 0.5) {
+    const float kOldLookPaint = 0.75;
+    float metal = spec.r, gloss = 1 - spec.g;
+    float luma = dot(albedo.rgb, float3(0.299, 0.587, 0.114));
+    float3 team = i.color.rgb * saturate(0.15 + luma * 1.3), paint = lerp(albedo.rgb * kOldLookPaint, team, teamMask);
+    // (metal shows little colour of its own, it mirrors, more so toward the silhouette: the Seraphim's pale hulls)
+    float3 own = lerp(paint * (1 - 0.75 * metal), team, teamMask);
+    if (faction == 2) {  // (the Cybran's sun counts twice, as in the original's own formula below)
+      float3 sun = 2 * sunColor * saturate(dot(sunDirection, N)) * shadow + sunAmbience;
+      light = lightMultiplier * sun + (1 - sun) * shadowFill;
+    }
+    float3 lit = own * light + paint * (2 * spec.b) + lerp(0.04, paint, metal) * environment * (2 * gloss * lerp(0.35, 1, edge)) +
+                 lerp(0.25, paint, metal) * pow(highlight, lerp(3, 24, gloss)) * gloss * shadow;
+    if (faction == 1) return float4(lerp(float3(0.55, 0.58, 0.62) * (0.4 + environment * 1.2 + pow(highlight, 12)), lit, solid), glowAlpha);
+    // (the Seraphim's glowing lines are painted wide for the modern look; in this one's bloom they flooded the whole hull)
+    if (faction == 3) return float4(lit * built + work * (0.3 + edge), kind4.x > 0.5 ? 0.01 : 0.2 * spec.b + 0.01);
+    return float4(lit * built + work, glowAlpha);
+  }
   if (kind.z < 0.5 && faction == 3) {  // Seraphim
     float3 ambience = sunAmbience + (1 - sunAmbience) * shadowFill;
     // (how strongly it mirrors, by the angle it is seen at: the game's own ramp, in bands, where
