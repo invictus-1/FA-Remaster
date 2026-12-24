@@ -4,6 +4,14 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-24: the Seraphim's build look is on (ui, the engine, visuals)
+
+`WorldPicture::NewLook::kSeraBuild` is 1 from the start (Chris saw its film: "The build effect that one is really good"): units with build files of their own
+(`<ID>_build.dds`, `<ID>_lod0_build.bin` in the pack, both needed) are drawn in light first, then their plates come together. 0: our earlier remaster of it.
+It needs the remastered build look, so the Original look has none of it, and a unit without the files is built as before. For the player's option:
+`SetNewLook(NewLook::kSeraBuild, 0 | 1)`, beside Aeon Construction; proposed: "Seraphim Construction", "Light" (1, default) / "Earlier" (0). Its cost with many
+builders is measured on the 25th; a cheaper form for the low presets follows if it needs one.
+
 ## 2026-12-24: our units, rocks and trees in the original look, fixed (the engine, visuals)
 
 With the preset Off (look "Original") and the unit packs installed:
