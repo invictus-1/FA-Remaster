@@ -5960,7 +5960,8 @@ void RegisterSiloBindings(lua_State* L) {
 bool SiloCommand(Sim& sim, Unit* u, const UnitCommand& c) {
   if (c.type != CommandType::BuildSiloTactical && c.type != CommandType::BuildSiloNuke) return false;
   int kind = c.type == CommandType::BuildSiloNuke ? 1 : 0;
-  for (int i = 0; i < std::max(1, c.count); ++i) SiloAddBuild(sim, u, kind);
+  for (int i = 0; i < std::max(1, c.count); ++i)
+    if (!SiloAddBuild(sim, u, kind)) break;  // (full, or no such silo: it stays so; a damaged order's count is 2^31)
   return true;
 }
 

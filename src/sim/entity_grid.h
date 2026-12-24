@@ -56,6 +56,10 @@ class EntityGrid {
   // depend on the order the entities were placed in. Set by the Sim at the grid's creation and in Start; turning it on
   // sorts what the lists already hold.
   void SetCanonical(bool c);
+  // With the engine's fixes: a shape wider than two maps (a script's; from about 260,000 units on it is billions of cells
+  // and the game stands still) is entered over two maps' width at most. Every cell under the shape has it all the same;
+  // what goes missing is the overrun of a wide, thin one into rows it does not touch (Cell's wrap). Not in replays.
+  void SetCapped(bool c) { capped_ = c; }
   // Place split for the worker pool (parallel order's AdvanceCoords, GridAdvanceCoordsParallel: MOHO64_PAR_GRIDPLACE).
   // TakeMove is Place's test and its writes on the entity: false when Place would change nothing; else the entity's
   // old and new spans go into m and its span fields are set as Place sets them. It writes that entity and m only and
@@ -91,6 +95,7 @@ class EntityGrid {
 
  private:
   int w_ = 0, h_ = 0;
+  bool capped_ = false;
   // EntityOccupationManager 0x4fcd20: shift = bsr(W) (+0xc), mask = W * H - 1 (+8). A cell's list is at
   // ((z << shift) + x) & mask, and an entity's own cells (CollisionShape::Add 0x4fd420 / Remove 0x4fd490) and the line
   // march (0x4fd200) take that index for any cell, the map's or not: a cell east of the last column is a cell of the

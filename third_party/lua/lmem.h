@@ -48,6 +48,7 @@ extern void *(*lua_gpg_block_realloc) (void *block, size_t size);
 extern void (*lua_gpg_block_free) (void *block);
 /* realloc / free for what the collector keeps outside Lua's byte count: in the block when the state's work is */
 void *luaM_outrealloc (void *p, size_t size);
+void *luaM_nearrealloc (const void *near_, void *p, size_t size);
 void *luaM_outcalloc (size_t n, size_t size);
 void luaM_outfree (void *p);
 

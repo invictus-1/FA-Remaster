@@ -229,6 +229,8 @@ bool NextIsMove(const Unit* u) { return u->commands.size() > 1 && MoveLike(u->co
 // Attack, Patrol and FormPatrol at 0x598f47 are not here: only BuildFactory and Upgrade orders come this way.)
 bool OrderTakenWithoutTask(Unit* u) {
   std::shared_ptr<UnitCommand> head = u->commands.front();
+  // (each round asks the same question again, the factory's of its script; a damaged replay's count of 2^31 stood still)
+  head->count = std::min(head->count, 1000);
   if (head->count > 1) {
     --head->count;
     return true;

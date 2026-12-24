@@ -56,7 +56,7 @@ void EntityGrid::Remove(Entity* e) {
 void EntityGrid::Place(Entity* e, int cx0, int cz0, int w, int h) {
   int k = ListOf(e);
   if (k < 0 || !w_) return;
-  w = std::min(w, 2 * w_), h = std::min(h, 2 * h_);  // (all of the map either way: a script's shape of 1e30 is billions of cells)
+  if (capped_) w = std::min(w, 2 * w_), h = std::min(h, 2 * h_);  // (SetCapped)
   if (w <= 0 || h <= 0) cx0 = cz0 = w = h = 0;
   if (cx0 == e->gridX0 && cz0 == e->gridZ0 && w == e->gridW && h == e->gridH) return;
   Remove(e);
@@ -91,7 +91,7 @@ bool EntityGrid::TakeMove(Entity* e, int cx0, int cz0, int w, int h, Move* m) co
   // (Place's tests, in its order)
   const int k = ListOf(e);
   if (k < 0 || !w_) return false;
-  w = std::min(w, 2 * w_), h = std::min(h, 2 * h_);  // (all of the map either way: a script's shape of 1e30 is billions of cells)
+  if (capped_) w = std::min(w, 2 * w_), h = std::min(h, 2 * h_);  // (SetCapped)
   if (w <= 0 || h <= 0) cx0 = cz0 = w = h = 0;
   if (cx0 == e->gridX0 && cz0 == e->gridZ0 && w == e->gridW && h == e->gridH) return false;
   m->e = e;

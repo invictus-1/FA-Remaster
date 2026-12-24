@@ -60,6 +60,12 @@ void *luaM_outrealloc (void *p, size_t size) {
   return realloc(p, size);
 }
 
+/* (a new list lies where `near_' does: the collector's lists beside its record, whichever thread's scope is open) */
+void *luaM_nearrealloc (const void *near_, void *p, size_t size) {
+  if (inblock(p ? p : near_)) return lua_gpg_block_realloc(p, size);
+  return realloc(p, size);
+}
+
 void *luaM_outcalloc (size_t n, size_t size) {
   void *p = luaM_outrealloc(NULL, n * size);
   if (p) memset(p, 0, n * size);

@@ -1867,7 +1867,7 @@ bool Sim::Start(const SessionDescription& session) {
       Logf(LogLevel::Warning, "moho64: this game was made with parallel order version %d; this engine plays version %d: it "
                               "may play differently from how it was played", version, kSimOrderVersion);
     order = want ? SimOrder::kParallel : SimOrder::kOriginal;
-    if (egrid_) egrid_->SetCanonical(order == SimOrder::kParallel);  // (before any entity is placed: Start(header))
+    if (egrid_) egrid_->SetCanonical(order == SimOrder::kParallel), egrid_->SetCapped(fixes);  // (before any entity is placed: Start(header))
     orderVersion = want ? kSimOrderVersion : 0;
     ordersAfterDefeat = ScenarioOrdersAfterDefeat(session.header.scenario);
     if (const char* o = getenv("MOHO64_ORDERS_AFTER_DEFEAT"); o && *o) ordersAfterDefeat = *o != '0';
@@ -4727,6 +4727,7 @@ EntityGrid& Sim::entityGrid() {
   if (!egrid_) {
     egrid_ = std::make_unique<EntityGrid>();
     egrid_->SetCanonical(order == SimOrder::kParallel);
+    egrid_->SetCapped(fixes);
   }
   if (!egrid_->ready() && map_) egrid_->Init(map_->width(), map_->height());
   return *egrid_;

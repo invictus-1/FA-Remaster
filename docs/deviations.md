@@ -480,6 +480,20 @@ about the same radius, which a late game has.
 - **Tested:** N generators of an army on one spot, an enemy's 6 units beside them: seen now with N = 1, 255, 257, 300,
   513 and not with 256 and 512 before; seen with all of them after, on 1 and 4 threads the same game.
 
+### 19. Income that is not a number (2026-12-24)
+
+A script that divides 0 by 0 in a unit's production gives its army an income that is not a number. The original adds it to
+the stores, which stay so for the rest of the game, and the overflow passes it to the allies.
+
+- **What we do:** with the fixes that resource's income of that beat is lost instead (ProcessArmyEconomy,
+  `src/sim/economy.cpp`). Without them (replays, FAF games) as the original.
+
+### 20. A shape larger than the map (2026-12-24)
+
+A collision shape of some hundred thousand units, which only a faulty script gives, is entered in every cell of the
+collision grid over and over, billions of times: the game stands still. With the fixes it is entered over two maps' width
+at most (`EntityGrid::SetCapped`), which still covers the whole map.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
@@ -548,11 +562,3 @@ blueprint numbers of the unit (read as its size; the fields were not looked up),
 steers and climbs more slowly. The FAF exe has the function's first three bytes replaced by `fld1; ret`, so
 the factor is 1 whatever the cargo. Our recordings come from the FAF exe, so ours is 1 too. If the stock
 behaviour is ever wanted it is one function (the cached value sits at unit+0x564).
-
-### 19. Income that is not a number (2026-12-24)
-
-A script that divides 0 by 0 in a unit's production gives its army an income that is not a number. The original adds it to
-the stores, which stay so for the rest of the game, and the overflow passes it to the allies.
-
-- **What we do:** with the fixes that resource's income of that beat is lost instead (ProcessArmyEconomy,
-  `src/sim/economy.cpp`). Without them (replays, FAF games) as the original.

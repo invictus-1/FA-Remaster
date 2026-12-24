@@ -175,7 +175,7 @@ static void reallymark (global_State *g, GCObject *o) {
 static void weakpush (GCInc *inc, GCObject *o) {
   if (inc->nweak == inc->capweak) {
     size_t cap = inc->capweak ? inc->capweak * 2 : 1024;
-    GCObject **v = (GCObject **)realloc(inc->weakv, cap * sizeof(GCObject *));  /* (outside Lua's byte count) */
+    GCObject **v = (GCObject **)luaM_nearrealloc(inc, inc->weakv, cap * sizeof(GCObject *));  /* (outside Lua's byte count) */
     if (v == NULL) { fprintf(stderr, "moho64 gc: out of memory for the weak tables\n"); abort(); }
     inc->weakv = v;
     inc->capweak = cap;
@@ -234,8 +234,9 @@ static WLog *wl_insert (GCInc *inc, Table *t) {
   if (2 * (inc->wln + 1) > inc->wlcap) {  /* grow (load at most 1/2) */
     size_t k, oldcap = inc->wlcap, cap = oldcap ? oldcap * 2 : 256;
     WLog *old = inc->wl;
-    inc->wl = (WLog *)calloc(cap, sizeof(WLog));
+    inc->wl = (WLog *)luaM_nearrealloc(inc, NULL, cap * sizeof(WLog));
     if (inc->wl == NULL) { fprintf(stderr, "moho64 gc: out of memory for the written slots\n"); abort(); }
+    memset(inc->wl, 0, cap * sizeof(WLog));
     inc->wlcap = cap;
     for (k = 0; k < oldcap; k++)
       if (old[k].t) {
@@ -316,7 +317,7 @@ void luaC_inclogslot (lua_State *L, struct Table *t, const TObject *slot) {
     unsigned int cap = e->cap ? e->cap * 2 : 8;
     int *v;
     if (cap > 64 && cap > (unsigned int)(t->sizearray + sizenode(t)) / 4) { e->full = 1; return; }
-    v = (int *)realloc(e->idx, cap * sizeof(int));
+    v = (int *)luaM_nearrealloc(G(L)->inc, e->idx, cap * sizeof(int));
     if (v == NULL) { e->full = 1; return; }
     e->idx = v;
     e->cap = cap;
@@ -896,7 +897,7 @@ static void wreserve (GCInc *inc, size_t front, size_t back) {  /* room for `fro
     size_t lo;
     GCObject **v;
     while (cap < 2 * (n + front + back) + 64) cap *= 2;
-    v = (GCObject **)malloc(cap * sizeof(GCObject *));
+    v = (GCObject **)luaM_nearrealloc(inc, NULL, cap * sizeof(GCObject *));
     if (v == NULL) wfail();
     lo = (cap - n) / 2;
     if (lo < front) lo = front;
@@ -913,7 +914,7 @@ static void wreserve (GCInc *inc, size_t front, size_t back) {  /* room for `fro
 static void vpush (GCInc *inc, GCObject *o) {
   if (inc->vn == inc->vcap) {
     size_t cap = inc->vcap ? inc->vcap * 2 : 1024;
-    GCObject **v = (GCObject **)realloc(inc->vlist, cap * sizeof(GCObject *));
+    GCObject **v = (GCObject **)luaM_nearrealloc(inc, inc->vlist, cap * sizeof(GCObject *));
     if (v == NULL) wfail();
     inc->vlist = v;
     inc->vcap = cap;
@@ -1093,7 +1094,7 @@ static lu_mem atomic (lua_State *L, global_State *g) {
     if (inc->parfor && inc->nweak >= inc->parmin) {
       size_t n0 = inc->nweak;
       if (inc->capres < n0) {
-        lu_byte *r = (lu_byte *)realloc(inc->wres, inc->capweak);  /* (outside Lua's byte count, as weakv) */
+        lu_byte *r = (lu_byte *)luaM_nearrealloc(inc, inc->wres, inc->capweak);  /* (outside Lua's byte count, as weakv) */
         if (r == NULL) { fprintf(stderr, "moho64 gc: out of memory for the weak tables\n"); abort(); }
         inc->wres = r;
         inc->capres = inc->capweak;
