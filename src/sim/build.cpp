@@ -3576,7 +3576,7 @@ BuildTask* StartGuardTask(Sim& sim, Unit* u, const UnitCommand& c) {
 // ctor): on any event of the command (CUnitCommand::SetTarget 0x6e8820 raises event 0 through 0x6e94a0 at once, for
 // every listener) it copies the command's target (cmd+0x11c -> task+0x54, 0x5d5670: no new pick, no draw) and runs
 // RefreshGuardedUnitFromTarget 0x611a40: G (+0x7c) and Unit::SetGuardedUnit 0x6a76a0. The listeners are told in the
-// command's listener order; ours goes by unit id (inferred).
+// command's listener order, the order the tasks were made (ctor 0x61134e..0x6113c8; HoldersByTask).
 void RefreshGuardTasks(Sim& sim, UnitCommand& c) {
   if (c.type != CommandType::Guard) return;
   const std::vector<Unit*> holders = HoldersByTask(c);

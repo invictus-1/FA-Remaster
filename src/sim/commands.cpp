@@ -946,7 +946,7 @@ void EndPatrol(Sim& sim, Unit* u, BuildTask& t) {
 // end, as the move task's navigator listener 0x618bb0 does (NavEventWakesCommandThread). The move task's own command
 // listener 0x618c40 and the patrol's 0x61c3e0 only re-goal and re-link nothing (read). The command tells its
 // listeners from the oldest linked on (0x6e94cf starts at the list head's +4; a link as in the move task's ctor,
-// 0x6182f6..0x618315, puts a new listener at the head's +0); ours goes by unit id (the same order here).
+// 0x6182f6..0x618315, puts a new listener at the head's +0); ours goes by the tasks' numbers (HoldersByTask).
 // Seen (probe mp1_3150): MP1 beat 3149, army 7's player drags its engineers' AggressiveMove waypoint; at 3150
 // 0x70003d and 0x70004f (reclaiming, awake) run first, then 0x700027, 0x700042 and 0x70004a, whose reclaim walks the
 // event ended, in that order; at 3156 their patrol legs take the free spots by PrepareMove in that thread order.
