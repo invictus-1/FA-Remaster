@@ -1539,6 +1539,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
           d.target.type = 2;
           d.target.pos = {x, y, z};
         }
+        if (!std::strncmp(tail, "bp=", 3)) d.blueprint = tail + 3;  // (a Guard of a structure's place: the structure's blueprint)
         uint32_t id = writer.IssueCommand(units, d, std::strcmp(tail, "queue") != 0);
         Logf(LogLevel::Info, "orders: tick %u: command %#x type %d for %zu unit(s)", sim.tick(), id, type, units.size());
       }
