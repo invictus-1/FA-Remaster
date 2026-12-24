@@ -4,9 +4,18 @@
 do
     local split = BaseManagerEngineerPlatoonSplit
     function BaseManagerEngineerPlatoonSplit(platoon)
+        local marked = {}
         for _, unit in platoon:GetPlatoonUnits() do
-            if not unit:IsDead() then unit.Subtracted = nil end
+            if unit.Subtracted and not unit:IsDead() then
+                table.insert(marked, { unit, unit.BaseName })
+                unit.Subtracted, unit.BaseName = nil, nil
+            end
         end
-        return split(platoon)
+        split(platoon)
+        for _, one in marked do
+            if not one[1].BaseName then     -- (no place for it at the new base: it stays as it was)
+                one[1].Subtracted, one[1].BaseName = true, one[2]
+            end
+        end
     end
 end

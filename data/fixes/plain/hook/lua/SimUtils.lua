@@ -1,5 +1,6 @@
 -- FA Remastered, the engine's script fixes for the game's files without FAF (docs/deviations.md, "Without FAF"): a shield that
--- was broken and charging up when its unit was given away counted as switched off, and stayed off. It charges up anew.
+-- was broken and charging up when its unit was given away counted as switched off, and stayed off. It charges up anew. And an aircraft
+-- without fuel flew at full speed for its new owner.
 do
     local change, give = ChangeUnitArmy, TransferUnitsOwnership
     local charging = false
@@ -15,6 +16,10 @@ do
         local new = give(units, ToArmyIndex)
         local again = charging
         charging = outer
+        for _, u in new or {} do
+            local bp = u:GetBlueprint()
+            if (bp.Physics.FuelUseTime or 0) > 0 and u:GetFuelRatio() == 0 and not u:IsDead() then u:OnRunOutOfFuel() end
+        end
         for _, u in again do
             if u.MyShield and not u:IsDead() then
                 u:EnableShield()
