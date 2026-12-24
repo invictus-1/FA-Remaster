@@ -179,6 +179,8 @@ namespace {
   X(vkDestroyQueryPool)                 \
   X(vkGetQueryPoolResults)              \
   X(vkCmdResetQueryPool)                \
+  X(vkCmdBeginQuery)                    \
+  X(vkCmdEndQuery)                      \
   X(vkCmdWriteTimestamp2)               \
   X(vkCmdPipelineBarrier2)              \
   X(vkCmdBeginRendering)                \
@@ -1211,6 +1213,19 @@ class VulkanDevice final : public Device {
 
   // timestamps
   VkQueryPool queries_ = VK_NULL_HANDLE;
+  // [countcalls] A trial (MOHO64_COUNT_CALLS=1 in the environment, else nothing of it): what each of the frame's stages (Mark) gave
+  // the card: triangles, corners' shader calls, triangles drawn, pixels' shader calls. Printed when the device goes, a frame's average
+  // over the last frames; the stages' times are not to be read with it on (every stage begins its drawing anew).
+  static constexpr uint32_t kCounted = 4, kCountedFrames = 30;
+  VkQueryPool callQueries_ = VK_NULL_HANDLE;
+  bool counting_ = false;
+  struct StageCalls {
+    std::string name;
+    uint64_t sum[kCounted] = {};
+  };
+  std::deque<std::vector<StageCalls>> calls_;  // (a list a frame, the newest last)
+  void CountCalls(bool next);
+  void PrintCalls() const;
   double msPerTick_ = 0;
   std::vector<std::pair<const char*, double>> lastTimes_;
 
@@ -1408,6 +1423,7 @@ VulkanDevice::~VulkanDevice() {
   }
   if (scratch_) vkDestroyBuffer(device_, scratch_, nullptr);
   if (queries_) vkDestroyQueryPool(device_, queries_, nullptr);
+  if (callQueries_) PrintCalls(), vkDestroyQueryPool(device_, callQueries_, nullptr);  // [countcalls]
   if (readback_) vkDestroyBuffer(device_, readback_, nullptr);
   for (const auto& l : layouts_) {
     vkDestroyPipelineLayout(device_, l->pipeline, nullptr);
@@ -1765,6 +1781,8 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     features.pNext = &presentId;
   }
   features.features.samplerAnisotropy = have.features.samplerAnisotropy;
+  const bool countCalls = have.features.pipelineStatisticsQuery && std::getenv("MOHO64_COUNT_CALLS");  // [countcalls]
+  if (countCalls) features.features.pipelineStatisticsQuery = VK_TRUE;
   features.features.textureCompressionBC = have.features.textureCompressionBC;
   // (compute shaders write storage images declared without a format, some in the extended formats: R16F, RG16F)
   features.features.shaderStorageImageExtendedFormats = have.features.shaderStorageImageExtendedFormats;
@@ -1913,6 +1931,12 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     vkGetPhysicalDeviceQueueFamilyProperties(physical_, &families, fam.data());
     if (fam[queueFamily_].timestampValidBits && props_.limits.timestampPeriod > 0 && vkCreateQueryPool(device_, &qpi, nullptr, &queries_) == VK_SUCCESS)
       msPerTick_ = static_cast<double>(props_.limits.timestampPeriod) / 1e6;
+    if (countCalls && queries_) {  // [countcalls]
+      qpi.queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS;
+      qpi.pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_INPUT_ASSEMBLY_PRIMITIVES_BIT | VK_QUERY_PIPELINE_STATISTIC_VERTEX_SHADER_INVOCATIONS_BIT |
+                               VK_QUERY_PIPELINE_STATISTIC_CLIPPING_PRIMITIVES_BIT | VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT;
+      vkCreateQueryPool(device_, &qpi, nullptr, &callQueries_);
+    }
   }
   textures_.resize(1);  // (texture 0 is none)
   if (!nullDescriptors_) {  // an empty texture slot then shows black, of the kind the shader reads
@@ -2545,6 +2569,7 @@ void VulkanDevice::EndFramePhoto(std::vector<uint8_t>* capture, bool later) {
   Frame& f = frames_[cur_];
   VkCommandBuffer cmd = f.cmd;
   if (queries_ && !f.marks.empty()) {  // the frame's end
+    CountCalls(false);  // [countcalls]
     vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries_, static_cast<uint32_t>(cur_) * kMarks + static_cast<uint32_t>(f.marks.size()));
     f.marks.push_back("(end)");
   }
@@ -2618,6 +2643,7 @@ void VulkanDevice::EndFrameGenerating(std::vector<uint8_t>* capture, bool presen
   TextureRec* between = Find(betweenPictures_[cur_]);
   VkCommandBuffer cmd = f.cmd;
   if (queries_ && !f.marks.empty()) {  // the frame's end
+    CountCalls(false);  // [countcalls]
     vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries_, static_cast<uint32_t>(cur_) * kMarks + static_cast<uint32_t>(f.marks.size()));
     f.marks.push_back("(end)");
   }
@@ -4559,6 +4585,20 @@ void VulkanDevice::BeginFrame(const float clearColor[4]) {
       }
       trace::GpuTimes(lastTimes_);  // [tracy]
     }
+    if (callQueries_) {  // [countcalls]
+      std::vector<uint64_t> n((f.marks.size() - 1) * kCounted);
+      if (vkGetQueryPoolResults(device_, callQueries_, static_cast<uint32_t>(cur_) * kMarks, static_cast<uint32_t>(f.marks.size() - 1), n.size() * 8, n.data(), 8 * kCounted,
+                                VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+        std::vector<StageCalls> frame;
+        for (size_t i = 0; i + 1 < f.marks.size(); ++i) {
+          auto same = std::find_if(frame.begin(), frame.end(), [&](const StageCalls& s) { return s.name == f.marks[i]; });
+          if (same == frame.end()) frame.push_back({f.marks[i], {}}), same = frame.end() - 1;
+          for (uint32_t k = 0; k < kCounted; ++k) same->sum[k] += n[i * kCounted + k];
+        }
+        calls_.push_back(std::move(frame));
+        if (calls_.size() > kCountedFrames) calls_.pop_front();
+      }
+    }
   }
   f.marks.clear();
   // (the latency limiter acquired this frame's image before the input read)
@@ -4621,6 +4661,8 @@ void VulkanDevice::BeginFrame(const float clearColor[4]) {
     vkCmdPipelineBarrier2(f.cmd, &di);
   }
   if (queries_) vkCmdResetQueryPool(f.cmd, queries_, static_cast<uint32_t>(cur_) * kMarks, kMarks);
+  if (callQueries_) vkCmdResetQueryPool(f.cmd, callQueries_, static_cast<uint32_t>(cur_) * kMarks, kMarks);  // [countcalls]
+  counting_ = false;
   if (latency_ && latencyQueries_) {  // (the latency limiter: the frame's first timestamp)
     vkCmdResetQueryPool(f.cmd, latencyQueries_, static_cast<uint32_t>(2 * cur_), 2);
     vkCmdWriteTimestamp2(f.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, latencyQueries_, static_cast<uint32_t>(2 * cur_));
@@ -5701,6 +5743,9 @@ bool VulkanDevice::BeginParallel(int count) {
   rendering.rasterizationSamples = static_cast<VkSampleCountFlagBits>(samples);
   VkCommandBufferInheritanceInfo inheritance{VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO};
   inheritance.pNext = &rendering;
+  if (counting_)  // [countcalls]
+    inheritance.pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_INPUT_ASSEMBLY_PRIMITIVES_BIT | VK_QUERY_PIPELINE_STATISTIC_VERTEX_SHADER_INVOCATIONS_BIT |
+                                     VK_QUERY_PIPELINE_STATISTIC_CLIPPING_PRIMITIVES_BIT | VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT;
   VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   bi.flags = VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT | VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   bi.pInheritanceInfo = &inheritance;
@@ -5799,9 +5844,41 @@ void VulkanDevice::DrawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t
   vkCmdDrawIndexed(frames_[cur_].cmd, indexCount, instances, firstIndex, baseVertex, 0);
 }
 
+// [countcalls] The stage now counted ends, and with `next` the one about to be marked begins: outside of any drawing, so that a
+// count may span several.
+void VulkanDevice::CountCalls(bool next) {
+  if (!callQueries_) return;
+  Frame& f = frames_[cur_];
+  const bool drawing = rendering_, withDepth = renderingDepth_;
+  EndRendering();
+  const uint32_t first = static_cast<uint32_t>(cur_) * kMarks, stage = static_cast<uint32_t>(f.marks.size());
+  if (counting_) vkCmdEndQuery(f.cmd, callQueries_, first + stage - 1);
+  if (next) vkCmdBeginQuery(f.cmd, callQueries_, first + stage, 0);
+  counting_ = next;
+  if (drawing && next) StartRendering(withDepth);
+}
+
+void VulkanDevice::PrintCalls() const {
+  if (calls_.empty()) return;
+  printf("render: calls: of %d x %d, a frame's average over the last %zu: triangles, corners' calls, triangles drawn, pixels' calls\n", width_, height_, calls_.size());
+  std::vector<StageCalls> all;
+  for (const auto& frame : calls_)
+    for (const StageCalls& s : frame) {
+      auto same = std::find_if(all.begin(), all.end(), [&](const StageCalls& a) { return a.name == s.name; });
+      if (same == all.end()) all.push_back({s.name, {}}), same = all.end() - 1;
+      for (uint32_t k = 0; k < kCounted; ++k) same->sum[k] += s.sum[k];
+    }
+  const double n = static_cast<double>(calls_.size());
+  for (const StageCalls& s : all)
+    if (s.sum[0] || s.sum[3])
+      printf("render: calls: %-40s %11.0f %11.0f %11.0f %11.0f\n", s.name.c_str(), static_cast<double>(s.sum[0]) / n, static_cast<double>(s.sum[1]) / n, static_cast<double>(s.sum[2]) / n,
+             static_cast<double>(s.sum[3]) / n);
+}
+
 void VulkanDevice::Mark(const char* name) {
   Frame& f = frames_[cur_];
   if (!queries_ || !inFrame_ || f.marks.size() >= kMarks - 1) return;
+  CountCalls(true);  // [countcalls]
   vkCmdWriteTimestamp2(f.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries_, static_cast<uint32_t>(cur_) * kMarks + static_cast<uint32_t>(f.marks.size()));
   f.marks.push_back(name);
 }
@@ -5851,6 +5928,7 @@ void VulkanDevice::EndFrame(std::vector<uint8_t>* capture, bool present) {
   }
   VkCommandBuffer cmd = f.cmd;
   if (queries_ && !f.marks.empty()) {  // the frame's end
+    CountCalls(false);  // [countcalls]
     vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, queries_, static_cast<uint32_t>(cur_) * kMarks + static_cast<uint32_t>(f.marks.size()));
     f.marks.push_back("(end)");
   }

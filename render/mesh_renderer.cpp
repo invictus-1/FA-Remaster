@@ -2928,7 +2928,9 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   runs_.clear();
   // ([glitches] in the see-through pass, a depth round for the see-through ghosts alone: only the nearest of a ghost's surfaces
   // shows, not every part of it inside it over each other)
-  for (int round = s.prepass || s.ghosts ? 0 : 1; round < 2; ++round) {
+  // (trial, never for the game: MOHO64_ONLY_DEPTH=1 draws the depth round alone, =0 neither, to see what each round costs)
+  static const int rounds = std::getenv("MOHO64_ONLY_DEPTH") ? std::atoi(std::getenv("MOHO64_ONLY_DEPTH")) : 2;
+  for (int round = s.prepass || s.ghosts ? 0 : 1; round < (s.prepass ? rounds : 2); ++round) {
     const bool depthOnly = round == 0;
     for (size_t at = 0; at < items_.size();) {
       const ModelLod* lod = items_[at].lod;
