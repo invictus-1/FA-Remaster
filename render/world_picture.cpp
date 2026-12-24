@@ -2360,6 +2360,7 @@ void WorldPicture::SetBuildPreviews(const std::vector<BuildPreview>& previews) {
     g.heading = p.heading;
     g.tint = p.free ? Vec3{0.3f, 1.0f, 0.4f} : Vec3{1.0f, 0.25f, 0.2f};
     if (p.placing) g.tint = g.tint * 1.4f;  // [ghost] (ui request 41: the cursor's ghost brighter than the ordered sites)
+    if (p.formation) g.formation = true, g.unit = p.unit, g.tint = World::kFormationTint;  // [formlook]
     ghosts.push_back(std::move(g));
   }
 }

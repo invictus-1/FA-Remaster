@@ -51,6 +51,8 @@
 //           its site round it, 4 pixels wide, as the interface sets them while it is placed (green; red when `blocked`); may
 //           be given again for more. --ghost-look <0|1>: World::ghostLook (1 see-through, 0 the solid one as before);
 //           --guide-pull <units>: World::guidePull (0: the outline in the ground cover, as before)
+// --formation-ghosts <n>,<x>,<z>  [formlook] the places of the game's first n finished units that move, as if a formation were held: each
+//           shown that far from where it stands (World::Ghost::formation)
 // --veil-cyan  [violetveil] a Cybran unit's stealth veil pale cyan as the other factions', as before (World::violetVeil off)
 // --cloak-look <0|1>, --stealth-look <0|1>  [stealthlook] World::cloakLook, stealthLook (0: units cloaked or hidden from radar
 //           drawn as any other, as before)
@@ -1675,6 +1677,8 @@ struct Options {
   float emitScale = 1;
   std::vector<std::string> beam, trail;  // --beam, --trail: shown for a look at them
   std::vector<std::string> ghosts;       // [glitches] --ghost
+  int formationGhosts = 0;               // [formlook] --formation-ghosts
+  float formationBy[2] = {0, 0};
   int ghostLook = -1;                    // [glitches] --ghost-look
   int cloakLook = -1, stealthLook = -1;  // [stealthlook] --cloak-look, --stealth-look
   bool veilCyan = false;                 // [violetveil] --veil-cyan
@@ -2068,6 +2072,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--emit") o->emit.push_back(v);
     else if (a == "--beam") o->beam.push_back(v);
     else if (a == "--ghost") o->ghosts.push_back(v);  // [glitches]
+    else if (a == "--formation-ghosts") sscanf(v, "%d,%f,%f", &o->formationGhosts, &o->formationBy[0], &o->formationBy[1]);  // [formlook]
     else if (a == "--ghost-look") o->ghostLook = atoi(v);  // [glitches]
     else if (a == "--cloak-look") o->cloakLook = atoi(v);  // [stealthlook]
     else if (a == "--stealth-look") o->stealthLook = atoi(v);  // [stealthlook]
@@ -5928,6 +5933,21 @@ int main(int argc, char** argv) {
     if (playing && opt.selectAll >= 0 && frameCount == opt.selectAllEnd) world.selected.clear();
     if (playing && opt.selectAll >= 0 && frameCount >= opt.selectAll && frameCount < opt.selectAllEnd)
       for (const FrameUnit& u : frame.units) world.selected.insert(u.id);
+    if (playing && opt.formationGhosts > 0) {  // [formlook]
+      world.ghosts.clear();
+      for (const FrameUnit& u : frame.units) {
+        if (static_cast<int>(world.ghosts.size()) >= opt.formationGhosts) break;
+        if (u.dead || u.fractionComplete < 1 || u.blueprint >= frame.blueprints->size()) continue;
+        const std::string& id = (*frame.blueprints)[u.blueprint];
+        if (id.size() < 3 || (id[2] | 32) == 'b') continue;  // (a structure)
+        World::Ghost ghost;
+        ghost.blueprint = id;
+        ghost.position = {u.position[0] + opt.formationBy[0], 0, u.position[2] + opt.formationBy[1]};
+        ghost.position.y = groundHeight(ghost.position.x, ghost.position.z);
+        ghost.formation = true, ghost.unit = u.id, ghost.tint = World::kFormationTint;
+        world.ghosts.push_back(ghost);
+      }
+    }
     if (playing) world.AddFrame(factory_flow::on ? factory_flow::Routed(frame, playTick) : frame, armyColors);  // ([factoryflow] its routed copy)
     if (dustTest)  // --movement-dust-test: its units on their loops
       world.AddFrame(dustTest->Update(havePlay ? playTick * 0.1 : static_cast<double>(time), [&](float x, float z) { return haveMap ? map.Height(x, z) : 0.0f; },

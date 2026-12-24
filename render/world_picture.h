@@ -771,6 +771,10 @@ class WorldPicture {
     float heading = 0;      // radians about the upright axis
     bool free = true;
     bool placing = false;   // [ghost] the one under the cursor being placed (drawn brighter than the sites ordered)
+    // [formlook] A unit's place in the formation an order is held with, no building: its model pale and see-through, and from far
+    // up its strategic icon there, half see-through, in its own icon's colour. `unit`: whose place it is (its id; for the colour).
+    bool formation = false;
+    uint32_t unit = 0xffffffffu;
   };
   void SetBuildPreviews(const std::vector<BuildPreview>& previews);
   // Pictures laid on the ground (the game's UserDecal: the ring of a weapon's splash while the player

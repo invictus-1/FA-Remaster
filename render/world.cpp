@@ -3258,9 +3258,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   std::vector<const Ghost*> shown;
   for (const Ghost& g : ghosts) {
     bool twin = false;
-    for (const Ghost* o : shown)
+    for (const Ghost* o : shown) {
+      if (g.formation) break;  // [formlook] (hundreds, each one's own place)
       twin = twin || (o->blueprint == g.blueprint && std::fabs(o->position.x - g.position.x) < 0.05f &&
                       std::fabs(o->position.z - g.position.z) < 0.05f && std::fabs(o->heading - g.heading) < 0.01f);
+    }
     if (!twin) shown.push_back(&g);
   }
   if (!shown.empty()) {  // [remkinds] (several kinds about to be placed for the first time, as with a template: together)
@@ -3276,8 +3278,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const Quat turn{0, std::sin(g.heading * 0.5f), 0, std::cos(g.heading * 0.5f)};
     // ([ghostfaint] a ghost over its finished building - a builder still has it queued, as the original shows it - drawn a
     // hair larger, so that its surfaces never lie at the building's own depth and flicker against it)
-    meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &g.tint);
-    if (ghostLook == 1) meshes.SeeThroughGhost();  // [glitches]
+    // ([formlook] the original look's ground is lighter, and its shader lays white over it at 0.2 where ours starts at 0.12: as strong)
+    const Vec3 tint = g.formation && look == Look::Original ? g.tint * 2.0f : g.tint;
+    meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &tint);
+    if (ghostLook == 1 || g.formation) meshes.SeeThroughGhost();  // [glitches]
   }
   for (const Figure& f : figures) {  // [maptool]
     if (f.hidden) continue;  // [deathtest]
@@ -5725,6 +5729,17 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const StrategicIcons::ShotKind*& kind = shotIcons_[p.blueprint];
       if (!kind) kind = icons.ShotFor((*frame.blueprints)[p.blueprint]);
       icons.AddShot(kind, {p.position[0], p.position[1], p.position[2]}, IconColor(p.army, colorOf(p.army)), clock_);
+    }
+  }
+
+  // [formlook] the places of a held formation from far up: each unit's own symbol, half see-through
+  if ((!sidePicture || extraView) && !camera.cinematic && std::any_of(ghosts.begin(), ghosts.end(), [](const Ghost& g) { return g.formation; })) {
+    std::unordered_map<uint32_t, uint32_t> armyOf;
+    for (const FrameUnit& u : frame.units) armyOf.emplace(u.id, u.Army());
+    for (const Ghost& g : ghosts) {
+      const auto unit = g.formation ? armyOf.find(g.unit) : armyOf.end();
+      if (unit == armyOf.end() || OutsidePlayable(g.position.x, g.position.z)) continue;
+      icons.Add(icons.ForBlueprint(models.UnitBlueprintPath(g.blueprint)), g.position, IconColor(unit->second, colorOf(unit->second)), false, false, false, 0.5f);
     }
   }
 
