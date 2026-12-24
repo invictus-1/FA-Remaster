@@ -278,6 +278,20 @@ struct Steering {
   }
 };
 
+// The viewer has no panels that would ask before its window closes over shaping that is not saved: this does.
+const maptool::MapCommands* asked = nullptr;
+WNDPROC askedBefore = nullptr;
+LRESULT CALLBACK AskingProc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
+  if (message == WM_CLOSE && asked->Unsaved() &&
+      MessageBoxA(window, "This map has changes that are not saved. Close and lose them?", kTitle, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+    return 0;
+  return CallWindowProcW(askedBefore, window, message, wp, lp);
+}
+void AskBeforeClosing(HWND window, const maptool::MapCommands* commands) {
+  asked = commands;
+  askedBefore = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&AskingProc)));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -375,6 +389,8 @@ int main(int argc, char** argv) {
   std::string title;
   double tick = 0;
   int width = window->Width(), height = window->Height();
+  bool away = false;  // the graphics device is lost and not back yet
+  if (o.viewer && !o.behind) AskBeforeClosing(static_cast<HWND>(window->Handle()), &commands);
   for (;;) {
     events.clear();
     if (!window->Pump(&events)) break;
@@ -384,11 +400,15 @@ int main(int argc, char** argv) {
     tick += seconds * 10;  // (the game's ten beats a second: the water and the wind go on)
     const bool front = GetForegroundWindow() == handle;
 #ifdef MAP_TOOL_PANELS
-    if (panels) panels->Frame(seconds);
+    if (panels && !away) panels->Frame(seconds);
 #endif
-    if (picture.DeviceLost() && !commands.Recover(&error)) {
+    // (a graphics device that is not back at the first try: the picture has no world until it is, so nothing below may run, and the
+    // work of the sitting waits in the commands)
+    away = picture.DeviceLost() && !commands.Recover(&error);
+    if (away) {
       std::fprintf(stderr, "moho64map: %s\n", error.c_str());
       Sleep(1000);
+      continue;
     }
     if (!commands.MapName().empty()) {
       if (steering.Take(*window, events, front ? seconds : 0, picture, &commands.camera)) run("view_whole", "{}");

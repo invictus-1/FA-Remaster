@@ -1892,24 +1892,27 @@ void MapCommands::Step(double tick) {
   }
 }
 
-bool MapCommands::Recover(std::string* why) {
-  StopPlay();
+struct MapCommands::Away {
   std::vector<render::World::Figure> figures;
   render::World::LightMarks marks;
+};
+
+bool MapCommands::Recover(std::string* why) {
+  StopPlay();
+  // (what stands there is kept beyond this try: one that fails leaves no world to take it from at the next)
   if (HaveMap() && picture_->world()) {
     // (the map's own heights on it as it goes: ours are laid on again below, and what stands on the ground goes up with them)
     const std::string shown = ground_.shown;
     ground_.shown = "map";
     ShowHeights(false);
     ground_.shown = shown;
-    figures = picture_->world()->figures;
-    marks = picture_->world()->lightMarks;
+    away_ = std::make_shared<Away>(Away{picture_->world()->figures, picture_->world()->lightMarks});
   }
   skins_.clear();  // [unitpaint] (their textures went with the device)
   if (!picture_->RecoverDevice(why)) return false;
   if (!HaveMap() || !picture_->world()) return true;
-  picture_->world()->figures = figures;
-  picture_->world()->lightMarks = marks;
+  if (away_) picture_->world()->figures = std::move(away_->figures), picture_->world()->lightMarks = std::move(away_->marks);
+  away_.reset();
   TryLightsAgain();
   ShowHeights(true);
   if (!ownLight_) picture_->SetPhotoMoment(hour_, weather_, strength_, afterRain_ ? 1.0f : -1.0f);
@@ -3092,6 +3095,7 @@ bool MapCommands::DoPlay(const std::string& name, const JsonValue& v, bool* over
     out.close();
     if (out) std::filesystem::rename(file + ".new", file, error);
     if (!out || error) return failed(file + " could not be written");
+    effectsSaved_[unit] = tries;
     return done("{\"saved\":" + Quoted(file) + ",\"parts\":" + std::to_string(tries.size()) + "}");
   }
   std::vector<std::string> names;
@@ -3172,6 +3176,7 @@ bool MapCommands::DoLights(const std::string& name, const JsonValue& v) {
   if (name == "lights_reload") {
     std::string text;
     if (Yes(v["trial"], false) && !TrialText(figure->unit, &text, &why)) return failed(why);
+    if (!text.empty()) lightsSaved_[figure->unit] = text;
     // (shown again also where the list tried is the same: its own file may have changed)
     if (!ChangeLights(figure->unit, text, false, &why) || !ShowLights(figure->unit, text, &why)) return failed(why);
   } else if (name == "unit_pose") {
@@ -3199,6 +3204,7 @@ bool MapCommands::DoLights(const std::string& name, const JsonValue& v) {
       out.close();
       if (out) std::filesystem::rename(fresh, file, error);
       if (!out || error) return failed(file + " could not be written");
+      if (const auto trial = lightTrials_.find(unit); trial != lightTrials_.end()) lightsSaved_[unit] = trial->second;
       return done("{\"saved\":" + Quoted(file) + ",\"lights\":" + std::to_string(list.size()) + "}");
     }
     if (name == "lights_copy") {
@@ -3793,7 +3799,7 @@ std::string MapCommands::PaintJson(const std::string& unit) {
   const PaintSheet* sheet = skin == skins_.end() ? nullptr : skin->second->Sheet(PaintSheet::Color);
   return "{\"unit\":" + Quoted(unit) + ",\"ours\":" + YesNo(vfs_->Exists("/preview/" + unit + "/" + unit + "_lod0.scm")) + ",\"size\":{\"wide\":" + Number(size.x) + ",\"high\":" + Number(size.y) + ",\"long\":" + Number(size.z) + "}" +
          (sheet ? ",\"sheet\":{\"width\":" + std::to_string(sheet->Width()) + ",\"height\":" + std::to_string(sheet->Height()) + ",\"pixel\":" + Number(sheet->Texel() * model->scale) + "}" : "") +
-         ",\"shown\":" + YesNo(!paintHidden_) + ",\"unsaved\":" + YesNo(PaintUnsaved(unit)) +
+         ",\"shown\":" + YesNo(!paintHidden_) + ",\"unsaved\":" + YesNo(PaintUnsaved(unit)) + (LeftOut(unit).empty() ? "" : ",\"left_out\":" + Quoted(LeftOut(unit))) +
          (paint.wipe > 0 ? ",\"wipe\":{\"strength\":" + Number(paint.wipe) + ",\"contrast\":" + Number(paint.wipeContrast) + ",\"width\":" + std::to_string(paint.wipeWidth) + ",\"near\":" + std::to_string(paint.wipeNear) + ",\"where\":" + (paint.wipeAll ? "\"all\"" : "\"under\"") + "}" : "") + (paint.sets.empty() ? "" : ",\"sets\":" + LineSetsJson(paint, *model, false)) + ",\"layers\":[" + layers + "]}";
 }
 
@@ -3814,6 +3820,7 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
   if (!render::ReadJson(text, &v, why)) return *why = PaintFile(unit, ".json") + " cannot be read: " + *why, false;
   const auto paint = std::make_shared<UnitPaint>();
   std::set<std::string> gone;
+  int left = 0;  // (strokes that lost points, or all of them)
   auto three = [](const JsonValue& t) { return render::Vec3{static_cast<float>(t.items[0].number), static_cast<float>(t.items[1].number), static_cast<float>(t.items[2].number)}; };
   for (const JsonValue& l : v["layers"].items) {
     paint->layers.push_back({static_cast<uint32_t>(l["layer"].NumberOr(0)), l["name"].StringOr("Layer"), Yes(l["show"], true), static_cast<float>(l["strength"].NumberOr(1))});
@@ -3823,12 +3830,13 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
       stroke.id = static_cast<uint32_t>(s["id"].NumberOr(0)), stroke.layer = paint->layers.back().id, stroke.kind = s["kind"].StringOr("line");
       if (!EditStroke(s, &stroke, why)) return false;
       stroke.set = static_cast<uint32_t>(s["set"].NumberOr(0));  // [generate]
+      bool whole = true;
       auto read = [&](const JsonValue& list, std::vector<PaintPoint>* points) {
       for (const JsonValue& p : list.items) {
         if (p["at"].items.size() < 3 || p["normal"].items.size() < 3) continue;
         const std::string bone = p["bone"].StringOr("");
         const auto at = std::find_if(model->bones.begin(), model->bones.end(), [&](const render::ModelBone& b) { return b.name == bone; });
-        if (at == model->bones.end()) gone.insert(bone);
+        if (at == model->bones.end()) gone.insert(bone), whole = false;
         else points->push_back({static_cast<int>(at - model->bones.begin()), three(p["at"]), three(p["normal"]), Yes(p["starts"], false)});
       }
       };
@@ -3836,6 +3844,7 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
       for (const JsonValue& face : s["more"].items)
         if (read(face, &stroke.more.emplace_back()); stroke.more.back().empty()) stroke.more.pop_back();
       paint->next = std::max(paint->next, stroke.id + 1);
+      left += !whole;
       if (!stroke.points.empty() || (stroke.Over() && stroke.On() == 0)) paint->strokes.push_back(std::move(stroke));
     }
   }
@@ -3848,8 +3857,41 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
   }
   ReadLineSets(v["sets"], *model, paint.get());  // [generate]
   for (const std::string& bone : gone) std::fprintf(stderr, "moho64map: paint:%s has no bone %s any more: the points on it are left out\n", unit.c_str(), bone.c_str());
+  if (left) leftOut_[PaintFile(unit, ".json")] = left;
   paints_[unit] = paintSaved_[unit] = paint;
   return true;
+}
+
+std::string MapCommands::LeftOut(const std::string& unit) const {
+  std::string out;
+  const auto paint = leftOut_.find(PaintFile(unit, ".json")), parts = leftOut_.find(PiecesFile(unit, ".json"));
+  if (paint != leftOut_.end()) out = std::to_string(paint->second) + (paint->second == 1 ? " stroke of its paint" : " strokes of its paint");
+  if (parts != leftOut_.end()) out += (out.empty() ? "" : " and ") + std::to_string(parts->second) + (parts->second == 1 ? " part" : " parts");
+  return out;
+}
+
+bool MapCommands::KeepWhole(const std::string& file, std::string* json, std::string* why) {
+  const auto left = leftOut_.find(file);
+  if (left == leftOut_.end()) return true;
+  std::error_code error;
+  std::string aside;
+  for (int n = 1; aside.empty() || (std::filesystem::exists(std::filesystem::path(aside), error) && !error); ++n) aside = file + ".whole" + std::to_string(n);
+  if (!error) std::filesystem::copy_file(std::filesystem::path(file), std::filesystem::path(aside), std::filesystem::copy_options::none, error);
+  if (error) return *why = file + " holds " + std::to_string(left->second) + " that have no place on the model any more, and no copy of it could be put aside: " + error.message(), false;
+  *json = ",\"left_out\":" + std::to_string(left->second) + ",\"the_whole_file\":" + Quoted(aside);
+  leftOut_.erase(left);
+  return true;
+}
+
+std::string MapCommands::TriesUnsaved() const {
+  std::set<std::string> units;
+  for (const auto& [unit, text] : lightTrials_)
+    if (const auto saved = lightsSaved_.find(unit); saved == lightsSaved_.end() || saved->second != text) units.insert(unit);
+  for (const auto& [unit, tries] : effectTries_)
+    if (const auto saved = effectsSaved_.find(unit); !tries.empty() && (saved == effectsSaved_.end() || !(saved->second == tries))) units.insert(unit);
+  std::string out;
+  for (const std::string& u : units) out += (out.empty() ? "" : ", ") + u;
+  return out;
 }
 
 void MapCommands::ChangePaint(const std::string& unit, UnitPaint paint, bool again) {
@@ -3901,12 +3943,16 @@ bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::stri
   }
   std::error_code error;
   std::filesystem::create_directories(std::filesystem::path(PaintFile(unit, "")).parent_path(), error);
+  // (all of them or none, SaveSet; a picture an earlier save wrote and this one does not is put aside, or it would be taken for this paint's)
   const char* names[PaintSheet::Inks] = {"_color.png", "_relief.png", "_material.png", "_tint.png"};
+  SaveSet set;
+  std::set<std::string> written;
   for (int k = 0; k < PaintSheet::Inks; ++k) {
     const PaintSheet* sheet = skin.Sheet(static_cast<PaintSheet::Ink>(k));
     if (!sheet || sheet->Picture(static_cast<PaintSheet::Ink>(k)).empty()) continue;
     const std::string file = PaintFile(unit, names[k]);
-    if (!WritePngAlpha(file, sheet->Picture(static_cast<PaintSheet::Ink>(k)), sheet->Width(), sheet->Height(), why)) return *why = file + " could not be written: " + *why, false;
+    set.Added(file), written.insert(file);
+    if (!WritePngAlpha(file + ".new", sheet->Picture(static_cast<PaintSheet::Ink>(k)), sheet->Width(), sheet->Height(), why)) return *why = file + " could not be written: " + *why, false;
     files += (files.empty() ? "" : ",") + Quoted(file);
   }
   std::string wipe;  // [lines] the old lines wiped: its values, and where they are (_wipe.png, the colour texture's size: white on a line)
@@ -3918,14 +3964,25 @@ bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::stri
       std::vector<uint8_t> rgba(shown.size() * 4, 255);
       for (size_t i = 0; i < shown.size(); ++i) rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = shown[i];
       const std::string file = PaintFile(unit, "_wipe.png");
-      if (!WritePngAlpha(file, rgba, old->w, old->h, why)) return *why = file + " could not be written: " + *why, false;
+      set.Added(file), written.insert(file);
+      if (!WritePngAlpha(file + ".new", rgba, old->w, old->h, why)) return *why = file + " could not be written: " + *why, false;
       files += (files.empty() ? "" : ",") + Quoted(file);
     }
   }
   const std::string recipe = "{\"unit\":" + Quoted(unit) + ",\"scale\":" + Number(model->scale) + ",\"note\":\"points in the model's own units, at rest; sizes in world units: divide by scale\"" + wipe + (paint.sets.empty() ? "" : ",\n\"sets\":" + LineSetsJson(paint, *model, true)) + ",\"layers\":[" + layers + "\n]}\n";
-  if (!WriteWhole(PaintFile(unit, ".json"), recipe, why)) return false;
+  const std::string to = PaintFile(unit, ".json");
+  std::string left;
+  if (!set.Add(to, recipe)) return *why = to + " could not be written", false;
+  if (!KeepWhole(to, &left, why)) return false;
+  if (!set.Place(why)) return *why = "the paint could not be written: " + *why, false;
+  set.Keep();
+  for (const char* name : {"_color.png", "_relief.png", "_material.png", "_tint.png", "_wipe.png"})
+    if (const std::string file = PaintFile(unit, name); !written.contains(file) && std::filesystem::exists(std::filesystem::path(file), error)) {
+      std::filesystem::rename(std::filesystem::path(file), std::filesystem::path(file + ".before"), error);
+      if (error) std::fprintf(stderr, "moho64map: paint: %s is of an earlier save and could not be put aside: %s\n", file.c_str(), error.message().c_str());
+    }
   paintSaved_[unit] = PaintOf(unit);
-  *json = "{\"saved\":" + Quoted(PaintFile(unit, ".json")) + ",\"pictures\":[" + files + "],\"strokes\":" + std::to_string(paint.strokes.size()) + "}";
+  *json = "{\"saved\":" + Quoted(to) + ",\"pictures\":[" + files + "],\"strokes\":" + std::to_string(paint.strokes.size()) + left + "}";
   return true;
 }
 
@@ -5234,6 +5291,7 @@ void MapCommands::Remember(Change change) {
   for (const Change& c : undo_) bytes += c.Bytes();
   while (undo_.size() > 1000 || (bytes > (256u << 20) && undo_.size() > 1)) {
     bytes -= undo_.front().Bytes();
+    ++undoGone_;
     undo_.pop_front();  // (the state before it can no longer be reached: where that one was saved, the mark stays on)
   }
 }
@@ -5297,6 +5355,7 @@ bool MapCommands::Begin(double tick) {
       std::string list;
       for (const std::string& u : units) list += (list.empty() ? "" : ", ") + u;
       if (!list.empty()) return failed("the paint or parts of " + list + " are not saved, and they would be lost: paint_save and part_save first");
+      if (const std::string tries = TriesUnsaved(); !tries.empty()) return failed("the lights or effects tried on " + tries + " are not saved, and they would be lost: lights_save and play_save first, or quit with discard");
     }
   }
   if (name == "quit") {
