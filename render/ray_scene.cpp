@@ -177,6 +177,15 @@ bool Solid(const ModelLod& l) {
          !l.fades && !l.remasteredEffect && !l.chrome;
 }
 
+// The level of a model that rays meet: its coarsest solid one (a tree's coarsest is a card that faces the camera: the one before it).
+// [farlevel] Of a unit with a fifth level, the fourth: rays meet a model near the camera too, and the fifth is made for one a few pixels high.
+const ModelLod* RayLevel(const Model& model) {
+  const size_t levels = model.levelPixels.size() == 4 && model.lods.size() == 5 ? 4 : model.lods.size();
+  for (size_t i = levels; i-- > 0;)
+    if (const ModelLod& l = model.lods[i]; Solid(l) && l.vertices && l.indices && l.vertexCount && l.indexCount) return &l;
+  return nullptr;
+}
+
 uint32_t Pack(const float* c) {
   auto b = [](float v) { return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
   return b(c[0]) | (b(c[1]) << 8) | (b(c[2]) << 16) | 0xff000000u;
@@ -328,9 +337,7 @@ void RayScene::SetGround(const MapData& map, int step) {
 // [session] (ray_scene.h)
 void RayScene::PrepareModel(const Model* model) {
   if (!available_ || !model) return;
-  const ModelLod* chosen = nullptr;  // (as Build chooses: its coarsest solid level)
-  for (auto l = model->lods.rbegin(); l != model->lods.rend() && !chosen; ++l)
-    if (Solid(*l) && l->vertices && l->indices && l->vertexCount && l->indexCount) chosen = &*l;
+  const ModelLod* chosen = RayLevel(*model);  // (as Build chooses)
   if (!chosen || levels_.count(chosen->serial) || premade_.count(chosen->serial)) return;
   gfx::GeometryPart part;
   part.vertices = chosen->vertices;
@@ -379,10 +386,7 @@ void RayScene::Build(const MeshRenderer& meshes) {
     out.clear();
     meshes.ForEachAddedIn(static_cast<size_t>(k), [&](const Model* model, const float* r0, const float* r1, const float* r2, const float* color, bool scenery) {
       if (!model) return;
-      // its coarsest solid level (a tree's coarsest is a card that faces the camera: the one before it)
-      const ModelLod* chosen = nullptr;
-      for (auto l = model->lods.rbegin(); l != model->lods.rend() && !chosen; ++l)
-        if (Solid(*l) && l->vertices && l->indices && l->vertexCount && l->indexCount) chosen = &*l;
+      const ModelLod* chosen = RayLevel(*model);
       if (!chosen) return;
       if (chosen->stream && meshes.divertStream) return;  // [stream] (a stream drawn as water: stream_water.h; no ribbon to cast)
       const auto known = levels_.find(chosen->serial);  // (only read here: nothing is made while the threads look)
