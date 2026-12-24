@@ -36,6 +36,7 @@
 #include "core/sim_heap.h"
 #include "core/log.h"
 #include "script/script_state.h"
+#include "sim/ai_brain.h"
 #include "sim/ai_build.h"
 #include "sim/ai_platoon.h"
 #include "sim/blueprints.h"
@@ -53,6 +54,7 @@
 #include "sim/landnav.h"
 #include "sim/navigation.h"
 #include "sim/placement_test.h"
+#include "sim/script_bits.h"
 #include "sim/sim.h"
 #include "sim/sim_cache.h"
 #include "sim/terrain.h"
@@ -1286,9 +1288,8 @@ int TickPropReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
       // loses one float step or so a beat and pays nothing. Seen: Skirmish 2963-2971, army 5's engineer 0x40000d
       // paused on a rock (804262534) at 0.25 left: the original's fraction 9 steps lower when it resumes, its last
       // step at 2974 pays 4.9999886 energy (ours 5.0), the army's energy income 55.9999886 vs 56 at 2975. (A UNIT
-      // target while paused: ours keeps returning here; not read.)
+      // target goes on as if nothing were: the unit branch 0x61fe55..0x61ff50 has neither a test nor the patch.)
       const bool pausedProp = u->paused && !tu;
-      if (u->paused && !pausedProp) return kTaskRunning;
       const float step = pausedProp ? 9.99999994e-09f : c.reclaimStep;  // (the patch's -1e-8, sign as ours)
       const float perTick[2] = {pausedProp ? 0.0f : c.reclaimPerTick[0], pausedProp ? 0.0f : c.reclaimPerTick[1]};
       float k = u->request ? u->request->LimitingRate() : 1.0f;
@@ -3690,11 +3691,11 @@ void GuardRepairChildrenCommandEvent(Sim& sim, UnitCommand& c, Unit* self) {
 // engineers 0x93 and 0xa5 walk to their anchors by a structure whose upgrade another guard of the same order hands
 // over; the original's walks turn toward the new unit at once (speed-through 1 from 4910: the new path's first
 // waypoint is not in the goal); ours walked on to the old anchors. (Land navigators only: an air walk's SetGoal is
-// not modelled here.) The listeners are told in the command's listener order; ours goes by unit id (inferred).
+// not modelled here.) The listeners are told oldest link first (0x6e94cf; a new one goes in at the head's front, 0x6182f6).
 void GuardWalksCommandEvent(Sim& sim, UnitCommand& c) {
   if (c.type != CommandType::Guard) return;
   std::vector<Unit*> holders(c.units.begin(), c.units.end());
-  std::sort(holders.begin(), holders.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
+  std::sort(holders.begin(), holders.end(), [](const Unit* a, const Unit* b) { return a->walkSeq != b->walkSeq ? a->walkSeq < b->walkSeq : a->id < b->id; });
   for (Unit* h : holders) {
     if (!Alive(h) || h->commands.empty() || h->commands.front().get() != &c) continue;
     BuildTask* gt = h->task;
@@ -4615,12 +4616,24 @@ bool RemoveFactoryCommand(Unit* f, UnitCommand& c) {
   }
   return false;
 }
+// UNIT_IssueFactoryCommand's test before the queue is cleared (0x6f151d..0x6f1596): while the no-rush time runs
+// (army+0x1cc) a factory does not take a rally order whose point is farther than the no-rush radius (+0x1d0) from the
+// army's start (+0x1c4 / +0x1c8) moved by the no-rush offset (+0x1d4 / +0x1d8); it keeps the one it has.
+bool OutsideNoRush(const Sim& sim, const Unit* u, const Vec3& at) {
+  int ticks = 0;
+  float radius = 0, ox = 0, oz = 0;
+  if (!u->army || !NoRushOf(sim, u->army->index - 1, &ticks, &radius, &ox, &oz) || ticks <= 0) return false;
+  const float dx = u->army->startX + ox - at.x, dz = u->army->startZ + oz - at.z;
+  return std::sqrt(dx * dx + dz * dz) > radius;
+}
 // UNIT_IssueFactoryCommand 0x6f14d0: one command (flag +0x142) appended to every factory's rally queue.
 std::shared_ptr<UnitCommand> IssueFactoryCommand(Sim& sim, const std::vector<Unit*>& units, CommandType type,
                                                  const Vec3& pos, uint32_t targetId, bool clear) {
   std::shared_ptr<UnitCommand> c;
   for (Unit* x : units) {
     if (x->dead || x->transportedBy) continue;
+    // (an entity's order has its own point at (0, 0, 0), EncodeToSSTITarget 0x5e2845: that is what is measured)
+    if (OutsideNoRush(sim, x, targetId ? Vec3{} : pos)) continue;
     if (!IsFactoryBuilder(sim, x)) continue;
     if (!c) {
       c = std::make_shared<UnitCommand>();
@@ -5516,6 +5529,40 @@ struct SiloState : public ScriptObject {
 
 bool HasSiloBuilder(Sim& sim, const Unit* u) { return Cat(sim, u, "SILO"); }
 
+// The silo's Stop (unit+0x558 vt+0x2c): Unit:StopSiloBuild, and the Stop order (0x60a4b2), a guard's with no target too.
+void SiloStopBuild(Sim& sim, Unit* u) {
+  if (SiloState* s = u->silo) {
+    // SiloStopBuild 0x5cf130..0x5cf1d7 (silo vt+0x2c), in its order (READ, not run: order audit D1.9): auto mode
+    // goes off with the script's OnAutoModeOff; in stage 1 or 2 the consumption shown is zeroed; the state, the
+    // work progress, the stage (whatever it was: a missile done in stage 3 and not yet stored is dropped), the
+    // build list and the beats done are cleared. (Before, a stop in stage 1 left stage 1 with an empty list,
+    // and the next beat read the empty list's front.)
+    if (u->autoMode) {
+      u->autoMode = false;  // Unit::SetAutoMode(false) 0x6a73a0
+      sim.CallMethod(sim.L(), u, "OnAutoModeOff", 0);
+      sim.RequestRefreshUI(u);  // (0x5cf154: unit+0xa2 = 1)
+    }
+    if (s->stage == 1 || s->stage == 2) u->consumptionShown[0] = u->consumptionShown[1] = 0;
+    u->unitStates.Erase(US("SiloBuildingAmmo"));
+    u->workProgress = 0;
+    s->stage = 0;
+    s->queue.clear();
+    s->progress = 0;
+    // (the economy request is left as it is, SiloStopBuild 0x5cf130 does not touch silo+0x2c: order audit D1.11)
+  }
+}
+
+// Unit::SetPaused 0x6a73f0: nothing for a unit that has neither the Pause command cap (0x20000) nor the generic toggle
+// (toggle caps 0x40), as they are now (0x6a73fa..0x6a7410); else the script hears of a change first (0x6a7437), then
+// the flag is set and the interface told (0x6a743c, 0x6a7442). The Pause order, Unit:SetPaused and the interface's
+// SetPaused all come here (0x608fb0, 0x6c6124, 0x748fd4 / 0x748ff8).
+void SetUnitPaused(Sim& sim, Unit* u, bool on) {
+  if (!(LiveCommandCaps(sim.L(), u) & 0x20000u) && !(UnitToggleCaps(sim, u) & 0x40u)) return;
+  if (on != u->paused) sim.CallMethod(sim.L(), u, on ? "OnPaused" : "OnUnpaused", 0);
+  u->paused = on;
+  sim.RequestRefreshUI(u);
+}
+
 namespace {
 
 float FieldNum(lua_State* L, int t, const char* k, float def) {
@@ -5834,25 +5881,7 @@ int l_RemoveSiloAmmo(lua_State* L) {
   return 0;
 }
 int l_StopSiloBuild(lua_State* L) {
-  Unit* u = CheckObject<Unit>(L, 1);
-  if (SiloState* s = u->silo) {
-    // SiloStopBuild 0x5cf130..0x5cf1d7 (silo vt+0x2c), in its order (READ, not run: order audit D1.9): auto mode
-    // goes off with the script's OnAutoModeOff; in stage 1 or 2 the consumption shown is zeroed; the state, the
-    // work progress, the stage (whatever it was: a missile done in stage 3 and not yet stored is dropped), the
-    // build list and the beats done are cleared. (Before, a stop in stage 1 left stage 1 with an empty list,
-    // and the next beat read the empty list's front.)
-    if (u->autoMode) {
-      u->autoMode = false;  // Unit::SetAutoMode(false) 0x6a73a0
-      S(L)->CallMethod(L, u, "OnAutoModeOff", 0);
-    }
-    if (s->stage == 1 || s->stage == 2) u->consumptionShown[0] = u->consumptionShown[1] = 0;
-    u->unitStates.Erase(US("SiloBuildingAmmo"));
-    u->workProgress = 0;
-    s->stage = 0;
-    s->queue.clear();
-    s->progress = 0;
-    // (the economy request is left as it is, SiloStopBuild 0x5cf130 does not touch silo+0x2c: order audit D1.11)
-  }
+  SiloStopBuild(*S(L), CheckObject<Unit>(L, 1));
   return 0;
 }
 int l_SetAutoMode(lua_State* L) {
@@ -5864,10 +5893,7 @@ int l_SetAutoMode(lua_State* L) {
 }
 int l_SetPaused(lua_State* L) {
   Unit* u = CheckObject<Unit>(L, 1);
-  bool on = lua_toboolean(L, 2) != 0;
-  bool was = u->paused;
-  u->paused = on;
-  if (on != was) S(L)->CallMethod(L, u, on ? "OnPaused" : "OnUnpaused", 0);
+  SetUnitPaused(*S(L), u, lua_toboolean(L, 2) != 0);
   return 0;
 }
 int l_IsPaused(lua_State* L) {  // exe 0x6c5f30: a destroyed unit is not paused (no error)
