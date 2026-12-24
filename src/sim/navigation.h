@@ -197,6 +197,9 @@ class Navigation {
   void RemoveStructure(uint32_t entity, const int* rect = nullptr);
   // The entity's records go, its cells stay as they are (a unit that no longer counts as occupying ground).
   void ForgetStructure(uint32_t entity);
+  // ReleaseOccupy 0x721b30 by a caller that is no entity: the bits of [x0, x1) x [z0, z1) go, whoever set them; the
+  // records stay.
+  void ReleaseCells(int x0, int z0, int x1, int z1, uint8_t fpCaps);
   const std::vector<OccupiedRect>& Structures() const { return structures_; }
   // Whether AddStructure over [x0, x1) x [z0, z1) with these caps would set a cell's layer bit (SetCells' test).
   bool WouldChangeCells(int x0, int z0, int x1, int z1, uint8_t fpCaps) const;

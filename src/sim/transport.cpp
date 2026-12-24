@@ -38,6 +38,7 @@ using namespace vm;
 namespace combat {
 Vec3 TargetPos(Sim& sim, const AiTarget& t, bool centre);
 bool IsAlly(const Army* a, const Army* b);
+int CallMethodBool(Sim& sim, lua_State* L, ScriptObject* obj, const char* method, int nargs);
 bool TerrainSegmentHit(const TerrainMap* map, Vec3 p0, Vec3 p1, float* dist, Vec3* hit);
 bool WaterPlaneSegmentHit(Vec3 p0, Vec3 p1, float water, float* dist, Vec3* hit);
 }
@@ -797,23 +798,37 @@ std::vector<Unit*> TransportDetachAll(Sim& sim, TransportObj& T, bool destroySom
     out.push_back(u);
   }
   lua_State* L = sim.L();
-  // every stored unit: DestroyedOnTransport, then destroyed (no kill, no wreck)
-  for (Unit* u : storedUnits) {
-    sim.CallMethod(L, u, "DestroyedOnTransport", 0);
-    if (!u->destroyQueued) sim.QueueDestroy(u);
-  }
   for (Unit* u : out) {
     if (!destroySome) {
       TransportDetach(sim, T, u);
       continue;
     }
     double r = static_cast<double>(sim.NextUInt32()) * 2.3283064365386963e-10;
+    // 0x5e7608..0x5e770a: killed when its script lets it (CheckCanBeKilled); a commander that may not be killed but may
+    // be damaged (CheckCanTakeDamage) takes OnDamage(transport, 10000, false, "Damage") and stays where it hangs;
+    // anything else is let go
+    auto asks = [&](const char* method) {
+      PushObject(L, u);
+      return combat::CallMethodBool(sim, L, u, method, 1) == 1;
+    };
     if (r >= 0.99) {
       TransportDetach(sim, T, u);
+    } else if (asks("CheckCanBeKilled")) {
+      KillUnit(sim, L, u, T.owner, "Damage", 0.0f);
+    } else if (BpInCategory(sim, u->blueprint, "COMMAND") && asks("CheckCanTakeDamage")) {
+      PushObject(L, T.owner);
+      lua_pushnumber(L, 10000);
+      lua_pushboolean(L, 0);
+      lua_pushstring(L, "Damage");
+      sim.CallMethod(L, u, "OnDamage", 4);
     } else {
-      KillUnit(sim, L, u, T.owner, "Damage", 0.0f);  // (Kill asks CheckCanBeKilled)
-      if (!u->dead) TransportDetach(sim, T, u);
+      TransportDetach(sim, T, u);
     }
+  }
+  // then every stored unit (0x5e7732..0x5e7767): DestroyedOnTransport, then destroyed (no kill, no wreck)
+  for (Unit* u : storedUnits) {
+    sim.CallMethod(L, u, "DestroyedOnTransport", 0);
+    if (!u->destroyQueued) sim.QueueDestroy(u);
   }
   return out;
 }
