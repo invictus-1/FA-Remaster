@@ -27,7 +27,8 @@ repository's, from `build-zig\`, `build-ui\` or `build-render\`); `MOHO64_FIXES_
 log says `the engine's script fixes are on: N hook files from ...`, and warns when the folder is missing.
 They are written for the FAF build the lab plays (3839); check them again when FAF changes.
 Without FAF (the plain game's files: no `/lua/version.lua`) none of them is joined: they repair faults that FAF's
-scripts have and the plain game's have not, and the plain game never names the emitter of 12 below.
+scripts have and the plain game's have not, and the plain game never names the emitter of 12 below. The plain game has
+its own few in `data/fixes/plain/hook` ("Without FAF", below).
 A fix in the blueprints (4 below) needs the rules state, which the hosts load (`Sim::LoadRules`) before the
 session says whether the fixes are on: with the fixes, and only in a game with the mod such a fix is for,
 `Sim::Start` loads the rules once more with the same hook files joined (`Sim::RulesFixesWanted`; the log
@@ -494,6 +495,23 @@ A collision shape of some hundred thousand units, which only a faulty script giv
 collision grid over and over, billions of times: the game stands still. With the fixes it is entered over two maps' width
 at most (`EntityGrid::SetCapped`), which still covers the whole map.
 
+### 21. A unit stunned for more than 3 seconds forgets where it was going (2026-12-24)
+
+- **What is broken:** the original's walk is given up after 30 beats without a step (the path navigator's count +0x74,
+  0x5aeb1a, 0x5aeb3a, 0x5aebb9), so that a boxed-in unit does not push for ever. A unit in the state Immobile is left out
+  of the count (0x5aeb0b), a stunned one is not, though the steering has all that is needed to go on after a stun
+  (0x5d2ddc..0x5d2e44). So a unit stunned for more than 3 s loses its Move and stays where it is: under the Aeon
+  commander's Chrono Dampener (3.5 s), the Cybran support commander's EMP (up to 6 s) or the Cybran nuke (15 s) a whole
+  army forgets its order.
+- The same walk also ends when the way round a neighbour that stands is tried a few times in vain, which is what a jammed
+  column stunned as a whole does.
+- **What we do:** with `Sim::fixes` the navigator of a stunned unit rests (`RestsInStun`, `src/sim/landnav.cpp`): nothing is
+  counted and no way round is sought until the stun is over; a guard on its way goes on at once as the others do
+  (`src/sim/steering.cpp`). Without them (replays, FAF games) as the original.
+- **Tested**, with and without FAF: tanks, hover tanks, engineers and guards on their way, a formation, a jammed column in a
+  passage, stunned for 1 to 15 s, once or again and again, orders given during the stun: before, a stun of 4 s and more
+  ended the walk for good; now each arrives. A unit boxed in without a stun still gives up.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
@@ -551,6 +569,31 @@ was forked on the ArmyPool platoon (base-ai.lua:396), and that platoon is never 
 The original does the same, word for word: indexing nil gives nil in GPG's Lua, and the call fails. A defeated
 army's thread dying has no effect on the game, so this stays. If it is ever wanted, the fix is a hook that
 ends the loop when `aiBrain:IsDefeated()`, behind `Sim::fixes`.
+
+### Cargo that outlives its transport comes free
+
+A unit that may not be killed (SetCanBeKilled(false)) but may be damaged stays attached when its transport is shot down
+(FAF's KillCargo lets go only what it kills or what cannot be damaged). When the transport's own object goes, the
+original only calls the cargo's script (OnParentDestroyed, 0x679820; no script of the game, of FAF or of the 30 mods we
+have defines it) and never detaches it: the unit keeps the state Attached for good (seen in the original, 2026-12-24:
+a commander, 60 beats and more). Ours takes the state off, and the unit falls and goes on (AttachedUnitsTick).
+Neither OnParentDestroyed nor OnAttachedDestroyed is called by us.
+
+## Without FAF: faults of the game's own scripts, mended
+
+`data/fixes/plain/hook`, joined only where the player's files are the plain ones (`Sim::fixes`; `MOHO64_FIXES=0` plays
+without). Found on 2026-12-24 by taking all 568 units of the plain game through their lives, the odd ways included (killed
+in the beat they were made, half built, captured, given away, reclaimed, an upgrade broken off, shot down as cargo).
+One pattern: a unit's OnKilled ends with an error before the script's part of its death. The radars and the pods then
+stay as dead bodies for the rest of the match; the sonar ships and the satellite go, without their death's script.
+
+- The three sonar ships (UAS0305, UES0305, URS0305), killed while the upgrade that makes them is under way.
+- The Cybran radars and sonar (URB3101, URB3104, URB3201), killed in the beat they are finished.
+- The UEF pods (UEA0001, UEA0003), given away by a script (a mission's), or made by themselves, then killed.
+- The Novax satellite (XEA0002), given away by a script or left behind by a captured station, then killed.
+
+Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
+for a defeated army (it ends there anyway).
 
 ## Where the FAF exe itself departs from the stock game (we follow the FAF exe)
 

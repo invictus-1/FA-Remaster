@@ -980,7 +980,7 @@ namespace {
 // file's (FAF's /schook) and before the mods' hooks, as the game takes a hook folder. Nothing is mounted: the
 // game's file system stays as the host made it (the interface host's is shared with its other threads).
 // The fixes' hook folder, or empty when there is none.
-std::string FixesHookFolder() {
+std::string FixesHookFolder(bool plain) {
   std::string folder;
   if (const char* d = getenv("MOHO64_FIXES_DIR"); d && *d) {
     folder = d;
@@ -988,19 +988,16 @@ std::string FixesHookFolder() {
     for (const std::string& c : {exe + "/data/fixes", exe + "/../data/fixes"})
       if (folder.empty() && hostfs::IsDirectory(c + "/hook")) folder = c;
   }
-  const std::string root = folder.empty() ? std::string() : hostfs::Resolve(folder + "/hook");
+  const std::string root = folder.empty() ? std::string() : hostfs::Resolve(folder + (plain ? "/plain/hook" : "/hook"));
   return !root.empty() && hostfs::IsDirectory(root) ? root : std::string();
 }
 
-// They are all for FAF's own scripts. Without FAF (PlainGameFiles) the plain game's scripts are there, which have none of
-// those faults, lack the functions the repairs call and never name the emitter of the aliases below: nothing is joined.
+// data/fixes/hook is for FAF's own scripts. Without FAF (PlainGameFiles) the plain game's scripts are there, which have
+// none of those faults, lack the functions the repairs call and never name the emitter of the aliases below; they have
+// faults of their own (docs/deviations.md, "Without FAF"): data/fixes/plain/hook is joined instead.
 std::map<std::string, ScriptState::ExtraHook> FixesHooks(const Vfs* vfs) {
   std::map<std::string, ScriptState::ExtraHook> hooks;
-  if (PlainGameFiles(*vfs)) {
-    Logf(LogLevel::Info, "moho64: no FAF among the files: the engine's script fixes, made for FAF's scripts, are not joined");
-    return hooks;
-  }
-  const std::string root = FixesHookFolder();
+  const std::string root = FixesHookFolder(PlainGameFiles(*vfs));
   if (root.empty()) return hooks;  // (Sim::Start refuses a game with the fixes on and no folder)
   namespace fs = std::filesystem;
   std::error_code ec;
@@ -1875,10 +1872,10 @@ bool Sim::Start(const SessionDescription& session) {
   fixes = FixesFor(session);
   // A game with the fixes on and no fix files is a broken install, not a game to play unfixed (Chris, 2026-11-09):
   // it does not start, and says why. MOHO64_FIXES=0 plays without them on purpose.
-  if (fixes && !PlainGameFiles(*vfs_) && FixesHookFolder().empty()) {
-    Logf(LogLevel::Error, "moho64: the engine's script fixes are on, but their folder (data/fixes/hook) is not beside the "
+  if (fixes && FixesHookFolder(PlainGameFiles(*vfs_)).empty()) {
+    Logf(LogLevel::Error, "moho64: the engine's script fixes are on, but their folder (data/fixes%s/hook) is not beside the "
                           "program or one folder up (MOHO64_FIXES_DIR names it). The install is incomplete: the game "
-                          "does not start. (MOHO64_FIXES=0 plays without the fixes.)");
+                          "does not start. (MOHO64_FIXES=0 plays without the fixes.)", PlainGameFiles(*vfs_) ? "/plain" : "");
     return false;
   }
   // The beat's order (docs/parallel-mode.md 5)
@@ -4731,8 +4728,12 @@ void Sim::UpdateIdPools() {
   commandsEmptied.clear();
   commandIds->Update();
   // (an order that is gone leaves its entry, and with it the order's memory: taken out now and then)
-  if (tick_ % 600 == 0)
+  if (tick_ % 600 == 0) {
     for (auto it = commandsById.begin(); it != commandsById.end();) it = it->second.expired() ? commandsById.erase(it) : std::next(it);
+    // (the players' orders the same; their entries stay, empty: the fingerprint counts them)
+    for (auto& [id, order] : streamCommands)
+      if (order.expired()) order.reset();
+  }
   for (auto& [key, p] : idPools_) {
     if ((p.tail + 1) % 100 == p.head) {
       for (uint32_t s : p.ring[p.head]) p.free.insert(s);

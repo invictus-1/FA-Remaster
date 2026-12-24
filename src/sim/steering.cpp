@@ -1345,8 +1345,11 @@ void ProcessSplineMovement(Sim& sim, Unit* u) {
     // 12033 leaves an empty spline, the stream's Move replaces its Attack in that beat's command stage (AbortMove ->
     // SetWaypoints(0, 0)) and the original brakes along its hull (CAiPathSpline::Update mode 3, points handed out at
     // 12033, 12034, 12035); ours coasted to 12036 and was 0.005 short at 12035.
+    // (docs/deviations.md 21, with Sim::fixes: a guard on its way to what it guards has none of the three and stood for
+    // up to 3 s more, until its navigator took the next step up by the count of still beats)
     if (u->unitStates.Has(US("Moving")) > 0 || u->unitStates.Has(US("Patrolling")) > 0 ||
-        u->unitStates.Has(US("Attacking")) > 0) {
+        u->unitStates.Has(US("Attacking")) > 0 ||
+        (sim.fixes && u->unitStates.Has(US("Guarding")) > 0 && LandNavActive(u))) {
       if (m.steerValid) UpdatePath(sim, u, m.steerTarget, true, GetVal(m));
       else UpdatePathNoTarget(u);
       CheckCollisions(sim, u);
