@@ -4264,6 +4264,58 @@ float BlueprintNumber(lua_State* L, const std::string& blueprint, const char* fi
   return value;
 }
 
+// Whether the original would take this unit as one the mouse may point at (UpdateSelection 0x86f520, its test of
+// each entity in the volume under the mouse, 0x86f7f3 .. 0x86fa7f): not one that is not SELECTABLE nor a
+// FERRYBEACON and is UNTARGETABLE (a drone's guard dummy, ZXA0003, hangs on every FAF drone with the drone's own
+// mesh: it must never take the drone's place); not one hanging on a CARRIER; not another army's unit that hangs on
+// something (for an observer: any); not a dead one (0x86f7f3: byte +0x71, the copy at +0x50 of
+// SSTIEntityVariableData+0x21, UnitView::dead). (Not built: the unit's flag +0x3e0 & 0x20 (0x86fa19), a word of
+// the beat's sync for each unit (its entry +0x230, given to UserUnit::UpdateUnitData 0x8c0750 at 0x894b32) whose
+// meaning is not read yet: its bits 8 and 0x10 hide a mobile unit / a structure (UpdateVisibility 0x8c09b0), and
+// RenderStrategicIcons draws no icon for 0x20 either (0x85bb15); and the test that another army's unit is on the
+// playable map, which the picture makes already.)
+bool MayBePointedAt(lua_State* L, const UserUnit* u) {
+  if (!u || u->gone || u->view.dead) return false;
+  if (!InCategory(L, u, "SELECTABLE") && !InCategory(L, u, "FERRYBEACON") && InCategory(L, u, "UNTARGETABLE")) return false;
+  if (u->view.parent != 0xffffffffu)
+    if (UserUnit* parent = LiveUnit(L, u->view.parent); parent && InCategory(L, parent, "CARRIER")) return false;
+  const int focus = FocusArmyNow(L);
+  if ((focus < 0 || u->view.army != focus + 1) && u->view.attached) return false;
+  return true;
+}
+// Whether the unit's box, as the screen shows it, comes within `tolerance` pixels of the point. The original tests
+// the mesh's own box (its bottom part by SelectionYOffset or SelectionMeshUseTopAmount, scaled by
+// SelectionMeshScaleX / Z; or the mesh's oriented boxes below the blueprint's UseOOBTestZoom) against the volume
+// of the mouse's square, ui_SelectTolerance pixels each way (0x86f693, 0xf57a90). Here, without the mesh, the
+// blueprint's collision box (SizeX / Y / Z about CollisionOffsetX / Y / Z), a quarter larger each way, its
+// corners' bounds on the screen (INFERRED stand-in for the mesh's box). True when it cannot be told (no size, a
+// corner behind the camera).
+bool BoxNearPoint(lua_State* L, const UserUnit* u, float sx, float sy, float tolerance, const PointProjector& project) {
+  const std::string& bp = u->view.blueprint;
+  const float hx = BlueprintNumber(L, bp, "SizeX", 0) * 0.5f * 1.25f, hz = BlueprintNumber(L, bp, "SizeZ", 0) * 0.5f * 1.25f;
+  const float sy3 = BlueprintNumber(L, bp, "SizeY", 0) * 1.25f;
+  if (hx <= 0 && hz <= 0) return true;
+  const float ox = BlueprintNumber(L, bp, "CollisionOffsetX", 0), oz = BlueprintNumber(L, bp, "CollisionOffsetZ", 0);
+  const float oy = BlueprintNumber(L, bp, "CollisionOffsetY", 0);
+  const float* q = u->view.orientation;  // x, y, z, w
+  auto rotate = [q](const float v[3], float out[3]) {  // v' = v + 2w (q x v) + 2 q x (q x v)
+    const float cx = q[1] * v[2] - q[2] * v[1], cy = q[2] * v[0] - q[0] * v[2], cz = q[0] * v[1] - q[1] * v[0];
+    const float dx = q[1] * cz - q[2] * cy, dy = q[2] * cx - q[0] * cz, dz = q[0] * cy - q[1] * cx;
+    out[0] = v[0] + 2 * (q[3] * cx + dx), out[1] = v[1] + 2 * (q[3] * cy + dy), out[2] = v[2] + 2 * (q[3] * cz + dz);
+  };
+  float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+  for (int c = 0; c < 8; ++c) {
+    const float local[3] = {ox + ((c & 1) ? hx : -hx), oy + ((c & 2) ? sy3 : 0.0f), oz + ((c & 4) ? hz : -hz)};
+    float turned[3], at[3], px, py;
+    rotate(local, turned);
+    for (int i = 0; i < 3; ++i) at[i] = u->view.position[i] + turned[i];
+    if (!project(at, &px, &py)) return true;
+    x0 = std::min(x0, px), y0 = std::min(y0, py), x1 = std::max(x1, px), y1 = std::max(y1, py);
+  }
+  return sx >= x0 - tolerance && sx <= x1 + tolerance && sy >= y0 - tolerance && sy <= y1 + tolerance;
+}
+}  // namespace
+
 // The held formation's places (READ 2026-12-24: CFormation::ChooseFormation 0x8384c0 at the press, Finalize 0x8382a0
 // then, with each turn and with the next formation; RenderMeshPreviews 0x8599d0 draws them). Its facing before the
 // pointer has turned it: from the units' middle (0x838583: with Shift each unit's last order's place, where it has one)
@@ -4339,58 +4391,6 @@ void HeldFormationForWorld(lua_State* L, const float at[3], float heading, bool 
   }
   out->insert(out->end(), kept.ghosts.begin(), kept.ghosts.end());
 }
-
-// Whether the original would take this unit as one the mouse may point at (UpdateSelection 0x86f520, its test of
-// each entity in the volume under the mouse, 0x86f7f3 .. 0x86fa7f): not one that is not SELECTABLE nor a
-// FERRYBEACON and is UNTARGETABLE (a drone's guard dummy, ZXA0003, hangs on every FAF drone with the drone's own
-// mesh: it must never take the drone's place); not one hanging on a CARRIER; not another army's unit that hangs on
-// something (for an observer: any); not a dead one (0x86f7f3: byte +0x71, the copy at +0x50 of
-// SSTIEntityVariableData+0x21, UnitView::dead). (Not built: the unit's flag +0x3e0 & 0x20 (0x86fa19), a word of
-// the beat's sync for each unit (its entry +0x230, given to UserUnit::UpdateUnitData 0x8c0750 at 0x894b32) whose
-// meaning is not read yet: its bits 8 and 0x10 hide a mobile unit / a structure (UpdateVisibility 0x8c09b0), and
-// RenderStrategicIcons draws no icon for 0x20 either (0x85bb15); and the test that another army's unit is on the
-// playable map, which the picture makes already.)
-bool MayBePointedAt(lua_State* L, const UserUnit* u) {
-  if (!u || u->gone || u->view.dead) return false;
-  if (!InCategory(L, u, "SELECTABLE") && !InCategory(L, u, "FERRYBEACON") && InCategory(L, u, "UNTARGETABLE")) return false;
-  if (u->view.parent != 0xffffffffu)
-    if (UserUnit* parent = LiveUnit(L, u->view.parent); parent && InCategory(L, parent, "CARRIER")) return false;
-  const int focus = FocusArmyNow(L);
-  if ((focus < 0 || u->view.army != focus + 1) && u->view.attached) return false;
-  return true;
-}
-// Whether the unit's box, as the screen shows it, comes within `tolerance` pixels of the point. The original tests
-// the mesh's own box (its bottom part by SelectionYOffset or SelectionMeshUseTopAmount, scaled by
-// SelectionMeshScaleX / Z; or the mesh's oriented boxes below the blueprint's UseOOBTestZoom) against the volume
-// of the mouse's square, ui_SelectTolerance pixels each way (0x86f693, 0xf57a90). Here, without the mesh, the
-// blueprint's collision box (SizeX / Y / Z about CollisionOffsetX / Y / Z), a quarter larger each way, its
-// corners' bounds on the screen (INFERRED stand-in for the mesh's box). True when it cannot be told (no size, a
-// corner behind the camera).
-bool BoxNearPoint(lua_State* L, const UserUnit* u, float sx, float sy, float tolerance, const PointProjector& project) {
-  const std::string& bp = u->view.blueprint;
-  const float hx = BlueprintNumber(L, bp, "SizeX", 0) * 0.5f * 1.25f, hz = BlueprintNumber(L, bp, "SizeZ", 0) * 0.5f * 1.25f;
-  const float sy3 = BlueprintNumber(L, bp, "SizeY", 0) * 1.25f;
-  if (hx <= 0 && hz <= 0) return true;
-  const float ox = BlueprintNumber(L, bp, "CollisionOffsetX", 0), oz = BlueprintNumber(L, bp, "CollisionOffsetZ", 0);
-  const float oy = BlueprintNumber(L, bp, "CollisionOffsetY", 0);
-  const float* q = u->view.orientation;  // x, y, z, w
-  auto rotate = [q](const float v[3], float out[3]) {  // v' = v + 2w (q x v) + 2 q x (q x v)
-    const float cx = q[1] * v[2] - q[2] * v[1], cy = q[2] * v[0] - q[0] * v[2], cz = q[0] * v[1] - q[1] * v[0];
-    const float dx = q[1] * cz - q[2] * cy, dy = q[2] * cx - q[0] * cz, dz = q[0] * cy - q[1] * cx;
-    out[0] = v[0] + 2 * (q[3] * cx + dx), out[1] = v[1] + 2 * (q[3] * cy + dy), out[2] = v[2] + 2 * (q[3] * cz + dz);
-  };
-  float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
-  for (int c = 0; c < 8; ++c) {
-    const float local[3] = {ox + ((c & 1) ? hx : -hx), oy + ((c & 2) ? sy3 : 0.0f), oz + ((c & 4) ? hz : -hz)};
-    float turned[3], at[3], px, py;
-    rotate(local, turned);
-    for (int i = 0; i < 3; ++i) at[i] = u->view.position[i] + turned[i];
-    if (!project(at, &px, &py)) return true;
-    x0 = std::min(x0, px), y0 = std::min(y0, py), x1 = std::max(x1, px), y1 = std::max(y1, py);
-  }
-  return sx >= x0 - tolerance && sx <= x1 + tolerance && sy >= y0 - tolerance && sy <= y1 + tolerance;
-}
-}  // namespace
 
 // The unit the mouse points at, as the original chooses it (CWldSession::UpdateSelection 0x86f520, read
 // 2026-11-03): of the units in the volume under the mouse's square (ui_SelectTolerance pixels each way) that may be
