@@ -100,7 +100,7 @@ struct UnitBpData {
   bool flattenSkirt = false;
   float capCost = 1;
   float initialRallyX = 0, initialRallyZ = 0;
-  bool hasBuilder = false;          // it can build (non-empty BuildableCategory)
+  bool hasBuilder = false;          // it can build (non-empty BuildableCategory, or category REBUILDER)
 };
 const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp);
 // CArmyImpl::GetArmyUnitCostTotal 0x6fdd60: the General.CapCost of the army's units, summed at each call in the order of

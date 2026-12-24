@@ -2437,6 +2437,9 @@ Vec3 EnsureAnchor(Sim& sim, Unit* U, GuardData& g) {
   return g.anchor;
 }
 
+// An order for an entity that was gone when it was given or moved: no place (GetTargetPosGun 0x5e2ba3 answers NaN).
+bool TargetGone(const UnitCommand& c) { return !c.targetId && c.issueTargetType == 1; }
+
 // ResolveRebuilderGuardQueueAnchorPosition 0x611f30: a REBUILDER that guards a place keeps station by the nearest of the
 // places its queued Guards name (its anchor, moved to a free spot and reserved, as an engineer's by its unit).
 Vec3 RebuilderAnchor(Sim& sim, Unit* U, GuardData& g) {
@@ -2446,7 +2449,7 @@ Vec3 RebuilderAnchor(Sim& sim, Unit* U, GuardData& g) {
   for (const auto& c : U->commands) {
     if (!c || c->type != CommandType::Guard) continue;
     Vec3 p;
-    if (!CommandPosGunValid(sim, *c, &p)) continue;  // (NaN: never nearer)
+    if (TargetGone(*c) || !CommandPosGunValid(sim, *c, &p)) continue;  // (NaN: never nearer)
     const float dx = p.x - U->position.x, dz = p.z - U->position.z;
     const float d = std::sqrt(dz * dz + dx * dx);
     if (best > d) {
@@ -2697,7 +2700,7 @@ const BlueprintInfo* NextRebuild(Sim& sim, Unit* U, Vec3* site) {
 bool GuardsPlaceOf(const Unit* U, const Unit* u) {
   for (const auto& c : U->commands) {
     if (!c || c->type != CommandType::Guard) continue;
-    const Vec3 at = c->targetId ? Vec3{} : c->pos;
+    const Vec3 at = c->targetId || TargetGone(*c) ? Vec3{} : c->pos;
     const float dx = at.x - u->position.x, dz = at.z - u->position.z;
     if (1e-6f > dz * dz + dx * dx) return true;
   }
@@ -3972,6 +3975,7 @@ int TickGuard(Sim& sim, lua_State* L, Unit* U, BuildTask& t) {
           }
           GuardAbort(U);
           child = MakeAttackTaskOn(sim, U, e, eBlip, ePast, eFake);
+          if (child) child->linkSeq = ++sim.walkSeqNext;  // (its ctor links its listener into the head command's list, 0x5f2aee)
           t.state = 2;
           break;
         }
@@ -4712,7 +4716,7 @@ void LookForStructureRebuilder(Sim& sim, Unit* dead) {
     for (const auto& c : U->commands) {
       if (!c || c->type != CommandType::Guard || c->blueprintId.empty() || sim.blueprints().Find(c->blueprintId) != dead->blueprint) continue;
       Vec3 p;
-      if (!CommandPosGunValid(sim, *c, &p)) continue;
+      if (TargetGone(*c) || !CommandPosGunValid(sim, *c, &p)) continue;
       const float dx = p.x - dead->position.x, dz = p.z - dead->position.z;
       if (!(0.001f > std::sqrt(dz * dz + dx * dx))) continue;
       const NamedFootprint& fp = Footprint(*dead->blueprint);

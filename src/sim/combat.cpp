@@ -4767,8 +4767,8 @@ int AttackStep(Sim& sim, Unit* u, BuildTask& t, const AiTarget& target) {
 // own listener (0x61c3e0) was linked first and is told first. Seen: 4v4_setons_2 (FAF 3839) 6318, army 0's player
 // drags the formation AggressiveMove 0x45 (43 units); 0x50 and 0xa7, whose attack children were made at 6317 (their
 // first tick due 6323) and who still drove on to their old goals, brake from 6319 in the original (the woken child's
-// state 5: AbortMove) and stand from 6328 with a new child (Attacking); ours drove on. (The guard's child attack
-// tasks are not handled here.)
+// state 5: AbortMove) and stand from 6328 with a new child (Attacking); ours drove on. (A guard's child attack
+// tasks: GuardRepairChildrenCommandEvent.)
 void AttackTaskCommandEvent(Sim& sim, Unit* u, BuildTask& t, const UnitCommand& c, bool asChild) {
   {
     if (!t.adata || t.child != asChild) return;

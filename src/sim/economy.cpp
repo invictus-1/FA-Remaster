@@ -382,6 +382,11 @@ const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp) {
   }
   for (uint64_t w : d.buildable)
     if (w) d.hasBuilder = true;
+  // (Unit's ctor 0x6a600f..0x6a607c: a builder for a BuildableCategory or for the category REBUILDER)
+  if (!d.hasBuilder && bp.entityIndex >= 0)
+    if (auto c = sim->blueprints().Categories().find("REBUILDER"); c != sim->blueprints().Categories().end())
+      for (int i : c->second)
+        if (i == bp.entityIndex) d.hasBuilder = true;
   lua_settop(L, t);
   PushField(L, t, "General");
   d.capCost = GetNum(L, lua_gettop(L), "CapCost", 1);
