@@ -1040,6 +1040,25 @@ def download_tests(W, setup, dist, faf, logs, inst, rb):
               c == 0 and len(resumed) >= 15 and len(both_hops) >= 15 and records_equal_unpack(tc, ["Maps TESTMAP"]), f"exit {c}; {len(resumed)} resumed 206, {len(both_hops)} Range on the 302 hop")
         srv.stop()
 
+        # C2. A line that breaks again and again, the 20 MB pack as ONE part: while each attempt brings a megabyte or more it
+        # goes on (more breaks than the six attempts), also over a leftover longer than the part; one that brings next to
+        # nothing, and one that breaks on a server without Range, end after six.
+        one = os.path.join(D, "pub_one")
+        c, out = publish("--packs", os.path.join(dist, "maps-test.fapack"), "--out", one, "--part-bytes", str(64 << 20), "--title", "Maps TESTMAP=Seton's test map")
+        part = [n for n in os.listdir(one) if ".fapack." in n]
+        size = os.path.getsize(os.path.join(one, part[0]))
+        got = {}
+        for name, flags in (("barely", ["--drop-after", "100000:999"]), ("norange", ["--no-range", "--drop-after", "1500000:99"]), ("moves", ["--drop-after", "1500000:99"])):
+            t = os.path.join(inst, "dl_c2_" + ("norange" if name == "norange" else "line"))
+            if name == "moves":
+                os.truncate(os.path.join(t, "packs", "download", part[0] + ".partial"), size + 1)
+            srv = PackServer(one, os.path.join(D, f"srv_c2_{name}.log"), *flags)
+            c, _ = run(sx, *std, "/dir=" + t, "/faf=" + faf, "/list=" + srv.list, "/packs=Maps TESTMAP", "/log=" + os.path.join(dl_logs, f"c2_{name}.log"))
+            got[name] = (c, len(part_requests(srv.lines(), "maps-test")))
+            srv.stop()
+        check("dl C2: a line that breaks every 1.5 MB of a 20 MB part gets to its end (over a leftover one byte too long); one that brings 100 KB each time, and one without Range, are given up after 6 attempts (exit 12)",
+              len(part) == 1 and got["moves"][0] == 0 and got["moves"][1] > 6 and got["barely"] == (12, 6) and got["norange"] == (12, 6) and records_equal_unpack(t, ["Maps TESTMAP"]), f"{got}")
+
         # D. Across two runs: a Cancel in the middle of a download (over an existing install), then the next run resumes.
         srv = PackServer(pub, os.path.join(D, "srv_d.log"), "--slow", "500")
         td = os.path.join(inst, "dl_d")
