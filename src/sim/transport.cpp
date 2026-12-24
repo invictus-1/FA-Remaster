@@ -675,6 +675,7 @@ void NotifyDetachedMotion(Sim& sim, Unit* child, bool skipBallistic) {
   // the call's end lets it fall (CUnitCallTransport dtor, k < 10), it lands at once and still rolls at 0.048, so it
   // brakes on over 16462-16463 (+0.0042, then -0.0008); ours had zeroed the vector and it stood still.
   m.atRest = false;  // (motion+0x78 = 2 or 0: 0x6b968e / 0x6b96ba)
+  m.faceDir = {};    // (the SetTarget's zero direction, motion+0x20: a facing a task had asked for is forgotten)
   // the motion's facing: the unit's current heading
   Vec3 f = Forward(child->orientation);
   float l = std::sqrt(f.x * f.x + f.z * f.z);
@@ -1734,6 +1735,7 @@ int TickCall(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d, const BuildT
           continue;
         }
         if (u->motion.hasGoal) MotionStop(u);
+        u->motion.faceDir = {};  // (0x5fff85: SetFacing with the zero vector)
         // (the velocity is NOT cleared: a unit that was still rolling coasts on under the beam, its last steps
         // added to the beam's position each beat; seen in the original at the pickup of the Transports replay)
         SetState(u, US("Moving"), false);  // (the walk's move task has ended)

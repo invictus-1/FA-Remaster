@@ -701,6 +701,14 @@ int l_InitializeArmyAI(lua_State* L) {
   return 0;
 }
 
+// ArmyInitializePrebuiltUnits(army) 0x7089f0: the army's brain runs its script's OnSpawnPreBuiltUnits (aibrain.lua).
+int l_ArmyInitializePrebuiltUnits(lua_State* L) {
+  Army* a = S(L)->GetArmy(L, 1);
+  if (!a) return luaL_error(L, "Invalid army");
+  S(L)->CallMethod(L, a->brain, "OnSpawnPreBuiltUnits", 0);
+  return 0;
+}
+
 int l_GetArmyUnitCap(lua_State* L) {
   Army* a = S(L)->GetArmy(L, 1);
   if (!a) return luaL_error(L, "Invalid army");
@@ -949,6 +957,7 @@ void RegisterSimBindings(lua_State* L) {
   SetGlobal(L, "SetArmyPlans", l_SetArmyPlans);
   SetGlobal(L, "ShouldCreateInitialArmyUnits", l_ShouldCreateInitialArmyUnits);
   SetGlobal(L, "InitializeArmyAI", l_InitializeArmyAI);
+  SetGlobal(L, "ArmyInitializePrebuiltUnits", l_ArmyInitializePrebuiltUnits);
   SetGlobal(L, "GetArmyUnitCap", l_GetArmyUnitCap);
   SetGlobal(L, "GetArmyUnitCostTotal", l_GetArmyUnitCostTotal);
   SetGlobal(L, "SetArmyUnitCap", l_SetArmyUnitCap);
@@ -1789,6 +1798,30 @@ bool Sim::Start(const ReplayHeader& replay) {
   MOHO_LAP(load, "load: BeginSession");
   if (!CallGlobal("BeginSession", 0)) return false;
   lap("BeginSession");
+  // Sim::PostInitialize 0x7464d0, right after BeginSession (0x7448e7): with the lobby's option PrebuiltUnits "On" (exactly,
+  // 0x746590) the script's InitializePrebuiltUnits for every army that is not civilian (army+0x44, 0x7465d1), in their
+  // order; an error in one is logged and the next goes on (0x746670).
+  {
+    const int top = lua_gettop(L);
+    lua_getglobal(L, "ScenarioInfo");
+    bool on = false;
+    if (lua_istable(L, -1)) {
+      lua_getfield(L, -1, "Options");
+      if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "PrebuiltUnits");
+        on = lua_isstring(L, -1) && !strcmp(lua_tostring(L, -1), "On");
+      }
+    }
+    lua_settop(L, top);
+    if (on) {
+      for (const auto& a : armies_) {
+        if (a->civilian) continue;
+        lua_pushstring(L, a->name.c_str());
+        CallGlobal("InitializePrebuiltUnits", 1);
+      }
+      lap("InitializePrebuiltUnits");
+    }
+  }
   if (fixes) CheckEffectAliases(L, bps_);
   MOHO_LAP(load, "load: AI analysis and first sync");
   ai::AfterSessionStart(*this);  // our own AI's map analysis, in a session with our AI (or MOHO64_AI_MAPDUMP)
