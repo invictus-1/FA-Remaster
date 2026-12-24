@@ -44,6 +44,16 @@ It needs the remastered build look, so the Original look has none of it, and a u
 `SetNewLook(NewLook::kSeraBuild, 0 | 1)`, beside Aeon Construction; proposed: "Seraphim Construction", "Light" (1, default) / "Earlier" (0). Its cost with many
 builders is measured on the 25th; a cheaper form for the low presets follows if it needs one.
 
+## 2026-12-24: shields in the original look no longer glow over what stands inside them (the engine)
+
+Seen in the game with the preset Off: an Aeon or Cybran bubble lay over its units like a lamp. Direct3D 9 without a separate blending for the
+alpha (the game's effects/d3d9states.compat sets none) takes the written alpha by its own share too: alpha x alpha. The original's bloom reads that
+alpha; ours kept all of it. Now the same for the see-through models that write it so (shields, the shells of a nuke): `gfx::Blend::AlphaAll`, on
+both backends; a zapper's ball keeps its whole alpha, as the game's does. A bubble's colour is cut at 1, as the game's target of 256 levels does.
+The Seraphim bubble was a nearly solid dark blue ball: the game adds its light, ours laid it over what is behind. Now it adds
+(`MeshRenderer::shieldsAdd`, set by the look). The modern look: unchanged. Nothing to call.
+
+
 ## 2026-12-24: our units, rocks and trees in the original look, fixed (the engine, visuals)
 
 With the preset Off (look "Original") and the unit packs installed:

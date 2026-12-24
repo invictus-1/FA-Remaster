@@ -174,6 +174,7 @@ class MeshRenderer {
   // procedurally at any size, sharp at any zoom, in place of its 256-pixel texture stretched over the gate. False: the
   // original's textures, as before. The world sets it (World::remasteredGate) each frame.
   bool remasteredGate = false;
+  bool shieldsAdd = false;  // [shieldglow] the original look: a Seraphim bubble adds its light, as the game's does (else it is laid over)
   // Motion (motion.h). With `motion` on, every model added with a key keeps its place and bones from one
   // frame to the next, and DrawMotion (after the scene's passes) draws those the scene drew where they are,
   // writing where they were the frame before: last frame's place minus this frame's in the picture's 0..1,
@@ -424,6 +425,7 @@ class MeshRenderer {
   uint64_t wantStamp_ = 0;                    // [texstream]
   std::vector<const ModelLod*> wanted_;       // [texstream] (this pass's levels, each once)
   gfx::Pipeline pipeline_, blended_, leaves_, shadow_, glass_, dome_, adding_;
+  gfx::Pipeline zapper_, shieldAdds_;  // [shieldglow] a zapper's ball; the original look's Seraphim bubble
   gfx::Pipeline glassRgb_, domeRgb_;  // the same two writing the colour alone (ModelLod::rgbOnly)
   gfx::Pipeline ghost_;               // [glitches] a building's see-through ghost (SeeThroughGhost): blended, its back faces left out
   gfx::Pipeline prepass_, prepassLeaves_;  // (depthPrepass: depth alone, the scene's samples)
