@@ -372,6 +372,22 @@ void MapCommands::ServeProp(const std::string& name) {
   if (!vfs_->Exists(OwnPropPath(name))) vfs_->Mount(PropFolder() + "/" + name, render::kOwnProps + name);
 }
 
+std::string MapCommands::Texconv() const { return TexconvThere(texconv); }
+
+bool MapCommands::TakeProp(const std::string& name) {
+  {
+    const std::unique_lock<std::shared_mutex> files(render::FilesLock());
+    vfs_->Mount(PropFolder() + "/" + name, render::kOwnProps + name);  // (always: one of that name removed before is still known by its old files)
+  }
+  if (there_)
+    for (const std::string& path : vfs_->FindFiles(render::kOwnProps + name, "*_prop.bp")) picture_->world()->RenewProp(path);
+  propsOf_.clear();  // (prop_list has it now)
+  return vfs_->Exists(OwnPropPath(name));
+}
+
+// Whether a prop's path is of the player's own set of this name (a set of plants has several props).
+bool MapCommands::OfOwnProp(const std::string& path, const std::string& name) { return path.starts_with(render::kOwnProps + name + "/"); }
+
 // The player's own props that stand on the open map, to be copied to it: `folder` gets one folder each.
 bool MapCommands::OwnPropFiles(const std::string& folder, std::vector<std::pair<std::string, std::string>>* out, std::string* why) const {
   std::set<std::string> used;
@@ -379,7 +395,9 @@ bool MapCommands::OwnPropFiles(const std::string& folder, std::vector<std::pair<
     if (const std::string& kind = ground_.props->kinds[p.kind]; kind.starts_with(render::kOwnProps)) used.insert(kind.substr(std::strlen(render::kOwnProps), kind.rfind('/') - std::strlen(render::kOwnProps)));
   for (const std::string& name : used) {
     std::vector<std::pair<std::string, std::string>> files;
-    for (const std::string& path : vfs_->FindFiles(render::kOwnProps + name, "*")) files.emplace_back(path.substr(path.rfind('/') + 1), vfs_->ReadFile(path).value_or(""));
+    for (const std::string& path : vfs_->FindFiles(render::kOwnProps + name, "*"))
+      if (!path.ends_with("_order.json") && !path.ends_with("_sheet.png") && !path.ends_with("_atlas.png"))  // [plantmaker] (for making it, and to judge it by: nothing the game reads, and an order names folders of this computer)
+        files.emplace_back(path.substr(path.rfind('/') + 1), vfs_->ReadFile(path).value_or(""));
     if (files.empty()) return *why = "the files of your own prop " + name + " are not there", false;
     for (auto& [file, bytes] : files) out->emplace_back(folder + "/" + name + "/" + file, std::move(bytes));
   }
@@ -392,7 +410,7 @@ void MapCommands::FetchOwnProps(const std::string& folder) {
   for (auto it = std::filesystem::directory_iterator(std::filesystem::path(folder), no); !no && it != std::filesystem::directory_iterator(); it.increment(no)) {
     const std::string name = it->path().filename().string();
     if (!std::filesystem::exists(it->path() / (name + "_prop.bp"), no) || std::filesystem::exists(std::filesystem::path(PropFolder() + "/" + name), no)) continue;
-    if (std::none_of(ground_.props->kinds.begin(), ground_.props->kinds.end(), [&](const std::string& k) { return k == OwnPropPath(name); })) continue;
+    if (std::none_of(ground_.props->kinds.begin(), ground_.props->kinds.end(), [&](const std::string& k) { return OfOwnProp(k, name); })) continue;
     std::filesystem::create_directories(std::filesystem::path(PropFolder()), no);
     std::filesystem::copy(it->path(), std::filesystem::path(PropFolder() + "/" + name), no);
     ServeProp(name);
@@ -420,7 +438,7 @@ bool MapCommands::DoRocks(const std::string& name, const JsonValue& v) {
     const std::vector<std::string> own = OwnProps();
     if (std::find(own.begin(), own.end(), called) == own.end()) return failed("there is no rock \"" + called + "\" of your own");
     for (const render::OverlayProp& p : ground_.props->placed)
-      if (ground_.props->kinds[p.kind] == OwnPropPath(called)) return failed(called + " stands on this map: take it off first");
+      if (OfOwnProp(ground_.props->kinds[p.kind], called)) return failed(called + " stands on this map: take it off first");
     std::error_code error;
     const std::string aside = work_ + "/props_removed";
     std::filesystem::create_directories(std::filesystem::path(aside), error);

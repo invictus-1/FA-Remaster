@@ -27,6 +27,7 @@ std::string Number(float v) {
 
 std::string PropKindOf(const std::string& path) {
   if (Has(path, {"wreck"})) return "wreck";
+  if (Has(path, {"/takumi_props/"}) && Has(path.substr(path.rfind('/')), {"/tree_"})) return "tree";  // [plantmaker] (a player's own: plant_runs.h)
   if (Has(path, {"bush", "fern", "plant", "grass", "shrub", "flower", "reed", "cactus", "kelp"})) return "bush";
   if (Has(path, {"/trees/", "tree0", "pine", "palm", "/oak"})) return "tree";
   if (Has(path, {"/rocks/", "/takumi_props/"}) || Has(path.substr(path.rfind('/')), {"rock", "stone", "boulder", "iceberg", "crystal"})) return "rock";

@@ -2,20 +2,16 @@
 #include "land_runs.h"
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
-#include <deque>
 #include <filesystem>
 #include <mutex>
-#include <thread>
+#include <shared_mutex>
 #include <vector>
 
 #include "../textures.h"
 #include "core/vfs.h"
-
-#include <windows.h>  // (last: its words near and far are names in ours)
+#include "outside_run.h"
 
 namespace maptool {
 namespace {
@@ -54,52 +50,10 @@ std::vector<std::string> SettingsIn(const std::string& folder) {
 
 }  // namespace
 
-struct LandRuns::Run {
+struct LandRuns::Run : OutsideRun {
   std::string settings, map, folder;
   std::vector<std::string> changes;
-  std::chrono::steady_clock::time_point began = std::chrono::steady_clock::now();
-  HANDLE process = nullptr, job = nullptr, lines = nullptr;
-  std::thread reader;
-  std::atomic<bool> over = false;  // set by the reader last of all: `code`, `seconds` and `last` stand then
-  unsigned long code = 1;
-  double seconds = 0;
-  bool stopped = false, taken = false, there = false;  // the window's thread's: ended by terrain_stop; taken in by Step; its map can be opened
-  mutable std::mutex mutex;
-  std::deque<std::string> said;  // (the last ones)
-  size_t count = 0;
-
-  void Say(std::string line) {
-    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-    if (line.size() > 400) line.resize(400);
-    for (char& c : line)
-      if (static_cast<unsigned char>(c) < 32 || static_cast<unsigned char>(c) > 126) c = c == '\t' ? ' ' : '?';
-    const std::lock_guard<std::mutex> lock(mutex);
-    ++count;
-    said.push_back(std::move(line));
-    if (said.size() > 1000) said.pop_front();
-  }
-  void Read() {
-    char part[4096];
-    DWORD n = 0;
-    std::string line;
-    while (ReadFile(lines, part, sizeof part, &n, nullptr) && n > 0)
-      for (DWORD i = 0; i < n; ++i) {
-        if (part[i] != '\n') line += part[i];
-        if (part[i] == '\n' || line.size() > 4000) Say(std::exchange(line, ""));
-      }
-    if (!line.empty()) Say(line);
-    WaitForSingleObject(process, INFINITE);
-    DWORD ended = 1;
-    if (GetExitCodeProcess(process, &ended)) code = ended;
-    seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
-    over = true;
-  }
-  ~Run() {
-    if (job && !over) TerminateJobObject(job, 1);
-    if (reader.joinable()) reader.join();
-    for (const HANDLE h : {process, job, lines})
-      if (h) CloseHandle(h);
-  }
+  bool taken = false, there = false;  // the window's thread's: taken in by Step; its map can be opened
 };
 
 LandRuns::LandRuns(MapCommands* commands, moho::Vfs* vfs, const std::string& work, const std::string& program, const std::string& settings)
@@ -145,42 +99,7 @@ bool LandRuns::Begin(const std::string& settings, const std::string& wanted, con
   std::string line = "\"" + program_ + "\" run \"" + settings_ + "/" + settings + ".json\" --out \"" + run->folder + "\"";
   for (const std::string& c : run->changes) line += " --set " + c;
   line += " --set \"game.name=\\\"" + run->map + "\\\"\"";
-  // (it gets the end of the pipe it writes to and nothing else of ours; the job ends it when this program ends, however that is)
-  SECURITY_ATTRIBUTES given = {sizeof given, nullptr, TRUE};
-  HANDLE write = nullptr;
-  if (!CreatePipe(&run->lines, &write, &given, 0)) return *why = "no pipe", false;
-  SetHandleInformation(run->lines, HANDLE_FLAG_INHERIT, 0);
-  SIZE_T size = 0;
-  InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
-  std::vector<char> room(size);
-  STARTUPINFOEXA start = {};
-  start.StartupInfo.cb = sizeof start;
-  start.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-  start.StartupInfo.hStdOutput = start.StartupInfo.hStdError = write;
-  start.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(room.data());
-  PROCESS_INFORMATION process = {};
-  bool ok = InitializeProcThreadAttributeList(start.lpAttributeList, 1, 0, &size);
-  if (ok) {
-    ok = UpdateProcThreadAttribute(start.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &write, sizeof write, nullptr, nullptr) &&
-         CreateProcessA(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED | BELOW_NORMAL_PRIORITY_CLASS | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr,
-                        &start.StartupInfo, &process);
-    DeleteProcThreadAttributeList(start.lpAttributeList);
-  }
-  CloseHandle(write);
-  if (!ok) return *why = "the generator could not be started (" + std::to_string(GetLastError()) + ")", false;
-  run->process = process.hProcess;
-  run->job = CreateJobObjectA(nullptr, nullptr);
-  JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit = {};
-  limit.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-  if (!run->job || !SetInformationJobObject(run->job, JobObjectExtendedLimitInformation, &limit, sizeof limit) || !AssignProcessToJobObject(run->job, run->process)) {
-    TerminateProcess(run->process, 1);
-    CloseHandle(process.hThread);
-    run->over = true;
-    return *why = "the generator could not be held", false;
-  }
-  ResumeThread(process.hThread);
-  CloseHandle(process.hThread);
-  run->reader = std::thread([r = run.get()] { r->Read(); });
+  if (!run->Start(line, "the generator", why)) return false;
   run_ = run;
   std::printf("moho64map: generator: %s into %s\n", settings.c_str(), run->folder.c_str());
   return true;
@@ -198,7 +117,7 @@ void LandRuns::Step() {
     }
     run_->there = commands_->TakeMap(file);
   }
-  std::printf("moho64map: generator: %s ended with %lu after %.0f s%s\n", run_->map.c_str(), run_->code, run_->seconds, run_->there ? "; its map can be opened" : "; no map");
+  std::printf("moho64map: generator: %s ended with %lu after %.0f s%s\n", run_->map.c_str(), run_->code, run_->Seconds(), run_->there ? "; its map can be opened" : "; no map");
 }
 
 std::string LandRuns::Status(int lines) const {
@@ -209,17 +128,13 @@ std::string LandRuns::Status(int lines) const {
   if (!run_) return out + "null}";
   const Run& r = *run_;
   const char* state = !r.taken ? "working" : r.there ? "done" : r.stopped ? "stopped" : "failed";
-  const double seconds = r.over ? r.seconds : std::chrono::duration<double>(std::chrono::steady_clock::now() - r.began).count();
   char number[32];
-  std::snprintf(number, sizeof number, "%.1f", seconds);
+  std::snprintf(number, sizeof number, "%.1f", r.Seconds());
   out += "{\"state\":" + Quoted(state) + ",\"settings\":" + Quoted(r.settings) + ",\"map\":" + Quoted(r.map) + ",\"seconds\":" + number + ",\"exit_code\":" + (r.over ? std::to_string(r.code) : "null") +
          ",\"folder\":" + Quoted(r.folder) + ",\"changes\":[";
   for (size_t i = 0; i < r.changes.size(); ++i) out += (i ? "," : "") + Quoted(r.changes[i]);
-  const std::lock_guard<std::mutex> lock(r.mutex);
-  out += "],\"lines_said\":" + std::to_string(r.count) + ",\"lines\":[";
-  const size_t from = r.said.size() - std::min(r.said.size(), static_cast<size_t>(std::max(lines, 0)));
-  for (size_t i = from; i < r.said.size(); ++i) out += (i > from ? "," : "") + Quoted(r.said[i]);
-  return out + "]}}";
+  out += "]," + r.LinesJson(lines);
+  return out + "}}";
 }
 
 void LandRuns::AddCommands() {
@@ -245,8 +160,7 @@ void LandRuns::AddCommands() {
   all.push_back({"terrain_stop", "Ends the generator's run. What it has written so far stays in its folder; it is no map.", {},
                  [this](const render::JsonValue&, std::string* json, std::string* why) {
                    if (!run_ || run_->over) return *why = "no run is at work", false;
-                   run_->stopped = true;
-                   TerminateJobObject(run_->job, 1);
+                   run_->Stop();
                    *json = "{\"stopping\":" + Quoted(run_->map) + "}";
                    return true;
                  }});

@@ -232,14 +232,23 @@ static size_t TreesFolder(std::string* low) {
   for (char& c : *low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return low->find("/trees");
 }
+// [plantmaker] A tree among a player's own props, takumi_props/<set>/tree_<name>_prop.bp; a group of them has _group at its name's end.
+static bool OwnTree(const std::string& low, bool* group) {
+  const size_t name = low.rfind('/');
+  if (name == std::string::npos || low.find("/takumi_props/") == std::string::npos) return false;
+  *group = low.find("_group_prop.bp", name) != std::string::npos;
+  return low.compare(name + 1, 5, "tree_") == 0 || (*group && low.compare(name + 1, 5, "bush_") == 0);  // (a group of bushes stands and sways as one of trees)
+}
 bool IsTreeGroup(const std::string& blueprint) {
   std::string low = blueprint;
   const size_t trees = TreesFolder(&low);
+  if (bool group = false; OwnTree(low, &group)) return group;
   return trees != std::string::npos && low.find("/groups/", trees) != std::string::npos;
 }
 bool IsLoneTree(const std::string& blueprint) {
   std::string low = blueprint;
   const size_t trees = TreesFolder(&low);
+  if (bool group = false; OwnTree(low, &group)) return !group;
   return trees != std::string::npos && low.find("/groups/", trees) == std::string::npos;
 }
 

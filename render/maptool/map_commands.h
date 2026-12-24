@@ -76,6 +76,9 @@ class MapCommands {
   // virtual path; false: no such file, or one of its name is there).
   bool HasMap(const std::string& name) const;
   bool TakeMap(const std::string& path);
+  // [plantmaker] (plant_runs.h) A prop put into the player's own (PropFolder) since the start: found and listed from now on. False: it is not there.
+  bool TakeProp(const std::string& name);
+  std::string Texconv() const;  // [plantmaker] (map_rocks.cpp) the texconv.exe there is: `texconv`, or the one beside the program; "": none
 
   // Puts a command in the queue. Its values are checked first: a wrong one is answered at once. `by`: who asks for it, "window"
   // (a key, a panel) or "channel" (another program).
@@ -358,6 +361,7 @@ class MapCommands {
   std::string RockJson() const;  // (without its last bracket)
   bool RockSurfaceOf(const std::string& material, std::shared_ptr<const RockSurface>* kept, std::string* why);
   bool IsRockMaterial(const std::string& name);
+  static bool OfOwnProp(const std::string& path, const std::string& name);  // [plantmaker]
   std::string PropFolder() const { return work_ + "/props"; }
   static std::string OwnPropPath(const std::string& name);
   std::vector<std::string> OwnProps() const;  // (their names)
