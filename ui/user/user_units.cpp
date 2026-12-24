@@ -213,6 +213,7 @@ struct UnitStore : UserState::Extra {
   // notes them, CheckForNecessaryUIRefresh hands the selection and the sets over)
   std::vector<std::pair<UserUnit*, std::vector<std::string>>> handedOver;
   std::unique_ptr<CommandWriter> writer;  // the player's orders since the last beat
+  bool orderIdsPlaced = false;            // (NewOrderId: whether the first order has looked for the numbers in use)
   uint32_t queueFactory = 0xffffffffu;    // the factory whose queue the construction panel shows
   std::string queueKey;                   // that queue as it was last handed to the script
   // The order lines while Shift is held (the original's command graph; see OrderLinesForWorld).
@@ -1635,12 +1636,34 @@ void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssu
 
 // An order for units' own queues and one for factories' rally queues (the command stream's IssueCommand and
 // IssueFactoryCommand), noted in the interface's copy of their queues as the original's ISSUE_Command does.
-uint32_t IssueToUnits(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssueData& d, bool clear) {
+// The number of the player's next order. The writer counts from 1, and in a loaded game (or one played on from a moment
+// of a replay) the units' queues still hold orders of the game before with such numbers: an order with one of those took
+// its place, and what the player then took off the old queue went from the new one. So the first order goes behind the
+// highest number of this source that any queue holds; in a new game that is 1, as ever.
+uint32_t NewOrderId(lua_State* L) {
+  UnitStore& store = Store(L);
+  uint32_t id = Writer(L).NewCommandId();
+  if (store.orderIdsPlaced) return id;
+  store.orderIdsPlaced = true;
+  uint32_t held = 0;
+  for (const auto& [unit, u] : store.units) {
+    UnitStateView s;
+    if (u->gone || !StateOf(L, u.get(), &s)) continue;
+    for (const std::vector<CommandView>* queue : {&s.queue, &s.factoryQueue})
+      for (const CommandView& c : *queue)
+        if (c.id >> 24 == id >> 24) held = std::max(held, c.id & 0xffffffu);
+  }
+  while (held < 0xffffffu && (id & 0xffffffu) <= held) id = Writer(L).NewCommandId();
+  return id;
+}
+uint32_t IssueToUnits(lua_State* L, const std::vector<uint32_t>& ids, StreamIssueData d, bool clear) {
+  d.id = NewOrderId(L);
   const uint32_t id = Writer(L).IssueCommand(ids, d, clear);
   NoteIssued(L, ids, d, id, clear, false);
   return id;
 }
-uint32_t IssueRallyToUnits(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssueData& d, bool clear) {
+uint32_t IssueRallyToUnits(lua_State* L, const std::vector<uint32_t>& ids, StreamIssueData d, bool clear) {
+  d.id = NewOrderId(L);
   const uint32_t id = Writer(L).IssueFactoryCommand(ids, d, clear);
   NoteIssued(L, ids, d, id, clear, true);
   return id;

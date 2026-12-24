@@ -11,6 +11,7 @@ Entries = {
     { date = "2026-12-24", lines = {
         "Fixed: the key left of the 1 opens the console again, and Enter opens the chat, as in the original. Reported by NukemD, thank you!",
         "Fixed: when a factory was told to upgrade and then to build, most of the units behind the upgrade were never built. Reported by NukemD too.",
+        "Fixed: after a saved game was loaded, taking units off one factory's queue could take them off another's.",
         "Fixed: without FAF, a campaign mission did not start from its briefing.",
         "Fixed: without FAF, the Stop key (S) did nothing, and the Key Bindings window did not open.",
         "Without FAF, about twenty-five old faults of the original's screens are mended too. A few: a click on an order's button takes the order back, Shift and a group's number adds a Fatboy or a carrier, the minimap keeps showing the mass points, and announcements that come close together are all shown.",
