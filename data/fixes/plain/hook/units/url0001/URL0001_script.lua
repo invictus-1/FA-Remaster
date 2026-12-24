@@ -16,6 +16,9 @@ do
                 self.StealthGiven = true
             end
             Before.CreateEnhancement(self, enh)
+            if enh == 'CloakingGeneratorRemove' or enh == 'StealthGeneratorRemove' then      -- (a unit has no other upkeep)
+                self:SetMaintenanceConsumptionInactive()
+            end
         end,
     }
     URL0001 = TypeClass

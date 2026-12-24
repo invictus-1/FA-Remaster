@@ -16,6 +16,9 @@ do
                 self.StealthGiven = true
             end
             Before.CreateEnhancement(self, enh)
+            if enh == 'CloakingGeneratorRemove' or enh == 'StealthGeneratorRemove' then      -- (a unit has no other upkeep)
+                self:SetMaintenanceConsumptionInactive()
+            end
             if enh == 'FocusConvertorRemove' then      -- (it took nothing back: the damage stayed, and grew with each purchase)
                 self:GetWeaponByLabel('RightDisintegrator'):AddDamageMod(-(self:GetBlueprint().Enhancements.FocusConvertor.NewDamageMod or 0))
             end
