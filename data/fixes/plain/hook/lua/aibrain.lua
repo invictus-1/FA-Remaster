@@ -2,7 +2,7 @@
 do
     -- A computer player watches the places of its buildings for enemies. Each look (every 11 seconds) wrote all of them down again
     -- and took none away, so the list, and the time it takes, grew for the whole match. Now each place stands in it once, and goes
-    -- when its buildings are gone. What raises an alarm is as before.
+    -- when hardly a building is left round it. An alarm grows with what comes after the first scout, as the new entries showed it.
     function AIBrain:BaseMonitorCheck()
         local monitor, places = self.BaseMonitor, self:GetStructureVectors()
         if table.getn(places) == 0 then return end
@@ -26,14 +26,19 @@ do
         end
         monitor.BaseMonitorPoints = points
         for _, point in points do
-            if not point.Alert then
-                point.Threat = self:GetThreatAtPosition(point.Position, 0, true, 'Overall')
-                if point.Threat > monitor.AlertLevel then
+            local p, threat = point.Position, self:GetThreatAtPosition(point.Position, 0, true, 'Overall')
+            if point.Alert then
+                for _, alert in monitor.AlertsTable do
+                    if alert.Position[1] == p[1] and alert.Position[3] == p[3] and alert.Threat < threat then alert.Threat = threat end
+                end
+            else
+                point.Threat = threat
+                if threat > monitor.AlertLevel then
                     point.Alert = true
-                    table.insert(monitor.AlertsTable, {Position = point.Position, Threat = point.Threat})
+                    table.insert(monitor.AlertsTable, {Position = p, Threat = threat})
                     monitor.AlertSounded = true
                     monitor.ActiveAlerts = monitor.ActiveAlerts + 1
-                    self:ForkThread(self.BaseMonitorAlertTimeout, point.Position)
+                    self:ForkThread(self.BaseMonitorAlertTimeout, p)
                 end
             end
         end
@@ -42,10 +47,13 @@ do
     -- The Seraphim have no voice of their own for the unit limit, and the script ended with an error: the game's neutral one says it.
     local limit = AIBrain.OnUnitCapLimitReached
     function AIBrain:OnUnitCapLimitReached()
-        if self:GetFactionIndex() ~= 4 then return limit(self) end
+        if self:GetFactionIndex() <= 3 then return limit(self) end
         if GetFocusArmy() == self:GetArmyIndex() and self.VOTable and not self.VOTable['OnUnitCapLimitReached'] then
             local voice = Sound {Bank = 'XGG', Cue = 'Computer_Computer_CommandCap_01298'}
             self.VOTable['OnUnitCapLimitReached'] = ForkThread(self.PlayVOSound, self, voice, 'OnUnitCapLimitReached')
         end
     end
+
+    -- (a mod's class made from this one takes the functions from here)
+    for _, name in {'BaseMonitorCheck', 'OnUnitCapLimitReached'} do AIBrain.__spec[name] = AIBrain[name] end
 end
