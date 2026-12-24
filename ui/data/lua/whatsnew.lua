@@ -9,6 +9,15 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-24", lines = {
+        "Fixed: the key left of the 1 opens the console again, and Enter opens the chat, as in the original. Reported by NukemD, thank you!",
+        "Fixed: without FAF, a campaign mission did not start from its briefing.",
+        "Fixed: without FAF, the Stop key (S) did nothing, and the Key Bindings window did not open.",
+        "Without FAF, about twenty-five old faults of the original's screens are mended too. A few: a click on an order's button takes the order back, Shift and a group's number adds a Fatboy or a carrier, the minimap keeps showing the mass points, and announcements that come close together are all shown.",
+        "Fixed: a campaign mission you had won and then lost counted as lost, and the next one was locked again. And Cancel in the Options takes the volumes back on every tab.",
+        "Closing the window during a game asks first, as in the original, and the end of a game is announced again.",
+        "If files of the game or of FAF are missing, FA Remastered now names them at the start and says how to get them back.",
+        "Fixed: several quick clicks on a unit in a build queue, or clicks while the game is paused, counted only once.",
+        "Fixed: after a right click on an enemy that was destroyed at that moment, your units walked to where it had stood.",
         "Fixed: without FAF, a computer player in a skirmish had the first player's colour. Now it has the colour its lobby shows. Reported by SimonSchick, thank you!",
         "Fixed: without FAF, the cheats' window that creates units closed without making one. Reported by SimonSchick too.",
         "Fixed: without FAF, sub-commanders told to guard a building did nothing. Now they help with its upgrade, repair it, and build it again when it is destroyed. Found by SimonSchick.",
@@ -190,7 +199,8 @@ function LineText()
     return (date and (string.format(LOC("FA Remastered, build of %s"), date) .. "  -  ") or "") .. LOC("What's new") .. (IsNew(Seen()) and "  " .. LOC("(new)") or "")
 end
 
--- The box: the three newest entries, each its date and its lines, wrapped. Enter, Escape, Ok or a click beside it
+-- The box: the three newest entries, each its date and its lines, wrapped; a newest one too long for the screen ends with
+-- "and 4 more" (its lines stand with what matters most to a player first). Enter, Escape, Ok or a click beside it
 -- closes it. Of the game's own parts (its Popup, its text, its button), as the report's box.
 function Show()
     if Controls.box and not IsDestroyed(Controls.box) then return Controls.box end
@@ -202,7 +212,8 @@ function Show()
     local content = Group(parent)
     local probe = UIUtil.CreateText(content, "", 14, UIUtil.bodyFont)
     probe:Hide()
-    local width = 640
+    -- (as wide as the screen allows, up to 900: a day's list may be long)
+    local width = math.min(900, math.max(640, parent.Width() / LayoutHelpers.ScaleNumber(1) - 160))
     local rows = { { text = LOC("What's new in FA Remastered"), size = 18, colour = UIUtil.fontColor, centre = true }, { text = "", size = 6 } }
     -- (three entries at most, and only as many as the screen's height takes: the newest always, an older one while
     -- the box with it stays 120 clear of the screen's height, in the layout's own units)
@@ -213,8 +224,15 @@ function Show()
     for i, entry in Entries do
         if i > 3 then break end
         local more = { { text = DateText(entry.date), size = 14, colour = 'FFFFFFFF' } }
-        for _, line in entry.lines do
+        local tall = height + 20 + 12 + 56
+        for at, line in entry.lines do
             local wrapped = WrapText(line, LayoutHelpers.ScaleNumber(width - 24), function(t) return probe:GetStringAdvance(t) end)
+            local left = table.getn(entry.lines) - at + 1
+            tall = tall + 20 * table.getn(wrapped)
+            if shown == 0 and at > 1 and tall + (left > 1 and 20 or 0) > room then
+                table.insert(more, { text = string.format(LOC("and %d more"), left), size = 14, colour = 'FFA0A8B0', indent = 12 })
+                break
+            end
             for n, part in wrapped do
                 table.insert(more, { text = part, size = 14, colour = 'FFA0A8B0', indent = 12, bullet = n == 1 })
             end

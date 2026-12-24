@@ -3000,6 +3000,22 @@ void SelectionOrdersItself(lua_State* L, bool destroy) {
   IssuePlain(L, Store(L).selection, destroy ? "DestroySelf" : "KillSelf", 0, true, std::string(), 1);
 }
 
+// The console's IssueCommand (FA exe 0x8335f0, the ConCommand at 0xf5afc0, READ 2026-12-24): Stop, Pause or Dive for the
+// selection, its queue cleared first; SiloBuildTactical or SiloBuildNuke behind it. The case does not count, another word
+// does nothing. The game's own key map gives S and Shift-S as "IssueCommand Stop" (FAF's calls orders.lua instead): until
+// this day the Stop key did nothing without FAF.
+void SelectionPlainOrder(lua_State* L, const std::string& word) {
+  if (!UserState::From(L)->gameInterface) return ConsoleNoSession(L);
+  if (!UserState::From(L)->HasSim()) return;
+  static const struct { const char *word, *order; bool clear; } kOrders[] = {
+      {"stop", "Stop", true}, {"pause", "Pause", true}, {"dive", "Dive", true},
+      {"silobuildtactical", "BuildSiloTactical", false}, {"silobuildnuke", "BuildSiloNuke", false}};
+  std::string lower = word;
+  std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  for (const auto& o : kOrders)
+    if (lower == o.word) IssuePlain(L, Store(L).selection, o.order, 0, o.clear, std::string(), 1);
+}
+
 namespace {
 
 // A switch on every own unit of a list: the simulation is told by key and value.
@@ -3933,7 +3949,7 @@ bool InReplay(lua_State* L) {
   return user->economyCopied ? user->isReplayCopy : TheSim(L)->isReplay;
 }
 int ChangeBuildCount(lua_State* L, bool more) {
-  if (InReplay(L)) return 0;  // (the watcher gives no orders: the message would go nowhere, and the changed count would stand)
+  if (!UserState::From(L)->HasSim() || InReplay(L)) return 0;  // (the watcher gives no orders: the message would go nowhere, and the changed count would stand)
   UnitStore& store = Store(L);
   auto it = store.units.find(store.queueFactory);
   if (it == store.units.end()) return 0;

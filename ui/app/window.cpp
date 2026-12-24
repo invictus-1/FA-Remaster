@@ -170,6 +170,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       int code = KeyCodeOf(wp);
       UiEvent down = KeyEventOf(EventType::KeyDown, code ? code : static_cast<int>(wp), wp);
       down.repeat = (lp & (1 << 30)) != 0;  // the key was already down: Windows repeats it
+      if (msg == WM_SYSKEYDOWN && wp == VK_F4 && down.repeat) return 0;  // (Alt+F4 held a little long asks once, not twice)
       w->keyDownHandled = key(down);
       bool ownCharacter = code == 127 || (code >= 312 && code <= 325) || (code >= 342 && code <= 365);
       if (!w->keyDownHandled && ownCharacter) key(KeyEventOf(EventType::Char, code, wp));

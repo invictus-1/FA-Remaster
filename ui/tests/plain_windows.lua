@@ -71,6 +71,16 @@ ForkThread(function()
     check("a key without a letter types nothing", STR_Utf8Len(edit:GetText()), 5)
     edit:Destroy()
 
+    -- (the Steam edition's Matchmaking: Steam's functions are not here, the button says so)
+    local menu = import('/lua/ui/menus/main.lua')
+    ok, why = pcall(function() menu.ButtonMatchmaking() end)
+    check("Matchmaking answers", ok or tostring(why), true)
+    check("with a box", menu.RemasterMatchmakingBox ~= false and not IsDestroyed(menu.RemasterMatchmakingBox), true)
+    if menu.RemasterMatchmakingBox then menu.RemasterMatchmakingBox:Destroy() end
+    -- (its rows are sorted by a number our own key actions did not have)
+    ok, why = pcall(function() import('/lua/ui/dialogs/keybindings.lua').CreateUI() end)
+    check("the key bindings open", ok or tostring(why), true)
+
     check("the menu's own Escape is as it was", uimain.RemasterEscapeCount() >= before, true)
     Escape.HandleEsc()
     check("the handler under the boxes is still there", under, 1)

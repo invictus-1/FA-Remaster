@@ -180,10 +180,39 @@ do
         end
     end
 
+    -- Cancel takes back what was tried on every tab. An option that is heard while it is dragged (the volumes) keeps what
+    -- was before in its `init` and gives it back in its `cancel`; the game's dialog calls the first each time the tab is
+    -- opened, so a second look at Sound took the tried volume for the old one, and the second for the tab shown only.
+    local RemasterGiveInits = false
+    local function RemasterHoldInits()
+        if RemasterGiveInits then RemasterGiveInits() end
+        local held = {}
+        for _, tab in import('/lua/options/options.lua').options do
+            for _, item in tab.items or {} do
+                if type(item.init) == 'function' and type(item.cancel) == 'function' then
+                    local one = {item = item, init = item.init, known = false}
+                    item.init = function()
+                        if one.known then return end
+                        one.known = true
+                        one.init()
+                    end
+                    table.insert(held, one)
+                end
+            end
+        end
+        RemasterGiveInits = function()
+            for _, one in held do one.item.init = one.init end
+            RemasterGiveInits = false
+        end
+        return held
+    end
+
     function CreateDialog(over, exitBehavior)
         -- (the sliders that showed their effect while dragged are given the kept values when the dialog closes, by
         -- OK or by Cancel: options.lua's RemasterEndPreview, before the caller's own exit)
+        local held = RemasterHoldInits()
         RemasterGameCreateDialog(over, function()
+            if RemasterGiveInits then RemasterGiveInits() end
             local ended, why = pcall(import('/lua/options/options.lua').RemasterEndPreview)
             if not ended then WARN("FA Remastered: the Options' slider preview was not ended: " .. tostring(why)) end
             if exitBehavior then exitBehavior() end
@@ -191,6 +220,15 @@ do
         local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
         local dialog = Upvalue(RemasterGameCreateDialog, 'dialog')
         local gameSetNewPage = SetNewPage  -- (the dialog's own, made anew by each CreateDialog)
+        if dialog and dialog.cancelBtn and dialog.cancelBtn.OnClick then
+            local gameCancel = dialog.cancelBtn.OnClick
+            dialog.cancelBtn.OnClick = function(self, modifiers)
+                for _, one in held do
+                    if one.known then one.item.cancel() end
+                end
+                return gameCancel(self, modifiers)
+            end
+        end
         if not dialog or IsDestroyed(dialog) or type(gameSetNewPage) ~= 'function'
             or Upvalue(gameSetNewPage, 'currentTabBitmap') == nil then
             WARN("FA Remastered: the Options dialog's tabs left as the game lays them (its locals not found)")

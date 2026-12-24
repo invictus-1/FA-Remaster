@@ -197,8 +197,6 @@ ForkThread(function()
     end
     pcall(function() camera:SnapTo({huge, huge - huge, 5}, nil, 160) end)
     WaitSeconds(0.2)
-    camera:SnapTo(place(24, 22), nil, 160)
-    WaitSeconds(0.3)
     local at = camera:SaveSettings().Focus
     check("the camera stands at a real place", at[1] > 0 and at[1] < size[1], true)
 

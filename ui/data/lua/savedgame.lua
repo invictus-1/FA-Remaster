@@ -169,7 +169,8 @@ local screenItems = {
             return {tab = tab, nested = nested, scroll = c.choices and c.choices.top or 1}
         end,
         put = function(saved)
-            if not saved then return end
+            -- (a player who clicked in the meantime may have nothing selected: the panel's lists are empty then)
+            if not saved or not (GetSelectedUnits() or {})[1] then return end
             local c = import('/lua/ui/game/construction.lua').controls
             local tab = saved.tab and c[saved.tab .. 'Tab']
             if tab and not IsDestroyed(tab) and not tab:IsChecked() and not tab:IsDisabled() then tab:SetCheck(true) end

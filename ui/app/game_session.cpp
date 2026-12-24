@@ -1416,7 +1416,8 @@ struct GameSession::Timeline : ReplayTimelineSource {
     }
     tick = std::max(1u, std::min(tick, ticks));
     const uint32_t now = TickNow();
-    if (tick == now) return true;
+    // (at the end already, a beat after the file's last: the one that ended the game)
+    if (tick == now || (tick == ticks && now > ticks)) return true;
     if (tick > now) {  // forward: the beats run ahead (Advance, CatchingUp)
       g.seekTo_ = tick;
       if (g.back_.to) g.back_.to = tick;  // (asked while a jump back runs ahead: that jump goes on to this beat)
@@ -3315,6 +3316,7 @@ void GameSession::End() {
   recordsOpen_ = false;
   beatToFinish_ = false;
   aheadTo_ = 0, aheadRanTo_ = 0;
+  replayEndAsked_ = false, replayOverAt_ = 0;  // (an end asked for in the last moment, in a pause: not the next replay's)
   load_ = Load::None;  // (a launch still loading is dropped)
   loadSim_.reset();
   loadSession_.reset();

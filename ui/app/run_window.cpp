@@ -226,12 +226,12 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   cb.focus = [&](bool inFront) {
     if (!holding) WindowFocus(current().L(), current().ui(), inFront);
   };
-  // The close button and Alt+F4 ask as the original does (UserState::AskToQuit). Asked again within ten seconds, or while the
+  // The close button and Alt+F4 ask as the original does (UserState::AskToQuit). Asked again within four seconds, or while the
   // window holds its picture (a load), or when the question cannot be put: it closes.
   auto closeAsked = std::chrono::steady_clock::now() - std::chrono::hours(1);
   cb.closeAsked = [&]() {
     const auto now = std::chrono::steady_clock::now();
-    if (holding || now - closeAsked < std::chrono::seconds(10)) return false;
+    if (holding || now - closeAsked < std::chrono::seconds(4)) return false;
     closeAsked = now;
     return current().AskToQuit();
   };
@@ -871,7 +871,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     window.partner = nullptr;
   }
   if (hooks.title) hooks.title(nullptr);  // (the window goes with this function: nobody sets its title any more)
-  if (Display().placeKept && !window.fullScreen) keepPlace(false);  // (a full screen: kept when it left the window)
+  if (Display().placeKept && !window.fullScreen && !(hooks.prefsStale && hooks.prefsStale())) keepPlace(false);  // (a full screen: kept when it left the window)
   LogDrawProfile();
   return frames;
 }

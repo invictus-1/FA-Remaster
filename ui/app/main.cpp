@@ -474,6 +474,14 @@ int main(int argc, char** argv) {
       faf = found.faf;
       fafProblem = found.problem;
 #endif
+      auto fileNames = [](const std::vector<std::string>& list) {
+        std::string all;
+        for (const std::string& name : list) all += (all.empty() ? "" : ", ") + name;
+        return all;
+      };
+      if (const std::vector<std::string> gone = fafProblem.empty() ? ui::MissingFafFiles(faf) : std::vector<std::string>(); !gone.empty())
+        fafProblem = "Files of FAF are missing in\n" + faf + "/gamedata\n\n" + fileNames(gone) +
+                     "\n\nStart FAF and open any game or replay in it once, so that it fetches them. Then start FA Remastered again.";
       const bool plain = files == "plain" || (files.empty() && !fafProblem.empty());
       if (plain) {
 #ifdef _WIN32
@@ -519,24 +527,15 @@ int main(int argc, char** argv) {
 #endif
         o.init = faf + "/bin/init_faf.lua";
       }
-    }
-    // Some of the packed files gone (deleted, or taken along by a clean-up program): the match would stop loading in
-    // the middle, with a script's words. So by name here, before anything starts.
-    if (installProblem.empty()) {
-      std::string game = installGame;
-      if (const auto lua = game.empty() ? hostfs::ReadFile(faf + "/fa_path.lua") : std::nullopt) ui::ReadLuaPath(*lua, "fa_path", &game);
-      const std::vector<std::string> ofGame = ui::MissingGameFiles(game, plainGame.empty()), ofFaf = plainGame.empty() ? ui::MissingFafFiles(faf) : std::vector<std::string>();
-      auto names = [](const std::vector<std::string>& list) {
-        std::string all;
-        for (const std::string& name : list) all += (all.empty() ? "" : ", ") + name;
-        return all;
-      };
-      if (!ofGame.empty())
-        installProblem = "Files of Supreme Commander: Forged Alliance are missing in\n" + game + "/gamedata\n\n" + names(ofGame) +
-                         "\n\nLet Steam fetch them: in Steam, right-click the game, Properties, Installed Files, \"Verify integrity of game files\". Then start FA Remastered again.";
-      if (!ofFaf.empty())
-        installProblem += (installProblem.empty() ? "" : "\n\n") + ("Files of FAF are missing in\n" + faf + "/gamedata\n\n" + names(ofFaf)) +
-                          "\n\nStart FAF and open any game or replay in it once, so that it fetches them. Then start FA Remastered again.";
+      // Some of the game's packed files gone (deleted, or taken along by a clean-up program): the match would stop loading
+      // in the middle, with a script's words. So by name here, before anything starts.
+      if (installProblem.empty()) {
+        std::string game = installGame;
+        if (const auto lua = game.empty() ? hostfs::ReadFile(faf + "/fa_path.lua") : std::nullopt) ui::ReadLuaPath(*lua, "fa_path", &game);
+        if (const std::vector<std::string> gone = ui::MissingGameFiles(game, !plain); !gone.empty())
+          installProblem = "Files of Supreme Commander: Forged Alliance are missing in\n" + game + "/gamedata\n\n" + fileNames(gone) +
+                           "\n\nLet Steam fetch them: in Steam, right-click the game, Properties, Installed Files, \"Verify integrity of game files\". Then start FA Remastered again.";
+      }
     }
     if (text) {
       installed = true;
@@ -1993,6 +1992,7 @@ int main(int argc, char** argv) {
       hooks.clock = [&](double seconds) { session.AdvanceClock(seconds); };
     }
     // (the window's title while the picture is made anew after the graphics device was lost: GameSession::ServeDevice)
+    hooks.prefsStale = [&]() { return frontStale && !game; };
     hooks.title = [&](std::function<void(const std::string&)> setTitle) { session.windowTitle = std::move(setTitle); };
     hooks.catchingUp = [&]() { return session.CatchingUp(); };
     hooks.framePeriod = [&]() { return session.MenuFramePeriod(); };  // (the menu's flight: at most 60 frames a second)

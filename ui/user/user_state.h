@@ -535,6 +535,7 @@ void RegisterBasicBindings(lua_State* L);
 // A script has asked for the program to end (ExitApplication): the host's loops stop after the
 // frame. One flag for the whole program, whichever state asked.
 bool ExitRequested();
+void ExitProgram();  // (ExitApplication, the console's exit)
 // The host itself asks for the same end (ours: the graphics device lost for good, GameSession::ServeDevice).
 void RequestExit();
 // Not Windows: SIGTERM, SIGINT and SIGHUP ask for that same end (the loops stop after the frame); a second one
@@ -1504,6 +1505,8 @@ void TeleportSelectedUnits(lua_State* L);
 // The console's CreateUnit <unit id> [army, 0-based] [x y]: `words` with the command's own name first (user_units.cpp).
 void CreateUnitCommand(lua_State* L, const std::vector<std::string>& words);
 void SelectionOrdersItself(lua_State* L, bool destroy);
+// The console's IssueCommand <word>: the game's own Stop key without FAF.
+void SelectionPlainOrder(lua_State* L, const std::string& word);
 // The chat messages the script has sent since the last frame come back to it (session_bindings.cpp); in a network
 // game also what the other players sent, and the rest of the network game's NetEvents.
 void DeliverChat(lua_State* L);

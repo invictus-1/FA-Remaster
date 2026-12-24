@@ -1993,3 +1993,9 @@ tr: 光線描繪
 
 en: Your settings could not be saved: the disk is full or the folder cannot be written.
 tr: 無法儲存設定：磁碟已滿或資料夾無法寫入。
+
+en: FA Remastered has no Steam matchmaking. For games over the internet there is FAF: faforever.com
+tr: FA Remastered 不提供 Steam 配對。如需進行網際網路對戰，請使用 FAF：faforever.com
+
+en: and %d more
+tr: 以及另外 %d 項

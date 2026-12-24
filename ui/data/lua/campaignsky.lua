@@ -82,7 +82,15 @@ function CreatePanel(parent)
     end
     Frame(panel, 'aabadbdb')
 
-    panel.switch = UIUtil.CreateCheckbox(panel, '/CHECKBOX/', LOC('Day, Night and Weather'), true, 14)
+    if DiskGetFileInfo('/lua/version.lua') then
+        panel.switch = UIUtil.CreateCheckbox(panel, '/CHECKBOX/', LOC('Day, Night and Weather'), true, 14)
+    else  -- (without FAF: the original's own box, a text beside it)
+        panel.switch = UIUtil.CreateCheckboxStd(panel, '/dialogs/check-box_btn/radio')
+        local text = UIUtil.CreateText(panel.switch, LOC('Day, Night and Weather'), 14, UIUtil.bodyFont)
+        LayoutHelpers.RightOf(text, panel.switch, 2)
+        LayoutHelpers.AtVerticalCenterIn(text, panel.switch)
+        text.HandleEvent = function(self, event) return panel.switch:HandleEvent(event) end
+    end
     LayoutHelpers.AtLeftTopIn(panel.switch, panel, 10, 8)
     Tooltip.AddControlTooltipManual(panel.switch, 'Day, Night and Weather',
         'On: the sun, the night and the weather of FA Remastered. Off: the map\'s fixed light, as in the original game.', 0.5, 260)

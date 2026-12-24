@@ -721,8 +721,8 @@ static void RunKeyAction(lua_State* L, KeyMap& map, int vk, bool shift, bool ctr
 // 0x838ded). The tilde's key shows or hides the console (uimain.ToggleConsole, 0x83d810); Enter opens the chat
 // (chat.ActivateChat({Shift, Ctrl, Alt}), 0x83e9a0). READ 2026-12-24, after an outside report that the console does not
 // open: neither was here before. Ours: the key left of the 1 whatever the keyboard's layout calls it (the original goes by
-// Windows' VK_OEM_3 alone, which is another key on a German or British keyboard: that one opens it too); and Enter only
-// in a game with no dialog open (the original would open the chat behind a question the same Enter answers).
+// Windows' VK_OEM_3 alone, which is another key on a German or British keyboard: that one opens it too); and neither
+// while a dialog takes the keys (the original would open the chat behind a question the same Enter answers).
 // The key left of the 1, whatever it types there. (SDL's window gives keys by their place: that one is always 192.)
 static bool LeftOfTheOne(int vk) {
 #ifdef _WIN32
@@ -733,9 +733,10 @@ static bool LeftOfTheOne(int vk) {
 }
 static void UnboundKey(lua_State* L, int vk, bool shift, bool ctrl, bool alt) {
   const int code = KeycodeMSWToMaui(vk);
-  const bool console = code == '~' || LeftOfTheOne(vk);
   UserState* user = UserState::From(L);
-  const bool chat = code == 13 && user->gameInterface && user->ui().inputCapture.empty();
+  if (!user->ui().inputCapture.empty()) return;  // (a dialog that takes the keys, as the one that asks for a new binding)
+  const bool console = code == '~' || LeftOfTheOne(vk);
+  const bool chat = code == 13 && user->gameInterface;
   if (!console && !chat) return;
   const char* const module = console ? "/lua/ui/uimain.lua" : "/lua/ui/game/chat.lua";
   const char* const name = console ? "ToggleConsole" : "ActivateChat";
@@ -2142,6 +2143,11 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     if (key == "CREATEUNIT") return CreateUnitCommand(L, ConsoleWords(text));  // (0x832c50)
     if (key == "KILLSELECTEDUNITS") return SelectionOrdersItself(L, false);
     if (key == "DESTROYSELECTEDUNITS") return SelectionOrdersItself(L, true);
+    if (key == "ISSUECOMMAND") {
+      const std::vector<std::string> words = ConsoleWords(text);
+      return words.size() < 2 ? void() : SelectionPlainOrder(L, words[1]);
+    }
+    if (key == "EXIT") return ExitProgram();  // (0x4f2b40: the application's own way out, without a question)
   }
   // SetFocusArmy <zero based army index or -1> (FA exe: the ConCommand 0xf5b0d0, "Pass in army index or -1", registered
   // at 0xbe43f0; its Execute 0x834e50, READ 2026-10-27): with anything but one word after the name its usage, the name

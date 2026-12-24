@@ -177,6 +177,9 @@ class UserState;
 // drawn over a transparent background and handed to `present` instead of being copied to the
 // window (the renderer lays it over the world and shows both).
 struct WindowHooks {
+  // The state shown holds older preferences than the file does (a front end that did not come up again): nothing is
+  // written from it at the window's end; unset: never.
+  std::function<bool()> prefsStale;
   std::function<void(void* handle)> opened;
   std::function<bool()> direct;
   // `changed`: the part of the layer drawn anew since the last call.

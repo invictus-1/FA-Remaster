@@ -27,7 +27,10 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
         if label == "<LOC opbrief_0003>Launch" then launch = button end
         return button
     end
-    local ok, err = pcall(import("/lua/ui/campaign/operationbriefing.lua").CreateUI, nil, "/maps/X1CA_001/X1CA_001_scenario.lua")
+    -- (without FAF: as the campaign's menu opens it, with the operation's ID and its data)
+    local plain = not DiskGetFileInfo("/lua/version.lua")
+    local ok, err = pcall(import("/lua/ui/campaign/operationbriefing.lua").CreateUI, plain and "X1CA_001" or nil,
+        plain and import("/maps/X1CA_001/X1CA_001_operation.lua").operationData or "/maps/X1CA_001/X1CA_001_scenario.lua")
     UIUtil.CreateButtonStd = make
     UIUtil.CreateText = makeText
     if not ok then LOG("TEST note: " .. tostring(err)) end

@@ -51,3 +51,18 @@ end
 function ResetUserKeyMapTo(preset)
     ClearUserKeyMap()
 end
+
+-- The game's key bindings window sorts each category's actions by their `order` and stops in a script error at one without
+-- (keybindings.lua FormatData): ours have none (FAF's window needs none), nor may a mod's. Those get their place behind the
+-- game's, by name.
+local gameKeyActions = GetKeyActions
+function GetKeyActions(includeDebugKeys)
+    local actions = gameKeyActions(includeDebugKeys)
+    local without = {}
+    for name, action in actions do
+        if type(action) == 'table' and type(action.order) ~= 'number' then table.insert(without, name) end
+    end
+    table.sort(without)
+    for i, name in without do actions[name].order = 1000 + i end
+    return actions
+end
