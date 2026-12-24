@@ -14,6 +14,7 @@
 
 #include "core/vfs.h"
 #include "sim/sim.h"
+#include "script/script_state.h"  // DecodeColor
 #include "sim/sim_view.h"
 #include "sim/units.h"  // [byunit] (a shell's launcher)
 #include "sim/terrain.h"
@@ -23,16 +24,6 @@ namespace render {
 namespace {
 
 constexpr size_t kBeatsKept = 6;
-
-// A colour of the game's list: "ffRRGGBB".
-bool HexColor(const std::string& s, Vec3* out) {
-  if (s.size() != 8) return false;
-  char* end = nullptr;
-  unsigned long v = std::strtoul(s.c_str(), &end, 16);
-  if (!end || *end) return false;
-  *out = {static_cast<float>((v >> 16) & 0xff) / 255.0f, static_cast<float>((v >> 8) & 0xff) / 255.0f, static_cast<float>(v & 0xff) / 255.0f};
-  return true;
-}
 
 // The quoted strings of the table `<name> = { ... }` in a Lua file, in order.
 std::vector<std::string> QuotedList(const std::string& text, const std::string& name) {
@@ -101,20 +92,37 @@ SimFrames::~SimFrames() = default;
 
 // The armies' colours: a colour a script set, else the lobby's colour number in the game's list.
 void SimFrames::ReadArmies(const moho::Sim& sim, const moho::Vfs& vfs) {
-  std::vector<Vec3> palette;
-  if (auto text = vfs.ReadFile("/lua/gamecolors.lua")) {
-    for (const std::string& s : QuotedList(*text, "ArmyColors")) {
-      Vec3 c;
-      if (HexColor(s, &c)) palette.push_back(c);
+  // [armycolours] (issue 28) The number a player picks is PlayerColor; the game's own lobby gives a computer player only that one a
+  // new value and leaves its ArmyColor at 1 (FAF writes both alike). So the player's number first, in its own list, then the army's.
+  // The game's list names some colours ("DarkGreen"): read as the game reads them, and one that cannot be read keeps its place.
+  struct Named {
+    Vec3 color;
+    bool ok = false;
+  };
+  auto listOf = [](const std::string& text, const char* name) {
+    std::vector<Named> list;
+    for (const std::string& s : QuotedList(text, name)) {
+      Named n;
+      uint32_t argb = 0;
+      if (n.ok = moho::DecodeColor(s.c_str(), &argb); n.ok)
+        n.color = {static_cast<float>(argb >> 16 & 255) / 255.0f, static_cast<float>(argb >> 8 & 255) / 255.0f, static_cast<float>(argb & 255) / 255.0f};
+      list.push_back(n);
     }
-  }
+    return list;
+  };
+  std::vector<Named> ofPlayers, ofArmies;
+  if (auto text = vfs.ReadFile("/lua/gamecolors.lua")) ofPlayers = listOf(*text, "PlayerColors"), ofArmies = listOf(*text, "ArmyColors");
+  auto pick = [](const std::vector<Named>& list, int index, Vec3* c) {
+    if (index < 1 || index > static_cast<int>(list.size()) || !list[static_cast<size_t>(index) - 1].ok) return false;
+    *c = list[static_cast<size_t>(index) - 1].color;
+    return true;
+  };
   std::vector<Vec3> colors;
   for (const moho::ArmyView& a : moho::ArmyViews(sim)) {
     Vec3 c{0.6f, 0.6f, 0.6f};
-    const int index = a.armyColor > 0 ? a.armyColor : a.playerColor;
     if (a.rgb[0] >= 0) c = {static_cast<float>(a.rgb[0]) / 255.0f, static_cast<float>(a.rgb[1]) / 255.0f, static_cast<float>(a.rgb[2]) / 255.0f};
-    else if (index >= 1 && index <= static_cast<int>(palette.size())) c = palette[static_cast<size_t>(index) - 1];
-    else if (a.civilian) c = {0.87f, 0.72f, 0.53f};  // the list's CivilianArmyColor, "BurlyWood"
+    else if (pick(ofPlayers, a.playerColor, &c) || pick(ofArmies, a.armyColor, &c)) {
+    } else if (a.civilian) c = {0.87f, 0.72f, 0.53f};  // the list's CivilianArmyColor, "BurlyWood"
     colors.push_back(c);
   }
   // how the blueprints look (src/sim/sim_view.h, BlueprintDisplays); [spikes] the unit blueprints AskBuildable asks about
