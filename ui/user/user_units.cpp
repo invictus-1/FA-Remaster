@@ -1019,6 +1019,52 @@ int l_GetIdleFactories(lua_State* L) {
   return 1;
 }
 
+// The set Economy.BuildableCategory names, of the blueprint at `table` on the stack; `out` has the categories' size.
+void BuildableOf(lua_State* L, int table, std::vector<uint64_t>* out) {
+  std::vector<uint64_t> part;
+  std::fill(out->begin(), out->end(), 0);
+  lua_pushstring(L, "Economy");
+  lua_gettable(L, table);
+  if (lua_istable(L, -1)) {
+    lua_pushstring(L, "BuildableCategory");
+    lua_gettable(L, -2);
+    if (lua_istable(L, -1)) {
+      int t = lua_gettop(L);
+      for (int i = 1;; ++i) {
+        lua_rawgeti(L, t, i);
+        if (!lua_isstring(L, -1)) {
+          lua_pop(L, 1);
+          break;
+        }
+        if (ParseCategory(L, lua_tostring(L, -1), part))
+          for (size_t w = 0; w < out->size() && w < part.size(); ++w) (*out)[w] |= part[w];
+        lua_pop(L, 1);
+      }
+    }
+    lua_pop(L, 1);
+  }
+  lua_pop(L, 1);
+}
+// What the unit itself may not build now is taken off `out`.
+void TakeRestricted(lua_State* L, UserUnit* u, std::vector<uint64_t>* out) {
+  std::vector<uint64_t> part;
+  for (const std::string& id : RestrictionsOf(L, u))
+    if (ParseCategory(L, id.c_str(), part))
+      for (size_t w = 0; w < out->size() && w < part.size(); ++w) (*out)[w] &= ~part[w];
+}
+// Whether the unit, as it stands (no upgrade of its queue counted), can build `blueprint`.
+bool CanBuildAsItIs(lua_State* L, UserUnit* u, const std::string& blueprint) {
+  std::vector<uint64_t> mine(static_cast<size_t>(CategoryWordCount(L)), 0), part;
+  PushBlueprint(L, u->view.blueprint);
+  if (lua_istable(L, -1)) BuildableOf(L, lua_gettop(L), &mine);
+  lua_pop(L, 1);
+  TakeRestricted(L, u, &mine);
+  if (!ParseCategory(L, blueprint.c_str(), part)) return false;
+  for (size_t w = 0; w < mine.size() && w < part.size(); ++w)
+    if (mine[w] & part[w]) return true;
+  return false;
+}
+
 // GetUnitCommandData(units): what the selected units can do, as the orders and construction panels
 // need it: the names of their orders (General.CommandCaps), of their toggles (General.ToggleCaps),
 // and the category of everything they can build (Economy.BuildableCategory). Each is the union
@@ -1061,35 +1107,8 @@ int l_GetUnitCommandData(lua_State* L) {
     // (its script's AddBuildRestriction: a commander without its upgrades, a factory before its
     // own; the engine's UnitRestrictedBlueprints).
     std::vector<uint64_t> mine(total.size(), 0), part;
-    auto buildable = [&](int table, std::vector<uint64_t>* out) {  // (Economy.BuildableCategory of the blueprint there)
-      std::fill(out->begin(), out->end(), 0);
-      lua_pushstring(L, "Economy");
-      lua_gettable(L, table);
-      if (lua_istable(L, -1)) {
-        lua_pushstring(L, "BuildableCategory");
-        lua_gettable(L, -2);
-        if (lua_istable(L, -1)) {
-          int t = lua_gettop(L);
-          for (int i = 1;; ++i) {
-            lua_rawgeti(L, t, i);
-            if (!lua_isstring(L, -1)) {
-              lua_pop(L, 1);
-              break;
-            }
-            if (ParseCategory(L, lua_tostring(L, -1), part))
-              for (size_t w = 0; w < out->size() && w < part.size(); ++w) (*out)[w] |= part[w];
-            lua_pop(L, 1);
-          }
-        }
-        lua_pop(L, 1);
-      }
-      lua_pop(L, 1);
-    };
-    auto restricted = [&](std::vector<uint64_t>* out) {
-      for (const std::string& id : RestrictionsOf(L, u))
-        if (ParseCategory(L, id.c_str(), part))
-          for (size_t w = 0; w < out->size() && w < part.size(); ++w) (*out)[w] &= ~part[w];
-    };
+    auto buildable = [&](int table, std::vector<uint64_t>* out) { BuildableOf(L, table, out); };
+    auto restricted = [&](std::vector<uint64_t>* out) { TakeRestricted(L, u, out); };
     buildable(lua_gettop(L), &mine);
     lua_pop(L, 1);
     restricted(&mine);
@@ -4006,15 +4025,16 @@ int ChangeBuildCount(lua_State* L, bool more) {
       if (stack.orders[i].type != static_cast<int>(CommandType::BuildFactory)) continue;
       // Ours, an old fault of the original mended (2026-12-24): behind an upgrade a raised count was lost. The finished
       // upgrade takes the queue's orders over, and the old factory, which cannot build the later stage's units, strikes
-      // each order off in its last beat: one taken off a count they share for every one of them. So there the player's
-      // more are orders of one each, behind that order (as IssueBlueprintCommand's are).
+      // each order off in its last beat: one taken off a count they share for every one of them. So there, and only for a
+      // unit this factory cannot build as it is, the player's more are orders of one each, behind that order (as
+      // IssueBlueprintCommand's are).
       UnitStateView s;
       if (!StateOf(L, it->second.get(), &s)) return 0;
       const uint32_t last = stack.orders[i].id;
       auto here = std::find_if(s.queue.begin(), s.queue.end(), [&](const CommandView& c) { return c.id == last; });
       const bool behindUpgrade = std::any_of(s.queue.begin(), here, [](const CommandView& c) { return c.type == static_cast<int>(CommandType::Upgrade); });
       const uint32_t next = here != s.queue.end() && here + 1 != s.queue.end() ? (here + 1)->id : 0xffffffffu;
-      if (behindUpgrade && here != s.queue.end() && (next == 0xffffffffu || !(next & 0x80000000u))) {  // (0x8...: no player's order, none goes before it)
+      if (behindUpgrade && here != s.queue.end() && !CanBuildAsItIs(L, it->second.get(), stack.blueprint) && (next == 0xffffffffu || !(next & 0x80000000u))) {  // (0x8...: no player's order, none goes before it)
         StreamIssueData d;
         d.type = static_cast<int>(CommandType::BuildFactory);
         d.blueprint = stack.blueprint;
