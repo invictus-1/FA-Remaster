@@ -148,7 +148,7 @@ class Machinery {
   // Once a frame, before the first view lists its units (`first`: the first view; the others keep its lists). The units
   // not drawn in the frame before are let go (their emitters stopped). `eye`: where the camera is; a factory farther from it
   // than kFar is not worked out (its parts stand at rest and its emitters stop: from there its parts are a few pixels).
-  // (`fovY`: the camera's; `second`: another view of the same scene, not a side picture)
+  // (`fovY`: the camera's; `second`: another view of the same scene, a second one or an inset)
   void Begin(double clock, bool first, Vec3 eye, float fovY, bool second);
   // [restart] (World::RestartGame, the interface's request 45 R1; with the particles cleared) A new game on the same map,
   // whose units' numbers are used again: every unit's parts at rest, its emitters' handles forgotten.

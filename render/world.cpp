@@ -2170,7 +2170,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   camera = cam;
   const Camera& placing = Placing();  // (photomode: a photo's tile places as the whole photo; else the camera itself)
   // [machinery] once a view, before any of its units are posed (a game's in AddFrame, the viewer's placed units, the stand's)
-  machinery.Begin(clock, !extraView && !sidePicture, placing.Eye(), placing.fovY, extraView && !sidePicture);
+  machinery.Begin(clock, !extraView && !sidePicture, placing.Eye(), placing.fovY, extraView);
   {  // [decalfade] the decals' fade, measured from the camera the picture is placed by (decals.h, Decals::Lod)
     Vec3 right, up, back;
     placing.Axes(&right, &up, &back);
