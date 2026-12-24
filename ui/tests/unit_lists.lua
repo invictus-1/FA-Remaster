@@ -1,7 +1,7 @@
 -- The lists at the screen's edge and the drag that lays a row of buildings, as the original sorts and limits them (READ
 -- 2026-12-24: UserUnit's constructor 0x8bf7a7, its Tick 0x8c0b01, the build drag 0x8230a0): a commander is an avatar and
 -- no idle engineer; the Cybran build drone (UNTARGETABLE) is no idle engineer; an engineer on board a transport is not
--- idle; and only a kind of the category DRAGBUILD is laid in a row, of any other one stands at the press.
+-- idle, nor is one given an order this moment; a Fatboy is no idle factory (not a STRUCTURE); and only a kind of the category DRAGBUILD is laid in a row, of any other one stands at the press.
 -- A launched game with cheats (session_ai_cheats.lua), with FAF and with --files plain; --frames 5000.
 local failed = 0
 local function check(what, got, want)
@@ -61,10 +61,12 @@ ForkThread(function()
     make("ura0001", at(20, 26))
     make("uea0107", at(24, 18))
     make("ueb0101", at(38, 8))
+    make("uel0401", at(-8, 24))
     WaitSeconds(4)
     check("the drone is made, and of the category ENGINEER", table.getn(made("ura0001")) == 1 and kind("ura0001", "ENGINEER"), true)
     check("the engineer is idle, the drone not in the list", ids(GetIdleEngineers()), "uel0105")
-    check("the factory is idle", ids(GetIdleFactories()), "ueb0101")
+    check("a Fatboy is made", table.getn(made("uel0401")), 1)
+    check("the factory is idle, the Fatboy not in the list", ids(GetIdleFactories()), "ueb0101")
 
     -- on board: with nothing in his queue, but not idle
     local engineer, transport = made("uel0105")[1], made("uea0107")[1]
@@ -74,6 +76,8 @@ ForkThread(function()
     WaitSeconds(0.3)
     moho64ui_MouseButton("Right", true, x, y, "")
     moho64ui_MouseButton("Right", false, x, y, "")
+    check("told to get on board: at once not idle any more", engineer:IsIdle(), false)
+    check("his queue says the same", table.getn(engineer:GetCommandQueue() or {}), 1)
     SelectUnits(nil)
     local waited = 0
     while table.getn(GetAttachedUnitsList({transport}) or {}) < 1 and waited < 30 do

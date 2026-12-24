@@ -315,6 +315,7 @@ UnitStore& Store(lua_State* L) {
 }
 Sim* TheSim(lua_State* L) { return UserState::From(L)->LiveSim(); }
 bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out);  // further down: a unit's state from the simulation
+bool NothingToDo(lua_State* L, const UserUnit* u);  // further down: not on a parent, and its queue as the interface has it empty
 const std::vector<std::string>& RestrictionsOf(lua_State* L, const UserUnit* u);  // further down: what it may not build
 bool Builds(lua_State* L, UnitStore& store, const std::string& blueprint);  // further down: whether it builds anything
 
@@ -812,7 +813,7 @@ bool SelectUnitsByCategory(lua_State* L, const char* expr, bool add, bool inView
     if (!IsSelectable(L, u) || u->view.army != focusArmy + 1) continue;
     // (idle, FA exe 0x8664c6: not hanging on a parent, docked, loaded or stored (UserUnit+0x1a2),
     // and nothing in its queue; until 2026-10-16 this read "being built", a wrong reading)
-    if (idle && (u->view.attached || u->view.queueLength != 0)) continue;
+    if (idle && !NothingToDo(L, u)) continue;
     const BlueprintInfo* bp = bps->Find(u->view.blueprint);
     if (!bp || bp->entityIndex < 0 || static_cast<size_t>(bp->entityIndex >> 6) >= bits.size() ||
         !(bits[bp->entityIndex >> 6] >> (bp->entityIndex & 63) & 1))
@@ -897,9 +898,9 @@ int l_UISelectAndZoomTo(lua_State* L) {
 }
 
 // The kinds in the three lists at the screen's edge, as the original's UserUnit sorts itself into them (its constructor,
-// FA exe 0x8bf7a7 .. 0x8bf8cd, READ 2026-12-24): a kind with General.QuickSelectPriority above 0 is an avatar and in no
-// other list (the game's four commanders); of the rest a FACTORY is a factory, and an ENGINEER an engineer unless it is
-// COMMAND, SCOUT or UNTARGETABLE (the Cybran build drone).
+// FA exe 0x8bf676 .. 0x8bf8cd, READ 2026-12-24): a FACTORY that is a STRUCTURE is a factory (not the Fatboy, nor a
+// carrier); a kind with General.QuickSelectPriority above 0 is an avatar (the game's four commanders); of the rest an
+// ENGINEER is an engineer unless it is COMMAND, SCOUT or UNTARGETABLE (the Cybran build drone).
 void ReadFocusKinds(lua_State* L, const SimBlueprints* bps, UnitStore* store) {
   store->kindsRead = true;
   auto in = [&](const char* category, int kind) {
@@ -921,12 +922,12 @@ void ReadFocusKinds(lua_State* L, const SimBlueprints* bps, UnitStore* store) {
       lua_pop(L, 1);
     }
     lua_pop(L, 1);
+    if (in("FACTORY", kind) && in("STRUCTURE", kind)) store->factoryKinds.push_back(kind);
     if (rank > 0) {
       store->avatarKinds.push_back(kind);
       store->avatarRank[kind] = rank;
       continue;
     }
-    if (in("FACTORY", kind)) store->factoryKinds.push_back(kind);
     if (in("ENGINEER", kind) && !in("COMMAND", kind) && !in("SCOUT", kind) && !in("UNTARGETABLE", kind)) store->engineerKinds.push_back(kind);
   }
 }
@@ -942,8 +943,6 @@ void FocusUnits(lua_State* L, std::vector<int> UnitStore::* kinds, Test test, st
     if (!u->gone && !u->view.dead && u->view.army == army && InCategoryList(bps, u.get(), store.*kinds) && test(*u))
       out->push_back(u.get());
 }
-// (finished, nothing in its queue, and not hanging on a parent, docked or loaded: UserUnit::Tick 0x8c0b01, byte +0x1a2)
-bool IsIdle(const UserUnit& u) { return !u.view.beingBuilt && !u.view.attached && u.view.queueLength == 0; }
 // GetArmyAvatars(): the focus army's commanders (the lowest QuickSelectPriority first, 0x8b2300), nil when it has none; nothing at all without a
 // focus army (a replay, an observer): FA exe 0x8bccb0 returns no value then, and pushes nil
 // (0x8bce0d) for an empty list. (/lua/ui/game/gamemain.lua's OnFirstUpdate tests the result
@@ -962,13 +961,13 @@ int l_GetArmyAvatars(lua_State* L) {
 // nothing to do, or nil
 int l_GetIdleEngineers(lua_State* L) {
   std::vector<UserUnit*> list;
-  FocusUnits(L, &UnitStore::engineerKinds, IsIdle, &list);
+  FocusUnits(L, &UnitStore::engineerKinds, [&](const UserUnit& u) { return !u.view.beingBuilt && NothingToDo(L, &u); }, &list);
   PushUnitList(L, list, true);
   return 1;
 }
 int l_GetIdleFactories(lua_State* L) {
   std::vector<UserUnit*> list;
-  FocusUnits(L, &UnitStore::factoryKinds, IsIdle, &list);
+  FocusUnits(L, &UnitStore::factoryKinds, [&](const UserUnit& u) { return !u.view.beingBuilt && NothingToDo(L, &u); }, &list);
   PushUnitList(L, list, true);
   return 1;
 }
@@ -1314,9 +1313,8 @@ int l_IsDead(lua_State* L) {
   lua_pushboolean(L, !u || u->gone || u->view.dead);
   return 1;
 }
-int l_IsIdle(lua_State* L) {  // (0x8c460c: nor hanging on a parent, docked or loaded)
-  const UserUnit* u = CheckUnit(L, 1);
-  lua_pushboolean(L, !u->view.attached && u->view.queueLength == 0);
+int l_IsIdle(lua_State* L) {
+  lua_pushboolean(L, NothingToDo(L, CheckUnit(L, 1)));
   return 1;
 }
 int l_IsInCategory(lua_State* L) {
@@ -3033,7 +3031,7 @@ int l_IssueDockCommand(lua_State* L) {
     if (u->gone || u->view.army != focus + 1 || u->view.beingBuilt || u->view.dead) continue;
     if (!InCategory(L, u.get(), "AIRSTAGINGPLATFORM")) continue;
     foundAny = true;
-    if (u->view.layer == 2 || u->view.layer == 4 || u->view.attached || u->view.queueLength != 0) continue;
+    if (u->view.layer == 2 || u->view.layer == 4 || !NothingToDo(L, u.get())) continue;
     int storage = 0, docking = 0;
     int top = lua_gettop(L);
     PushBlueprint(L, u->view.blueprint);
@@ -3285,6 +3283,19 @@ bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out) {
   DropRemovedOrders(L, u, out);
   RetypeSentOrders(L, out);
   return true;
+}
+
+// Whether a unit has nothing to do, as the original asks it in four places (the lists' Tick 0x8c0b01, IsIdle 0x8c460c,
+// UISelectionByCategory 0x8664c6, IssueDockCommand 0x8c0d00): it hangs on no parent, is not docked or loaded (+0x1a2),
+// and its queue is empty with the orders just given and taken out (0x8b6f60).
+bool NothingToDo(lua_State* L, const UserUnit* u) {
+  if (u->view.attached) return false;
+  const std::vector<UnitStore::Removal>& removals = Store(L).removals;
+  if (!QueueChangesFor(L, u->view.id) &&
+      std::none_of(removals.begin(), removals.end(), [&](const UnitStore::Removal& r) { return r.unit == u->view.id; }))
+    return u->view.queueLength == 0;
+  UnitStateView s;
+  return StateOf(L, u, &s) ? s.queue.empty() : u->view.queueLength == 0;
 }
 
 // What a unit itself may not build (UnitRestrictedBlueprints), by the same rules as its state's copy (StateOf): the

@@ -2359,7 +2359,7 @@ class WorldView : public Control {
   // at an angle is as close as a straight one that way; a template's step is its width when the row runs more along x,
   // else its depth. As many as whole steps fit, and the first; each at the nearest cell. The drawn row ends at the
   // edge of the map; there is no other limit (kMostInRow is ours, a map's length of walls). Only a kind of the category
-  // DRAGBUILD makes a row: of any other (extractors, the quantum optics facility) the drag's end stays at the press
+  // DRAGBUILD makes a row: of any other (the base game's extractors, FAF's radars) the drag's end stays at the press
   // (0x8230a0, called as the mouse moves 0x823bb0 and at the release 0x823bd0; READ 2026-12-24), so one is placed there.
   static constexpr int kMostInRow = 1024;
   static bool MakesRows(lua_State* L, const std::string& name) {
