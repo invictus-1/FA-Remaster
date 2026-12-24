@@ -242,7 +242,7 @@ def terrain_record(folder):
     files = {}
     for d, _, names in os.walk(folder):
         for n in names:
-            if n.lower() != "licences.json":
+            if n.lower() != "licences.json" and not n.startswith("LICENSE_"):  # (another's licence text needs no record)
                 files[os.path.relpath(os.path.join(d, n), folder).replace("\\", "/")] = {
                     "licence": "CC0-1.0", "source": "test", "original_derived": False}
     put(os.path.join(folder, "LICENCES.json"), json.dumps({"files": files}).encode())
@@ -927,6 +927,7 @@ def new_maps(top):
     put(os.path.join(m, "TX_SETONS20", "env", "trees.json"), b'{"tree": "/maps/tx_scenery/env/trees/oak_prop.bp"}')
     put(os.path.join(m, "TX_SCENERY", "env", "trees", "oak_prop.bp"), b"PropBlueprint { }")
     put(os.path.join(m, "TX_SCENERY", "env", "trees", "oak_lod0.scm"), b"mesh")
+    put(os.path.join(m, "TX_SCENERY", "LICENSE_Some_Tool.txt"), b"MIT License")
     for n in ("TX_SETONS20", "TX_SCENERY"):
         terrain_record(os.path.join(m, n))
     return m, os.path.join(env, "tx_rock")
@@ -1018,6 +1019,11 @@ def test_new_maps(work, mods, maps):
     put(os.path.join(m, "TX_SCENERY", "TX_SCENERY.scmap"), b"x"), terrain_record(os.path.join(m, "TX_SCENERY"))
     refused("the shared scenery holds TX_SCENERY.scmap", "a map in the scenery's folder")
     os.rename(os.path.join(m, "TX_SCENERY", "TX_SCENERY.scmap"), os.path.join(top, "a.scmap")), terrain_record(os.path.join(m, "TX_SCENERY"))
+    for other in ("notes.txt", os.path.join("env", "LICENSE_Some_Tool.txt")):
+        note = os.path.join(m, "TX_SCENERY", other)
+        put(note, b"x"), terrain_record(os.path.join(m, "TX_SCENERY"))
+        refused("the shared scenery holds", f"a text in the scenery's folder that is no licence at its top: {other}")
+        os.rename(note, os.path.join(top, "scenery_" + os.path.basename(other))), terrain_record(os.path.join(m, "TX_SCENERY"))
     oak = os.path.join(m, "TX_SCENERY", "env", "trees", "oak_prop.bp")
     os.rename(oak, os.path.join(top, "oak.bp")), terrain_record(os.path.join(m, "TX_SCENERY"))
     refused("/maps/tx_scenery/env/trees/oak_prop.bp", "a tree of the scenery that is not there")
