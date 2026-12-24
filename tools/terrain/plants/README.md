@@ -39,7 +39,7 @@ not counted.
 | `groups` | `[{name, count, radius, apart, seed}]`: many trees as one model, a bone each, so that each sways and stands on its own ground | none |
 | | with `places` `[[x, z, height], ...]` in place of count and radius: a tree on each of these spots | |
 | `sink` | how far the trunk goes into the ground, world units (for slopes) | `0` |
-| `own` | `true`: laid out as a prop of one's own for Takumi (flat, the first plant named as the folder) | a map's `env/trees` layout |
+| `own` | `true`: laid out as a prop of one's own for Takumi (flat, the first plant named as the folder, file names in the blueprints without a folder, so that the set can be copied into a map) | a map's `env/trees` layout |
 | `curve` | `false`: no loss curve | made |
 | `recipe` | values handed to the generator as they are | none |
 | `size`, `relief`, `depth`, `soft`, `up`, `sky`, `through`, `rough`, `grain` | the pictures' size and how leaves take the light | see `core.mjs` |
@@ -48,3 +48,4 @@ not counted.
 
 `<plant>_lod0..3.scm`, `<plant>_prop.bp`, `<name>_albedo / _normal / _spec / _ao.dds`, `LICENSE_TreeGen_Studio.txt`, `<name>_<x>_sheet.png` (full tree and levels, large and at their size), `<name>_atlas.png`, and
 `<name>.json`: per plant and level `triangles, wood, cards, px, loss, cover, light`; `curve` = the loss at the first level's size for a quarter to four times its triangles; the groups. The last line it says is `PLANT READY <report>`.
+When something fails it ends with another code than 0 and the last line is the reason. The blueprints are written last, so a run that fails leaves no plant that lacks its models.

@@ -9,7 +9,8 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 import { pathToFileURL } from 'node:url'
 const order = JSON.parse(readFileSync(process.argv[2], 'utf8')), OUT = order.out
-const { createTree } = await import(pathToFileURL(order.treegen + '/index.js'))
+const { createTree, presets } = await import(pathToFileURL(order.treegen + '/index.js'))
+if (!Object.hasOwn(presets, order.species)) throw new Error(`the generator has no species "${order.species}"`)   // (it would grow some other tree without a word)
 const t00 = performance.now(), say = (...a) => console.log(((performance.now() - t00) / 1000).toFixed(1).padStart(6), ...a)
 
 // ---- small vector and number helpers
@@ -298,7 +299,8 @@ function dds(path, levels) {   // 32 bits a pixel with our own smaller pictures;
 }
 const crcT = Int32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n }), crc = (b) => { let c = -1; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0 }
 function png(path, w, h, rgb) { const raw = Buffer.alloc(h * (w * 3 + 1)); for (let y = 0; y < h; y++) Buffer.from(rgb.buffer, y * w * 3, w * 3).copy(raw, y * (w * 3 + 1) + 1); const ch = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), c = Buffer.alloc(4); l.writeUInt32BE(d.length); c.writeUInt32BE(crc(b)); return Buffer.concat([l, b, c]) }, H = Buffer.alloc(13); H.writeUInt32BE(w, 0); H.writeUInt32BE(h, 4); H[8] = 8; H[9] = 2; writeFileSync(path, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), ch('IHDR', H), ch('IDAT', deflateSync(raw, { level: 5 })), ch('IEND', Buffer.alloc(0))])) }
-const VP = order.virtual, blueprint = (path, name, levels, about) => writeFileSync(path, `PropBlueprint {
+// (own: file names without a folder, since Takumi copies the set into the map that uses it. Written at the very end: a run that fails leaves no plant that lacks its pictures)
+const VP = order.virtual, AT = order.own ? '' : VP + '/', prints = [], blueprint = (path, name, levels, about) => prints.push([path, `PropBlueprint {
     Categories = { },
     Defense = { Health = 50, MaxHealth = 50 },
     Display = {
@@ -306,11 +308,11 @@ const VP = order.virtual, blueprint = (path, name, levels, about) => writeFileSy
             IconFadeInZoom = 4,
             LODs = {
 ${levels.map((_, i) => `                {
-                    MeshName = '${VP}/${about.folder}${name}_lod${i}.scm',
-                    AlbedoName = '${VP}/${order.name}_albedo.dds',
-                    NormalsName = '${VP}/${order.name}_normal.dds',
-                    SpecularName = '${VP}/${order.name}_spec.dds',
-                    SecondaryName = '${VP}/${order.name}_ao.dds',
+                    MeshName = '${AT}${about.folder}${name}_lod${i}.scm',
+                    AlbedoName = '${AT}${order.name}_albedo.dds',
+                    NormalsName = '${AT}${order.name}_normal.dds',
+                    SpecularName = '${AT}${order.name}_spec.dds',
+                    SecondaryName = '${AT}${order.name}_ao.dds',
                     LODCutoff = ${[45, 120, 320, 1100][Math.min(i, 3)]},
                     ShaderName = 'LabPBRAlpha',
                 },`).join('\n')}
@@ -326,7 +328,7 @@ ${levels.map((_, i) => `                {
     CollisionOffsetX = 0, CollisionOffsetY = 0, CollisionOffsetZ = 0,
     SizeX = ${about.size[0].toFixed(2)}, SizeY = ${about.size[1].toFixed(2)}, SizeZ = ${about.size[2].toFixed(2)},
 }
-`)
+`])
 
 // ---- the work
 mkdirSync(OUT, { recursive: true }); const seeds = order.seeds ?? [1], tone = order.tone ?? [1, 1, 1], tall = order.height ?? 2.6, targets = order.levels ?? [850, 250, 64, 6]
@@ -397,4 +399,5 @@ for (const [ti, T] of trees.entries()) {
   pics.forEach((d, i) => paste(d, i * W, 0)); small.forEach(([a, b], i) => { paste(a, (i + 1) * W, H + 8); paste(b, (i + 1) * W + Math.min(a.w + 4, W - b.w), H + 8) }); png(`${OUT}/${order.name}_${letters[ti]}_sheet.png`, wide, H + h2 + 8, rgb)
 }
 { const m = mips[1], rgb = new Uint8Array(m.w * m.h * 3); for (let i = 0; i < m.w * m.h; i++) for (let j = 0; j < 3; j++) rgb[3 * i + j] = m.data[4 * i + 3] > 127 ? m.data[4 * i + j] : 200; png(`${OUT}/${order.name}_atlas.png`, m.w, m.h, rgb) }
+for (const [path, text] of prints) writeFileSync(path, text)
 report.seconds = +((performance.now() - t00) / 1000).toFixed(1); writeFileSync(`${OUT}/${order.name}.json`, JSON.stringify(report, null, 1)); say('done')
