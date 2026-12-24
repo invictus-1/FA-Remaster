@@ -485,6 +485,11 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     }
     step("props' files read");
     std::unordered_map<std::string, const Model*> kindModels;  // (each kind looked up once, not once a prop)
+    std::unordered_map<std::string, bool> loneKinds;
+    auto loneKind = [&loneKinds](const std::string& blueprint) {
+      auto known = loneKinds.find(blueprint);
+      return known != loneKinds.end() ? known->second : loneKinds.emplace(blueprint, IsLoneTree(blueprint)).first->second;
+    };
     int lifted = 0;
     for (const MapProp& p : map.props) {
       const std::string* crest = mapLook.Crest(p.blueprint, p.position.x, p.position.z);  // [m1crest] (none: null, the kind as before)
@@ -526,6 +531,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         }
       }
       props_.push_back({model, world});
+      props_.back().loneTree = !crest && loneKind(p.blueprint);  // [treedown]
     }
     if (lifted > 0) printf("render: %d of the map's props stored below the ground, drawn on it as the game lifts them (Prop.lua)\n", lifted);
     PlaceOverlayProps();  // [props] (after the map's own, as its render-only ones)
@@ -3084,14 +3090,15 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         if (cell.changed) {
           meshes.ClearGroup(cell.group);
           for (uint32_t i : cell.ofMap)
-            if (!rocks.Held(i)) meshes.AddToGroup(cell.group, props_[i].model, props_[i].world);  // ([rockhits] a scarred rock on its own, below)
+            if (!rocks.Held(i))  // ([rockhits] a scarred rock on its own, below)
+              meshes.AddToGroup(cell.group, props_[i].model, props_[i].world, props_[i].loneTree && treesOnGround ? TreeDown(props_[i].world) : 0);  // ([treedown])
           for (uint32_t id : cell.made) {
             auto made = madeProps_.find(id);
             // (a hot wreck is held out while it glows: added on its own with its heat, below)
             // ([debrispile] a wreck drawn as its pile, or its model on its own: ListPiles)
             // ([wreckpose] one that keeps its unit's pose: on its own with its bones, below)
             if (made != madeProps_.end() && made->second.model && !made->second.hot && !made->second.pile && !(made->second.posed && wreckPoses))
-              meshes.AddToGroup(cell.group, made->second.model, made->second.world, treesOnGround ? made->second.treeLift : 0);  // ([treeground])
+              meshes.AddToGroup(cell.group, made->second.model, made->second.world, treesOnGround ? made->second.treeLift * Standing(made->second.world) : 0);  // ([treeground] [treedown])
           }
           cell.changed = false;
         }
@@ -4416,6 +4423,23 @@ void World::RefreshWrecksSeen() {
   propReveal_ = false;
 }
 
+// [treedown] Some of the game's missions have lone trees a little over the slope they stand on (0.16 to 0.9): down to the
+// ground. One higher than that stands on something on purpose, one lower than a tenth is not seen to hang.
+float World::TreeDown(const Mat4& world) const {
+  if (!meshes.landAt) return 0;
+  const float over = world.m[1][3] - std::max(meshes.landAt(world.m[0][3], world.m[2][3]), meshes.treesWade);
+  return over > 0.1f && over < 1.5f ? -over * Standing(world) : 0;
+}
+
+// [treedown] How much of its lift a tree keeps as it falls: all to 45 degrees, none once it lies. From there on the simulation
+// itself takes it down to the ground, by the same share (prop_motor.cpp, UpdateFall).
+float World::Standing(const Mat4& world) {
+  const float x = world.m[0][1], y = world.m[1][1], z = world.m[2][1], length = std::sqrt(x * x + y * y + z * z);
+  if (length < 1e-6f) return 1;
+  const float leans = std::acos(std::clamp(y / length, -1.0f, 1.0f));
+  return 1 - std::clamp((leans - 0.785398185f) * 1.27323949f, 0.0f, 1.0f);
+}
+
 // [treeground] How far the tree at x, z was lifted in the map's group of trees it is of; 0: of none.
 float World::LiftInGroup(float x, float z) {
   if (!meshes.landAt) return 0;
@@ -4583,6 +4607,7 @@ void World::ApplyPropEvent(const FramePropEvent& e) {
       for (int k = 0; k < 3; ++k) placed.world.m[row][k] *= e.scale[k];
   }
   if (ofMap) {
+    placed.loneTree = props_[static_cast<size_t>(e.mapIndex)].loneTree;  // [treedown] (moved by the game, or falling: as it was)
     props_[static_cast<size_t>(e.mapIndex)] = placed;
     ListProp(&props_[static_cast<size_t>(e.mapIndex)], static_cast<uint32_t>(e.mapIndex), false);
   } else {

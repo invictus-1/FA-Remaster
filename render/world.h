@@ -1608,6 +1608,7 @@ class World {
     // while it glows, hotProps_)
     double born = -1;
     float treeLift = 0;  // [treeground] a tree the game made of a group (hit, or driven through): from there to the ground under it
+    bool loneTree = false;  // [treedown] (one of the map's own: where it hangs over the ground it is drawn on it, World::TreeDown)
     bool wreck = false, hot = false;
     bool unitWreck = false;  // [groundfix] a unit's wreck (the game's DefaultWreckage): it presses the plants under it
     // [debrispile] a unit's wreck whose kind has a baked set (baked_debris.h): drawn as its pile with the debris on, else as
@@ -1670,6 +1671,8 @@ class World {
   std::unordered_map<uint64_t, std::vector<uint32_t>> treeGroups_;  // [treeground] the map's groups of trees by squares (indices into propsAtOpen_)
   bool treeGroupsListed_ = false;
   float LiftInGroup(float x, float z);
+  static float Standing(const Mat4& world);  // [treedown] 1: a tree stands, 0: it lies
+  float TreeDown(const Mat4& world) const;  // [treedown] a lone tree a little over the ground: how far down to it (0 or less)
   // [treeground] the ground the map's trees stand on: as the map opened, with what SetHeights changed since (the map tool, a
   // building over the overlay's slope), without what the game levelled (ChangeGround: it leaves its props where they were)
   std::vector<uint16_t> treeHeights_;

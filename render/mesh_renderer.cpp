@@ -2539,11 +2539,13 @@ void MeshRenderer::ClearGroup(uint32_t group) {
 }
 
 // [treeground] (mesh_renderer.h) The ground under a group's own origin, and how far a tree of it whose trunk stands at `at` as the
-// group has it is lifted: as deep in its own ground as the group is in the ground under its origin.
+// group has it is lifted: as deep in its own ground as the group is in the ground under its origin. [treedown] A group whose
+// origin the map's file has over the ground there (some of the game's maps do, up to 1.5) stands on it instead; one higher than
+// that was put there on purpose (SCMP_034 has two at the water, ten over its bed).
 MeshRenderer::GroupFoot MeshRenderer::FootOf(const Mat4& world) const {
   GroupFoot f;
-  f.y = world.m[1][3];
   f.ground = landAt(world.m[0][3], world.m[2][3]);
+  f.y = world.m[1][3] < f.ground + 1.5f ? std::min(world.m[1][3], f.ground) : world.m[1][3];
   f.least = f.ground > treesWade ? treesWade : -1e9f;
   return f;
 }

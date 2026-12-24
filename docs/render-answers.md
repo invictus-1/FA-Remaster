@@ -4,6 +4,15 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-24: trees that stand over the ground in the map's own file come down to it (the terrain chat's request 11)
+
+32 trees and groups of trees in missions 2, 3, 5 and 6 stand 0.16 to 0.9 over the slope, and some on the game's other maps. A group whose own point
+is less than 1.5 over the ground there now stands on it (`MeshRenderer::FootOf`), a lone tree 0.1 to 1.5 over it too (`World::TreeDown`); higher
+ones stay where the map put them. Picture only, the modern look only, and with the trees' own switch (`World::treesOnGround`).
+Also: a tree the game breaks out of a group keeps its lift only while it stands (`World::Standing`: all to 45 degrees, none once it lies, the
+simulation's own share). Before, a felled tree from a slope lay in the air or under the ground. Not moved: the copies in the mirrored land round
+a map, and the trees in the rays' scene (their shadows by rays start as high as before). Nothing to call.
+
 ## 2026-12-24: shots seen from far up, the blink of a unit just hit, no life bar where the blueprint says so (the engine, ui)
 
 On in every look, as the original has them; nothing to call for the defaults.
