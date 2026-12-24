@@ -24,7 +24,7 @@ const mapOf = (tex) => tex && { w: tex.image.width, h: tex.image.height, data: t
 function full(recipe, tall) {
   const tree = createTree(recipe), [wg, lg] = tree.children.map((m) => m.geometry), A = (g, k) => g.attributes[k].array
   let top = 0; for (const g of [wg, lg]) { const p = A(g, 'position'); for (let i = 1; i < p.length; i += 3) top = Math.max(top, p[i]) }
-  const k = tall / top, part = (g, m, cut) => ({ P: Float32Array.from(A(g, 'position'), (x) => x * k), N: A(g, 'normal'), C: A(g, 'color'), U: A(g, 'uv'), I: g.index?.array ?? Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i), tex: mapOf(m.map), rough: mapOf(m.roughnessMap), nrm: mapOf(m.normalMap), ao: mapOf(m.aoMap), cut })
+  const k = tall / top, slim = order.slim ?? 1, part = (g, m, cut) => ({ P: Float32Array.from(A(g, 'position'), (x, i) => x * k * (i % 3 === 1 ? 1 : slim)), N: A(g, 'normal'), C: A(g, 'color'), U: A(g, 'uv'), I: g.index?.array ?? Uint32Array.from({ length: g.attributes.position.count }, (_, i) => i), tex: mapOf(m.map), rough: mapOf(m.roughnessMap), nrm: mapOf(m.normalMap), ao: mapOf(m.aoMap), cut })
   const wood = part(wg, tree.children[0].material, 0), leaf = part(lg, tree.children[1].material, 110)
   // branches: rows of rings; a ring's middle and half width
   const G = wg.lodGrids, R = wg.rigLinks, B = []; let start = 0
@@ -357,7 +357,7 @@ function level(T, ti, target, px, ways = null) {
       const base = mesh(), wood = share ? tubes(T, Math.max(5, Math.round(target * share)), base, strip) : 0, groups = fits(ready(T, Math.floor((target - wood) / 2), two)); let lo = 0.75, hi = 1.7, grow = 1
       const build = (k) => { const m = { P: [...base.P], N: [...base.N], T: [...base.T], B: [...base.B], U: [...base.U], I: [...base.I] }; cards(T, groups, protos, m, k); return { ...typed(m), ...look } }
       for (let i = 0; i < 5; i++) { grow = Math.sqrt(lo * hi); if (compare(T, [build(grow)], Math.min(px, 64), 3, views.slice(0, 2))[1] < 1) lo = grow; else hi = grow }
-      const g = build(grow), [e, c, l] = compare(T, [g], Math.min(px, 64), px >= 64 ? 3 : 5); if (!best || e < best.e) best = { m: g, wood, grow, e, c, l, cards: groups.length, two, share }
+      const g = build(grow), [e, c, l] = compare(T, [g], Math.min(px, 64), px >= 64 ? 3 : 5); if (!best || e < best.e) best = { m: g, wood, foot: base.P.length / 3, grow, e, c, l, cards: groups.length, two, share }
     }
     if (px > 64) { const [e, c, l] = compare(T, [best.m], px, 3); Object.assign(best, { e, c, l }) }
     return best
@@ -370,6 +370,8 @@ trees.forEach((T, ti) => {
     const px = Math.round((order.px ?? [160, 64, 32, 16])[li] ?? 16), t0 = performance.now(), best = level(T, ti, target, px)
     levels.push({ ...best, target, px, triangles: best.m.I.length / 3 }); say(`  ${order.name}_${letters[ti]} level ${li}: ${best.m.I.length / 3} triangles (wood ${best.wood}, ${best.cards} cards x${best.grow.toFixed(2)}${best.two ? ' crossed' : ''}), at ${px} px: loss ${(best.e * 100).toFixed(1)} %, cover ${best.c.toFixed(2)}, light ${best.l.toFixed(2)} (${Math.round(performance.now() - t0)} ms)`)
   })
+  // (the trunk's lowest ring goes into the ground, so that no tree hangs on a slope)
+  if (order.sink) for (const l of levels) for (let i = 0; i < (l.foot ?? 0); i++) if (l.m.P[3 * i + 1] < 0.012 * T.tall) l.m.P[3 * i + 1] -= order.sink
   T.levels = levels; const name = nameOf(ti)
   levels.forEach((l, i) => scm(`${OUT}/${name}_lod${i}.scm`, l.m, [{ name, at: [0, 0, 0] }])); blueprint(`${OUT}/${name}_prop.bp`, name, levels, { folder: '', trees: 1, help: order.species, size: [0.1, T.tall * 0.55, 0.1] })
   report.variants.push({ name, seed: seeds[ti], height: +T.tall.toFixed(3), width: +(2 * T.reach).toFixed(3), full: T.triangles, levels: levels.map((l) => ({ triangles: l.triangles, wood: l.wood, cards: l.cards, px: l.px, loss: +l.e.toFixed(4), cover: +l.c.toFixed(3), light: +l.l.toFixed(3) })) })
@@ -378,10 +380,10 @@ trees.forEach((T, ti) => {
 if (order.curve !== false) { const w = trees[0].levels[0]; report.curve = [0.25, 0.5, 1, 2, 4].map((k) => { const n = Math.round(targets[0] * k), b = k === 1 ? w : level(trees[0], 0, n, 160, [[w.two, w.share]]); return { triangles: b.m.I.length / 3, loss: +b.e.toFixed(4) } }); say('curve', report.curve.map((c) => `${c.triangles}: ${(c.loss * 100).toFixed(1)} %`).join('  ')) }
 // groups: several of the trees in one model, a bone a tree (they sway each on their own)
 for (const G of order.groups ?? []) {
-  mkdirSync(`${OUT}/${GF}`, { recursive: true }); const r = chance(G.seed ?? 1), at = []; let tries = 0
-  while (at.length < G.count && tries++ < 20000) { const a = r() * 2 * Math.PI, d = Math.sqrt(r()) * G.radius, p = [Math.cos(a) * d * (G.long ?? 1), 0, Math.sin(a) * d]; if (at.every((q) => len(sub(p, q.p)) > (G.apart ?? 0.8) * (0.8 + 0.5 * r()))) at.push({ p, t: Math.floor(r() * trees.length), yaw: r() * 2 * Math.PI, k: mix(G.low ?? 0.7, G.high ?? 1.1, r()) }) }
+  mkdirSync(`${OUT}/${GF}`, { recursive: true }); const r = chance(G.seed ?? 1), at = (G.places ?? []).map(([x, z, high], i) => { const t = i % trees.length; return { p: [x, 0, z], t, yaw: r() * 2 * Math.PI, k: high ? high / trees[t].tall : 1 } }), reach = at.reduce((a, q) => Math.max(a, len(q.p)), 0); let tries = 0
+  while (!G.places && at.length < G.count && tries++ < 20000) { const a = r() * 2 * Math.PI, d = Math.sqrt(r()) * G.radius, p = [Math.cos(a) * d * (G.long ?? 1), 0, Math.sin(a) * d]; if (at.every((q) => len(sub(p, q.p)) > (G.apart ?? 0.8) * (0.8 + 0.5 * r()))) at.push({ p, t: Math.floor(r() * trees.length), yaw: r() * 2 * Math.PI, k: mix(G.low ?? 0.7, G.high ?? 1.1, r()) }) }
   const levels = targets.map((_, li) => { const m = { P: [], N: [], T: [], B: [], U: [], I: [], bone: [] }; at.forEach((q, b) => { const s = trees[q.t].levels[li].m, c = Math.cos(q.yaw), z = Math.sin(q.yaw), o = m.P.length / 3, rot = (M, i, k = 1) => [(M[3 * i] * c + M[3 * i + 2] * z) * k, M[3 * i + 1] * k, (M[3 * i + 2] * c - M[3 * i] * z) * k]; for (let i = 0; i < s.P.length / 3; i++) { m.P.push(...add(rot(s.P, i, q.k), q.p)); m.N.push(...rot(s.N, i)); m.T.push(...rot(s.T, i)); m.B.push(...rot(s.B, i)); m.U.push(s.U[2 * i], s.U[2 * i + 1]); m.bone.push(b) } for (const i of s.I) m.I.push(i + o) }); return m })
-  levels.forEach((m, i) => scm(`${OUT}/${GF}${G.name}_lod${i}.scm`, m, at.map((q, b) => ({ name: `tree_${b}`, at: q.p })))); blueprint(`${OUT}/${GF}${G.name}_prop.bp`, G.name, levels, { folder: GF, trees: at.length, help: order.species, size: [G.radius * (G.long ?? 1), tall * 0.5, G.radius] })
+  levels.forEach((m, i) => scm(`${OUT}/${GF}${G.name}_lod${i}.scm`, m, at.map((q, b) => ({ name: `tree_${b}`, at: q.p })))); blueprint(`${OUT}/${GF}${G.name}_prop.bp`, G.name, levels, { folder: GF, trees: at.length, help: order.species, size: [(G.radius ?? reach) * (G.long ?? 1), tall * 0.5, G.radius ?? reach] })
   ;(report.groups ??= []).push({ name: G.name, trees: at.length, triangles: levels.map((m) => m.I.length / 3) }); say('group', G.name, at.length, 'trees,', levels.map((m) => m.I.length / 3).join(' / '), 'triangles')
 }
 // the four pictures, in the renderer's layout: normals green = down the picture, alpha = across it; material green = roughness, alpha = light through
