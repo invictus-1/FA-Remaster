@@ -81,6 +81,11 @@ LOOKS = """--air --clouds-3d --sky-tables --cloud-zoom --beyond-land --sunlight
  --shadow-size 4096
  --plants-far --plants-round --plant-models --wakes-remade
  --shadow-mask-share --ao-half --snow-bake 2 --particles-kept --ocean --ocean-lift --foam-patches 1""".split()
+# What players see today: LOOKS and the looks of 2026-12-22, which the game has on by default (world_picture.cpp, newLooks) and the
+# viewer only when asked. For pictures that judge a map or a unit. Not for the bench: its scenes stay comparable. (Without
+# --bounce-sky the ground near the camera is brown and dark at a low sun: a fault of the pictures, not of the game.)
+LOOKS_GAME = LOOKS + """--clouds-deep --glow-light --bed-light --bounce-sky --slope-relief --deep-sea --card-round
+ --aeon-build new --sera-build new --dome-flow 0.3 --dome-rings 1""".split()
 GROUND = ["--maps", "visuals/maps", "--remasters", "visuals/work"]  # (the remastered Seton's, its ground and effects)
 GAME = ["--session", SESSION, "--seed", "7", "--fixed-step"]
 SIZES = ["2560x1440", "3840x2160"]

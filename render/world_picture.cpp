@@ -765,6 +765,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   // World::rayReflections, rayLightShadows)
   gRayShaders = (m.rayReflections || m.rayTracing > 0) && m.device->RayTracing();
   m.world = std::make_unique<World>(m.device.get(), vfs);
+  m.world->water.aheadLater = true;  // [firstwater]
   m.world->textures.detail = m.textureDetail;
   StreamingFromEnvironment(&m.world->textures, m.textureStreaming);  // [texstream] [streamon]
   m.world->season = m.season;  // [seasons] (taken in as the map opens)
@@ -799,6 +800,7 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
     gRayShadersHere = l->rays ? 1 : 0;
     l->world = std::make_unique<World>(l->device.get(), vfs);
     World& w = *l->world;
+    w.water.aheadLater = true;  // [firstwater]
     w.textures.detail = detail;
     StreamingFromEnvironment(&w.textures, streamOption);  // [texstream] [streamon]
     w.season = season;
@@ -2208,6 +2210,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   Impl& m = *impl_;
   const auto t0 = std::chrono::steady_clock::now();
   if (m.worldShown && m.shownWarming.recorded && !m.photoFrame) m.WarmShownReplay(false);  // [takewarm] (drawn before it was warm: what was recorded first)
+  if (m.world) m.world->water.standIns = m.HostShows() && !m.photo.on && !m.photoFrame;  // [firstwater]
   if (!m.photoFrame) m.shownCamera = camera, m.shownCameraKnown = true;  // [devicelost] (RecoverDevice warms the world made anew by it)
   // (photomode: a photo's frame is drawn at its own size into the device's photo window; the window keeps its size)
   if (!m.photoFrame && (m.device->Width() != width || m.device->Height() != height)) m.device->Resize(width, height);
