@@ -503,10 +503,14 @@ at most (`EntityGrid::SetCapped`), which still covers the whole map.
   (0x5d2ddc..0x5d2e44). So a unit stunned for more than 3 s loses its Move and stays where it is: under the Aeon
   commander's Chrono Dampener (3.5 s), the Cybran support commander's EMP (up to 6 s) or the Cybran nuke (15 s) a whole
   army forgets its order.
-- **What we do:** with `Sim::fixes` a stunned beat does not count (`CountsStill`, `src/sim/landnav.cpp`). Without them
-  (replays, FAF games) as the original.
-- **Tested:** a tank on its way, stunned for 1 to 15 s, with and without FAF: before, 3 s and less went on and 4 s and more
-  stood for good; now each arrives.
+- The same walk also ends when the way round a neighbour that stands is tried a few times in vain, which is what a jammed
+  column stunned as a whole does.
+- **What we do:** with `Sim::fixes` the navigator of a stunned unit rests (`RestsInStun`, `src/sim/landnav.cpp`): nothing is
+  counted and no way round is sought until the stun is over; a guard on its way goes on at once as the others do
+  (`src/sim/steering.cpp`). Without them (replays, FAF games) as the original.
+- **Tested**, with and without FAF: tanks, hover tanks, engineers and guards on their way, a formation, a jammed column in a
+  passage, stunned for 1 to 15 s, once or again and again, orders given during the stun: before, a stun of 4 s and more
+  ended the walk for good; now each arrives. A unit boxed in without a stun still gives up.
 
 ## Looked broken, left alone
 

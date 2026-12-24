@@ -19,4 +19,5 @@ do
             end
         end,
     }
+    URB3101 = TypeClass  -- (a mod's hook may start from it)
 end

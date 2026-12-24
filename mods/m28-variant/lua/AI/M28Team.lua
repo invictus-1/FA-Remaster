@@ -1548,7 +1548,7 @@ function LongRangeDFAndIFThreatMonitor(iTeam, bDealingWithIndirectThreat)
                         local iCurDist
 
                         if bDebugMessages == true then LOG(sFunctionRef..': Unit has changed zones, is table of pathing to other zones empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZPathingToOtherLandZones]))) end
-                        if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefOtherLandAndWaterZonesByDistance]) then
+                        if M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefOtherLandAndWaterZonesByDistance]) or tLZOrWZData['FARemMadeBeforeWaterZones'] then --FA Remastered variant: or made too early
                             M28Air.RecordOtherLandAndWaterZonesByDistance(tLZOrWZData)
                             if bDebugMessages == true then LOG(sFunctionRef..': Is pathing to other zones still empty after updating='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[M28Map.subrefLZPathingToOtherLandZones]))) end
                         end

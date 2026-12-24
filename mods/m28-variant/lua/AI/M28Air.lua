@@ -9591,9 +9591,7 @@ function ManageGunships(iTeam, iAirSubteam)
                                 end
                                 if bDebugMessages == true then LOG(sFunctionRef..': iMaxAAThreatWanted before considering other zones='..iMaxAAThreatWanted..'; Enemy AirAA threat in cur plateau and zone='..(tCurLZOrWZTeamData[M28Map.refiEnemyAirAAThreat] or 0)) end
                                 if iMaxAAThreatWanted > 50 then
-                                    if M28Utilities.IsTableEmpty(tCurLZOrWZData[M28Map.subrefOtherLandAndWaterZonesByDistance]) then
-                                        RecordOtherLandAndWaterZonesByDistance(tCurLZOrWZData)
-                                    end
+                                    RecordOtherLandAndWaterZonesByDistance(tCurLZOrWZData) --FA Remastered variant: asks itself whether the list is there
                                     if tCurLZOrWZData[M28Map.subrefOtherLandAndWaterZonesByDistance] then
                                         iCurZoneCount = 0
                                         for iEntry, tSubtable in tCurLZOrWZData[M28Map.subrefOtherLandAndWaterZonesByDistance] do
