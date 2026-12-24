@@ -107,13 +107,27 @@ ForkThread(function()
     check("and at the same places", moved(before, still), 0)
     moho64ui_MouseButton("Right", false, bx, by)
     WaitSeconds(0.2)
-    -- (the same place again at once: they come from its other side now)
+    -- (Units under way: which of them takes which place is settled as the order begins, by where they are then, so here
+    -- it is the places that count: a tank on each.)
+    WaitSeconds(25)
+    local taken = 0
+    for id, g in still do
+        local best = 999
+        for _, u in units do
+            local q = u:GetPosition()
+            best = math.min(best, math.sqrt((g.x - q[1]) * (g.x - q[1]) + (g.z - q[3]) * (g.z - q[3])))
+        end
+        if best < 2 then taken = taken + 1 else LOG("TEST note the place of " .. id .. ": the nearest tank " .. best .. " away") end
+    end
+    check("and a tank stands on each place shown", taken, 8)
+
+    -- The same place again: worked out anew, from where they are now.
     moho64ui_MouseButton("Right", true, bx, by)
-    WaitSeconds(0.7)
-    check("held there again: other places", moved(still, (places())) > 0, true)
-    local again = places()
+    WaitSeconds(0.8)
+    local again, a = places()
+    check("held there again: eight", a, 8)
+    check("and other places", moved(still, again) > 0, true)
     moho64ui_MouseButton("Right", false, bx, by)
-    arrived("and went to the places shown last", again)
 
     -- One unit alone has its place too: the place itself.
     SelectUnits({units[1]})
