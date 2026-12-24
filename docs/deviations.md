@@ -619,6 +619,26 @@ Each of these was shown in a scene without the mend and with it:
 - Computer players: a land platoon asked for transports by the ground at the map's edge instead of at its goal (on a map with
   water along that edge it never asked), and an engineer in no platoon with no way to its place ended with an error.
 
+- The repair upgrades of the UEF commander and of the Aeon and Cybran support commanders were gone with the next veteran level
+  (200, 300 and 400 a second in the blueprints; measured 180, 270 and 360, and 12, 20 and 27 after the level), and buying or removing them took the levels' own repair away. Same amounts as before, kept.
+- The Seraphim commander's healing field took the place of a unit's own repair: a support commander with 252 a second (measured) had 71 in it.
+- A UEF or Aeon support commander with the larger shield that was given away or captured had no button for it.
+  The better of the two holds.
+- Shields in a transport: one that was shot down stood again at once when dropped (without any strength), or came back aboard; one the
+  player had switched off was on after the ride. The first goes on charging, the second stays off.
+- A transport with a shield (the Continental) that was shot down fell with the shield still up, and an aircraft's radar with it still saw.
+- A stun with a radius did nothing when the unit that had fired was gone before the hit (a Shimmer over its target).
+- The Loyalist's field that turns missiles back went out for good when the missile it had just caught was gone in the same beat.
+- A cloaked Cybran support commander given to another army lost its stealth.
+- Seen only: the orb of the Aeon shield generators (and the UEF one's rings after an upgrade taken back) hardly turned any more once
+  the shield had been off; large beams went on burning marks into the last piece of ground after they had left it; the Deceiver's
+  glow stayed when it was switched off and on within half a second.
+- One player's ping swallowed everybody else's for a second, an enemy's too, and a beaten ally's map markers stayed for good.
+
+Looked broken, and is not: a mobile gun that must unpack drives past an enemy without stopping; the UEF support commander shoots
+behind itself after building; two anti-nuke sites and two warheads: one missile each; a battlecruiser's killer is told; a Novax
+centre dies with its satellite. A radar switched off by hand needs its restart time (up to 10 seconds), as after a power cut: the game's rule.
+
 Computer players that play as their scripts say (always on; what each does was counted in four matches of 15 minutes):
 
 - Whom they attack. Of two enemies and more the last in the list was taken, for the best one so far was never written down, and
@@ -631,6 +651,8 @@ Computer players that play as their scripts say (always on; what each does was c
 - Of several builders helpers go to the one with the fewest (all went to the last in the list), and stay as long as their task
   says (always a minute; it matters for the commander at a power plant, 20 seconds).
 - Short of many transports, they build some (the test read a field nobody writes).
+- A free start place in one line with the player's own (the same x or the same z) counts as a place for a new base; both had to differ.
+- An Aeon player's Tempest builds its escort (an error ended its thread at the first look at a base), eight ships at a time.
 - A group on its way home goes home; it gave up at the second look because it came nearer.
 
 Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
@@ -658,6 +680,11 @@ meant, the Czar as the one of X1CA_002 does it; always on, for the campaign is n
 
 - Any mission: the enemy's answer to an experimental, a nuke launcher or a heavy gun of the player's is a hunt for just that unit; it was
   an ordinary patrol (measured: X1CA_002 at Medium, a Monkeylord: 2 to 6 aircraft at a time, 5,500 damage in 18 minutes).
+- Any mission: a building of the enemy's whose engineer died before it was finished is finished by another one (it stayed half built for good:
+  the list goes by names and was asked for its length).
+- X1CA_005: QAI's groups against the Megalith and the commander go on patrol when their target has changed between land and water; they
+  stood at their base with an error.
+- X1CA_003 (Aeon): the saboteurs' stun holds the Seraphim's units, as its text says; it held the player's too.
 - Any mission: engineers the enemy sent to a new base are replaced when they die, as at its old ones.
 - X1CA_003: the bombers meant for the Princess are counted once each. One whose builder was killed counted twice: with one
   builder killed the attack came after four bombers instead of five, with three or more killed it never came. One shot down

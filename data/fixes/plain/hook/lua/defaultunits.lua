@@ -19,6 +19,15 @@ do
         stopped(self, unitbuilding, order)
         if self.MassProdAdjMod and not self:BeenDestroyed() and not self:IsDead() then self:UpdateProductionValues() end
     end
+    -- An aircraft shot down keeps falling for a while: its shield fell with it, still up, and its radar still saw.
+    local shot = AirUnit.OnKilled
+    local function Falls(self, instigator, type, overkillRatio)
+        shot(self, instigator, type, overkillRatio)
+        if not self.DeathBounce and not self:BeenDestroyed() then
+            if self.MyShield then self:DisableShield() end
+            self:DisableUnitIntel()
+        end
+    end
     -- a class holds copies of its bases' functions, and so does each of its states: all those made above of these two
     local function Give(class, name, old, new, seen)
         if seen[class] then return end
@@ -30,11 +39,12 @@ do
             if type(v) == 'table' and getmetatable(v) == State then Give(v, name, old, new, seen) end
         end
     end
-    local one, two = {}, {}
+    local one, two, three = {}, {}, {}
     for _, v in getfenv(1) do
         if type(v) == 'table' and getmetatable(v) == Class then
             Give(v, 'OnKilled', killed, OnKilled, one)
             Give(v, 'OnStopBuild', stopped, OnStopBuild, two)
+            Give(v, 'OnKilled', shot, Falls, three)
         end
     end
 end
