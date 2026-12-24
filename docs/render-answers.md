@@ -6,6 +6,8 @@ writers. Newest first.
 
 ## 2026-12-24: two faults in the armies' colours, fixed (issue 28; the engine, ui)
 
+Reported by SimonSchick (issue 28, pull request 29).
+
 1. Without FAF a computer player's units had player 1's colour. An army has two numbers, PlayerColor and ArmyColor; the game's own lobby changes only
 the first for a computer player and leaves the other at 1. The original colours the units by PlayerColor (list PlayerColors of /lua/GameColors.lua); ours
 asked ArmyColor first. The list also names colours ("DarkGreen"): ours left those out, so that every later number took its neighbour's colour.
