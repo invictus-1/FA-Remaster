@@ -48,6 +48,8 @@ ForkThread(function()
             for _, t in box.texts do wide = math.max(wide, t.Width()) end
             check("every line inside the box", wide <= box.content.Width(), true)
             check("two buttons side by side", box.use.Right() <= box.keep.Left(), true)
+            LOG("TEST note buttons " .. box.use.Left() .. " to " .. box.use.Right() .. ", " .. box.keep.Left() .. " to " .. box.keep.Right() .. " in " .. box.content.Left() .. " to " .. box.content.Right())
+            check("and inside the box", box.use.Left() >= box.content.Left() and box.keep.Right() <= box.content.Right(), true)
             check("their words inside", box.use.label.Width() < box.use.Width() and box.keep.label.Width() < box.keep.Width(), true)
             if turn == 1 then box.use.OnClick(box.use)
             elseif turn == 2 then moho64ui_Key(ESC)

@@ -392,10 +392,15 @@ function Box(spec)
     local use = UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', spec.yes)
     local keep = spec.no and UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', spec.no) or false
     LayoutHelpers.AtBottomIn(use, content, 10)
-    LayoutHelpers.AtHorizontalCenterIn(use, content, keep and -150 or 0)
+    LayoutHelpers.AtHorizontalCenterIn(use, content)
     if keep then
         LayoutHelpers.AtBottomIn(keep, content, 10)
-        LayoutHelpers.AtHorizontalCenterIn(keep, content, 150)
+        -- (their middles 300 apart, or as far as they are wide: the original's button is wider than FAF's; the box as wide as both)
+        content.Width:Set(function() return math.max(LayoutHelpers.ScaleNumber(width + 40), use.Width() + keep.Width() + LayoutHelpers.ScaleNumber(24)) end)
+        local function middle() return content.Left() + content.Width() / 2 end
+        local function away(button) return math.max(LayoutHelpers.ScaleNumber(150), button.Width() / 2) end
+        use.Left:Set(function() return math.floor(middle() - away(use) - use.Width() / 2) end)
+        keep.Left:Set(function() return math.ceil(middle() + away(keep) - keep.Width() / 2) end)
     end
     local box = Popup(parent, content)
     box.texts, box.content, box.use, box.keep = texts, content, use, keep
