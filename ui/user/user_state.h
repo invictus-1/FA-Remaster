@@ -1049,6 +1049,16 @@ struct LookSettings {
   // world itself (off: black under the interface). WorldPicture::SetStrategicIcons,
   // SetSelectionMarks, SetWorldShown (renderer request 27).
   bool strategicIcons = true, selectionMarks = true, worldShown = true;
+  // The shots seen from far up and the hit unit's blink, the original's console variables at its values (the renderer's
+  // shot_icons.h ShotIconSettings and WorldPicture::SetIconBlink): UI_StrategicProjectileLOD, ui_ProjectileIconScale,
+  // UI_RenProjectileGlowMin / Max / Period, UI_RenProjectileIcons, UI_forceWeaponsToYellow, UI_RenProjectileGlow;
+  // ui_StrategicIconBlinkDuration and ui_StrategicIconBlinkRate.
+  struct ShotIcons {
+    float fromZoom = 128, size = 1, glowMin = 0.01f, glowMax = 0.15f, glowSeconds = 2;
+    bool symbols = true, yellow = true, glow = true;
+    float blinkSeconds = 0.5f, blinkRate = 0.6f;
+    bool operator==(const ShotIcons&) const = default;
+  } shotIcons;
   // ui_RenderIcons (0xf57b27, on at first; the key action Render_Icons): off, no strategic icon is drawn for a unit that
   // is neither selected nor under the mouse (READ 0x85c0b1: those two, bytes +0x55 and +0x56 of the icon's record, still
   // are: which is which is INFERRED). Here off leaves them all out, as the cinematics' switch does.
@@ -1564,6 +1574,8 @@ void ArmyColorsForWorld(lua_State* L, std::vector<uint32_t>* out);
 // like every command, so the simulation pauses with a beat (CWldSession::RequestPause / Resume,
 // FA exe 0x8942b0 / 0x894330).
 void RequestSessionPause(lua_State* L, bool pause);
+// WLD_SingleStep: one beat of the paused game (a paused replay: remaster_step's).
+void SingleStepSession(lua_State* L);
 void RequestSessionEnd(lua_State* L);  // the command stream's EndGame
 // The game's speed in the speed keys' steps, and setting it (session_bindings.cpp): only where
 // the game's option lets the players change it (the client manager's byte +0x454).

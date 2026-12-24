@@ -782,6 +782,14 @@ struct GameSession::Picture : WorldSource {
     // The cinematics' switches (UI_NisRenderIcons, ren_SelectBoxes, ren_Oblivion).
     if (!lookApplied || looks.strategicIcons != lookNow.strategicIcons || looks.iconsDrawn != lookNow.iconsDrawn)
       picture.SetStrategicIcons(looks.strategicIcons && looks.iconsDrawn);
+    if (!lookApplied || !(looks.shotIcons == lookNow.shotIcons)) {  // (the console's variables of the shots' icons, the blink)
+      const LookSettings::ShotIcons& s = looks.shotIcons;
+      render::ShotIconSettings shots;
+      shots.fromZoom = s.fromZoom, shots.symbols = s.symbols, shots.size = s.size, shots.yellow = s.yellow;
+      shots.glow = s.glow, shots.glowMin = s.glowMin, shots.glowMax = s.glowMax, shots.glowSeconds = s.glowSeconds;
+      picture.SetProjectileIcons(shots);
+      picture.SetIconBlink(s.blinkSeconds, s.blinkRate);
+    }
     ApplyCineMarks();  // (the selection's marks, ren_SelectBoxes, and the life bars and work bars: none while the cinematic camera shows)
     if (!lookApplied || looks.worldShown != lookNow.worldShown) picture.SetWorldShown(looks.worldShown);
     lookNow = looks;
@@ -3937,6 +3945,7 @@ bool GameSession::FinishLoad(std::string* why) {
   }
   pace.rate = pace.asked = session.gameSpeed;
   pace.adjustable = session.adjustableSpeed;
+  pace.wind = false;
   // This program's maxSP afresh (the original's sim driver and client manager are made anew for each session): in a
   // local game or a replay the local client's 50 until the first measure sent, or a test's value (MOHO64UI_FORCE_MAXSP,
   // as if sent before the first beat).
@@ -6759,10 +6768,10 @@ bool GameSession::RunningAhead() const { return aheadTo_ != 0; }
 // Whether the moments' scans wait (Timeline::hold): the game loads (a jump back too), runs ahead to a beat, or is more
 // than a quarter second of its time behind (its beats are begun as they fall due: a game that keeps up stays below a
 // beat). The last up to twice the game's speed only: watched faster, a replay is behind because a frame begins one beat
-// at the most, however idle the PC is; there the scan's low priority is all that holds it.
+// at the most, however idle the PC is; there the scan's low priority is all that holds it. So with wld_RunWithTheWind.
 void GameSession::HoldScans() {
   const uint32_t tick = !sim_ ? 0 : BeatRunning() ? beatFrom_ : sim_->tick();  // (a beat on its thread: the one it started from)
-  const bool waits = !sim_ || aheadTo_ || tick < std::max(fastForwardTo, seekTo_) || (due_ > 0.25 && pace.rate <= 3);
+  const bool waits = !sim_ || aheadTo_ || tick < std::max(fastForwardTo, seekTo_) || (due_ > 0.25 && pace.rate <= 3 && !wind_);
   for (Timeline* t : {timeline_.get(), postgame_.get()})
     if (t) t->hold = waits;
 }
@@ -6827,6 +6836,10 @@ void GameSession::Advance(double seconds) {
     due_ = std::min<uint32_t>(std::max(fastForwardTo, seekTo_) - sim_->tick(), 50) * 0.1 + 0.01;
   } else {
     AdvanceClock(seconds);  // (after a long stall, catch up by at most a second of beats)
+    // (wld_RunWithTheWind: beats are due whatever the clock says, as at the highest speed; none is owed once it ends)
+    const bool wind = pace.wind && !net_ && !sim_->Paused();
+    if (wind || wind_) due_ = wind ? 1.0 : std::min(due_, 0.1);
+    wind_ = wind;
   }
   const bool begun = RunDueBeats(catchingUp);
   GiveBeatSync();  // (the last beat's sync, now that the next may be running: TakeBeatSync)

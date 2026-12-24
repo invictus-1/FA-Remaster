@@ -948,6 +948,7 @@ class GameSession {
   size_t armies_ = 0;
   uint32_t seed_ = 0;
   double due_ = 0;  // seconds of beats not run yet
+  bool wind_ = false;  // the last frame ran with the wind (pace.wind)
   std::unique_ptr<RecordFile> stream_;  // the game's record (replayOut), open while a game runs
   std::unique_ptr<RecordFile> recordReplay_;  // the same as a replay file, for a game with no launch table (noTable_)
   bool noTable_ = false;         // the game launched last is a campaign's operation (LaunchSinglePlayer)

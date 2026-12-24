@@ -30,6 +30,7 @@
 #include "core/sim_heap.h"
 #include "maui/control.h"
 #include "maui/host_call.h"
+#include "maui/world_source.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
 #include "user/events.h"
@@ -1374,13 +1375,34 @@ struct ConVarNow {
   double number = 0;
   std::string text;
 };
+// The variables of the shots' icons and the hit unit's blink (LookSettings::ShotIcons): their field, a number's or a switch's.
+struct ShotIconVar {
+  const char* name;
+  float LookSettings::ShotIcons::*number;
+  bool LookSettings::ShotIcons::*flag;
+  float least;  // (a number's least value: a period or a rate of 0 would divide by it)
+};
+const ShotIconVar* ShotIconVarOf(const std::string& key) {
+  using I = LookSettings::ShotIcons;
+  static const ShotIconVar all[] = {
+      {"UI_StrategicProjectileLOD", &I::fromZoom, nullptr, 0},         {"ui_ProjectileIconScale", &I::size, nullptr, 0},
+      {"UI_RenProjectileGlowMin", &I::glowMin, nullptr, 0},            {"UI_RenProjectileGlowMax", &I::glowMax, nullptr, 0},
+      {"UI_RenProjectileGlowPeriod", &I::glowSeconds, nullptr, 0.01f}, {"UI_RenProjectileIcons", nullptr, &I::symbols, 0},
+      {"UI_forceWeaponsToYellow", nullptr, &I::yellow, 0},             {"UI_RenProjectileGlow", nullptr, &I::glow, 0},
+      {"ui_StrategicIconBlinkDuration", &I::blinkSeconds, nullptr, 0}, {"ui_StrategicIconBlinkRate", &I::blinkRate, nullptr, 0.01f}};
+  for (const ShotIconVar& v : all)
+    if (Upper(v.name) == key) return &v;
+  return nullptr;
+}
 ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   ConVarNow v;
   auto set = [&v](const char* name, char kind, double number) { v.name = name, v.kind = kind, v.number = number; };
   const LookSettings& looks = Looks();
   const CameraControls& keys = CameraKeys();
   const CustomNameStyle& names = CustomNames();
-  if (key == "UI_RENDERCUSTOMNAMES") set("ui_RenderCustomNames", 'b', names.on);
+  if (const ShotIconVar* shot = ShotIconVarOf(key))
+    set(shot->name, shot->flag ? 'b' : 'f', shot->flag ? static_cast<double>(looks.shotIcons.*shot->flag) : static_cast<double>(looks.shotIcons.*shot->number));
+  else if (key == "UI_RENDERCUSTOMNAMES") set("ui_RenderCustomNames", 'b', names.on);
   else if (key == "UI_CUSTOMNAMECOLOR") set("ui_CustomNameColor", 'u', names.color);
   else if (key == "UI_CUSTOMNAMEFONTSIZE") set("ui_CustomNameFontSize", 'i', names.size);
   else if (key == "UI_CUTSOMNAMEFONT") set("ui_CutsomNameFont", 's', 0), v.text = names.font;
@@ -1488,6 +1510,19 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     SetGameSpeedTo(L, rate > 50 ? 50 : rate < -10 ? -10 : rate);
     return;
   }
+  // wld_RunWithTheWind [0|1] ("If true, run beats as fast as we can.", the exe's byte 0x10a6467, read by the session's
+  // frame at 0x895b78 and 0x895cda: a beat is due with every frame): FAF's chat command /to-tick sets and clears it.
+  if (Upper(name) == "WLD_RUNWITHTHEWIND") {
+    GamePace* pace = UserState::From(L)->config().pace;
+    if (!pace || UserState::From(L)->config().net) return;
+    const std::vector<std::string> words = Words(rest);
+    pace->wind = words.empty() ? !pace->wind : !(words[0] == "0" || Upper(words[0]) == "FALSE" || Upper(words[0]) == "OFF");
+    return;
+  }
+  // WLD_SingleStep ("Single-step the sim one tick."): one beat of a paused game, by the command stream's SingleStep
+  // (0x6e5f70, message 6; Sim::SingleStep 0x7489c0: nothing in a game that is not paused). FAF has it among its keys. A
+  // replay takes no orders: there the step is our own (remaster_step).
+  if (Upper(name) == "WLD_SINGLESTEP") return SingleStepSession(L);
   // The numbered groups' commands (FA exe 0x834a80, 0x834c10): the engine only passes the name
   // on, as a string, to the game's selection script, which keeps the sets. Without a session they
   // print the engine's "no session" line (0x834a98, 0x834c28), without a name their usage
@@ -1695,6 +1730,11 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "UI_ALWAYSRENDERSTRATEGICICONS") return void(looks.iconsAlways = value.empty() ? !looks.iconsAlways : on);
     if (key == "UI_NISRENDERICONS") return void(looks.strategicIcons = value.empty() ? !looks.strategicIcons : on);
+    if (const ShotIconVar* shot = ShotIconVarOf(key)) {  // (a switch without a value turns over, a number stays)
+      if (shot->flag) looks.shotIcons.*shot->flag = value.empty() ? !(looks.shotIcons.*shot->flag) : on;
+      else if (!value.empty()) looks.shotIcons.*shot->number = std::max(shot->least, static_cast<float>(std::atof(value.c_str())));
+      return;
+    }
     if (key == "UI_RENDERICONS") return void(looks.iconsDrawn = value.empty() ? !looks.iconsDrawn : on);
     if (key == "REN_SELECTBOXES") return void(looks.selectionMarks = value.empty() ? !looks.selectionMarks : on);
     if (key == "REN_MINIMAPRANGES") return void(looks.minimapRanges = value.empty() ? !looks.minimapRanges : on);

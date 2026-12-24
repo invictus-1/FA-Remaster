@@ -196,6 +196,7 @@ struct GamePace {
     return replay && r > 50 ? 50 : r;
   }
   bool adjustable = false;
+  bool wind = false;  // the console's wld_RunWithTheWind: the beats as fast as they go, whatever the rate (no network game)
   bool ended = false;  // SessionEndGame has been asked for (the simulation stands from the next beat on)
 };
 

@@ -39,6 +39,7 @@
 #include "user/bindings.h"
 #include "user/events.h"
 #include "user/keymap.h"
+#include "user/replay_timeline.h"
 #include "user/user_state.h"
 
 namespace moho::ui {
@@ -293,8 +294,6 @@ struct UnitStore : UserState::Extra {
   std::vector<std::pair<int, std::string>> sentForTests;
   // The last attack sent coordinated with another (AttackClick), for the tests (moho64ui_OrderGraph's coordinated).
   uint32_t coordinatedOrder = 0xffffffffu, coordinatedWith = 0xffffffffu;
-  // Which of the game's formations a group's orders name (CFormation+0x3c): the first until the player takes the next
-  // (NextFormation), then that one for every later order of the game.
   // The held formation's places as last worked out, and what for (HeldFormationForWorld).
   struct HeldForm {
     float at[2] = {0, 0}, heading = 0;
@@ -302,6 +301,8 @@ struct UnitStore : UserState::Extra {
     std::vector<uint32_t> ids;
     std::vector<WorldGhost> ghosts;
   } heldForm;
+  // Which of the game's formations a group's orders name (CFormation+0x3c): the first until the player takes the next
+  // (NextFormation), then that one for every later order of the game.
   int formIndex = 0;
   // The build template being placed (see BuildTemplate), and the units a script has added to
   // the selection's marks without selecting them (AddToSessionExtraSelectList).
@@ -1730,6 +1731,12 @@ void RequestSessionPause(lua_State* L, bool pause) {
   if (!UserState::From(L)->HasSim()) return;
   if (pause) Writer(L).RequestPause();
   else Writer(L).Resume();
+}
+void SingleStepSession(lua_State* L) {
+  UserState* user = UserState::From(L);
+  if (!user->HasSim()) return;
+  if (user->economyCopied ? user->isReplayCopy : TheSim(L)->isReplay) return StepCommand(L, "");
+  Writer(L).SingleStep();
 }
 
 // commandmode.OnCommandIssued(command) (FA exe 0x83e770): the script hears of every order the
