@@ -460,7 +460,7 @@ float DeepTracks::RegionX1(int level) const {
 void DeepTracks::Begin(Vec3 target, double clock) {
   ++frame_;
   clock_ = clock;
-  if (!atlas_) return;
+  if (!atlas_ || !on) return;  // (off: the windows stay where they were, and what lies in them: Draw)
   // levels 0 and 1 round what the camera looks at, in whole texels; what comes into a window is cleared
   for (int i = 0; i < 2; ++i) {
     Level& l = levels_[i];
@@ -1145,11 +1145,9 @@ void DeepTracks::Draw(float snowing, float raining, gfx::Texture kinds) {
   stamped = 0;
   faded = -1;
   if (!atlas_) return;
-  if (!on) {  // (off: nothing kept of what came meanwhile; the levels round the camera cleared when it is on again)
+  if (!on) {  // (off: nothing pressed; what was pressed before goes on fading as it would, unseen, for when it is on again)
+    if (!stamps_.empty()) levels_[0].placed = levels_[1].placed = false;  // (some still waited: the holes pressed again then)
     stamps_.clear();
-    clears_.clear();
-    levels_[0].placed = levels_[1].placed = false;
-    return;
   }
   vertices_.clear();
   // [dents] what is left of each hole listed, as the field's fading leaves it on dirt (PSFade: the slowest of the ground's

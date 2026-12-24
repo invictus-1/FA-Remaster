@@ -222,7 +222,7 @@ class Decals {
   void ForEachHot(double now, F&& f) const {
     if (!hotMetal || !heat) return;
     for (const Decal& d : decals_) {
-      if (!d.burn) continue;
+      if (!d.burn || Unseen(d, now)) continue;
       const float age = static_cast<float>(now - d.born), across = 2 * std::max(std::fabs(d.halfX), std::fabs(d.halfZ));
       const float seconds = heat->CraterSeconds(across);
       if (age >= 0 && age < seconds) f(d.centre, across, age, seconds, d.id);
@@ -483,6 +483,8 @@ class Decals {
   // A decal as the shader draws it this frame, or false: not in view, beyond its cutoff, or not yet there.
   bool SeaMark(const Decal& d) const;  // [seamarks]
   bool Show(const Decal& d, const View& view, double now, bool overWater, Visible* out);
+  // A battle scar past its time while battle scars are off: kept for when they are on again, not shown.
+  bool Unseen(const Decal& d, double now) const { return d.scar && !battleScars && now >= d.born + static_cast<double>(d.seconds); }
   std::vector<Visible> settledVisible_;       // this frame's settled pictures, in the order they are laid
   std::vector<Visible> settledDents_;         // this frame's settled dents in view (drawn by Draw as before)
   bool settledNow_ = false;                   // LaySettled has been called for the frame Draw draws

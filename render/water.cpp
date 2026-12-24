@@ -224,12 +224,21 @@ VOut VS(float2 corner : POSITION, uint instance : SV_InstanceID) {
   float2 at = node.xy + corner * node.z;
   float away = length(float3(at.x, surfaceColor.w, at.y) - cameraPosition);
   float2 cell = corner * cells;
-  cell -= frac(cell * 0.5) * 2 * saturate((away - gridLods[level].x) * gridLods[level].y);
-  cell -= frac(cell * 0.25) * 4 * saturate((away - gridLods[min(level + 1, 15)].x) * gridLods[min(level + 1, 15)].y);
+  float slide = saturate((away - gridLods[level].x) * gridLods[level].y);
+  cell -= frac(cell * 0.5) * 2 * slide;
+  // [seacrack] (the second slide by the distance of where the first has brought it: there the coarser neighbour has a vertex
+  // of its own, which slides by its own distance)
+  at = node.xy + cell * (node.z / cells);
+  away = length(float3(at.x, surfaceColor.w, at.y) - cameraPosition);
+  float slideOn = saturate((away - gridLods[min(level + 1, 15)].x) * gridLods[min(level + 1, 15)].y);
+  cell -= frac(cell * 0.25) * 4 * slideOn;
   float2 x0 = node.xy + cell * (node.z / cells);
   float share = OceanLiftShare(x0, surfaceColor.w, mapSize.xy, waterMap.SampleLevel(samplerLinearClamp, MirrorUv(x0 * mapSize.zw), 0).r);
   float3 d = 0;
-  [branch] if (share > 0) d = OceanDisplacement(x0, node.z / cells) * share;
+  // [seacrack] (the waves read as coarse as the grid is where the vertex stands, its slides counted: by the patch's own cells
+  // alone two patches of different sizes read their common edge at two levels of detail, and lay at two heights there: a
+  // hairline crack along the edge, the bare sea floor through it)
+  [branch] if (share > 0) d = OceanDisplacement(x0, node.z / cells * (1 + slide) * (1 + slideOn)) * share;
   // (where it is not lifted the sheet lies as high as the flat one does: the swell's crests, the run-up, the wet beach)
   float rise = kRise;
 #if SURF
