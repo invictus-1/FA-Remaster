@@ -126,7 +126,7 @@ cbuffer MeshKind : register(b3) {
                 // shell, 7: its texture's own colours, 8: a quantum gate's field, 9: a zapper's ball, 10 and 11:
                 // a shield's flash where it is hit, 12: a personal shield's shell; none of them is lit),
                 // z: 1 = the colour multiplies the albedo (0: it replaces it where the team mask says),
-                // w: 1 = the specular texture is a remastered unit's material
+                // w: 1 = the specular texture is a remastered unit's material, 2 = a piece of scenery's (ModelLod::ownScenery)
   float4 kind2; // x: whose look the textures were painted for: 0 UEF and all else, 1 Aeon, 2 Cybran, 3 Seraphim;
                 // y: 1 = leaves (ModelLod::leaves); z: 1 = a remastered level without its material texture;
                 // w: 1 = the map's border (ModelLod::border)
@@ -1463,26 +1463,35 @@ float4 Shade(VOut i, bool front) {
   float3 environment = environmentMap.SampleLevel(samplerLinear, reflect(-toCamera, N), 0).rgb;
   float highlight = saturate(dot(reflect(-sunDirection, N), toCamera));
   if (kind4.x > 1.5) return float4(float3(0.55, 0.58, 0.62) * (0.4 + environment * 1.2 + pow(highlight, 12)), glowAlpha);  // liquid metal
-  // [oldlook] a remastered unit in the original look. Its second texture says other things than the game's: red how much
-  // of it is metal (not how strongly it mirrors), green how ROUGH it is (not how strongly it gleams). Read as the game's,
-  // its dullest places gleamed the most (the Seraphim burned out to white, the UEF's and the Cybran's tanks went pale).
-  // Its colours are painted for the modern look, brighter than the game's: kOldLookPaint takes them to the game's level.
-  if (kind.w > 0.5 && kind.z < 0.5) {
+  // [oldlook] what carries our own material (a remastered unit, missile or piece of scenery) in the original look. Its second
+  // texture says other things than the game's: red how much of it is metal (not how strongly it mirrors), green how ROUGH it
+  // is (not how strongly it gleams). Read as the game's, its dullest places gleamed the most (the Seraphim burned out to
+  // white, the UEF's and the Cybran's tanks went pale). Our units' colours are painted for the modern look, brighter than the
+  // game's: kOldLookPaint takes them down; scenery (kind.w 2) keeps its own, it lies on ground painted as bright.
+  if (kind.w > 0.5) {
     const float kOldLookPaint = 0.75;
     float metal = spec.r, gloss = 1 - spec.g;
     float luma = dot(albedo.rgb, float3(0.299, 0.587, 0.114));
-    float3 team = i.color.rgb * saturate(0.15 + luma * 1.3), paint = lerp(albedo.rgb * kOldLookPaint, team, teamMask);
+    float3 team = i.color.rgb * saturate(0.15 + luma * 1.3);
+    float3 paint = albedo.rgb * (kind.w > 1.5 ? 1 : kOldLookPaint) * (kind.z > 0.5 ? i.color.rgb : 1);
     // (metal shows little colour of its own, it mirrors, more so toward the silhouette: the Seraphim's pale hulls)
-    float3 own = lerp(paint * (1 - 0.75 * metal), team, teamMask);
-    if (faction == 2) {  // (the Cybran's sun counts twice, as in the original's own formula below)
-      float3 sun = 2 * sunColor * saturate(dot(sunDirection, N)) * shadow + sunAmbience;
-      light = lightMultiplier * sun + (1 - sun) * shadowFill;
+    float3 own = paint * (1 - 0.75 * metal);
+    if (faction == 3 && kind.z < 0.5) {  // (the Seraphim's hull takes no sun of its own and its team colour glows, as in the original's below)
+      light = sunAmbience + (1 - sunAmbience) * shadowFill;
+      own = lerp(own * light, i.color.rgb * rim * 0.6, teamMask);
+    } else {
+      if (faction == 2) {  // (the Cybran's sun counts twice, as in the original's below)
+        float3 sun = 2 * sunColor * saturate(dot(sunDirection, N)) * shadow + sunAmbience;
+        light = lightMultiplier * sun + (1 - sun) * shadowFill;
+      }
+      own = lerp(own, team, teamMask) * light;
     }
-    float3 lit = own * light + paint * (2 * spec.b) + lerp(0.04, paint, metal) * environment * (2 * gloss * lerp(0.35, 1, edge)) +
-                 lerp(0.25, paint, metal) * pow(highlight, lerp(3, 24, gloss)) * gloss * shadow;
-    if (faction == 1) return float4(lerp(float3(0.55, 0.58, 0.62) * (0.4 + environment * 1.2 + pow(highlight, 12)), lit, solid), glowAlpha);
+    paint = lerp(paint, team, teamMask);
+    float3 lit = own + paint * (2 * spec.b) + lerp(0.04, paint, metal) * environment * (2 * gloss * lerp(0.35, 1, edge)) +
+                 lerp(0.25, paint, metal) * pow(highlight, lerp(3.0, 24.0, gloss)) * gloss * shadow;
+    if (faction == 1 && kind.z < 0.5) return float4(lerp(float3(0.55, 0.58, 0.62) * (0.4 + environment * 1.2 + pow(highlight, 12)), lit, solid), glowAlpha);
     // (the Seraphim's glowing lines are painted wide for the modern look; in this one's bloom they flooded the whole hull)
-    if (faction == 3) return float4(lit * built + work * (0.3 + edge), kind4.x > 0.5 ? 0.01 : 0.2 * spec.b + 0.01);
+    if (faction == 3 && kind.z < 0.5) return float4(lit * built + work * (0.3 + edge), kind4.x > 0.5 ? 0.01 : 0.2 * spec.b + 0.01);
     return float4(lit * built + work, glowAlpha);
   }
   if (kind.z < 0.5 && faction == 3) {  // Seraphim
@@ -3168,7 +3177,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
         batch[i] = items_[at + i].entry->instance;
         batch[i].bones[0] = items_[at + i].bones;
       }
-    float kind[52] = {lod->alphaCut, lod->shell ? 12.0f : lod->impact ? 9.0f + static_cast<float>(lod->impact) : lod->unlit ? 6.0f + static_cast<float>(lod->unlit) : lod->nuke ? 4.0f + static_cast<float>(lod->nuke) : lod->fades ? 4.0f : lod->shield ? 3.0f : lod->frame ? 2.0f : lod->vertexNormals ? 1.0f : 0.0f, lod->teamMask ? 0.0f : 1.0f, lod->labPbr ? 1.0f : 0.0f,
+    float kind[52] = {lod->alphaCut, lod->shell ? 12.0f : lod->impact ? 9.0f + static_cast<float>(lod->impact) : lod->unlit ? 6.0f + static_cast<float>(lod->unlit) : lod->nuke ? 4.0f + static_cast<float>(lod->nuke) : lod->fades ? 4.0f : lod->shield ? 3.0f : lod->frame ? 2.0f : lod->vertexNormals ? 1.0f : 0.0f, lod->teamMask ? 0.0f : 1.0f, lod->labPbr ? (lod->ownScenery ? 2.0f : 1.0f) : 0.0f,
                             static_cast<float>(lod->faction), lod->leaves ? 1.0f : 0.0f, lod->plainMaterial ? 1.0f : 0.0f, lod->border ? 1.0f : 0.0f,
                             lod->sway, 1 / lod->swayHeight, 0, 1,
                             lod->chrome ? 2.0f : lod->wreck ? 1.0f : 0.0f, lod->shieldTint.x, lod->shieldTint.y, lod->shieldTint.z};

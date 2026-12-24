@@ -84,6 +84,8 @@ struct ModelLod {
   // texture (red: reflection, green: highlight, blue: glow, alpha: team colour mask), which the
   // modern lighting has to translate.
   bool labPbr = false;
+  // [oldlook] such a material on scenery (its blueprint's own shader LabPBR), not on a unit or a missile of ours.
+  bool ownScenery = false;
   // its texture's treads scroll (the mesh blueprint's Scrolling; on a remastered mesh, whose texture is laid out its own
   // way, only where its folder says so: <file>_treads.bp, Treads { Scrolling = true })
   bool scrolling = false;

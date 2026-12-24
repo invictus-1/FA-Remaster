@@ -2639,6 +2639,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     if (!lod.specular) lod.specular = texture(s.specular, s.specularNamed, gfx::Texture{}, nullptr, &specularFile);  // (none: black, or see plainMaterial below)
     if (!ours) lod.secondary = texture(s.secondary, s.secondaryNamed, textures_->White());
     lod.labPbr = kind == "labpbr" || kind == "labpbralpha";
+    lod.ownScenery = lod.labPbr && !ours && !unit;
     if (ours) {
       specularFile = vfs_->Exists(lab + "spec.dds") ? lab + "spec.dds" : specularFile;
       lod.secondary = vfs_->Exists(lab + "ao.dds") ? textures_->Get(lab + "ao.dds", textures_->White()) : textures_->White();
