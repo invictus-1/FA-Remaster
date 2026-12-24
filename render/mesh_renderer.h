@@ -518,7 +518,10 @@ class MeshRenderer {
   int Strips(const Item& item, float targetPixels) const;
   void CutAfter(size_t n, size_t* drawn);
   // [firstdepth] How many pixels across a model must be on screen to have its depth laid first (depthPrepass).
-  float prepassPixels_ = 32;
+  // (4 on every card since 2026-12-24, 32 before but on Intel's built-in chips. RTX 4090, 1440p, a quiet PC, two runs each, the card's
+  // whole frame with 32 / 4: 16,000 units 14.24 / 11.16 ms, a wood 6.47 / 6.25, that wood at 4K by Vulkan 16.5 / 16.0; a small
+  // battle the same within its noise)
+  float prepassPixels_ = 4;
   static constexpr float kCutPixels = 28;  // (such a tank's diameter there: a piece is then about 50 ms)
   std::vector<Run> runs_;
   std::vector<std::vector<Instance>> chunkBatches_;
