@@ -596,6 +596,7 @@ A second round the same day read the original's unit, weapon, shield and compute
 Each of these was shown in a scene without the mend and with it:
 
 - A factory that is lost took the last unit it had finished with it, minutes later and wherever it was (`FactoryUnit`).
+- An extractor whose upgrade was taken back lost what the storages beside it add, for good (with four: 3 mass a second, then 2).
 - Stuns with a radius held the allies' units too (`GetEnemyUnitsInSphere`).
 - The UEF commander's two drones: one's death took the other with it.
 - A broken shield given to another army while it charged up stayed off for good. One switched off by its player stays off.
@@ -643,9 +644,13 @@ Missions (their own scripts under `/maps`, hooked the same way). What is heard a
   for his victims, not for those of Fletcher, who is dead by then; two lines of Vendetta's in his mouth are two of his own
   that were never heard; and one of Fletcher's that stood there twice is his other one the second time.
 
+Any mission: an objective whose targets were all destroyed while its dialogue was still spoken was done in the moment it was given,
+and the mission never heard of it and stood still (shown in X1CA_002: its second part never began). It is told now.
+
 What makes a mission a little harder, or fairer, than it came out (each a slip in its script, mended as the script says it was
 meant, the Czar as the one of X1CA_002 does it; always on, for the campaign is not a hard one):
 
+- Any mission: engineers the enemy sent to a new base are replaced when they die, as at its old ones.
 - X1CA_003: the bombers meant for the Princess are counted once each. One whose builder was killed counted twice: with one
   builder killed the attack came after four bombers instead of five, with three or more killed it never came. One shot down
   after it was finished counted twice as well. On Hard a small Seraphim base sends its siege bots (their name had a letter wrong).

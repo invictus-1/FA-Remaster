@@ -13,19 +13,28 @@ do
         killed(self, instigator, type, overkillRatio)
         if made then self.UnitBeingBuilt = made end      -- (its thread may still ask how far it has rolled off)
     end
-    -- a class holds copies of its bases' functions, and so does each of its states: all those made above of the factory's
-    local seen = {}
-    local function Give(class)
+    -- An extractor whose upgrade is taken back got its blueprint's income: what the storages beside it add was gone for good.
+    local stopped = MassCollectionUnit.OnStopBuild
+    local function OnStopBuild(self, unitbuilding, order)
+        stopped(self, unitbuilding, order)
+        if self.MassProdAdjMod and not self:BeenDestroyed() and not self:IsDead() then self:UpdateProductionValues() end
+    end
+    -- a class holds copies of its bases' functions, and so does each of its states: all those made above of these two
+    local function Give(class, name, old, new, seen)
         if seen[class] then return end
         seen[class] = true
-        if rawget(class, 'OnKilled') == killed then class.OnKilled = OnKilled end
+        if rawget(class, name) == old then class[name] = new end
         local spec = rawget(class, '__spec')
-        if spec and rawget(spec, 'OnKilled') == killed then spec.OnKilled = OnKilled end
+        if spec and rawget(spec, name) == old then spec[name] = new end
         for _, v in class do
-            if type(v) == 'table' and getmetatable(v) == State then Give(v) end
+            if type(v) == 'table' and getmetatable(v) == State then Give(v, name, old, new, seen) end
         end
     end
+    local one, two = {}, {}
     for _, v in getfenv(1) do
-        if type(v) == 'table' and getmetatable(v) == Class then Give(v) end
+        if type(v) == 'table' and getmetatable(v) == Class then
+            Give(v, 'OnKilled', killed, OnKilled, one)
+            Give(v, 'OnStopBuild', stopped, OnStopBuild, two)
+        end
     end
 end
