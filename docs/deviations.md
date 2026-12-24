@@ -592,6 +592,73 @@ stay as dead bodies for the rest of the match; the sonar ships and the satellite
 - The UEF pods (UEA0001, UEA0003), given away by a script (a mission's), or made by themselves, then killed.
 - The Novax satellite (XEA0002), given away by a script or left behind by a captured station, then killed.
 
+A second round the same day read the original's unit, weapon, shield and computer players' scripts for faults of its own.
+Each of these was shown in a scene without the mend and with it:
+
+- A factory that is lost took the last unit it had finished with it, minutes later and wherever it was (`FactoryUnit`).
+- An extractor whose upgrade was taken back lost what the storages beside it add, for good (with four: 3 mass a second, then 2).
+- Stuns with a radius held the allies' units too (`GetEnemyUnitsInSphere`).
+- The UEF commander's two drones: one's death took the other with it.
+- A broken shield given to another army while it charged up stayed off for good. One switched off by its player stays off.
+- Upgrades that did not take back what they gave when they were removed: the Seraphim commander's blast (its radius grew
+  again instead), the UEF support commander's high explosive ordnance (it gave 2.5 and took 4), the Cybran support commander's focus
+  convertor (the damage stayed). The Cybran commanders' cloak left the stealth under it on, and free. Switched off when it was
+  taken off, the cloak or the stealth stayed off when it was bought again, until its button was pressed.
+- An unfinished Loyalist stunned the units round it when it was shot.
+- The list of places a computer player watches round its buildings took every one of them again at each look (11 seconds) and
+  let none go: 227 entries for 9 places after eight minutes, and one enemy raised 74 alarms at once. Each place is in it once, places left
+  for good raise no alarm, and a running alarm grows with the enemies that follow.
+- The Seraphim had no voice for the unit limit (a script error in the original, silence here): the game's neutral voice says it.
+- A defeated army's unit cap was meant to go to all who are left, in equal parts (`UpdateUnitCap`), but the sum counted only
+  the living: nobody ever got more. Four players at 500: now 666 each after the first, 1000 after the second. The option
+  `DoNotShareUnitCap` (the campaign sets it) holds; civilians neither give nor get any. With FAF its own lobby option decides.
+- Computer players: a land platoon asked for transports by the ground at the map's edge instead of at its goal (on a map with
+  water along that edge it never asked), and an engineer in no platoon with no way to its place ended with an error.
+
+Computer players that play as their scripts say (always on; what each does was counted in four matches of 15 minutes):
+
+- Whom they attack. Of two enemies and more the last in the list was taken, for the best one so far was never written down, and
+  at a match's start, where nothing is known of anybody, everyone took the first player and kept to it: with six players five
+  went for player 1. Now the strongest for its distance, and the nearest while nobody is known; never the civilians. Allies follow
+  the first of them who has an enemy (his strength was compared with a place, so that nobody followed).
+- Fleets join up (they looked for partners under a plan name nobody has, some 500 times in a match at sea), and a group of 25
+  to 50 land units attacks (its plan's name had a letter wrong).
+- A new base gets the ground and missile defences its list means (six names in four lists were of buildings that do not exist).
+- Of several builders helpers go to the one with the fewest (all went to the last in the list), and stay as long as their task
+  says (always a minute; it matters for the commander at a power plant, 20 seconds).
+- Short of many transports, they build some (the test read a field nobody writes).
+- A group on its way home goes home; it gave up at the second look because it came nearer.
+
+Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
+manager is asking for work for him every five seconds and has none: so few jobs are written for him.
+
+Missions (their own scripts under `/maps`, hooked the same way). What is heard and shown:
+
+- X1CA_002: a second ping while the Czar flies made it stop and unload where it was; it goes on to the new place now. The
+  reminder of the attack ping and the two of the first mission's second objective are heard (the latter asked for the first
+  objective, which is always done by then).
+- X1CA_001: Fletcher calls a Cybran or an Aeon player for help when the fort is hit (5 % of its health), not when it is nearly
+  gone (95 %); headquarters' line about the fallen experimentals no longer counts the enemy's commander as one of them.
+- X1CA_005: Amalia's two reminders of the science facility come before the time for it is over, not after.
+- X1CA_006: headquarters say that the control centre was lost, or has changed hands. Thel-Uuthow's lines about his victims wait
+  for his victims, not for those of Fletcher, who is dead by then; two lines of Vendetta's in his mouth are two of his own
+  that were never heard; and one of Fletcher's that stood there twice is his other one the second time.
+
+Any mission: an objective whose targets were all destroyed while its dialogue was still spoken was done in the moment it was given,
+and the mission never heard of it and stood still (shown in X1CA_002: its second part never began). It is told now.
+
+What makes a mission a little harder, or fairer, than it came out (each a slip in its script, mended as the script says it was
+meant, the Czar as the one of X1CA_002 does it; always on, for the campaign is not a hard one):
+
+- Any mission: engineers the enemy sent to a new base are replaced when they die, as at its old ones.
+- X1CA_003: the bombers meant for the Princess are counted once each. One whose builder was killed counted twice: with one
+  builder killed the attack came after four bombers instead of five, with three or more killed it never came. One shot down
+  after it was finished counted twice as well. On Hard a small Seraphim base sends its siege bots (their name had a letter wrong).
+- X1CA_005: the second wave of siege bots comes to a player with more than 40, 15 or 8 T2 and T3 factories (easy, normal, hard),
+  not every time the first one comes (20, 10 or 5). QAI's Czar and the aircraft it lets out attack after its first hit; the Czar stayed where it was.
+- X1CA_006: the Order's cruisers come to a player with ships and more than 60, 40 or 20 aircraft, its destroyers for more than 8, 5
+  or 3 ships (T2 and T3), not for more than 2, 5 or 10 of either: fewer cruisers than before, more destroyers on Hard; and its answer to battleships goes at the battleships, not at the experimentals again.
+
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
 

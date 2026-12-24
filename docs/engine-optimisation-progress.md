@@ -23,6 +23,8 @@ hunted one by one, only where they risk nothing; the time goes to the large piec
 
 | Who | What | Result |
 |---|---|---|
+| renderer | Visibility buffer (12-24, by the numbers, not built) | dropped before the release: at 4K all models take 1.7 of 17 ms in the test battle; in SETONS_R's densest wood, with the lighter trees (6.9 -> 2.6 million triangles), 4.4 to 7 of 15 to 18 ms (busy PC), at most about 10 % to win for a rewrite of every material's shader |
+| renderer | One shadow ray a lamp instead of four (12-24) | no gain |
 | renderer | Intel's built-in graphics (Vulkan): long passes cut, a new pass between the pieces (12-23) | kept: 200 tanks cost the same with and without the cut, and the lost device is gone |
 | renderer | Depth laid first from 4 pixels instead of 32 | on every card since 12-24 (24b250c5; first only on a UHD 630: 900 tanks 1246 to about 750 ms). RTX 4090, 1440p, 32 / 4: 16,000 units 14.24 / 11.16 ms of the card, a wood 6.47 / 6.25, a small battle the same |
 | renderer | Units' wear, dirt and wheels on several cores (12-24, c05a9a3b) | landed: 16,000 units, 12,042 drawn, 1440p, four pairs: processor a frame 18.34 -> 15.24 ms, of it listing the units 8.47 -> 6.14; 12.8 million results both ways, none different |
@@ -90,7 +92,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 |---|---|---|
 | R1 | Recording the drawing on several cores | DONE 08fc9f9, a8fc4aef + 75ce6ca8 (beams, wakes, trails), 759b80eb (particles). The rest is not worth it: the largest piece left is 0.68 of 9.4 ms |
 | R2 | Listing the game's frame on several cores | DONE: far effects left out (far view -12 %), units' heavy parts, ships' bob and lights beside the list (far view 14.6 -> 11.4 ms, near 9.2 -> 7.9), each unit kind looked up once, lights' tables on the pool. DROPPED: effects on several threads (8.02 -> 9.05 ms; in the code, off). The rest of the units' loop (about 1 ms) hangs on its order: not worth the risk |
-| R3 | The ground at 4K | DONE: snow's hollows baked (131eb4d8), absent layers not read (0.1-0.2 ms, 0.6 at a low camera). DROPPED for good by Chris: coarser shading. OPEN, for the second optimisation run: visibility buffer, machine-made detail levels. NOW: lean ground and water shaders at Low for weak chips (Intel UHD 630: ground 153 -> 2.1 ms at 320x180) |
+| R3 | The ground at 4K | DONE: snow's hollows baked (131eb4d8), absent layers not read (0.1-0.2 ms, 0.6 at a low camera). DROPPED for good by Chris: coarser shading. OPEN, for the second optimisation run: machine-made detail levels (visuals; the visibility buffer is dropped, see "Already tried"). NOW: lean ground and water shaders at Low for weak chips (Intel UHD 630: ground 153 -> 2.1 ms at 320x180) |
 | R4 | Trees and rocks kept on the card | DONE, on where it pays since 10-27 |
 | R5 | The card's small stages at 4K | DONE: occlusion at half size (1.18 -> 0.66 ms). OPEN, one thing only: a fresh table of the stages at 4K with the game's looks (the old one is from before the shadow mask and the kept particles); then Chris is asked where a change shows |
 | R6 | First-model spikes | DONE: side files, files of new kinds and building previews off or beside the frame (136 -> 9 ms over 6,000 frames; the worst frame of a battle 151 -> 78). OPEN: projectiles' models made ahead (up to 37 ms at a first shot), commanders made ahead (branch acuahead, its first try did not work), ueb0103's first second |
