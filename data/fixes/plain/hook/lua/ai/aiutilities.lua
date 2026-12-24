@@ -10,3 +10,24 @@ do
         return move(aiBrain, unit, destination)
     end
 end
+
+-- Of several builders every helper went to the last in the list: the number of helpers a builder has was compared with a table. The
+-- one with the fewest is put last.
+do
+    local assistees = GetAssistees
+    function GetAssistees(aiBrain, location, kind, building, category)
+        local list = assistees(aiBrain, location, kind, building, category)
+        local n, best, fewest = table.getn(list or {})
+        for i = 1, n do
+            local helpers = table.getn(list[i]:GetGuards())
+            if not best or helpers < fewest then best, fewest = i, helpers end
+        end
+        if not best or best == n then return list end
+        local sorted = {}
+        for i = 1, n do
+            if i ~= best then table.insert(sorted, list[i]) end
+        end
+        table.insert(sorted, list[best])
+        return sorted
+    end
+end

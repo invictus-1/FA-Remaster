@@ -614,6 +614,23 @@ Each of these was shown in a scene without the mend and with it:
 - Computer players: a land platoon asked for transports by the ground at the map's edge instead of at its goal (on a map with
   water along that edge it never asked), and an engineer in no platoon with no way to its place ended with an error.
 
+Computer players that play as their scripts say (always on; what each does was counted in four matches of 15 minutes):
+
+- Whom they attack. Of three enemies and more the last in the list was taken, for the best one so far was never written down, and
+  at a match's start, where nothing is known of anybody, everyone took the first player and kept to it: with six players five
+  went for player 1. Now the strongest for its distance, and the nearest while nobody is known. Allies follow the strongest of
+  them (his strength was compared with a place, so that nobody followed).
+- Fleets join up (they looked for partners under a plan name nobody has, some 500 times in a match at sea), and a group of 25
+  to 50 land units attacks (its plan's name had a letter wrong).
+- A new base gets the ground and missile defences its list means (seven lists named buildings that are none).
+- Of several builders helpers go to the one with the fewest (all went to the last in the list), and stay as long as their task
+  says (always a minute).
+- Short of many transports, they build some (the test read a field nobody writes).
+- A group on its way home goes home; it gave up at the second look because it came nearer.
+
+Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
+manager is asking for work for him every five seconds and has none: so few jobs are written for him.
+
 Missions (their own scripts under `/maps`, hooked the same way). What is heard and shown:
 
 - X1CA_002: a second ping while the Czar flies made it stop and unload where it was; it goes on to the new place now. The
