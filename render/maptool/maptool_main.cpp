@@ -19,6 +19,7 @@
 #include "core/build_stamp.h"
 #include "core/hostfs.h"
 #include "land_runs.h"
+#include "plant_runs.h"
 #include "map_channel.h"
 #include "map_commands.h"
 #include "script/mount.h"
@@ -41,6 +42,7 @@ constexpr const char* kFolderMark = "moho64map-work";  // (a window's property: 
 struct Options {
   std::string fa, init, work, terrain, library, texconv, models;
   std::string generator, generatorSettings;  // [landmaker]
+  std::string node, plantMaker, plantGenerator;  // [plantmaker]
   std::vector<std::string> maps, remasters, previews;
   std::string map;
   int width = 1600, height = 900;
@@ -105,6 +107,7 @@ int Usage() {
                "  --unit-library      a folder with materials for units (materials) and their part maps (units)\n"
                "  --texconv           Microsoft's texconv.exe, for the textures of rocks (the one beside the program)\n"
                "  --generator, --generator-settings   a program that makes maps (terrain.exe) and the folder with its settings files, for terrain_run\n"
+               "  --node, --plant-maker, --plant-generator   node.exe (24 or newer), plant_make.mjs and the folder of the plant generator, for plant_make\n"
                "  --init     what the game's init file mounts, in place of --fa\n"
                "  --work     where the tool writes: pictures and session.json (map-work beside the program)\n"
                "  --behind   the window opens without taking the keyboard\n"
@@ -142,6 +145,9 @@ bool Parse(int argc, char** argv, Options* o) {
     else if (a == "--texconv") o->texconv = v;
     else if (a == "--generator") o->generator = v;  // [landmaker]
     else if (a == "--generator-settings") o->generatorSettings = v;
+    else if (a == "--node") o->node = v;  // [plantmaker]
+    else if (a == "--plant-maker") o->plantMaker = v;
+    else if (a == "--plant-generator") o->plantGenerator = v;
     else if (a == "--models") o->models = v;
     else if (a == "--map") o->map = v;
     else if (a == "--size") {
@@ -290,6 +296,8 @@ int main(int argc, char** argv) {
 #endif
     maptool::LandRuns lands(&commands, &none, "", "", "");  // [landmaker]
     lands.AddCommands();
+    maptool::PlantRuns plants(&commands, "", "", "", "");  // [plantmaker]
+    plants.AddCommands();
     return std::printf("%s\n", commands.List().c_str()), 0;
   }
   Options o;
@@ -304,7 +312,7 @@ int main(int argc, char** argv) {
   o.work = std::filesystem::absolute(o.work, ec).generic_string();
   while (o.work.size() > 3 && o.work.back() == '/') o.work.pop_back();
   std::filesystem::create_directories(o.work + "/shots", ec);
-  for (std::string* path : {&o.generator, &o.generatorSettings})  // [landmaker]
+  for (std::string* path : {&o.generator, &o.generatorSettings, &o.node, &o.plantMaker, &o.plantGenerator})  // [landmaker] [plantmaker]
     if (!path->empty()) *path = std::filesystem::absolute(*path, ec).generic_string();
   // one program a work folder: a second start shows the first one's window and ends
   const unsigned folder = FolderNumber(o.work);
@@ -337,6 +345,8 @@ int main(int argc, char** argv) {
 #endif
   maptool::LandRuns lands(&commands, &vfs, o.work, o.generator, o.generatorSettings);  // [landmaker]
   if (!o.viewer) lands.AddCommands();
+  maptool::PlantRuns plants(&commands, o.work, o.node, o.plantMaker, o.plantGenerator);  // [plantmaker]
+  if (!o.viewer) plants.AddCommands();
   if (!picture.Open(&vfs, "", &error)) return CannotStart("the picture did not open: " + error, o.behind);
   maptool::MapChannel channel;
   if (!channel.Open(o.work + "/session.json", &error)) return CannotStart("no command channel: " + error, o.behind);
@@ -397,6 +407,7 @@ int main(int argc, char** argv) {
     if (!IsIconic(handle) || commands.Busy()) picture.DrawToWindow(commands.camera, width, height, commands.TickFor(seconds, tick));  // (put away: no picture)
     commands.Step(tick);
     lands.Step();  // [landmaker]
+    plants.Step();  // [plantmaker]
     if (commands.MapName() != title) window->SetTitle(std::string(!o.viewer ? kTitle : o.shaping ? kShapingTitle : kViewerTitle) + " - " + (title = commands.MapName()));
     // The card is left to other programs while nothing happens: thirty pictures a second keep the water alive, ten behind
     // another window. The first event or command ends the wait.
