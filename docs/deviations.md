@@ -27,7 +27,8 @@ repository's, from `build-zig\`, `build-ui\` or `build-render\`); `MOHO64_FIXES_
 log says `the engine's script fixes are on: N hook files from ...`, and warns when the folder is missing.
 They are written for the FAF build the lab plays (3839); check them again when FAF changes.
 Without FAF (the plain game's files: no `/lua/version.lua`) none of them is joined: they repair faults that FAF's
-scripts have and the plain game's have not, and the plain game never names the emitter of 12 below.
+scripts have and the plain game's have not, and the plain game never names the emitter of 12 below. The plain game has
+its own few in `data/fixes/plain/hook` ("Without FAF", below).
 A fix in the blueprints (4 below) needs the rules state, which the hosts load (`Sim::LoadRules`) before the
 session says whether the fixes are on: with the fixes, and only in a game with the mod such a fix is for,
 `Sim::Start` loads the rules once more with the same hook files joined (`Sim::RulesFixesWanted`; the log
@@ -494,6 +495,19 @@ A collision shape of some hundred thousand units, which only a faulty script giv
 collision grid over and over, billions of times: the game stands still. With the fixes it is entered over two maps' width
 at most (`EntityGrid::SetCapped`), which still covers the whole map.
 
+### 21. A unit stunned for more than 3 seconds forgets where it was going (2026-12-24)
+
+- **What is broken:** the original's walk is given up after 30 beats without a step (the path navigator's count +0x74,
+  0x5aeb1a, 0x5aeb3a, 0x5aebb9), so that a boxed-in unit does not push for ever. A unit in the state Immobile is left out
+  of the count (0x5aeb0b), a stunned one is not, though the steering has all that is needed to go on after a stun
+  (0x5d2ddc..0x5d2e44). So a unit stunned for more than 3 s loses its Move and stays where it is: under the Aeon
+  commander's Chrono Dampener (3.5 s), the Cybran support commander's EMP (up to 6 s) or the Cybran nuke (15 s) a whole
+  army forgets its order.
+- **What we do:** with `Sim::fixes` a stunned beat does not count (`CountsStill`, `src/sim/landnav.cpp`). Without them
+  (replays, FAF games) as the original.
+- **Tested:** a tank on its way, stunned for 1 to 15 s, with and without FAF: before, 3 s and less went on and 4 s and more
+  stood for good; now each arrives.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
@@ -571,8 +585,8 @@ stay as dead bodies for the rest of the match; the sonar ships and the satellite
 
 - The three sonar ships (UAS0305, UES0305, URS0305), killed while the upgrade that makes them is under way.
 - The Cybran radars and sonar (URB3101, URB3104, URB3201), killed in the beat they are finished.
-- The UEF pods (UEA0001, UEA0003), given to another army or captured, then killed.
-- The Novax satellite (XEA0002), given to another army, then killed.
+- The UEF pods (UEA0001, UEA0003), given away by a script (a mission's), or made by themselves, then killed.
+- The Novax satellite (XEA0002), given away by a script or left behind by a captured station, then killed.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).

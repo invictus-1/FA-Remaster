@@ -1873,9 +1873,9 @@ bool Sim::Start(const SessionDescription& session) {
   // A game with the fixes on and no fix files is a broken install, not a game to play unfixed (Chris, 2026-11-09):
   // it does not start, and says why. MOHO64_FIXES=0 plays without them on purpose.
   if (fixes && FixesHookFolder(PlainGameFiles(*vfs_)).empty()) {
-    Logf(LogLevel::Error, "moho64: the engine's script fixes are on, but their folder (data/fixes/hook) is not beside the "
+    Logf(LogLevel::Error, "moho64: the engine's script fixes are on, but their folder (data/fixes%s/hook) is not beside the "
                           "program or one folder up (MOHO64_FIXES_DIR names it). The install is incomplete: the game "
-                          "does not start. (MOHO64_FIXES=0 plays without the fixes.)");
+                          "does not start. (MOHO64_FIXES=0 plays without the fixes.)", PlainGameFiles(*vfs_) ? "/plain" : "");
     return false;
   }
   // The beat's order (docs/parallel-mode.md 5)

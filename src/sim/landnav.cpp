@@ -47,6 +47,11 @@ float LookAhead(const Sim& sim) {
   return e ? static_cast<float>(atof(e)) : sim.navPersonalPosMaxDistance;
 }
 
+// Whether a beat without a step counts toward the 30 after which a unit gives its walk up (0x5aeb0b..0x5aeb1a: every unit
+// but one in the state Immobile). docs/deviations.md 21 (Sim::fixes: a new game, never a replay of the original): nor does a
+// beat of a stun, which the original counts, so that a stun longer than 3 s ends the order.
+bool CountsStill(const Sim& sim, const Unit* u) { return !u->immobile && !(sim.fixes && u->stunned); }
+
 bool Dbg() {
   static const bool on = getenv("MOHO64_DEBUG_NAV") != nullptr;
   return on;
@@ -1125,7 +1130,7 @@ void UpdateCurrentPosition(Sim& sim, Unit* u, LandNav& n) {
   if (n.waiting) return;   // waiting for the leader: no stuck count, no advance
   // (0x5aeaef..0x5aeb09: the position, u+0xb4, against the one before, u+0xd0, by memcmp 0x4f0a50)
   bool still = vm::SameBits(u->position, n.prevPos);
-  n.stuck = (still && !u->immobile) ? n.stuck + 1 : 0;
+  n.stuck = (still && CountsStill(sim, u)) ? n.stuck + 1 : 0;
   if (n.advanceDist < d && !force && n.stuck < 31) return;
   n.lastAdvance = sim.tick();
   if (TryAdvance(sim, u, n)) {
@@ -1561,7 +1566,7 @@ static bool NavMayTest(Sim& sim, const Unit* u, const LandNav& n) {
   if (n.hasTarget && u->id % 7 == t7 && cur != n.target && !n.waiting && !n.adjacent && !n.poke) return true;
   if (n.waiting) return false;
   const Vec3& prev = n.startedThisTick ? u->position : n.prevPos;
-  const int stuck = (vm::SameBits(u->position, prev) && !u->immobile) ? n.stuck + 1 : 0;
+  const int stuck = (vm::SameBits(u->position, prev) && CountsStill(sim, u)) ? n.stuck + 1 : 0;
   const float d = n.hasTarget ? Dist(cur, n.target) : kInf;
   if (n.advanceDist < d && !n.poke && stuck < 31) return false;
   return true;

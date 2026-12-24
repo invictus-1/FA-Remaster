@@ -1812,11 +1812,13 @@ function RecordOtherLandAndWaterZonesByDistance(tStartLZOrWZData)
     local tStartMidpoint = tStartLZOrWZData[M28Map.subrefMidpoint]
 
     if bDebugMessages == true then LOG(sFunctionRef..': Start time='..GetGameTimeSeconds()..'; Is table of other land and water zones empty='..tostring(M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefOtherLandAndWaterZonesByDistance]))) end
-    if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefOtherLandAndWaterZonesByDistance]) then
+    --FA Remastered variant: a list made before the water zones were (their ponds hold none yet) is made again once they are there
+    if M28Utilities.IsTableEmpty(tStartLZOrWZData[M28Map.subrefOtherLandAndWaterZonesByDistance]) or (tStartLZOrWZData['FARemMadeBeforeWaterZones'] and M28Map.bWaterZoneInitialCreation) then
         if M28Utilities.IsTableEmpty(tStartLZOrWZData) then M28Utilities.ErrorHandler('Trying to record other land and water zones when we dont have valid LZOrWZData entry')
         else
             M28Profiler.FunctionProfiler(sFunctionRef..'Detail', M28Profiler.refProfilerStart)
             tStartLZOrWZData[M28Map.subrefOtherLandAndWaterZonesByDistance] = {}
+            tStartLZOrWZData['FARemMadeBeforeWaterZones'] = not(M28Map.bWaterZoneInitialCreation) --FA Remastered variant
             local tTableToSort = {}
             --Add all land zones in the map
             local bIncludeMinorPlateaus = true
