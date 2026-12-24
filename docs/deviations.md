@@ -548,3 +548,11 @@ blueprint numbers of the unit (read as its size; the fields were not looked up),
 steers and climbs more slowly. The FAF exe has the function's first three bytes replaced by `fld1; ret`, so
 the factor is 1 whatever the cargo. Our recordings come from the FAF exe, so ours is 1 too. If the stock
 behaviour is ever wanted it is one function (the cached value sits at unit+0x564).
+
+### 19. Income that is not a number (2026-12-24)
+
+A script that divides 0 by 0 in a unit's production gives its army an income that is not a number. The original adds it to
+the stores, which stay so for the rest of the game, and the overflow passes it to the allies.
+
+- **What we do:** with the fixes that resource's income of that beat is lost instead (ProcessArmyEconomy,
+  `src/sim/economy.cpp`). Without them (replays, FAF games) as the original.
