@@ -4566,7 +4566,8 @@ void TellTracking(lua_State* L, const std::string& name) {
 void AdvanceCameras(lua_State* L, float seconds) {
   UserState* user = UserState::From(L);
   for (auto& entry : user->cameras) AdvanceCamera(L, static_cast<Camera*>(entry.second.get()), seconds);
-  if (WorldView* held = dynamic_cast<WorldView*>(user->ui().engineDragger)) held->TurnHeldFormation(L, user->ui().mouseX, user->ui().mouseY);
+  if (WorldView* held = dynamic_cast<WorldView*>(user->ui().engineDragger); held && held->Head() == user->ui().mouseHead)
+    held->TurnHeldFormation(L, user->ui().mouseX, user->ui().mouseY);
   std::vector<std::string> turnedOver;  // (told after the walk: a script may make a camera)
   for (auto& entry : user->cameras)
     if (Camera* c = static_cast<Camera*>(entry.second.get()); (c->mode == 2) != c->toldTracking) turnedOver.push_back(entry.first);
