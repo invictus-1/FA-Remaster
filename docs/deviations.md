@@ -561,6 +561,21 @@ have defines it) and never detaches it: the unit keeps the state Attached for go
 a commander, 60 beats and more). Ours takes the state off, and the unit falls and goes on (AttachedUnitsTick).
 Neither OnParentDestroyed nor OnAttachedDestroyed is called by us.
 
+## Without FAF: faults of the game's own scripts, mended
+
+`data/fixes/plain/hook`, joined only where the player's files are the plain ones (`Sim::fixes`; `MOHO64_FIXES=0` plays
+without). Found on 2026-12-24 by taking all 568 units of the plain game through their lives, the odd ways included (killed
+in the beat they were made, half built, captured, given away, reclaimed, an upgrade broken off, shot down as cargo).
+One pattern: a unit's OnKilled ends with an error before the script takes the body away, and the dead unit stays.
+
+- The three sonar ships (UAS0305, UES0305, URS0305), killed while the upgrade that makes them is under way.
+- The Cybran radars and sonar (URB3101, URB3104, URB3201), killed in the beat they are finished.
+- The UEF pods (UEA0001, UEA0003), given to another army or captured, then killed.
+- The Novax satellite (XEA0002), given to another army, then killed.
+
+Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
+for a defeated army (it ends there anyway).
+
 ## Where the FAF exe itself departs from the stock game (we follow the FAF exe)
 
 ### A transport's load factor is always 1 (0x6a8b30)

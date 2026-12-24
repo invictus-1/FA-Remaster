@@ -1,0 +1,19 @@
+
+-- FA Remastered, the engine's script fixes for the game's files without FAF (docs/deviations.md, "Without FAF"): a radar
+-- shot down in the very beat it was finished has no turning dishes yet. Its OnIntelDisabled ended there with an error, and
+-- with it OnKilled: the dead radar stayed for the rest of the match. (What is put in goes out again: OnIntelEnabled makes
+-- the dishes only where there are none.)
+do
+    local off = TypeClass.OnIntelDisabled
+    local names = { 'Dish1Rotator', 'Dish2Rotator', 'Dish3Rotator', 'MainRotator' }
+    TypeClass.OnIntelDisabled = function(self)
+        local none = { SetTargetSpeed = function() end, SetAccel = function() end }
+        for _, name in names do
+            if not self[name] then self[name] = none end
+        end
+        off(self)
+        for _, name in names do
+            if self[name] == none then self[name] = nil end
+        end
+    end
+end
