@@ -2968,6 +2968,7 @@ BuildTask* AssistTask(Sim& sim, Unit* U, Unit* c) {
     // adds it to every capturer's progress. (Order audit D9.2; seen in ours with the scene d9_2: before, the guards
     // stood GuardBusy and the capture took the single engineer's 125 beats.)
     BuildTask* t = NewChild(sim, CommandType::Capture, "Capture");
+    t->linkSeq = ++sim.walkSeqNext;  // (as the Capture order's own)
     t->goalId = EntityRef(c);
     TargetPointDraw(sim, c);  // 0x613ae4
     TargetPointDraw(sim, c);  // 0x604020
@@ -4042,6 +4043,7 @@ BuildTask* StartBuildTask(Sim& sim, Unit* u, const UnitCommand& c) {
     case CommandType::Capture:  // DispatchTask 0x6098a9 -> CUnitCaptureTask::Create; the ctor takes the focus
       if (!c.targetId) return nullptr;
       t->order = "Capture";
+      t->linkSeq = ++sim.walkSeqNext;  // (its ctor links its listener into the head command's list, 0x6040aa)
       t->goalId = c.targetId;
       t->targetViaBlip = c.targetViaBlip;  // (its CAiTarget holds the blip: CaptureStep's spot search)
       t->targetBlipRef = c.targetBlipRef;  // (the blip itself, which outlives its unit: CaptureStep)
