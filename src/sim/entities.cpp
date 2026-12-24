@@ -85,9 +85,14 @@ void PushPath(lua_State* L, int t, const char* a, const char* b = nullptr) {
 void PushVec(lua_State* L, const Vec3& v) { PushVector(L, v.x, v.y, v.z); }
 
 const char* const kLayerOfBit[] = {"Land", "Seabed", "Sub", "Water", "Air", "Orbit"};
-uint8_t LayerBit(const char* name) {
+uint8_t LayerBit(const char* name) {  // (0x50ae10: capitals or not, 0xaa549e; a name it does not know: 0)
+  auto same = [](const char* a, const char* b) {
+    auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    for (; *a && low(*a) == low(*b); ++a) ++b;
+    return low(*a) == low(*b);
+  };
   for (int i = 0; i < 6; ++i)
-    if (!std::strcmp(name, kLayerOfBit[i])) return static_cast<uint8_t>(1u << i);
+    if (same(name, kLayerOfBit[i])) return static_cast<uint8_t>(1u << i);
   return 0;
 }
 const char* LayerName(uint8_t bit) {
@@ -215,8 +220,8 @@ int l_CreateUnit(lua_State* L) {
     Logf(LogLevel::Warning, "Passed in an invalid quaternion when creating unit %s", bp->id.c_str());
     q = Quat{0.0f, 0.0f, 0.0f, 1.0f};
   }
-  bool layer = lua_gettop(L) >= 10 && !lua_isnil(L, 10);  // an explicit layer keeps the given y (0x585ab0 +0x25)
-  uint8_t want = layer && lua_isstring(L, 10) ? LayerBit(lua_tostring(L, 10)) : 0;
+  const uint8_t want = lua_gettop(L) >= 10 && lua_isstring(L, 10) ? LayerBit(lua_tostring(L, 10)) : 0;
+  const bool layer = want != 0;  // an explicit layer keeps the given y (0x585ab0 +0x25; none, or a name that is none: 0x585b05)
   RefuseAtUnitCap(L, a, *bp, "CreateUnit");
   return PushNew(L, S(L)->CreateUnit(L, *bp, a, p, q, true, nullptr, layer, want));
 }
@@ -353,7 +358,7 @@ int l_FlattenMapRect(lua_State* L) {
 // CreateInitialArmyUnit(army, bp): at the army's start position, on the surface.
 int l_CreateInitialArmyUnit(lua_State* L) {
   Army* a = CheckArmy(L, 1);
-  const BlueprintInfo* bp = CheckBlueprint(L, 2);
+  const BlueprintInfo* bp = CheckUnitBlueprint(L, 2, "Unknown initial unit: %s");  // (0x709462, 0x709496)
   const TerrainMap* m = S(L)->map();
   Vec3 p{a->startX, m ? m->SurfaceHeight(a->startX, a->startZ) : 0, a->startZ};
   return PushNew(L, S(L)->CreateUnit(L, *bp, a, p, Quat{}, true));
