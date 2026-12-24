@@ -1069,7 +1069,7 @@ float4 Shade(VOut i, bool front) {
   } else if (kind.x > 0) {
     clip(albedo.a - kind.x);
   }
-  // [foliage] (a leaf's coverage is its alpha below in the modern look, unless lit by its normals alone)
+  // [foliage] (a leaf's coverage is its alpha below, unless lit by its normals alone; the original look fades it by whole pixels)
   cover *= NearFade(i.world, i.position.xy, kind2.y > 0.5 && look > 0.5 && kind.y < 0.5);
 #ifdef PLANTS
   if (PlantsBurntAway(albedo, i.shape, i.plants)) discard;  // [plants]
@@ -1476,7 +1476,7 @@ float4 Shade(VOut i, bool front) {
     float3 paint = albedo.rgb * (kind.w > 1.5 ? 1 : kOldLookPaint) * (kind.z > 0.5 ? i.color.rgb : 1);
     // (metal shows little colour of its own, it mirrors, more so toward the silhouette: the Seraphim's pale hulls)
     float3 own = paint * (1 - 0.75 * metal);
-    if (faction == 3 && kind.z < 0.5) {  // (the Seraphim's hull takes no sun of its own and its team colour glows, as in the original's below)
+    if (faction == 3 && kind.z < 0.5) {  // (the Seraphim's hull takes no sun of its own and its team colour glows, as in the original's below; the colour at 0.6, our masks are larger)
       light = sunAmbience + (1 - sunAmbience) * shadowFill;
       own = lerp(own * light, i.color.rgb * rim * 0.6, teamMask);
     } else {
@@ -1486,6 +1486,8 @@ float4 Shade(VOut i, bool front) {
       }
       own = lerp(own, team, teamMask) * light;
     }
+    // (leaves: pale grass in this look's strong sun ran out of its range and stood there in neon yellow; dark needles keep theirs)
+    if (kind2.y > 0.5) own = own / (1 + 0.7 * max(own.r, max(own.g, own.b)));
     paint = lerp(paint, team, teamMask);
     float3 lit = own + paint * (2 * spec.b) + lerp(0.04, paint, metal) * environment * (2 * gloss * lerp(0.35, 1, edge)) +
                  lerp(0.25, paint, metal) * pow(highlight, lerp(3.0, 24.0, gloss)) * gloss * shadow;
