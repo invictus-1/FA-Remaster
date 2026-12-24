@@ -3,13 +3,15 @@
 -- height in the place of its second coordinate: for a point at the map's edge. The two heights are those of the goal now.
 do
     local send, terrain, surface = SendPlatoonWithTransports, GetTerrainHeight, GetSurfaceHeight
-    local goal = false      -- set for the two questions at the start of the function alone (nothing waits between them)
+    local goal, depth = false, false      -- for the two questions at the start of the function alone (nothing waits between them)
     function GetTerrainHeight(x, z)
-        return terrain(x, goal and goal[3] or z)
+        depth = goal and goal[3]
+        goal = false
+        return terrain(x, depth or z)
     end
     function GetSurfaceHeight(x, z)
-        local to = goal and goal[3] or z
-        goal = false
+        local to = depth or z
+        depth = false
         return surface(x, to)
     end
     function SendPlatoonWithTransports(aiBrain, platoon, destination, bRequired, bSkipLastMove)

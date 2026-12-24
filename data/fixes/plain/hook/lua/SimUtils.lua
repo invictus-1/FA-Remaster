@@ -10,16 +10,18 @@ do
         return new
     end
     function TransferUnitsOwnership(units, ToArmyIndex)
+        local outer = charging
         charging = {}
         local new = give(units, ToArmyIndex)
         local again = charging
-        charging = false
+        charging = outer
         for _, u in again do
             if u.MyShield and not u:IsDead() then
                 u:EnableShield()
                 u:SetMaintenanceConsumptionActive()      -- (without its power it does not charge)
                 u.MyShield.OffHealth = -1
-                ChangeState(u.MyShield, u.MyShield.DamageRechargeState)
+                local shield = u.MyShield        -- (shot down, or only without power: that one keeps its health)
+                ChangeState(shield, shield:GetHealth() > 0 and shield.EnergyDrainRechargeState or shield.DamageRechargeState)
             end
         end
         return new

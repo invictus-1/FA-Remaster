@@ -600,8 +600,9 @@ Each of these was shown in a scene without the mend and with it:
 - The UEF commander's two drones: one's death took the other with it.
 - A broken shield given to another army while it charged up stayed off for good. One switched off by its player stays off.
 - Upgrades that did not take back what they gave when they were removed: the Seraphim commander's blast (its radius grew
-  again instead), the UEF support commander's high explosive ordnance (the same), the Cybran support commander's focus
-  convertor (the damage stayed). The Cybran commanders' cloak left the stealth under it on, and free.
+  again instead), the UEF support commander's high explosive ordnance (it gave 2.5 and took 4), the Cybran support commander's focus
+  convertor (the damage stayed). The Cybran commanders' cloak left the stealth under it on, and free. Switched off when it was
+  taken off, the cloak or the stealth stayed off when it was bought again, until its button was pressed.
 - An unfinished Loyalist stunned the units round it when it was shot.
 - A defeated army's unit cap was meant to go to all who are left, in equal parts (`UpdateUnitCap`), but the sum counted only
   the living: nobody ever got more. Four players at 500: now 666 each after the first, 1000 after the second. The option

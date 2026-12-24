@@ -5,7 +5,7 @@ do
     TypeClass = Class(Before) {
         NotifyOfPodDeath = function(self, pod)
             local left = pod == 'RightPod' and self.LeftPod or self.RightPod
-            if not left or left:BeenDestroyed() or left:IsDead() then
+            if self.PodsGo or not left or left:BeenDestroyed() or left:IsDead() then
                 self.HasRightPod = false
                 return Before.NotifyOfPodDeath(self, pod)
             end
@@ -15,6 +15,12 @@ do
             self.LeftPod, self.HasLeftPod, self.HasRightPod = left, true, false
             left:SetParent(self, 'LeftPod')
             self:RequestRefreshUI()
+        end,
+        CreateEnhancement = function(self, enh)      -- (the upgrade itself is taken off: both go, as they did)
+            local before = self.PodsGo
+            if enh == 'LeftPodRemove' or enh == 'RightPodRemove' then self.PodsGo = true end
+            Before.CreateEnhancement(self, enh)
+            self.PodsGo = before
         end,
     }
     UEL0001 = TypeClass
