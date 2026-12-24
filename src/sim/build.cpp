@@ -1532,6 +1532,34 @@ void TryToBuild(Sim& sim, lua_State* L, const Army* army, const int r[4], int fl
   for (Unit* b : blockers) GroundFreeRect(sim, b);
 }
 
+// The turn before the work of a builder whose blueprint says NeedToFaceTargetToBuild (bp+0x558), the same in the repair
+// task (0x5f9a27..0x5f9b2f) and the mobile build task (0x5f78f3..0x5f7a06): true when it stands toward `at` (its motion's
+// facing is cleared) or need not; false: the motion has the way there as its facing, ask again next beat.
+bool FacesToBuild(Unit* u, const Vec3& at) {
+  if (!u->bpData || !u->bpData->needToFaceTargetToBuild) return true;
+  Vec3 ax[3];
+  BoxAxes(u->orientation, ax);
+  // f: the normalised copy 0x44f7e0 (times 1 / length, zero for none); d: Normalize 0x452af0; SetFacing 0x6b8590
+  // normalises what it is given once more (0x6b85b5) before it stores it
+  Vec3 f{ax[2].x, 0.0f, ax[2].z};
+  if (const float fl = std::sqrt((f.x * f.x + f.y * f.y) + f.z * f.z); fl > 0.0f) {
+    const float fi = 1.0f / fl;
+    f = {f.x * fi, fi * f.y, fi * f.z};
+  } else {
+    f = {};
+  }
+  Vec3 d{at.x - u->position.x, 0.0f, at.z - u->position.z};
+  vm::NormalizeExe(d);
+  const float dot = (f.z * d.z + f.y * d.y) + f.x * d.x;
+  if (!(dot > 0.95f)) {
+    vm::NormalizeExe(d);
+    u->motion.faceDir = d;
+    return false;
+  }
+  u->motion.faceDir = {};
+  return true;
+}
+
 // CUnitMobileBuildTask::Tick 0x5f7440 (engine-ref mobile_build.md): states 1 -> 2 -> 3 run in one beat (the
 // original's return 0), so a builder whose arm is already on target creates the structure the beat after the
 // order; joining a structure at the site works in the same beat.
@@ -1623,7 +1651,9 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       u->unitStates.Insert(US("Building"));
       t.state = 2;
       continue;  // return 0
-    case 2:  // NeedToFaceTargetToBuild units turn on the spot first (TODO: no FA structure builder sets it)
+    case 2:  // 0x5f78f3..0x5f7a06: a NeedToFaceTargetToBuild builder turns to the site first (in the game's own files the
+             // Seraphim engineers T1 to T3 are; in FAF's no engineer is)
+      if (!FacesToBuild(u, t.site)) return kTaskRunning;
       t.state = 3;
       continue;  // return 0
     case 3: {
@@ -2970,28 +3000,7 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         // again next beat (return 1). R is the target, or its factory when state 1 ran in this same call. Seen: MP2
         // 2221, army 0's Mantis (NeedToFaceTargetToBuild) guarding an engineer turns on the spot before its build
         // beams (CreateCybranBuildBeams' Random) start; ours started them at once.
-        if (u->bpData && u->bpData->needToFaceTargetToBuild) {
-          Vec3 ax[3];
-          BoxAxes(u->orientation, ax);
-          // f: the normalised copy 0x44f7e0 (0x5f9a82: times 1 / length, zero for none); d: Normalize 0x452af0
-          // (0x5f9ac9); SetFacing 0x6b8590 normalises what it is given once more (0x6b85b5) before it stores it
-          Vec3 f{ax[2].x, 0.0f, ax[2].z};
-          if (const float fl = std::sqrt((f.x * f.x + f.y * f.y) + f.z * f.z); fl > 0.0f) {
-            const float fi = 1.0f / fl;
-            f = {f.x * fi, fi * f.y, fi * f.z};
-          } else {
-            f = {};
-          }
-          Vec3 d{R->position.x - u->position.x, 0.0f, R->position.z - u->position.z};
-          vm::NormalizeExe(d);
-          const float dot = (f.z * d.z + f.y * d.y) + f.x * d.x;
-          if (!(dot > 0.95f)) {
-            vm::NormalizeExe(d);
-            u->motion.faceDir = d;
-            return kTaskRunning;
-          }
-          u->motion.faceDir = {};
-        }
+        if (!FacesToBuild(u, R->position)) return kTaskRunning;
         t.state = 3;
         continue;
       case 3: {
@@ -5351,6 +5360,7 @@ void Detach(Sim& sim, Unit* u) {
     const Vec3 t{u->position.x - zx, u->position.y - zy, u->position.z - zz};
     if (u->motion.air) AirSetTargetNow(sim, u, t, 0);
     else u->motion.motionTarget = t;  // (the same SetTarget for a land, hover or naval unit's motion)
+    u->motion.faceDir = {};           // (its zero direction, +0x20: a facing a task had asked for is forgotten)
   }
   // NotifyDetached's motion state (engine-ref transport_core.md 5.3): None for a flier, and for everything let go
   // with skipBallistic, which is how a factory lets go (FactoryUnit.lua DetachFrom(true)), with OnMotionStateChange

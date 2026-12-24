@@ -4793,6 +4793,9 @@ void AttackTaskCommandEvent(Sim& sim, Unit* u, BuildTask& t, const UnitCommand& 
       if (now.type == 1 && sim.FindEntity(now.entityId)) {
         if (!u->weapons.empty() && HasTarget(sim, u->desiredTarget)) UpdateAttacker(sim, u, t, now);
       } else {
+        // OnWeaponHaltFire 0x5d7570 (0x5f40af): OnHaltFire of every weapon's script, so a salvo under way at the old
+        // place breaks off (HaltFireOrdered) and a beam that is on goes out
+        for (size_t k = 0; k < u->weapons.size(); ++k) sim.CallMethod(sim.L(), u->weapons[k], "OnHaltFire", 0);
         UpdateAttacker(sim, u, t, AiTarget{});
       }
       t.state = 1;

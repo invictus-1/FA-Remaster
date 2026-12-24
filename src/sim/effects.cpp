@@ -588,11 +588,6 @@ int l_Destroy(lua_State* L) {
   return 0;
 }
 
-int l_EconomyEventIsDone(lua_State* L) {
-  lua_pushboolean(L, 1);  // TODO(M4): economy
-  return 1;
-}
-
 int l_Warp(lua_State* L) {  // Warp(entity, location, [orientation])
   Entity* e = CheckObject<Entity>(L, 1);
   luaL_checktype(L, 2, LUA_TTABLE);
@@ -824,7 +819,6 @@ void RegisterEffectBindings(lua_State* L) {
     lua_rawset(L, LUA_GLOBALSINDEX);
   }
   SetGlobal(L, "AttachBeamToEntity", l_AttachBeamToEntity);
-  SetGlobal(L, "EconomyEventIsDone", l_EconomyEventIsDone);
   SetGlobal(L, "Warp", l_Warp);
 }
 

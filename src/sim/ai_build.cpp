@@ -45,6 +45,7 @@
 #include "sim/enum_arg.h"
 #include "sim/intel.h"
 #include "sim/landnav.h"
+#include "sim/navigation.h"
 #include "sim/sim.h"
 #include "sim/terrain.h"
 #include "sim/transport.h"
@@ -1137,7 +1138,9 @@ int l_CreateResourceBuildingNearest(lua_State* L) {
 // occupied for the search (COGrid::ExecuteOccupy 0x721a90 .. ReleaseOccupy 0x721b30), then FindFreeSpot (margin 1,
 // the whole map, flags 1, 1: the spot must also be clear of units in its skirt grown by one, Sim::LocationIsFree
 // 0x62da50); the unit is created there, finished, unturned. nil if no spot. (The occupied start area is ours as a
-// rejected footprint overlap, inferred to equal the occupancy bits' test.)
+// rejected footprint overlap, inferred to equal the occupancy bits' test.) The release at the end (0x589d21, with a
+// spot or without) clears EVERY bit of the start area in the grids of the blueprint's OccupancyCaps, whoever set it:
+// an extractor made just before inside it (SCMP_007: a deposit 4 cells from the start) no longer blocks its cells.
 int l_CreateUnitNearSpot(lua_State* L) {
   Args(L, "brain:CreateUnitNearSpot(unitName, posX, posY)", 4, 4);
   if (lua_isnil(L, 2) || !lua_isstring(L, 2)) luaL_error(L, "Invalid unit name passed in");
@@ -1193,13 +1196,14 @@ int l_CreateUnitNearSpot(lua_State* L) {
       }
     }
   }
-  if (!found) {
-    lua_pushnil(L);
-    return 1;
+  Unit* u = nullptr;
+  if (found && !RefusedByUnitCap(sim, L, army, *bp)) {  // (0x589d2c: nil)
+    const Vec3 s = SnapStructurePosition(sim, *bp, Vec3{x, 0, z});
+    u = sim.CreateUnit(L, *bp, army, Vec3{s.x, 0, s.z}, Quat{0, 0, 0, 1}, true);
   }
-  const Vec3 s = SnapStructurePosition(sim, *bp, Vec3{x, 0, z});
-  Unit* u = RefusedByUnitCap(sim, L, army, *bp) ? nullptr  // (0x589d2c: nil)
-                                                : sim.CreateUnit(L, *bp, army, Vec3{s.x, 0, s.z}, Quat{0, 0, 0, 1}, true);
+  LandNavBeforeOccupancy(sim, start[0], start[1], start[2], start[3]);
+  sim.navigation().ReleaseCells(start[0], start[1], start[2], start[3], fp.caps);
+  LandNavDirty(sim, start[0], start[1], start[2], start[3]);
   if (u) PushObject(L, u);
   else lua_pushnil(L);
   return 1;

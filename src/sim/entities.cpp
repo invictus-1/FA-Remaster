@@ -2191,7 +2191,8 @@ void Sim::WarpUnit(lua_State* L, Unit* u, Vec3 pos, Quat q) {
   if (mobile) {
     MotionStop(u);
     u->motion.vel = {};
-    u->motion.motionTarget = pos;  // (CUnitMotion::Warp: SetTarget 0x6b85e0 with the new place, 0x6b9421)
+    u->motion.motionTarget = pos;  // (CUnitMotion::Warp: SetTarget 0x6b85e0 with the new place, 0x6b9421, and no facing)
+    u->motion.faceDir = {};
     if (u->motion.air) AirWarp(*this, u);
     if (layer == kLayerLand) u->motion.surfaceNext = true;
   }

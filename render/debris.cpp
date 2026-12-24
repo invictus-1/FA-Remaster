@@ -408,6 +408,7 @@ const Debris::Looks& Debris::LooksOf(const Model* unit, char kind) {
       lod.secondary = from && from->secondary ? from->secondary : textures_->White();
       if (from) {
         lod.labPbr = from->labPbr;
+        lod.ownScenery = from->ownScenery;
         lod.plainMaterial = from->plainMaterial;
         lod.teamMask = from->teamMask;
         lod.faction = from->faction;

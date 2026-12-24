@@ -701,6 +701,14 @@ int l_InitializeArmyAI(lua_State* L) {
   return 0;
 }
 
+// ArmyInitializePrebuiltUnits(army) 0x7089f0: the army's brain runs its script's OnSpawnPreBuiltUnits (aibrain.lua).
+int l_ArmyInitializePrebuiltUnits(lua_State* L) {
+  Army* a = S(L)->GetArmy(L, 1);
+  if (!a) return luaL_error(L, "Invalid army");
+  S(L)->CallMethod(L, a->brain, "OnSpawnPreBuiltUnits", 0);
+  return 0;
+}
+
 int l_GetArmyUnitCap(lua_State* L) {
   Army* a = S(L)->GetArmy(L, 1);
   if (!a) return luaL_error(L, "Invalid army");
@@ -949,6 +957,7 @@ void RegisterSimBindings(lua_State* L) {
   SetGlobal(L, "SetArmyPlans", l_SetArmyPlans);
   SetGlobal(L, "ShouldCreateInitialArmyUnits", l_ShouldCreateInitialArmyUnits);
   SetGlobal(L, "InitializeArmyAI", l_InitializeArmyAI);
+  SetGlobal(L, "ArmyInitializePrebuiltUnits", l_ArmyInitializePrebuiltUnits);
   SetGlobal(L, "GetArmyUnitCap", l_GetArmyUnitCap);
   SetGlobal(L, "GetArmyUnitCostTotal", l_GetArmyUnitCostTotal);
   SetGlobal(L, "SetArmyUnitCap", l_SetArmyUnitCap);
@@ -1777,6 +1786,8 @@ bool Sim::Start(const ReplayHeader& replay) {
     t0 = t1;
   };
   MOHO_LAP(load, "load: SetupSession");
+  // (The original logs an error in it and goes on, 0x744422; ours refuses the start: without the map's scripts, which it
+  // reads, no army would get anything.)
   if (!CallGlobal("SetupSession", 0)) return false;
   lap("SetupSession");
   MOHO_LAP(load, "load: CreateArmies");
@@ -1787,8 +1798,34 @@ bool Sim::Start(const ReplayHeader& replay) {
   Logf(LogLevel::Warning, " NUM PROPS = %zu", map_->props.size());
   lap("map props");
   MOHO_LAP(load, "load: BeginSession");
-  if (!CallGlobal("BeginSession", 0)) return false;
+  // An error in it (a map's OnPopulate or OnStart that fails) is logged and the game goes on with what it did until then
+  // (0x7448aa -> 0x7448d7, "BeginSession() failed: %s").
+  if (!CallGlobal("BeginSession", 0)) Logf(LogLevel::Warning, "BeginSession() failed: the game goes on without the rest of it");
   lap("BeginSession");
+  // Sim::PostInitialize 0x7464d0, right after BeginSession (0x7448e7): with the lobby's option PrebuiltUnits "On" (exactly,
+  // 0x746590) the script's InitializePrebuiltUnits for every army that is not civilian (army+0x44, 0x7465d1), in their
+  // order; an error in one is logged and the next goes on (0x746670).
+  {
+    const int top = lua_gettop(L);
+    lua_getglobal(L, "ScenarioInfo");
+    bool on = false;
+    if (lua_istable(L, -1)) {
+      lua_getfield(L, -1, "Options");
+      if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "PrebuiltUnits");
+        on = lua_isstring(L, -1) && !strcmp(lua_tostring(L, -1), "On");
+      }
+    }
+    lua_settop(L, top);
+    if (on) {
+      for (const auto& a : armies_) {
+        if (a->civilian) continue;
+        lua_pushstring(L, a->name.c_str());
+        CallGlobal("InitializePrebuiltUnits", 1);
+      }
+      lap("InitializePrebuiltUnits");
+    }
+  }
   if (fixes) CheckEffectAliases(L, bps_);
   MOHO_LAP(load, "load: AI analysis and first sync");
   ai::AfterSessionStart(*this);  // our own AI's map analysis, in a session with our AI (or MOHO64_AI_MAPDUMP)
@@ -2066,7 +2103,7 @@ bool Sim::CreateArmies(const ReplayHeader& replay) {
     PushObject(L, brain);
     lua_pushstring(L, a->name.c_str());
     lua_pushstring(L, a->nickname.c_str());
-    if (!CallGlobal("OnCreateArmyBrain", 4)) return false;
+    CallGlobal("OnCreateArmyBrain", 4);  // (an error is logged and the next army's turn comes, 0x746480)
     lua_settop(L, top);
   }
   return true;
