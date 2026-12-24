@@ -385,6 +385,25 @@ class Memory {
     }
     return MakeBlock(req, type, linear, out, lock);
   }
+  // (trial, not for main) A piece of memory of its own for one picture, told to the driver as such.
+  bool GetOwn(const VkMemoryRequirements& req, VkImage image, Allocation* out) {
+    const uint32_t type = Type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (type == UINT32_MAX) return false;
+    VkMemoryDedicatedAllocateInfo own{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO};
+    own.image = image;
+    VkMemoryAllocateInfo mai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &own};
+    mai.allocationSize = req.size;
+    mai.memoryTypeIndex = type;
+    Block b;
+    b.type = type;
+    b.own = true;
+    b.size = req.size;
+    if (vkAllocateMemory(device_, &mai, nullptr, &b.memory) != VK_SUCCESS) return false;
+    std::unique_lock<std::recursive_mutex> lock(mutex_);
+    *out = {b.memory, 0, req.size, static_cast<int>(blocks_.size()), nullptr};
+    blocks_.push_back(std::move(b));
+    return true;
+  }
   // [vkpresent] Before the first frame: `count` blocks of the memory `want` names for buffers of `memoryTypeBits` (the
   // staging's), written once so that the system commits them now and not while frames are shown. Kept for the program's life.
   void Reserve(uint32_t memoryTypeBits, VkMemoryPropertyFlags want, bool linear, int count) {
@@ -410,7 +429,7 @@ class Memory {
   bool Take(const VkMemoryRequirements& req, uint32_t type, bool linear, Allocation* out) {
     for (size_t i = 0; i < blocks_.size(); ++i) {
       Block& b = blocks_[i];
-      if (b.type != type || b.linear != linear) continue;
+      if (b.type != type || b.linear != linear || b.own) continue;
       for (size_t k = 0; k < b.free.size(); ++k) {
         const VkDeviceSize at = (b.free[k].first + req.alignment - 1) / req.alignment * req.alignment;
         const VkDeviceSize end = b.free[k].first + b.free[k].second;
@@ -484,7 +503,7 @@ class Memory {
     // (photofix2) a block larger than the usual, made for one large picture (a photo's, the lens's at a photo's size), is
     // given back to the driver once all of it is free again: else a photo's pictures stayed taken of the card for as long
     // as the program ran. (Freed only once the card is done with what was in it: Collect, FreeImage.)
-    if (b.size > (256ull << 20) && b.free.size() == 1 && b.free[0].first == 0 && b.free[0].second == b.size) {
+    if ((b.own || b.size > (256ull << 20)) && b.free.size() == 1 && b.free[0].first == 0 && b.free[0].second == b.size) {
       // [warmtarget] (given back on a thread of its own: the driver took 25-30 ms for a large one, on the frames' thread when
       // it was a map opening behind's staging, let go of with its upload batch)
       for (size_t i = 0; i < freeing_.size();) {  // (those done, joined)
@@ -509,7 +528,7 @@ class Memory {
   struct Block {
     VkDeviceMemory memory = VK_NULL_HANDLE;
     uint32_t type = 0;
-    bool linear = false;
+    bool linear = false, own = false;
     VkDeviceSize size = 0;
     uint8_t* mapped = nullptr;
     std::vector<std::pair<VkDeviceSize, VkDeviceSize>> free;  // offset, size
@@ -3820,7 +3839,11 @@ bool VulkanDevice::MakeTarget(const TargetDesc& desc, TextureRec* out) {
   if (vkCreateImage(device_, &ii, nullptr, &rec.image) != VK_SUCCESS) return false;
   VkMemoryRequirements req;
   vkGetImageMemoryRequirements(device_, rec.image, &req);
-  if (!memory_.Get(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, &rec.memory)) {
+  // (trial, not for main) MOHO64_OWN_MEMORY=1: each depth target in an allocation of its own; 2: the colour targets too
+  static const int ownMemory = std::getenv("MOHO64_OWN_MEMORY") ? atoi(std::getenv("MOHO64_OWN_MEMORY")) : 0;
+  const bool own = ownMemory >= (depth ? 1 : 2) && memory_.GetOwn(req, rec.image, &rec.memory);
+  if (own) fprintf(stderr, "render: Vulkan: a %s target of %d x %d in memory of its own (%.1f MB)\n", depth ? "depth" : "colour", desc.width, desc.height, static_cast<double>(req.size) / 1048576.0);
+  if (!own && !memory_.Get(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, &rec.memory)) {
     vkDestroyImage(device_, rec.image, nullptr);
     return false;
   }
