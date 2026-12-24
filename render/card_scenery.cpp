@@ -22,7 +22,8 @@ namespace {
 //            size of the four-level standard (8: Model::levelPixels; 0: chosen by their triangles)
 //   levels   4 words a level: its index count, what it is (1 hidden, 2 blended, 4 casts no shadow, 8 a stream's, 16 it
 //            sways), where its model goes on to the next level (the standard's size, or its triangles by the next level's,
-//            as Consider compares them), its height in its own units (ModelLod::swayHeight)
+//            as Consider compares them; [scenlod] both raised where its model goes to its simpler levels sooner), its height
+//            in its own units (ModelLod::swayHeight)
 //   chunks   4 words a chunk of up to 256 of a model's props: the model, its first entry in the order, how many
 //   passes   per pass: each prop's list in it (choice: one word an entry of the order), each chunk's count per list (16 a
 //            chunk; after Bases where its props begin in each list), the lists (a slot each), and per list its record: an
@@ -179,8 +180,8 @@ struct PickConstants {
 };
 
 // The level Consider chooses for a model at `pixels` across (before the view's LOD scale) in a pass.
-size_t LevelAt(const Model* model, float pixels, const CardScenery::Pass& pass) {
-  const float sized = pixels / pass.view->lodScale;
+size_t LevelAt(const Model* model, float pixels, const CardScenery::Pass& pass, const SceneryLod& lod) {
+  const float sized = pixels / (pass.view->lodScale * lod.For(*model));  // [scenlod]
   const std::vector<ModelLod>& lods = model->lods;
   size_t level = 0;
   const std::vector<float>& sizes = model->levelPixels;
@@ -377,14 +378,15 @@ bool CardScenery::Layout(uint64_t frame) {
     row[5] = m.chunkFirst;
     row[6] = m.chunks;
     row[8] = static_cast<uint32_t>(model->levelPixels.size());
+    const float times = lod_.For(*model), times4 = times * times * times * times;  // [scenlod] (the triangles' wish goes by the size's square, and it is compared squared)
     for (size_t l = 0; l < m.levels; ++l) {
       const ModelLod& lod = model->lods[l];
       uint32_t* lv = levels + (m.lodFirst + l) * 4;
       lv[0] = lod.indexCount;
       lv[1] = (lod.hidden ? 1u : 0u) | (lod.blend ? 2u : 0u) | (lod.noShadow ? 4u : 0u) | (lod.stream ? 8u : 0u) | (lod.sway > 0 ? 16u : 0u);
       float next = 0;
-      if (!model->levelPixels.empty()) next = l < model->levelPixels.size() ? model->levelPixels[l] : 0;
-      else if (l + 1 < model->lods.size()) next = static_cast<float>(lod.indexCount / 3) * static_cast<float>(model->lods[l + 1].indexCount / 3);
+      if (!model->levelPixels.empty()) next = l < model->levelPixels.size() ? model->levelPixels[l] * times : 0;
+      else if (l + 1 < model->lods.size()) next = static_cast<float>(lod.indexCount / 3) * static_cast<float>(model->lods[l + 1].indexCount / 3) * times4;
       std::memcpy(&lv[2], &next, 4);
       std::memcpy(&lv[3], &lod.swayHeight, 4);
     }
@@ -608,7 +610,7 @@ void CardScenery::Guess(const std::vector<uint32_t>& listed, const Pass& pass, i
     const ModelRec& m = models_[mi];
     if (!m.count) continue;
     const Model* model = m.model;
-    const size_t fine = LevelAt(model, s.hi, pass), coarse = std::min(LevelAt(model, std::max(s.lo, pass.smallest), pass), m.levels - 1);
+    const size_t fine = LevelAt(model, s.hi, pass, lod_), coarse = std::min(LevelAt(model, std::max(s.lo, pass.smallest), pass, lod_), m.levels - 1);
     for (size_t l = fine; l <= coarse; ++l) {
       const ModelLod& lod = model->lods[l];
       if (lod.hidden || (lod.stream && divertStream) || (pass.shadow && (lod.blend || lod.noShadow))) continue;

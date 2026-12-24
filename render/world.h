@@ -698,6 +698,16 @@ class World {
   //     the game's farthest zoom the surround's forest is the ground's canopy alone, and the ground goes over to the
   //     canopy where the trees are left out (viewer --surround-scenery-reach <from>,<to>).
   bool surroundBlockOut = false;
+  // [scenlod] The still scenery (trees, rocks, plants, the surround's too) goes to its simpler levels sooner than units do:
+  // its level chosen as if it stood this many times as far (viewer --scenery-lod; 1: by its size, as units), and which of
+  // it: 0 groups of trees alone, 1 all but units' wrecks, 2 all (viewer --scenery-lod-of). The surround's scenery counts by it
+  // and by surroundSceneryLod, one times the other.
+  // Only on a map of at least sceneryLodFrom props (the .scmap's and the render-only ones; none the map tool laid over it: SETONS_R 55,000, the game's and the
+  // campaign's 2,000 to 8,000): there it takes two thirds of the picture's triangles off; elsewhere it saves nothing, and a
+  // pine under snow shows a little less of it at the simpler level (mission 3).
+  float sceneryLod = 2.0f;
+  int sceneryLodOf = 1;
+  int sceneryLodFrom = 20000;
   // [edgehand] (surround.h) the earlier hand-over at the edge, the map's ground mirrored over 40 units (viewer
   // --surround-edge-mirror), and over how many world units the map's masks go over into the surround's now (viewer
   // --surround-hand-over)

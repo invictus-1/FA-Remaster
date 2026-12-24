@@ -662,6 +662,7 @@ const Model* ModelCache::RemasteredWreck(const std::string& blueprintId) {
   sources[0].mesh = first;  // (its skeleton: the wreck's own, every vertex on its first bone)
   Model* m = models_.emplace(name, std::make_unique<Model>()).first->second.get();
   Build(m, name, id, sources, false, false, std::string(), false, id + "_wreck");
+  m->unitWreck = true;  // [scenlod]
   m->scale = 1;  // (its prop gives its size: the unit's UniformScale)
   m->lights.clear();
   for (ModelLod& lod : m->lods) lod.sway = 0;
@@ -891,6 +892,7 @@ const Model* ModelCache::Wreck(const Model* of, bool ownScale) {
   if (it != kept.end()) return it->second.get();
   auto wreck = std::make_unique<Model>(*of);  // (the same buffers and textures)
   if (!ownScale) wreck->scale = 1;
+  wreck->unitWreck = !ownScale;  // [scenlod] (a unit's; a burnt tree keeps its own size)
   wreck->lights.clear();
   for (ModelLod& lod : wreck->lods) {
     lod.serial = NextLodSerial();

@@ -210,6 +210,7 @@ struct Model {
   // every level follow these bones by index (a level whose file lists its bones in another order,
   // or a remastered mesh tried out in the blueprint's place, is matched to them by name at loading).
   std::vector<ModelBone> bones;
+  bool unitWreck = false;  // [scenlod] a unit's wreck (ModelCache::RemasteredWreck, Wreck), not a burnt tree's: SceneryLod
   bool treeGroup = false;  // [treeground] a group of trees (by its blueprint's folder), a burnt or dead one too: MeshRenderer::GroundTrees
   // [machinery] A remastered factory's machinery (machinery.h): its parts' bones are appended to `bones` after the
   // simulation's (its finest level's own bones past the skeleton, by name), and how they move. Null: none.

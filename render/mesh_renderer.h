@@ -219,6 +219,10 @@ class MeshRenderer {
   // [lodscale] Either way the size a level is chosen by is divided by the view's LOD scale (View::lodScale, the
   // camera's: Camera::lodScale), as the original multiplies its measure of detail by it; the least size drawn is not.
   float trianglesPerPixel = 0.55f;
+  // [scenlod] Still scenery (what is added while `addingScenery` is set, and the groups) at its simpler levels sooner than
+  // units: its level chosen as if it stood so many times as far, in the scene's passes and the shadows' (card_scenery.h; the
+  // card and the processor choose alike). The world sets it (World::sceneryLod) each frame.
+  SceneryLod sceneryLod;
   // The quality setting: scales that wish. 1 is full quality; 0.5 suits a slower card; a very large
   // value forces every model's finest level.
   float detail = 1;
