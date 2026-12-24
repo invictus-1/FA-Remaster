@@ -85,9 +85,14 @@ void PushPath(lua_State* L, int t, const char* a, const char* b = nullptr) {
 void PushVec(lua_State* L, const Vec3& v) { PushVector(L, v.x, v.y, v.z); }
 
 const char* const kLayerOfBit[] = {"Land", "Seabed", "Sub", "Water", "Air", "Orbit"};
-uint8_t LayerBit(const char* name) {
+uint8_t LayerBit(const char* name) {  // (0x50ae10: capitals or not, 0xaa549e; a name it does not know: 0)
+  auto same = [](const char* a, const char* b) {
+    auto low = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    for (; *a && low(*a) == low(*b); ++a) ++b;
+    return low(*a) == low(*b);
+  };
   for (int i = 0; i < 6; ++i)
-    if (!std::strcmp(name, kLayerOfBit[i])) return static_cast<uint8_t>(1u << i);
+    if (same(name, kLayerOfBit[i])) return static_cast<uint8_t>(1u << i);
   return 0;
 }
 const char* LayerName(uint8_t bit) {
@@ -174,6 +179,15 @@ const BlueprintInfo* CheckBlueprint(lua_State* L, int idx) {
   return bp;
 }
 
+// The unit makers look the name up among the unit blueprints only (RRuleGameRules vt+0x34: 0x6cf627, 0x6cfe43,
+// 0x6d0126); a name that is nothing, or a prop's or a projectile's, is their error.
+const BlueprintInfo* CheckUnitBlueprint(lua_State* L, int idx, const char* error) {
+  const char* id = luaL_checkstring(L, idx);
+  const BlueprintInfo* bp = S(L)->blueprints().Find(id);
+  if (!bp || bp->kind != BpKind::Unit) luaL_error(L, error, id);
+  return bp;
+}
+
 Army* CheckArmy(lua_State* L, int idx) {
   Army* a = S(L)->GetArmy(L, idx);
   if (!a) luaL_error(L, "Invalid army %s", lua_tostring(L, idx) ? lua_tostring(L, idx) : "?");
@@ -194,7 +208,7 @@ int PushNew(lua_State* L, ScriptObject* o) {
 
 // CreateUnit(bp, army, x, y, z, qx, qy, qz, qw, [layer])
 int l_CreateUnit(lua_State* L) {
-  const BlueprintInfo* bp = CheckBlueprint(L, 1);
+  const BlueprintInfo* bp = CheckUnitBlueprint(L, 1, "Unknown unit kind: %s");  // (0x6cf67b)
   Army* a = CheckArmy(L, 2);
   Vec3 p{static_cast<float>(luaL_checknumber(L, 3)), static_cast<float>(luaL_checknumber(L, 4)),
          static_cast<float>(luaL_checknumber(L, 5))};
@@ -206,15 +220,15 @@ int l_CreateUnit(lua_State* L) {
     Logf(LogLevel::Warning, "Passed in an invalid quaternion when creating unit %s", bp->id.c_str());
     q = Quat{0.0f, 0.0f, 0.0f, 1.0f};
   }
-  bool layer = lua_gettop(L) >= 10 && !lua_isnil(L, 10);  // an explicit layer keeps the given y (0x585ab0 +0x25)
-  uint8_t want = layer && lua_isstring(L, 10) ? LayerBit(lua_tostring(L, 10)) : 0;
+  const uint8_t want = lua_gettop(L) >= 10 && lua_isstring(L, 10) ? LayerBit(lua_tostring(L, 10)) : 0;
+  const bool layer = want != 0;  // an explicit layer keeps the given y (0x585ab0 +0x25; none, or a name that is none: 0x585b05)
   RefuseAtUnitCap(L, a, *bp, "CreateUnit");
   return PushNew(L, S(L)->CreateUnit(L, *bp, a, p, q, true, nullptr, layer, want));
 }
 
 // CreateUnitHPR(bp, army, x, y, z, pitch, yaw, roll)
 int l_CreateUnitHPR(lua_State* L) {
-  const BlueprintInfo* bp = CheckBlueprint(L, 1);
+  const BlueprintInfo* bp = CheckUnitBlueprint(L, 1, "Unknown unit type: %s");  // (0x6cfe7a)
   Army* a = CheckArmy(L, 2);
   Vec3 p{static_cast<float>(luaL_checknumber(L, 3)), static_cast<float>(luaL_checknumber(L, 4)),
          static_cast<float>(luaL_checknumber(L, 5))};
@@ -222,6 +236,24 @@ int l_CreateUnitHPR(lua_State* L) {
                    static_cast<float>(luaL_optnumber(L, 8, 0)));  // radians (yaw = arg 7)
   RefuseAtUnitCap(L, a, *bp, "CreateUnitHPR");
   return PushNew(L, S(L)->CreateUnit(L, *bp, a, p, q, true));
+}
+
+// CreateUnit2(bp, army, layer, x, z, heading) 0x6d0080: exactly 6 args, the heading in degrees about the vertical (its half
+// angle 0x6d0349..0x6d0358, the quaternion 0x6d0364..0x6d03a1), on the named layer at that layer's own height
+// (construction params +0x28 the layer 0x6d026c, +0x25 = 0: no height given). At the unit cap 0x7489e0 gives no unit and
+// the original reads it all the same (0x6d03b7); here that is an error as CreateUnit's. No script of the game or of FAF
+// calls it; the mod Commander Survival Kit brings its reinforcements and air strikes with it.
+int l_CreateUnit2(lua_State* L) {
+  if (lua_gettop(L) != 6)
+    return luaL_error(L, "%s\n  expected %d args, but got %d", "blueprint, army, layer, x, z, heading", 6, lua_gettop(L));
+  const BlueprintInfo* bp = CheckUnitBlueprint(L, 1, "Unknown unit blueprint id: %s");
+  Army* a = CheckArmy(L, 2);
+  const uint8_t want = LayerBit(luaL_checkstring(L, 3));
+  const float z = static_cast<float>(luaL_checknumber(L, 5)), x = static_cast<float>(luaL_checknumber(L, 4));
+  const float half = static_cast<float>(luaL_checknumber(L, 6) * static_cast<double>(0.0174532924f) * 0.5);
+  RefuseAtUnitCap(L, a, *bp, "CreateUnit2");
+  return PushNew(L, S(L)->CreateUnit(L, *bp, a, Vec3{x, 0.0f, z}, Quat{0.0f, dmath::Sin(half), 0.0f, dmath::Cos(half)}, true,
+                                     nullptr, false, want));
 }
 
 // FlattenMapRect(x, z, sizeX, sizeZ, elevation) 0x74b120: the grid vertices [x, x+sx] x [z, z+sz] take
@@ -326,7 +358,7 @@ int l_FlattenMapRect(lua_State* L) {
 // CreateInitialArmyUnit(army, bp): at the army's start position, on the surface.
 int l_CreateInitialArmyUnit(lua_State* L) {
   Army* a = CheckArmy(L, 1);
-  const BlueprintInfo* bp = CheckBlueprint(L, 2);
+  const BlueprintInfo* bp = CheckUnitBlueprint(L, 2, "Unknown initial unit: %s");  // (0x709462, 0x709496)
   const TerrainMap* m = S(L)->map();
   Vec3 p{a->startX, m ? m->SurfaceHeight(a->startX, a->startZ) : 0, a->startZ};
   return PushNew(L, S(L)->CreateUnit(L, *bp, a, p, Quat{}, true));
@@ -785,8 +817,10 @@ int l_Destroy(lua_State* L) {
 }
 // GetReclaimablesInRect(rect) / (x0, z0, x1, z1) (0x75b280): every unit and prop (trees, rocks, wrecks)
 // registered in the entity-grid cells the rect touches, unfiltered, in grid order; nil when none
-// (rect_queries.md).
-int l_GetReclaimablesInRect(lua_State* L) {
+// (rect_queries.md). GetEntitiesInRect 0x75aab0: the same with all four kinds (mask 0xf00, 0x75acea), so shells and
+// shields too; no script of the game or of FAF calls it, the mod Commander Survival Kit does.
+template <int kKinds>
+int l_GetEntitiesInRect(lua_State* L) {
   float r[4];
   if (lua_istable(L, 1)) {
     const char* k[4] = {"x0", "y0", "x1", "y1"};
@@ -800,7 +834,7 @@ int l_GetReclaimablesInRect(lua_State* L) {
     for (int i = 0; i < 4; ++i) r[i] = static_cast<float>(luaL_checknumber(L, i + 1));
   }
   std::vector<Entity*> found;
-  S(L)->entityGrid().Gather(r[0], r[1], r[2], r[3], 3, &found);
+  S(L)->entityGrid().Gather(r[0], r[1], r[2], r[3], kKinds, &found);
   if (found.empty()) {
     lua_pushnil(L);
     return 1;
@@ -1459,6 +1493,12 @@ void PeekObjectValue(lua_State* L, ScriptObject* obj, const char* key) {
 
 void RegisterPlainGameBindings(lua_State* L) { SetMethod(L, "Prop", "AddBoundedProp", l_AddBoundedProp); }
 
+lua_CFunction LateBinding(const char* name) {
+  if (!std::strcmp(name, "CreateUnit2")) return l_CreateUnit2;
+  if (!std::strcmp(name, "GetEntitiesInRect")) return l_GetEntitiesInRect<15>;
+  return nullptr;
+}
+
 void RegisterEntityBindings(lua_State* L) {
   SetGlobal(L, "CreateUnit", l_CreateUnit);
   SetGlobal(L, "CreateUnitHPR", l_CreateUnitHPR);
@@ -1496,7 +1536,7 @@ void RegisterEntityBindings(lua_State* L) {
   SetMethod(L, "Entity", "GetFractionComplete", l_GetFractionComplete);
   SetMethod(L, "Entity", "BeenDestroyed", l_BeenDestroyed);
   SetMethod(L, "Entity", "Destroy", l_Destroy);
-  SetGlobal(L, "GetReclaimablesInRect", l_GetReclaimablesInRect);
+  SetGlobal(L, "GetReclaimablesInRect", l_GetEntitiesInRect<3>);
   SetMethod(L, "Entity", "GetScale", l_GetScale);
   SetMethod(L, "Entity", "SetScale", l_SetScale);
   SetMethod(L, "Entity", "SetMesh", l_SetMesh);

@@ -720,6 +720,9 @@ void RegisterEntityBindings(lua_State* L);
 // give every later one another serial number, and with it tables another order; and a mod's call of it, which has done
 // nothing in all its games and replays so far, would begin to take wrecks away.
 void RegisterPlainGameBindings(lua_State* L);
+// What only mods call, of any game: the function behind the name's stub (script_object.cpp l_Stub), or null. Registered as
+// the others are it would be one Lua object more (see above); behind the stub that is there already it is none.
+lua_CFunction LateBinding(const char* name);
 // The entity's texture scroller's step (entity.h TextureScroller; CTextureScroller::Tick 0x777730), first thing in
 // its own turn: cur / prev are its committed transform and the one before it (entity+0x9c / +0xb8).
 void TextureScrollerTick(Entity* e, const Vec3& curPos, const Quat& curOri, const Vec3& prevPos, const Quat& prevOri);

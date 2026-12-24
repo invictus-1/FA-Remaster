@@ -411,7 +411,7 @@ void CommandStream::Apply(Sim& sim, int type, const std::string& payload) {
       Army* a = sim.armies()[army].get();
       if (a->outOfGame) break;
       const BlueprintInfo* b = sim.blueprints().Find(bp);
-      if (!b) break;
+      if (!b || b->kind != BpKind::Unit) break;  // (the lookup among the units, 0x748b21; nothing found: nothing done)
       Quat q{0, dmath::Sin(heading * 0.5f), 0, dmath::Cos(heading * 0.5f)};  // EulerRollToQuat 0x570750 about +Y
       if (RefusedByUnitCap(sim, L, a, *b)) break;  // (Sim::CreateUnit 0x7489e0 from 0x748bec)
       sim.CreateUnit(L, *b, a, {x, 0, z}, q, true);

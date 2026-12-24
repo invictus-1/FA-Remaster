@@ -12,6 +12,7 @@
 
 #include "core/log.h"
 #include "script/script_state.h"
+#include "sim/units.h"
 
 namespace moho {
 namespace {
@@ -91,6 +92,7 @@ std::mutex& StubMutex() {
 
 int l_Stub(lua_State* L) {
   const char* name = lua_tostring(L, lua_upvalueindex(1));
+  if (const lua_CFunction late = LateBinding(name)) return late(L);
   std::lock_guard<std::mutex> g(StubMutex());
   int& n = simheap::Outside([&]() -> std::reference_wrapper<int> { return StubCounts()[name]; });
   if (n++ == 0) Logf(LogLevel::Debug, "moho64: stub %s", name);
