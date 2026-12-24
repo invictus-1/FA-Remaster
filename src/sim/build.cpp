@@ -4111,6 +4111,7 @@ BuildTask* StartBuildTask(Sim& sim, Unit* u, const UnitCommand& c) {
     case CommandType::TransportUnloadUnits:
     case CommandType::TransportUnloadSpecificUnits:
     case CommandType::Ferry:
+    case CommandType::AssistMove:  // (0x609000)
       return StartTransportTask(sim, u, c);
     case CommandType::Attack:
     case CommandType::FormAttack:
@@ -4211,7 +4212,8 @@ int TickBuildTask(Sim& sim, Unit* u, BuildTask& t) {
     case CommandType::TransportReverseLoadUnits:
     case CommandType::TransportUnloadUnits:
     case CommandType::TransportUnloadSpecificUnits:
-    case CommandType::Ferry: r = TickTransportTask(sim, u, t); break;
+    case CommandType::Ferry:
+    case CommandType::AssistMove: r = TickTransportTask(sim, u, t); break;
     case CommandType::Guard: r = t.gdata ? TickGuard(sim, L, u, t) : kTaskFailed; break;
     case CommandType::BuildAssist:
     case CommandType::AssistCommander:

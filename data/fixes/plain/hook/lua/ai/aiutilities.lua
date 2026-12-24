@@ -31,3 +31,31 @@ do
         return sorted
     end
 end
+
+-- A free start place in one line with the player's own (the same distance from one edge of the map) was never thought of as a place for a
+-- new base: both numbers had to differ, where one is enough.
+do
+    local find = AIFindStartLocationNeedsEngineer
+    function AIFindStartLocationNeedsEngineer(aiBrain, locationType, radius, tMin, tMax, tRings, tType, eng)
+        local x, z = aiBrain:GetArmyStartPos()
+        local markers = AIGetMarkersAroundLocation
+        AIGetMarkersAroundLocation = function(brain, kind, pos, r, a, b, c, d)
+            local list = markers(brain, kind, pos, r, a, b, c, d)
+            if kind == 'Blank Marker' then
+                for i, v in list do      -- (a hair's breadth aside is a different number)
+                    local p = v.Position
+                    if string.sub(v.Name, 1, 5) == 'ARMY_' and (p[1] == x) ~= (p[3] == z) then
+                        local own = table.copy(v)
+                        own.Position = { p[1] == x and p[1] + 0.01 or p[1], p[2], p[3] == z and p[3] + 0.01 or p[3] }
+                        list[i] = own
+                    end
+                end
+            end
+            return list
+        end
+        local ok, pos, name = pcall(find, aiBrain, locationType, radius, tMin, tMax, tRings, tType, eng)
+        AIGetMarkersAroundLocation = markers
+        if not ok then error(pos, 0) end
+        return pos, name
+    end
+end

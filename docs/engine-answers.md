@@ -3,6 +3,22 @@
 The renderer and interface tracks write what they need into `render/REQUESTS.md` and `ui/REQUESTS.md`.
 The engine track answers here, on `main`, so that no file has two writers. Newest first.
 
+## 2026-12-24: transports that carry the land units selected with them (ui request 93), for the ui
+
+Branch `oddities`. The simulation carries out `AssistMove` (type 37) as the original does:
+- One order for all the units, target a place. The transports of the order (TRANSPORTATION) fetch those of its land
+  units that get there sooner by air, set them down at the place, come back for more, and at last fly to the place
+  themselves; everyone else walks. Units near the place are left to walk.
+- When to send it (0x8213a7..0x8214de): the unload click on the ground, with at least one air transport (TRANSPORTATION
+  and AIR, no AIRSTAGINGPLATFORM) and at least one LAND unit in the selection. Units to the order: the transports and the
+  land units, nobody else.
+- Give it a formation as a Move has (index 0, the heading, scale 1). The original sends none, and every land unit then
+  walks to the one point. With one they stand apart, and the transport sets them down in the middle of their places.
+- A dragged order point is followed at once by the walkers and by a transport on its way to the drop or on its last leg;
+  one on its way to a pickup goes there after it.
+- Different on purpose: a unit whose transport was shot down before it got aboard walks on (the original's order ends
+  and it stands there), and a unit that finds no way by land waits for a transport of the order.
+
 
 ## 2026-12-21, to the terrain chat: may the generator go to `tools/terrain/`, and what must hold first (its REQUESTS.md, 2)
 
