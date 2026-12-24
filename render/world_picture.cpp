@@ -139,6 +139,8 @@ struct WorldPicture::Impl {
   uint64_t allies = 0;                 // SetAllies (bit n: army n + 1)
   bool lifeBarsOnEnemies = false;      // SetLifeBarsOnEnemies
   bool alliesPauseMarks = true;        // SetAlliesPauseMarks [pausemark2]
+  StrategicIcons::ShotSettings shotIcons;  // SetProjectileIcons [projicons]
+  float iconBlink[2] = {0.5f, 0.6f};   // SetIconBlink [hitblink]
   bool wrecksOnceSeen = false;         // SetWrecksOnceSeen [wrecksseen]
   bool wreckPoses = true;              // SetWreckPoses [wreckpose]
   bool strongWaterMirror = true;       // SetStrongWaterMirror [seamirror]
@@ -445,6 +447,8 @@ struct WorldPicture::Impl {
       uint64_t allies = 0;
       bool lifeBarsOnEnemies = false, remasteredEffects = true, temporalUpscale = false, weather = false, wrecksOnceSeen = false;
       bool alliesPauseMarks = true;  // [pausemark2]
+      StrategicIcons::ShotSettings shotIcons;  // [projicons]
+      float iconBlink[2] = {0.5f, 0.6f};       // [hitblink]
       bool wreckPoses = true;        // [wreckpose]
       bool strongWaterMirror = true;  // [seamirror]
       bool snowBake = true;           // [snowswitch]
@@ -1390,6 +1394,8 @@ void WorldPicture::Impl::AskWarm(Load& l) {
   s.allies = allies;
   s.lifeBarsOnEnemies = lifeBarsOnEnemies;
   s.alliesPauseMarks = alliesPauseMarks;
+  s.shotIcons = shotIcons;  // [projicons]
+  s.iconBlink[0] = iconBlink[0], s.iconBlink[1] = iconBlink[1];  // [hitblink]
   s.wrecksOnceSeen = wrecksOnceSeen;
   s.wreckPoses = wreckPoses;  // [wreckpose]
   s.strongWaterMirror = strongWaterMirror;  // [seamirror]
@@ -1440,6 +1446,8 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
     w.alliedArmies = s.allies;
     w.lifeBarsOnEnemies = s.lifeBarsOnEnemies;
     w.pauseMarksOnAllies = s.alliesPauseMarks;
+    w.icons.shots = s.shotIcons;  // [projicons]
+    w.icons.blinkSeconds = s.iconBlink[0], w.icons.blinkRate = s.iconBlink[1];  // [hitblink]
     w.wrecksOnceSeen = s.wrecksOnceSeen;
     w.wreckPoses = s.wreckPoses;  // [wreckpose]
     w.water.strongMirror = s.strongWaterMirror;  // [seamirror]
@@ -2178,6 +2186,8 @@ void WorldPicture::Impl::GiveSettings(World& w) const {
   w.alliedArmies = allies;
   w.lifeBarsOnEnemies = lifeBarsOnEnemies;
   w.pauseMarksOnAllies = alliesPauseMarks;  // [pausemark2]
+  w.icons.shots = shotIcons;  // [projicons]
+  w.icons.blinkSeconds = iconBlink[0], w.icons.blinkRate = iconBlink[1];  // [hitblink]
   w.wrecksOnceSeen = wrecksOnceSeen;
   w.wreckPoses = wreckPoses;  // [wreckpose]
   w.water.strongMirror = strongWaterMirror;  // [seamirror]
@@ -2383,6 +2393,8 @@ void WorldPicture::SetAllies(const std::vector<int>& armies) {
 
 void WorldPicture::SetLifeBarsOnEnemies(bool on) { impl_->lifeBarsOnEnemies = on; }
 void WorldPicture::SetAlliesPauseMarks(bool on) { impl_->alliesPauseMarks = on; }
+void WorldPicture::SetProjectileIcons(const StrategicIcons::ShotSettings& settings) { impl_->shotIcons = settings; }  // [projicons]
+void WorldPicture::SetIconBlink(float seconds, float rate) { impl_->iconBlink[0] = seconds, impl_->iconBlink[1] = rate; }  // [hitblink]
 
 void WorldPicture::SetWrecksOnceSeen(bool on) { impl_->wrecksOnceSeen = on; }  // [wrecksseen]
 void WorldPicture::SetWreckPoses(bool on) { impl_->wreckPoses = on; }  // [wreckpose]
@@ -3186,7 +3198,19 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       const Vec3 own = m.armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : m.armyColors[u.Army() % m.armyColors.size()];
       const bool unknownBlip = u.Blip() && !remembered && !u.SeenBefore();
       const Vec3 color = unknownBlip ? own : w.IconColor(u.Army(), own);  // (the team colour button's, where it is on)
-      w.icons.Blit(kind, color, w.selected.count(u.id) != 0, static_cast<int>(x), static_cast<int>(y), m.mapPixels.data(), width, height, u.Blip() && !remembered, u.SeenBefore());
+      const bool blinkedOut = u.hitTick != 0 && w.focusArmy >= 0 && static_cast<int>(u.Army()) == w.focusArmy && w.icons.BlinkedOut(u.hitTick, m.frame.tick, m.frame.blend);  // [hitblink]
+      if (!blinkedOut) w.icons.Blit(kind, color, w.selected.count(u.id) != 0, static_cast<int>(x), static_cast<int>(y), m.mapPixels.data(), width, height, u.Blip() && !remembered, u.SeenBefore());
+    }
+    if (m.mapWidth && w.icons.ShotsShown(m.mapCamera)) {  // [projicons] the shots over them (World::Render's rules)
+      for (const FrameProjectile& p : m.frame.projectiles) {
+        const bool friendly = p.army < 64 && (static_cast<int>(p.army) == w.focusArmy || ((w.alliedArmies >> p.army) & 1) != 0);
+        if (p.hidden || (!p.seen && !friendly) || w.OutsidePlayable(p.position[0], p.position[2])) continue;
+        float x, y;
+        if (!MinimapProject({p.position[0], p.position[1], p.position[2]}, &x, &y)) continue;
+        const Vec3 own = m.armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : m.armyColors[p.army % m.armyColors.size()];
+        w.icons.BlitShot(w.icons.ShotFor((*m.frame.blueprints)[p.blueprint]), w.IconColor(p.army, own), static_cast<int>(std::floor(x + 0.5f)), static_cast<int>(std::floor(y + 0.5f)),
+                         m.mapPixels.data(), width, height);
+      }
     }
   }
   return m.mapPixels;

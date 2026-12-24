@@ -214,6 +214,9 @@
 // --rain-under-shadow  [rainover] a storm's rain keeps to where its clouds' shadow lies, as before (World::rainUnderClouds
 //           off; by default it falls under the clouds themselves)
 // --no-storm-cells  [stormcells] a storm's 3D clouds as before (not in a few towering cells with dark bases)
+// --shot-icons off|army|noglow  [projicons] the shots seen from far up: none; their squares in the army's colour in place of
+//           yellow; the symbols without their glow (StrategicIcons::ShotSettings; --noicons shows none either)
+// --icon-blink <seconds>  [hitblink] how long an own unit's symbol blinks after a hit (0: not at all)
 // --pause-mark-high  [pausemark2] the pause mark above the unit's top, as before (not centred on its icon place, the
 //           original's); --pause-marks-own: over the focus army's own units only (World::pauseMarksOnAllies off)
 // --allies <army>,<army>,...  (checks) the armies allied with --focus's (from 1; World::alliedArmies, which the interface
@@ -1468,6 +1471,8 @@ struct Options {
   bool stormCells = true;               // [stormcells] --no-storm-cells
   bool fogFrameOld = false;             // [fogframe] --fog-frame-old
   bool fogFrameDark = false;  // --fog-frame-dark [edgeframe]
+  std::string shotIcons;  // [projicons] --shot-icons
+  float iconBlink = 0.5f;  // [hitblink] --icon-blink
   bool pauseMarkHigh = false, pauseMarksOwn = false;  // [pausemark2] --pause-mark-high, --pause-marks-own
   uint64_t allies = 0;                  // --allies
   bool rainUnderClouds = true;          // [rainover] --rain-under-shadow
@@ -2323,6 +2328,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--msaa") o->msaa = atoi(v);
     else if (a == "--ao") o->ao = static_cast<float>(atof(v));
     else if (a == "--icon-scale") o->iconScale = static_cast<float>(atof(v));
+    else if (a == "--shot-icons") o->shotIcons = v;  // [projicons]
+    else if (a == "--icon-blink") o->iconBlink = static_cast<float>(atof(v));  // [hitblink]
     else if (a == "--icon-fade") o->iconFade = static_cast<float>(atof(v));  // [iconzoom]
     else if (a == "--mark-zoom") o->markZoom = static_cast<float>(atof(v));  // [markzoom]
     else if (a == "--sun") o->sun = static_cast<float>(atof(v));
@@ -3831,6 +3838,10 @@ int main(int argc, char** argv) {
   world.meshes.detail = opt.detail;
   if (opt.levelBand >= 0) world.meshes.levelBand = std::min(opt.levelBand, 0.5f);  // (level band)
   world.icons.scale = opt.iconScale;
+  if (!opt.icons || opt.shotIcons == "off") world.icons.shots.on = false;  // [projicons]
+  if (opt.shotIcons == "army") world.icons.shots.yellow = false;
+  if (opt.shotIcons == "noglow") world.icons.shots.glow = false;
+  world.icons.blinkSeconds = opt.iconBlink;  // [hitblink]
   if (opt.iconFade >= 0) world.icons.fadeShare = std::min(opt.iconFade, 0.9f);  // [iconzoom] --icon-fade
   if (opt.markZoom >= 0) world.icons.markZoom = opt.markZoom;  // [markzoom] --mark-zoom
   world.ao.strength = opt.ao;
@@ -6274,6 +6285,7 @@ int main(int argc, char** argv) {
                world.surround.Detailed() ? "in the map's layers" : "block-out", world.surroundPropsListed, world.SurroundProps());
       if (opt.levelBand >= 0) printf("; %d changes of level", meshes.levelChanges);  // (level band)
       if (iconsOn) printf("; %d icons", icons.drawn);
+      if (icons.shotsDrawn) printf("; %d shots' icons", icons.shotsDrawn);  // [projicons]
       if (particles.liveParticles || particles.liveEmitters)
         printf("; %d particles of %d emitters (%d quiet), %.2f ms", particles.liveParticles, particles.liveEmitters, particles.quietEmitters, particles.cpuMs);
       if (havePlay) printf("; %d posed, %zu projectiles, %zu beams", meshes.posedInstances, frame.projectiles.size(), frame.beams.size());

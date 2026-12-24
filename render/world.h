@@ -1827,6 +1827,7 @@ class World {
   const Model* FigureModel(const Figure& f);  // [ownmap]
   Mat4 FigurePlace(const Figure& f, const Model& model);
   void ApplyPropEvent(const FramePropEvent& event);
+  std::vector<const StrategicIcons::ShotKind*> shotIcons_;  // [projicons] by FrameProjectile::blueprint; null: not looked up yet
   std::vector<const StrategicIcons::Kind*> iconKinds_;  // by FrameUnit::blueprint; null: not looked up yet
   // The models of the frame's blueprints by their number in Frame::blueprints, looked up by name once
   // instead of every frame (a lookup makes several strings): a unit's, a projectile's, and a script

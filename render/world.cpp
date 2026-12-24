@@ -759,6 +759,7 @@ void World::RestartGame() {
   pickables_.clear();
   ++pickablesStamp_;  // [pickonce]
   // what was looked up by the blueprints' places in the frames (SetLooks empties six; the new game's first looks come later)
+  shotIcons_.clear();
   iconKinds_.clear();
   unitModels_.clear();
   unitKinds_.clear();  // [unitkinds]
@@ -1011,6 +1012,7 @@ uint8_t World::MeshName(const Frame& frame, uint32_t mesh) {  // [meshnames]
 
 void World::SetLooks(const std::vector<BlueprintLook>& looks) {
   if (&looks != &looksKept_) looksKept_.insert(looksKept_.end(), looks.begin(), looks.end());  // [devicelost] (Keep)
+  shotIcons_.clear();
   iconKinds_.clear();  // (what was looked up before may look different now)
   unitModels_.clear();
   unitKinds_.clear();  // [unitkinds]
@@ -5296,7 +5298,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const StrategicIcons::Kind*& kind = iconKinds_[u.blueprint];
       if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
       const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
-      icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known);
+      // [hitblink] (the focus army's own just hit: its symbol is out in some frames)
+      const bool blinkedOut = u.hitTick != 0 && focusArmy >= 0 && static_cast<int>(u.Army()) == focusArmy && icons.BlinkedOut(u.hitTick, frame.tick, frame.blend);
+      if (!blinkedOut) icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known);
       const Model* bracketed = (isSelected || u.id == hover) && !blip
                                    ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); })
                                    : nullptr;
@@ -5355,7 +5359,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
       const uint32_t army = (u.id >> 20) & 0xff;
       const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
-      const bool life = lifeBars && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
+      const bool life = lifeBars && !kind->noLifeBar && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
       // (a firing cycle only on the unit under the mouse or selected: Chris, 2026-10-14, the Summit's
       // reload bar "should only show if I put my cursor over it instead of at all times")
       const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
@@ -5685,6 +5689,19 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   if (water.ripples.On() && combat_.impactsKept)
     for (const FrameImpact& m : combat_.impacts)
       if (m.seen && m.kind == FrameImpact::Projectile && (m.type == "Water" || m.type == "Underwater")) waterShots.emplace(m.source, -1.0f);
+  // [projicons] the shots seen from far up: symbols and small squares over the finished picture. An own or an allied shot
+  // always, another army's where the army sees the place now, as the original's.
+  if ((!sidePicture || extraView) && !camera.cinematic && icons.ShotsShown(camera)) {
+    for (const FrameProjectile& p : frame.projectiles) {
+      const bool friendly = p.army < 64 && (static_cast<int>(p.army) == focusArmy || ((alliedArmies >> p.army) & 1) != 0);
+      if (p.hidden || (!p.seen && !friendly) || OutsidePlayable(p.position[0], p.position[2])) continue;
+      if (p.blueprint >= shotIcons_.size()) shotIcons_.resize(frame.blueprints->size(), nullptr);
+      const StrategicIcons::ShotKind*& kind = shotIcons_[p.blueprint];
+      if (!kind) kind = icons.ShotFor((*frame.blueprints)[p.blueprint]);
+      icons.AddShot(kind, {p.position[0], p.position[1], p.position[2]}, IconColor(p.army, colorOf(p.army)), clock_);
+    }
+  }
+
   // projectiles: one with a model as that model; the others are effects in the game - where the
   // game's own effect is not on it, a short soft glowing band along the flight stands in
   // (debris, blastDebris: a death's debris shells are the debris's to draw, as torn pieces of what threw them; debris.h)

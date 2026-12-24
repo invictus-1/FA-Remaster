@@ -4,6 +4,36 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-24: shots seen from far up, the blink of a unit just hit, no life bar where the blueprint says so (the engine, ui)
+
+On in every look, as the original has them; nothing to call for the defaults.
+
+1. Shots from far up (the original's CWldSession::RenderProjectileIcons 0x8621b0), in every world view and on the minimap, over the units' symbols: from
+the zoom 128 on, a nuke, an antinuke and the great guns' shells by the symbol their blueprint names (StrategicIconName), every other shot of the category
+PROJECTILE as a yellow square of Display.StrategicIconSize pixels. The focus army's own and its allies' always, others' where the army sees the place now.
+All in the symbols' one draw call. For the console switches: `WorldPicture::SetProjectileIcons(ShotIconSettings)` (render/shot_icons.h; the struct's
+own values are the original's):
+
+| console | field |
+|---|---|
+| UI_StrategicProjectileLOD | `fromZoom` 128 |
+| UI_RenProjectileIcons | `symbols` true (false: shots with a symbol show nothing) |
+| ui_ProjectileIconScale | `size` 1 |
+| UI_forceWeaponsToYellow | `yellow` true (false: the army's icon colour) |
+| UI_RenProjectileGlow | `glow` true |
+| UI_RenProjectileGlowMin / Max / Period | `glowMin` 0.01, `glowMax` 0.15, `glowSeconds` 2 |
+| (ours) | `on` true: false shows none at all |
+
+Two differences: the original's glow comes from its bloom over the picture's alpha, ours is a soft light round the symbol (none on the minimap); and its
+glow's clock ran once per symbol, so that two nukes pulsed twice as fast, ours is one clock.
+2. The symbol of a focus army's unit goes out in some frames for half a second after a hit (0x85dc06; the hit time as UserEntity::UpdateEntityData
+0x8b8fb2 keeps it: health below the beat before's), on the minimap too: `WorldPicture::SetIconBlink(seconds, rate)`, at first 0.5 and 0.6
+(ui_StrategicIconBlinkDuration, ui_StrategicIconBlinkRate); 0 seconds: off.
+3. No life bar over a unit whose blueprint says LifeBarRender = false or Display.HideLifebars = true (ferry beacons; 0x85c00d, 0x85c08c). Read from the
+blueprint's file: a mod's script that sets them after loading is not seen.
+
+Viewer: `--shot-icons off|army|noglow`, `--icon-blink <seconds>`; `--noicons` shows no shots either.
+
 ## 2026-12-24: our units, rocks and trees in the original look, fixed (the engine, visuals)
 
 With the preset Off (look "Original") and the unit packs installed:
