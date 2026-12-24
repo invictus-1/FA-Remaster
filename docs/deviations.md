@@ -552,6 +552,15 @@ The original does the same, word for word: indexing nil gives nil in GPG's Lua, 
 army's thread dying has no effect on the game, so this stays. If it is ever wanted, the fix is a hook that
 ends the loop when `aiBrain:IsDefeated()`, behind `Sim::fixes`.
 
+### Cargo that outlives its transport comes free
+
+A unit that may not be killed (SetCanBeKilled(false)) but may be damaged stays attached when its transport is shot down
+(FAF's KillCargo lets go only what it kills or what cannot be damaged). When the transport's own object goes, the
+original only calls the cargo's script (OnParentDestroyed, 0x679820; no script of the game, of FAF or of the 30 mods we
+have defines it) and never detaches it: the unit keeps the state Attached for good (seen in the original, 2026-12-24:
+a commander, 60 beats and more). Ours takes the state off, and the unit falls and goes on (AttachedUnitsTick).
+Neither OnParentDestroyed nor OnAttachedDestroyed is called by us.
+
 ## Where the FAF exe itself departs from the stock game (we follow the FAF exe)
 
 ### A transport's load factor is always 1 (0x6a8b30)
