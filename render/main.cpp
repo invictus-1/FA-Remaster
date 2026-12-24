@@ -214,6 +214,9 @@
 // --rain-under-shadow  [rainover] a storm's rain keeps to where its clouds' shadow lies, as before (World::rainUnderClouds
 //           off; by default it falls under the clouds themselves)
 // --no-storm-cells  [stormcells] a storm's 3D clouds as before (not in a few towering cells with dark bases)
+// --shot-icons off|army|noglow  [projicons] the shots seen from far up: none; their squares in the army's colour in place of
+//           yellow; the symbols without their glow (StrategicIcons::ShotSettings; --noicons shows none either)
+// --icon-blink <seconds>  [hitblink] how long an own unit's symbol blinks after a hit (0: not at all)
 // --pause-mark-high  [pausemark2] the pause mark above the unit's top, as before (not centred on its icon place, the
 //           original's); --pause-marks-own: over the focus army's own units only (World::pauseMarksOnAllies off)
 // --allies <army>,<army>,...  (checks) the armies allied with --focus's (from 1; World::alliedArmies, which the interface
@@ -350,6 +353,8 @@
 //           unless given: the ball as by day; VolumeBlasts::nightPower)
 // --dust-night old|<share>  [dustnight] the ground's dust (kicked up by treads and feet, thrown up by shells) lit by the
 //           night's air light in full, as before (old), or by that share of it (0.3 unless given; Particles::dustNight)
+// --harbour-foam old|<share>  [harbourfoam] the foam round what lies still on the water (shipyards, ships at rest) that dense, of what the game's
+//           emitter says, in the modern look (0.15 unless given; 1 or old: all of it; Particles::harbourFoam)
 // --hover-exhaust old|<share>  [hoverglow] the Cybran gunships' hover exhaust as bright as before (old: 2.5 times its
 //           texture), or that share of it (0.3 unless given; Particles::hoverExhaust)
 // --lamp-budget even  [lampbudget] every unit in reach lights the same share of its lamps, as before (World::lampsNearFirst:
@@ -1395,6 +1400,7 @@ struct Options {
   float statusLights = -1;              // --status-lights ([statuslights]; -1: its own; old: 1)
   float hoverExhaust = -1;              // --hover-exhaust ([hoverglow]; -1: its own; old: 1)
   float scathisStealth = -1;            // --scathis-stealth <share> ([scathisstealth]; -1: its own; 1: as before)
+  float harbourFoam = -1;               // --harbour-foam ([harbourfoam]; -1: its own)
   float dustNight = -1;                 // --dust-night ([dustnight]; -1: its own; old: 1)
   float volumeNight = -1;               // --volume-night ([volnight]; -1: its own; old: 1)
   float volumeGlow = -1;                // --volume-glow ([volnight]; -1: its own)
@@ -1468,6 +1474,8 @@ struct Options {
   bool stormCells = true;               // [stormcells] --no-storm-cells
   bool fogFrameOld = false;             // [fogframe] --fog-frame-old
   bool fogFrameDark = false;  // --fog-frame-dark [edgeframe]
+  std::string shotIcons;  // [projicons] --shot-icons
+  float iconBlink = 0.5f;  // [hitblink] --icon-blink
   bool pauseMarkHigh = false, pauseMarksOwn = false;  // [pausemark2] --pause-mark-high, --pause-marks-own
   uint64_t allies = 0;                  // --allies
   bool rainUnderClouds = true;          // [rainover] --rain-under-shadow
@@ -2177,6 +2185,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--status-lights") o->statusLights = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [statuslights]
     else if (a == "--volume-glow") o->volumeGlow = std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
     else if (a == "--volume-night") o->volumeNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
+    else if (a == "--harbour-foam") o->harbourFoam = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [harbourfoam]
     else if (a == "--dust-night") o->dustNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [dustnight]
     else if (a == "--scathis-stealth") o->scathisStealth = std::max(0.0f, static_cast<float>(atof(v)));  // [scathisstealth]
     else if (a == "--hover-exhaust") o->hoverExhaust = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [hoverglow]
@@ -2323,6 +2332,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--msaa") o->msaa = atoi(v);
     else if (a == "--ao") o->ao = static_cast<float>(atof(v));
     else if (a == "--icon-scale") o->iconScale = static_cast<float>(atof(v));
+    else if (a == "--shot-icons") o->shotIcons = v;  // [projicons]
+    else if (a == "--icon-blink") o->iconBlink = static_cast<float>(atof(v));  // [hitblink]
     else if (a == "--icon-fade") o->iconFade = static_cast<float>(atof(v));  // [iconzoom]
     else if (a == "--mark-zoom") o->markZoom = static_cast<float>(atof(v));  // [markzoom]
     else if (a == "--sun") o->sun = static_cast<float>(atof(v));
@@ -3013,7 +3024,6 @@ int main(int argc, char** argv) {
   std::unique_ptr<Window> pictureWindow;  // --picture-window (before the picture, whose device draws into it and goes first)
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
-  if (opt.seraBuild) picture.SetNewLook(WorldPicture::NewLook::kSeraBuild, 1);  // [serabuild]
   if (!opt.newLooks) {  // [newlooks]
     using Look = WorldPicture::NewLook;
     picture.SetNewLook(Look::kDeepClouds, opt.cloudsDeep ? (opt.cloudsDeepLook == "shrink=4" ? 2 : 1) : 0);
@@ -3022,6 +3032,7 @@ int main(int argc, char** argv) {
     picture.SetNewLook(Look::kBounceSky, opt.bounceSky);
     picture.SetNewLook(Look::kSlopeRelief, opt.slopeRelief);
     picture.SetNewLook(Look::kAeonBuild, !opt.aeonBuild ? 0 : opt.aeonBuildLook.find("tint=1") != std::string::npos ? 2 : 1);
+    picture.SetNewLook(Look::kSeraBuild, opt.seraBuild);  // [serabuild]
     picture.SetNewLook(Look::kAeonDomes, opt.domeFlow > 0 || opt.domeRings > 0);
     picture.SetNewLook(Look::kDeepSea, opt.deepSea);
     picture.SetNewLook(Look::kRoundSmoke, opt.cardRound);
@@ -3470,6 +3481,7 @@ int main(int argc, char** argv) {
   if (opt.statusLights >= 0) world.particles.statusLights = opt.statusLights;  // [statuslights]
   if (opt.hoverExhaust >= 0) world.particles.hoverExhaust = opt.hoverExhaust;  // [hoverglow]
   if (opt.scathisStealth >= 0) world.scathisVeil = opt.scathisStealth;  // [scathisstealth]
+  if (opt.harbourFoam >= 0) world.particles.harbourFoam = opt.harbourFoam;  // [harbourfoam]
   if (opt.dustNight >= 0) world.particles.dustNight = opt.dustNight;  // [dustnight]
   if (opt.volumeNight >= 0) world.volumes.nightPower = opt.volumeNight;  // [volnight]
   if (opt.volumeGlow >= 0) world.volumes.glowUnit = opt.volumeGlow;  // [volnight]
@@ -3831,6 +3843,10 @@ int main(int argc, char** argv) {
   world.meshes.detail = opt.detail;
   if (opt.levelBand >= 0) world.meshes.levelBand = std::min(opt.levelBand, 0.5f);  // (level band)
   world.icons.scale = opt.iconScale;
+  if (!opt.icons || opt.shotIcons == "off") world.icons.shots.on = false;  // [projicons]
+  if (opt.shotIcons == "army") world.icons.shots.yellow = false;
+  if (opt.shotIcons == "noglow") world.icons.shots.glow = false;
+  world.icons.blinkSeconds = opt.iconBlink;  // [hitblink]
   if (opt.iconFade >= 0) world.icons.fadeShare = std::min(opt.iconFade, 0.9f);  // [iconzoom] --icon-fade
   if (opt.markZoom >= 0) world.icons.markZoom = opt.markZoom;  // [markzoom] --mark-zoom
   world.ao.strength = opt.ao;
@@ -4699,7 +4715,7 @@ int main(int argc, char** argv) {
             world.inspect = (world.inspect + 1) % 11;
             printf("render: inspect: %s\n", world.inspect ? kInspect[world.inspect] : "off");
           }
-          if (e.key == 'I') iconsOn = !iconsOn;
+          if (e.key == 'I') iconsOn = !iconsOn, world.icons.shots.on = iconsOn && opt.shotIcons != "off";  // [projicons]
           if (e.key == 'O') ao.strength = ao.strength > 0 ? 0 : (opt.ao > 0 ? opt.ao : 1);
           break;
         case InputEvent::MouseDown:
@@ -6274,6 +6290,7 @@ int main(int argc, char** argv) {
                world.surround.Detailed() ? "in the map's layers" : "block-out", world.surroundPropsListed, world.SurroundProps());
       if (opt.levelBand >= 0) printf("; %d changes of level", meshes.levelChanges);  // (level band)
       if (iconsOn) printf("; %d icons", icons.drawn);
+      if (icons.shotsDrawn) printf("; %d shots' icons", icons.shotsDrawn);  // [projicons]
       if (particles.liveParticles || particles.liveEmitters)
         printf("; %d particles of %d emitters (%d quiet), %.2f ms", particles.liveParticles, particles.liveEmitters, particles.quietEmitters, particles.cpuMs);
       if (havePlay) printf("; %d posed, %zu projectiles, %zu beams", meshes.posedInstances, frame.projectiles.size(), frame.beams.size());

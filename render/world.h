@@ -1381,7 +1381,8 @@ class World {
   // looks (NewLook) have both on.
   bool aeonBuild = false;
   // [serabuild] (Chris, 2026-12-23) with it, the Seraphim's newer build look (build_effects.h; meshes.seraReach, seraTurn), for the
-  // units that have build files (<ID>_build.dds, <ID>_lod0_build.bin). Off until Chris has seen it.
+  // units that have build files (<ID>_build.dds, <ID>_lod0_build.bin). Off here; WorldPicture's looks
+  // (NewLook) have it on (Chris saw its film, 2026-12-24).
   bool seraBuild = false;
   // What is under construction this frame, for the Aeon's pools (AddFrame tells its own; the effects' stand, which draws its
   // units itself, tells them here).
@@ -1607,6 +1608,7 @@ class World {
     // while it glows, hotProps_)
     double born = -1;
     float treeLift = 0;  // [treeground] a tree the game made of a group (hit, or driven through): from there to the ground under it
+    bool loneTree = false;  // [treedown] (one of the map's own: where it hangs over the ground it is drawn on it, World::TreeDown)
     bool wreck = false, hot = false;
     bool unitWreck = false;  // [groundfix] a unit's wreck (the game's DefaultWreckage): it presses the plants under it
     // [debrispile] a unit's wreck whose kind has a baked set (baked_debris.h): drawn as its pile with the debris on, else as
@@ -1669,6 +1671,8 @@ class World {
   std::unordered_map<uint64_t, std::vector<uint32_t>> treeGroups_;  // [treeground] the map's groups of trees by squares (indices into propsAtOpen_)
   bool treeGroupsListed_ = false;
   float LiftInGroup(float x, float z);
+  static float Standing(const Mat4& world);  // [treedown] 1: a tree stands, 0: it lies
+  float TreeDown(const Mat4& world) const;  // [treedown] a lone tree a little over the ground: how far down to it (0 or less)
   // [treeground] the ground the map's trees stand on: as the map opened, with what SetHeights changed since (the map tool, a
   // building over the overlay's slope), without what the game levelled (ChangeGround: it leaves its props where they were)
   std::vector<uint16_t> treeHeights_;
@@ -1827,6 +1831,7 @@ class World {
   const Model* FigureModel(const Figure& f);  // [ownmap]
   Mat4 FigurePlace(const Figure& f, const Model& model);
   void ApplyPropEvent(const FramePropEvent& event);
+  std::vector<const StrategicIcons::ShotKind*> shotIcons_;  // [projicons] by FrameProjectile::blueprint; null: not looked up yet
   std::vector<const StrategicIcons::Kind*> iconKinds_;  // by FrameUnit::blueprint; null: not looked up yet
   // The models of the frame's blueprints by their number in Frame::blueprints, looked up by name once
   // instead of every frame (a lookup makes several strings): a unit's, a projectile's, and a script

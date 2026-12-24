@@ -117,6 +117,9 @@ struct EmitterBlueprint {
   // shell throws up where it lands (the terrain types' emitters /effects/emitters/tt_* and tti_*, and dust_cloud_*; not
   // the water's): Particles::dustNight.
   bool groundDust = false;
+  // [harbourfoam] Whether it is the foam that stands round what lies still on the water (water_idle_ripples_*: the terrain
+  // types' SeaIdle01 and 02: ships and hover tanks at rest, torpedo launchers, the shipyards' above all): Particles::harbourFoam.
+  bool harbourFoam = false;
   bool aeonPool = false;  // [aeonbuild] one of the newer build look's drops over the pool (aeonPoolLeft)
   int sortOrder = 0;
   float lodCutoff = 0;      // an emitter that hangs on something throws nothing out farther from the camera (0: no limit)
@@ -370,6 +373,11 @@ class Particles {
   // reading as a dark line against the night's pale haze; dust hugs the ground and is seen against it, and at the
   // haze's full colour it glowed. 1: as before (viewer --dust-night old).
   float dustNight = 0.3f;
+  // [harbourfoam] How dense the foam round what lies still on the water is in the modern look, of what the game's emitter says.
+  // The modern look blends in linear light and its sea is darker than the original's: a thin white over it comes out much
+  // brighter than in the original, a pale cloud beside every shipyard. 0.15: about as faint as there (Chris, 2026-12-24, on
+  // the pictures: "Yes, weaker"). 1: as the emitter says (viewer --harbour-foam old).
+  float harbourFoam = 0.15f;
   int liveParticles = 0;  // after the last Draw
   int liveEmitters = 0;   // after the last Update
   int quietEmitters = 0;  // of those: out of sight or too far away in the last Update

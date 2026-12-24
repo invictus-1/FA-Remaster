@@ -836,6 +836,7 @@ float4 Shade(VOut i, bool front) {
       float4 sliding = specularMap.Sample(samplerAniso, i.uv.xy + float2(-0.003, -0.06) * age);
       float4 moved = specularMap.Sample(samplerAniso, i.uv.xy + float2(frac(i.color.g), 0));
       c = sliding.rrr + still.g;
+      if (look < 0.5) c = min(c, 1);  // [shieldglow] (as the game's target cuts it before it is laid over what is behind)
       alpha = saturate(sliding.b * moved.r * 4.5 * saturate(1 - (age - 6) * 0.15) * still.a);
       return float4(look > 0.5 ? pow(max(c, 0), 2.2) * 3.0 * dark : c, alpha);
     }
@@ -968,10 +969,12 @@ float4 Shade(VOut i, bool front) {
   }
   if (kind.y > 2.5) {
     // [ogshield] the original look: each faction's bubble as the game draws it (OriginalShield)
+    // (no brighter than 1 before it is laid over what is behind, as the game's target of 256 levels cuts it: ours keeps more,
+    // and a bright sky mirrored in an Aeon shield whitened the unit inside)
     [branch] if (look < 0.5)
-      return OriginalShieldLook(int(kind2.x + 0.5), i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
-                                normalize(i.world - cameraPosition), time, 1, false, albedoMap, normalsMap, specularMap, secondaryMap,
-                                environmentMap);  // (original_shield.h)
+      return min(OriginalShieldLook(int(kind2.x + 0.5), i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
+                                    normalize(i.world - cameraPosition), time, 1, false, albedoMap, normalsMap, specularMap, secondaryMap,
+                                    environmentMap), 1);  // (original_shield.h)
     // a shield's bubble: a faint shell in its faction's tint, stronger where it is seen edge on,
     // with its texture's pattern drifting over it at two sizes against each other
     float rim = pow(1 - abs(dot(normalize(i.normal), normalize(cameraPosition - i.world))), 2.5);
@@ -1992,11 +1995,22 @@ bool MeshRenderer::Init(std::string* error) {
   pd.cull = gfx::Cull::None;  // (a bubble's far side shows through its near side)
   pd.depthWrite = false;
   pd.alphaWrite = true;
+  pd.blend = gfx::Blend::AlphaAll;  // [shieldglow] (the glow it leaves for the original look's bloom, as the original's)
   glass_ = device_->CreatePipeline(pd, error);
   if (!glass_) return false;
   buildVariants_.push_back({glass_, pd, {}});  // (buildfx: a unit's glass is built too)
+  pd.name = "models, a zapper's ball";  // [shieldglow] (the one kind whose alpha the original writes whole: One, InvSrcAlpha)
+  pd.blend = gfx::Blend::Alpha;
+  zapper_ = device_->CreatePipeline(pd, error);
+  if (!zapper_) return false;
+  pd.name = "models, a shield adding its light";  // [shieldglow] (the original look's Seraphim bubble: SrcAlpha, One, the colour alone)
+  pd.alphaWrite = false;
+  pd.blend = gfx::Blend::Additive;
+  shieldAdds_ = device_->CreatePipeline(pd, error);
+  if (!shieldAdds_) return false;
   pd.name = "models, see-through, colour alone";
   pd.alphaWrite = false;
+  pd.blend = gfx::Blend::Alpha;
   glassRgb_ = device_->CreatePipeline(pd, error);
   if (!glassRgb_) return false;
   buildVariants_.push_back({glassRgb_, pd, {}});
@@ -2007,10 +2021,12 @@ bool MeshRenderer::Init(std::string* error) {
   pd.alphaWrite = true;
   pd.depthWrite = true;
   pd.name = "models, a ball of fire";  // (seen from outside only, and it hides what burns inside it)
+  pd.blend = gfx::Blend::AlphaAll;  // [shieldglow]
   dome_ = device_->CreatePipeline(pd, error);
   if (!dome_) return false;
   pd.name = "models, a ball of fire, colour alone";
   pd.alphaWrite = false;
+  pd.blend = gfx::Blend::Alpha;
   domeRgb_ = device_->CreatePipeline(pd, error);
   if (!domeRgb_) return false;
   pd.alphaWrite = true;
@@ -2523,11 +2539,13 @@ void MeshRenderer::ClearGroup(uint32_t group) {
 }
 
 // [treeground] (mesh_renderer.h) The ground under a group's own origin, and how far a tree of it whose trunk stands at `at` as the
-// group has it is lifted: as deep in its own ground as the group is in the ground under its origin.
+// group has it is lifted: as deep in its own ground as the group is in the ground under its origin. [treedown] A group whose
+// origin the map's file has over the ground there (some of the game's maps do, up to 1.5) stands on it instead; one higher than
+// that was put there on purpose (SCMP_034 has two at the water, ten over its bed).
 MeshRenderer::GroupFoot MeshRenderer::FootOf(const Mat4& world) const {
   GroupFoot f;
-  f.y = world.m[1][3];
   f.ground = landAt(world.m[0][3], world.m[2][3]);
+  f.y = world.m[1][3] < f.ground + 1.5f ? std::min(world.m[1][3], f.ground) : world.m[1][3];
   f.least = f.ground > treesWade ? treesWade : -1e9f;
   return f;
 }
@@ -3132,7 +3150,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool laid = s.prepass && !depthOnly && early;  // (its depth laid in the round before)
     const int wanted = depthOnly ? (lod->leaves ? 7 : 6)
                        : laid ? (lod->leaves ? 9 : 8)
-                       : shadowPass ? 0 : glass ? (!lod->glass ? 12 : lod->impact == 1 || lod->shell ? 5 : lod->nuke == 1 ? (lod->rgbOnly ? 11 : 4) : lod->rgbOnly ? 10 : 3)
+                       : shadowPass ? 0 : glass ? (!lod->glass ? 12 : lod->unlit == 3 ? 13 : lod->shield && lod->faction == 3 && shieldsAdd ? 14 : lod->impact == 1 || lod->shell ? 5 : lod->nuke == 1 ? (lod->rgbOnly ? 11 : 4) : lod->rgbOnly ? 10 : 3)
                        : lod->blend ? 2 : lod->leaves ? 1 : 0;
     const bool bends = blasts && lod->sway > 0;  // (what sways, while blasts' waves are under way: the shaders with them)
     const bool reacts = plants && (lod->sway > 0 || (lod->wreck && lod->leaves));  // [plants] (and the game's burnt trees)
@@ -3141,7 +3159,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool looks = lod->unitLook && lookMade_ > 0 && !shadowPass && !depthOnly && !card && !bends && !reacts && !sinks;  // [unitlook]
     const int variant = (looks ? 500 : sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0);
     if (wanted + variant != drawing) {
-      gfx::Pipeline p = wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
+      gfx::Pipeline p = wanted == 14 ? shieldAdds_ : wanted == 13 ? zapper_ : wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
                         wanted == 6 ? prepass_ : wanted == 5 ? adding_ : wanted == 4 ? dome_ : wanted == 3 ? glass_ : wanted == 2 ? blended_ :
                         wanted == 1 ? leaves_ : shadowPass ? shadow_ : pipeline_;
       const gfx::Pipeline plain = p;

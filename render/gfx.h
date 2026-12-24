@@ -199,7 +199,9 @@ enum class Cull : uint8_t { None, Back, Front };
 // Additive: what is there + what is drawn x its alpha. Multiply: what is there x what is drawn.
 // InverseModulate: what is there x (1 - what is drawn), a darkening (smoke that dims what is behind it).
 // Sum: what is there + what is drawn, its colour and its alpha each as they are.
-enum class Blend : uint8_t { Opaque, Alpha, Premultiplied, Additive, Multiply, InverseModulate, Sum };
+// AlphaAll: as Alpha, the alpha that is written too taken by its own share (alpha x alpha), as Direct3D 9 does it
+// without a separate blending for the alpha: what the original's see-through models leave for its bloom.
+enum class Blend : uint8_t { Opaque, Alpha, Premultiplied, Additive, Multiply, InverseModulate, Sum, AlphaAll };
 
 struct PipelineDesc {
   const char* name = "";         // for error messages

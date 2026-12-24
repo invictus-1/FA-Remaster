@@ -485,6 +485,11 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     }
     step("props' files read");
     std::unordered_map<std::string, const Model*> kindModels;  // (each kind looked up once, not once a prop)
+    std::unordered_map<std::string, bool> loneKinds;
+    auto loneKind = [&loneKinds](const std::string& blueprint) {
+      auto known = loneKinds.find(blueprint);
+      return known != loneKinds.end() ? known->second : loneKinds.emplace(blueprint, IsLoneTree(blueprint)).first->second;
+    };
     int lifted = 0;
     for (const MapProp& p : map.props) {
       const std::string* crest = mapLook.Crest(p.blueprint, p.position.x, p.position.z);  // [m1crest] (none: null, the kind as before)
@@ -526,6 +531,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         }
       }
       props_.push_back({model, world});
+      props_.back().loneTree = !crest && loneKind(p.blueprint);  // [treedown]
     }
     if (lifted > 0) printf("render: %d of the map's props stored below the ground, drawn on it as the game lifts them (Prop.lua)\n", lifted);
     PlaceOverlayProps();  // [props] (after the map's own, as its render-only ones)
@@ -759,6 +765,7 @@ void World::RestartGame() {
   pickables_.clear();
   ++pickablesStamp_;  // [pickonce]
   // what was looked up by the blueprints' places in the frames (SetLooks empties six; the new game's first looks come later)
+  shotIcons_.clear();
   iconKinds_.clear();
   unitModels_.clear();
   unitKinds_.clear();  // [unitkinds]
@@ -1011,6 +1018,7 @@ uint8_t World::MeshName(const Frame& frame, uint32_t mesh) {  // [meshnames]
 
 void World::SetLooks(const std::vector<BlueprintLook>& looks) {
   if (&looks != &looksKept_) looksKept_.insert(looksKept_.end(), looks.begin(), looks.end());  // [devicelost] (Keep)
+  shotIcons_.clear();
   iconKinds_.clear();  // (what was looked up before may look different now)
   unitModels_.clear();
   unitKinds_.clear();  // [unitkinds]
@@ -2962,6 +2970,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // the models are drawn by their build look's shaders (made the first frame it is on); a frame for something else
   // leaves the sparks under way as they are
   buildNow_ = remasteredBuild && look == Look::Modern && effectsLook == EffectsLook::Remastered && !sidePicture;
+  meshes.shieldsAdd = look == Look::Original;  // [shieldglow]
   meshes.remasteredGate = remasteredGate && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [glitches]
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();
@@ -3081,14 +3090,15 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
         if (cell.changed) {
           meshes.ClearGroup(cell.group);
           for (uint32_t i : cell.ofMap)
-            if (!rocks.Held(i)) meshes.AddToGroup(cell.group, props_[i].model, props_[i].world);  // ([rockhits] a scarred rock on its own, below)
+            if (!rocks.Held(i))  // ([rockhits] a scarred rock on its own, below)
+              meshes.AddToGroup(cell.group, props_[i].model, props_[i].world, props_[i].loneTree && treesOnGround ? TreeDown(props_[i].world) : 0);  // ([treedown])
           for (uint32_t id : cell.made) {
             auto made = madeProps_.find(id);
             // (a hot wreck is held out while it glows: added on its own with its heat, below)
             // ([debrispile] a wreck drawn as its pile, or its model on its own: ListPiles)
             // ([wreckpose] one that keeps its unit's pose: on its own with its bones, below)
             if (made != madeProps_.end() && made->second.model && !made->second.hot && !made->second.pile && !(made->second.posed && wreckPoses))
-              meshes.AddToGroup(cell.group, made->second.model, made->second.world, treesOnGround ? made->second.treeLift : 0);  // ([treeground])
+              meshes.AddToGroup(cell.group, made->second.model, made->second.world, treesOnGround ? made->second.treeLift * Standing(made->second.world) : 0);  // ([treeground] [treedown])
           }
           cell.changed = false;
         }
@@ -4413,6 +4423,23 @@ void World::RefreshWrecksSeen() {
   propReveal_ = false;
 }
 
+// [treedown] Some of the game's missions have lone trees a little over the slope they stand on (0.16 to 0.9): down to the
+// ground. One higher than that stands on something on purpose, one lower than a tenth is not seen to hang.
+float World::TreeDown(const Mat4& world) const {
+  if (!meshes.landAt) return 0;
+  const float over = world.m[1][3] - std::max(meshes.landAt(world.m[0][3], world.m[2][3]), meshes.treesWade);
+  return over > 0.1f && over < 1.5f ? -over * Standing(world) : 0;
+}
+
+// [treedown] How much of its lift a tree keeps as it falls: all to 45 degrees, none once it lies. From there on the simulation
+// itself takes it down to the ground, by the same share (prop_motor.cpp, UpdateFall).
+float World::Standing(const Mat4& world) {
+  const float x = world.m[0][1], y = world.m[1][1], z = world.m[2][1], length = std::sqrt(x * x + y * y + z * z);
+  if (length < 1e-6f) return 1;
+  const float leans = std::acos(std::clamp(y / length, -1.0f, 1.0f));
+  return 1 - std::clamp((leans - 0.785398185f) * 1.27323949f, 0.0f, 1.0f);
+}
+
 // [treeground] How far the tree at x, z was lifted in the map's group of trees it is of; 0: of none.
 float World::LiftInGroup(float x, float z) {
   if (!meshes.landAt) return 0;
@@ -4580,6 +4607,7 @@ void World::ApplyPropEvent(const FramePropEvent& e) {
       for (int k = 0; k < 3; ++k) placed.world.m[row][k] *= e.scale[k];
   }
   if (ofMap) {
+    placed.loneTree = props_[static_cast<size_t>(e.mapIndex)].loneTree;  // [treedown] (moved by the game, or falling: as it was)
     props_[static_cast<size_t>(e.mapIndex)] = placed;
     ListProp(&props_[static_cast<size_t>(e.mapIndex)], static_cast<uint32_t>(e.mapIndex), false);
   } else {
@@ -5296,7 +5324,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const StrategicIcons::Kind*& kind = iconKinds_[u.blueprint];
       if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
       const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
-      icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known);
+      // [hitblink] (the focus army's own just hit: its symbol is out in some frames)
+      const bool blinkedOut = u.hitTick != 0 && focusArmy >= 0 && static_cast<int>(u.Army()) == focusArmy && icons.BlinkedOut(u.hitTick, frame.tick, frame.blend);
+      if (!blinkedOut) icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known);
       const Model* bracketed = (isSelected || u.id == hover) && !blip
                                    ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); })
                                    : nullptr;
@@ -5355,7 +5385,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
       const uint32_t army = (u.id >> 20) & 0xff;
       const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
-      const bool life = lifeBars && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
+      const bool life = lifeBars && !kind->noLifeBar && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
       // (a firing cycle only on the unit under the mouse or selected: Chris, 2026-10-14, the Summit's
       // reload bar "should only show if I put my cursor over it instead of at all times")
       const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
@@ -5685,6 +5715,19 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   if (water.ripples.On() && combat_.impactsKept)
     for (const FrameImpact& m : combat_.impacts)
       if (m.seen && m.kind == FrameImpact::Projectile && (m.type == "Water" || m.type == "Underwater")) waterShots.emplace(m.source, -1.0f);
+  // [projicons] the shots seen from far up: symbols and small squares over the finished picture. An own or an allied shot
+  // always, another army's where the army sees the place now, as the original's.
+  if ((!sidePicture || extraView) && !camera.cinematic && icons.ShotsShown(camera, view.width, view.height)) {
+    for (const FrameProjectile& p : frame.projectiles) {
+      const bool friendly = p.army < 64 && (static_cast<int>(p.army) == focusArmy || ((alliedArmies >> p.army) & 1) != 0);
+      if (p.hidden || (!p.seen && !friendly) || OutsidePlayable(p.position[0], p.position[2])) continue;
+      if (p.blueprint >= shotIcons_.size()) shotIcons_.resize(frame.blueprints->size(), nullptr);
+      const StrategicIcons::ShotKind*& kind = shotIcons_[p.blueprint];
+      if (!kind) kind = icons.ShotFor((*frame.blueprints)[p.blueprint]);
+      icons.AddShot(kind, {p.position[0], p.position[1], p.position[2]}, IconColor(p.army, colorOf(p.army)), clock_);
+    }
+  }
+
   // projectiles: one with a model as that model; the others are effects in the game - where the
   // game's own effect is not on it, a short soft glowing band along the flight stands in
   // (debris, blastDebris: a death's debris shells are the debris's to draw, as torn pieces of what threw them; debris.h)

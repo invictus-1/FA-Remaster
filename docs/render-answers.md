@@ -4,6 +4,65 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-24: trees that stand over the ground in the map's own file come down to it (the terrain chat's request 11)
+
+32 trees and groups of trees in missions 2, 3, 5 and 6 stand 0.16 to 0.9 over the slope, and some on the game's other maps. A group whose own point
+is less than 1.5 over the ground there now stands on it (`MeshRenderer::FootOf`), a lone tree 0.1 to 1.5 over it too (`World::TreeDown`); higher
+ones stay where the map put them. Picture only, the modern look only, and with the trees' own switch (`World::treesOnGround`).
+Also: a tree the game breaks out of a group keeps its lift only while it stands (`World::Standing`: all to 45 degrees, none once it lies, the
+simulation's own share). Before, a felled tree from a slope lay in the air or under the ground. Not moved: the copies in the mirrored land round
+a map, and the trees in the rays' scene (their shadows by rays start as high as before). Nothing to call.
+
+## 2026-12-24: shots seen from far up, the blink of a unit just hit, no life bar where the blueprint says so (the engine, ui)
+
+On in every look, as the original has them; nothing to call for the defaults.
+
+1. Shots from far up (the original's CWldSession::RenderProjectileIcons 0x8621b0), in every world view and on the minimap, over the units' symbols: from
+the zoom 128 on, a nuke, an antinuke and the great guns' shells by the symbol their blueprint names (StrategicIconName), every other shot of the category
+PROJECTILE as a yellow square of Display.StrategicIconSize pixels. The focus army's own and its allies' always, others' where the army sees the place now.
+All in the symbols' one draw call. For the console switches: `WorldPicture::SetProjectileIcons(ShotIconSettings)` (render/shot_icons.h; the struct's
+own values are the original's):
+
+| console | field |
+|---|---|
+| UI_StrategicProjectileLOD | `fromZoom` 128 |
+| UI_RenProjectileIcons | `symbols` true (false: shots with a symbol show nothing) |
+| ui_ProjectileIconScale | `size` 1 |
+| UI_forceWeaponsToYellow | `yellow` true (false: the army's icon colour) |
+| UI_RenProjectileGlow | `glow` true |
+| UI_RenProjectileGlowMin / Max / Period | `glowMin` 0.01, `glowMax` 0.15, `glowSeconds` 2 |
+| (ours) | `on` true: false shows none at all |
+
+`SetStrategicIcons(false)` leaves the shots, as the original's switch does. Three differences: none outside the playable part of the map, as nothing else
+of the game there (the original's pass has no such test); the original's glow comes from its bloom over the picture's alpha, ours is a soft light round the symbol (none on the minimap); and its
+glow's clock ran once per symbol, so that two nukes pulsed twice as fast, ours is one clock.
+2. The symbol of a focus army's unit goes out in some frames for half a second after a hit (0x85dc06; the hit time as UserEntity::UpdateEntityData
+0x8b8fb2 keeps it: health below the beat before's), on the minimap too: `WorldPicture::SetIconBlink(seconds, rate)`, at first 0.5 and 0.6
+(ui_StrategicIconBlinkDuration, ui_StrategicIconBlinkRate); 0 seconds: off.
+3. No life bar over a unit whose blueprint says LifeBarRender = false or Display.HideLifebars = true (ferry beacons; 0x85c00d, 0x85c08c). Read from the
+blueprint's file: a script that sets them after loading, or makes a blueprint with no file
+(FAF's spawn_dummy units), is not seen.
+
+Viewer: `--shot-icons off|army|noglow`, `--icon-blink <seconds>`; `--noicons` shows no shots either.
+
+## 2026-12-24: the Seraphim's build look is on (ui, the engine, visuals)
+
+`WorldPicture::NewLook::kSeraBuild` is 1 from the start (Chris saw its film: "The build effect that one is really good"): units with build files of their own
+(`<ID>_build.dds`, `<ID>_lod0_build.bin` in the pack, both needed) are drawn in light first, then their plates come together. 0: our earlier remaster of it.
+It needs the remastered build look, so the Original look has none of it, and a unit without the files is built as before. For the player's option:
+`SetNewLook(NewLook::kSeraBuild, 0 | 1)`, beside Aeon Construction; proposed: "Seraphim Construction", "Light" (1, default) / "Earlier" (0). Its cost with many
+builders is measured on the 25th; a cheaper form for the low presets follows if it needs one.
+
+## 2026-12-24: shields in the original look no longer glow over what stands inside them (the engine)
+
+Seen in the game with the preset Off: an Aeon or Cybran bubble lay over its units like a lamp. Direct3D 9 without a separate blending for the
+alpha (the game's effects/d3d9states.compat sets none) takes the written alpha by its own share too: alpha x alpha. The original's bloom reads that
+alpha; ours kept all of it. Now the same for the see-through models that write it so (shields, the shells of a nuke): `gfx::Blend::AlphaAll`, on
+both backends; a zapper's ball keeps its whole alpha, as the game's does. A bubble's colour is cut at 1, as the game's target of 256 levels does.
+The Seraphim bubble was a nearly solid dark blue ball: the game adds its light, ours laid it over what is behind. Now it adds
+(`MeshRenderer::shieldsAdd`, set by the look). The modern look: unchanged. Nothing to call.
+
+
 ## 2026-12-24: our units, rocks and trees in the original look, fixed (the engine, visuals)
 
 With the preset Off (look "Original") and the unit packs installed:

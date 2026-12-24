@@ -36,6 +36,7 @@
 #include "cinecam.h"
 #include "linalg.h"
 #include "season.h"  // [seasons]
+#include "shot_icons.h"  // [projicons]
 
 namespace moho {
 class Sim;
@@ -404,6 +405,13 @@ class WorldPicture {
   // units and, as the original, over its allies' (ON at first); off: over its own units only. A player's option
   // (Chris, 2026-11-13). The mark is centred on the unit's icon place, as the original draws it.
   void SetAlliesPauseMarks(bool on);
+  // [projicons] The shots seen from far up (a nuke's symbol, yellow squares), in every view and on the minimap: the
+  // original's console switches in one struct (shot_icons.h names each), its values at first.
+  // SetStrategicIcons(false) leaves them, as the original's switch does: `on` false for a picture without any.
+  void SetProjectileIcons(const ShotIconSettings& settings);
+  // [hitblink] How long the symbol of a unit of the focus army blinks after a hit, in seconds, and how fast
+  // (ui_StrategicIconBlinkDuration 0.5, ui_StrategicIconBlinkRate 0.6); 0 seconds: not at all.
+  void SetIconBlink(float seconds, float rate);
   // [wrecksseen] Wrecks appear only once seen (World::wrecksOnceSeen; ui request 53): OFF at first, the original's
   // way (a wreck made out of sight is drawn under the fog at once). On: a wreck made in the game is drawn only from
   // the moment the focus army or an ally has had its place in sight, with its heat, smoke, shadow and pile; one
@@ -574,7 +582,7 @@ class WorldPicture {
     kRoundSmoke,     // smoke cut off at its picture's sides fades toward a circle (World::cardRound): with SetSmokeEdgeFade
     kAeonBuild,      // the Aeon's build look: 0 our earlier remaster of it (the game's own is the effects' build look off), 1 pale blue, 2 gold (World::aeonBuild)
     kAeonDomes,      // the Aeon's domes with light flowing over them, rings where they are hit: with the Energy Shields
-    kSeraBuild,      // the Seraphim's build look (World::seraBuild): 0 our earlier remaster of it, 1 drawn in light, then its plates. OFF at first (Chris sees its film first)
+    kSeraBuild,      // the Seraphim's build look (World::seraBuild): 0 our earlier remaster of it, 1 drawn in light, then its plates. ON at first (Chris saw its film, 2026-12-24: "The build effect that one is really good")
     kCount
   };
   void SetNewLook(NewLook look, int value);
