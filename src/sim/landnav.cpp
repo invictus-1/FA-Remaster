@@ -47,6 +47,11 @@ float LookAhead(const Sim& sim) {
   return e ? static_cast<float>(atof(e)) : sim.navPersonalPosMaxDistance;
 }
 
+// docs/deviations.md 21 (Sim::fixes: a new game, never a replay of the original): the navigator of a stunned unit rests.
+// The original's goes on: it counts the stun's beats toward the 30 without a step after which a walk is given up (0x5aeb1a;
+// only the state Immobile is left out, 0x5aeb0b), and tries ways round neighbours that stand as it does, which ends a walk too.
+bool RestsInStun(const Sim& sim, const Unit* u) { return sim.fixes && u->stunned; }
+
 bool Dbg() {
   static const bool on = getenv("MOHO64_DEBUG_NAV") != nullptr;
   return on;
@@ -1052,6 +1057,10 @@ void UpdateCurrentPosition(Sim& sim, Unit* u, LandNav& n) {
     n.hasTarget = true;
     return;
   }
+  if (RestsInStun(sim, u)) {
+    n.stuck = 0;
+    return;
+  }
   if (n.wait > 0) {
     if (--n.wait == 0) RequestContinuation(sim, u, n, 2);
     return;
@@ -1551,6 +1560,7 @@ double NowS() { return std::chrono::duration<double>(std::chrono::steady_clock::
 // decides which turns are played ahead; a turn left out is made at its time as ever). It answers yes wherever it is
 // not sure.
 static bool NavMayTest(Sim& sim, const Unit* u, const LandNav& n) {
+  if (RestsInStun(sim, u)) return false;
   const NamedFootprint& f = PathFinderFootprint(u);
   const PathCell cur{static_cast<int>(std::nearbyint(u->position.x - std::max<int>(1, f.sizeX) * 0.5f)),
                      static_cast<int>(std::nearbyint(u->position.z - std::max<int>(1, f.sizeZ) * 0.5f))};
