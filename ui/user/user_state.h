@@ -1043,6 +1043,16 @@ struct LookSettings {
   // world itself (off: black under the interface). WorldPicture::SetStrategicIcons,
   // SetSelectionMarks, SetWorldShown (renderer request 27).
   bool strategicIcons = true, selectionMarks = true, worldShown = true;
+  // The shots seen from far up and the hit unit's blink, the original's console variables at its values (the renderer's
+  // shot_icons.h ShotIconSettings and WorldPicture::SetIconBlink): UI_StrategicProjectileLOD, ui_ProjectileIconScale,
+  // UI_RenProjectileGlowMin / Max / Period, UI_RenProjectileIcons, UI_forceWeaponsToYellow, UI_RenProjectileGlow;
+  // ui_StrategicIconBlinkDuration and ui_StrategicIconBlinkRate.
+  struct ShotIcons {
+    float fromZoom = 128, size = 1, glowMin = 0.01f, glowMax = 0.15f, glowSeconds = 2;
+    bool symbols = true, yellow = true, glow = true;
+    float blinkSeconds = 0.5f, blinkRate = 0.6f;
+    bool operator==(const ShotIcons&) const = default;
+  } shotIcons;
   // ui_RenderIcons (0xf57b27, on at first; the key action Render_Icons): off, no strategic icon is drawn for a unit that
   // is neither selected nor under the mouse (READ 0x85c0b1: those two, bytes +0x55 and +0x56 of the icon's record, still
   // are: which is which is INFERRED). Here off leaves them all out, as the cinematics' switch does.

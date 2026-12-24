@@ -1306,13 +1306,34 @@ struct ConVarNow {
   double number = 0;
   std::string text;
 };
+// The variables of the shots' icons and the hit unit's blink (LookSettings::ShotIcons): their field, a number's or a switch's.
+struct ShotIconVar {
+  const char* name;
+  float LookSettings::ShotIcons::*number;
+  bool LookSettings::ShotIcons::*flag;
+  float least;  // (a number's least value: a period or a rate of 0 would divide by it)
+};
+const ShotIconVar* ShotIconVarOf(const std::string& key) {
+  using I = LookSettings::ShotIcons;
+  static const ShotIconVar all[] = {
+      {"UI_StrategicProjectileLOD", &I::fromZoom, nullptr, 0},         {"ui_ProjectileIconScale", &I::size, nullptr, 0},
+      {"UI_RenProjectileGlowMin", &I::glowMin, nullptr, 0},            {"UI_RenProjectileGlowMax", &I::glowMax, nullptr, 0},
+      {"UI_RenProjectileGlowPeriod", &I::glowSeconds, nullptr, 0.01f}, {"UI_RenProjectileIcons", nullptr, &I::symbols, 0},
+      {"UI_forceWeaponsToYellow", nullptr, &I::yellow, 0},             {"UI_RenProjectileGlow", nullptr, &I::glow, 0},
+      {"ui_StrategicIconBlinkDuration", &I::blinkSeconds, nullptr, 0}, {"ui_StrategicIconBlinkRate", &I::blinkRate, nullptr, 0.01f}};
+  for (const ShotIconVar& v : all)
+    if (Upper(v.name) == key) return &v;
+  return nullptr;
+}
 ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   ConVarNow v;
   auto set = [&v](const char* name, char kind, double number) { v.name = name, v.kind = kind, v.number = number; };
   const LookSettings& looks = Looks();
   const CameraControls& keys = CameraKeys();
   const CustomNameStyle& names = CustomNames();
-  if (key == "UI_RENDERCUSTOMNAMES") set("ui_RenderCustomNames", 'b', names.on);
+  if (const ShotIconVar* shot = ShotIconVarOf(key))
+    set(shot->name, shot->flag ? 'b' : 'f', shot->flag ? static_cast<double>(looks.shotIcons.*shot->flag) : static_cast<double>(looks.shotIcons.*shot->number));
+  else if (key == "UI_RENDERCUSTOMNAMES") set("ui_RenderCustomNames", 'b', names.on);
   else if (key == "UI_CUSTOMNAMECOLOR") set("ui_CustomNameColor", 'u', names.color);
   else if (key == "UI_CUSTOMNAMEFONTSIZE") set("ui_CustomNameFontSize", 'i', names.size);
   else if (key == "UI_CUTSOMNAMEFONT") set("ui_CutsomNameFont", 's', 0), v.text = names.font;
@@ -1640,6 +1661,11 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "UI_ALWAYSRENDERSTRATEGICICONS") return void(looks.iconsAlways = value.empty() ? !looks.iconsAlways : on);
     if (key == "UI_NISRENDERICONS") return void(looks.strategicIcons = value.empty() ? !looks.strategicIcons : on);
+    if (const ShotIconVar* shot = ShotIconVarOf(key)) {  // (a switch without a value turns over, a number stays)
+      if (shot->flag) looks.shotIcons.*shot->flag = value.empty() ? !(looks.shotIcons.*shot->flag) : on;
+      else if (!value.empty()) looks.shotIcons.*shot->number = std::max(shot->least, static_cast<float>(std::atof(value.c_str())));
+      return;
+    }
     if (key == "UI_RENDERICONS") return void(looks.iconsDrawn = value.empty() ? !looks.iconsDrawn : on);
     if (key == "REN_SELECTBOXES") return void(looks.selectionMarks = value.empty() ? !looks.selectionMarks : on);
     if (key == "REN_MINIMAPRANGES") return void(looks.minimapRanges = value.empty() ? !looks.minimapRanges : on);

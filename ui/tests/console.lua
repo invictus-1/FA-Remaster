@@ -109,6 +109,33 @@ ConExecute("remaster_scorch 1")
 check("and 1: soft again", tostring(moho64ui_Looks().softScorch), "true")
 take()
 
+-- The variables of the shots' icons seen from far up and of a hit unit's blink: the original's names and values at first,
+-- a number set reads back, a switch turns over, and each is as before at the end.
+for _, v in {{"UI_StrategicProjectileLOD", 128}, {"ui_ProjectileIconScale", 1}, {"UI_RenProjectileGlowMin", 0.01},
+             {"UI_RenProjectileGlowMax", 0.15}, {"UI_RenProjectileGlowPeriod", 2}, {"ui_StrategicIconBlinkDuration", 0.5},
+             {"ui_StrategicIconBlinkRate", 0.6}} do
+    ConExecute(v[1])
+    check(v[1] .. " at first", take(), string.format("float %s == %.4f", v[1], v[2]))
+    ConExecute(string.lower(v[1]) .. " 3.5")
+    ConExecute(v[1])
+    check(v[1] .. " set", take(), "float " .. v[1] .. " == 3.5000")
+    ConExecute(v[1] .. " " .. v[2])
+    take()
+end
+for _, name in {"UI_RenProjectileIcons", "UI_forceWeaponsToYellow", "UI_RenProjectileGlow"} do
+    ConExecute(name .. " show")
+    check(name .. " is on at first", take(), "bool " .. name .. " is on")
+    ConExecute(name)
+    check(name .. " turns over", take(), "toggled " .. name .. " is now off")
+    ConExecute(name .. " 1")
+    take()
+end
+ConExecute("UI_RenProjectileGlowPeriod 0")
+ConExecute("UI_RenProjectileGlowPeriod")
+check("a period of 0 is no period: the least", take(), "float UI_RenProjectileGlowPeriod == 0.0100")
+ConExecute("UI_RenProjectileGlowPeriod 2")
+take()
+
 -- the other kinds: without a value they say it (0x41fa45, 0x7fde36, 0x41fb8a, 0x41e2cc)
 ConExecute("graphics_Fidelity")
 check("an int", take(), "int graphics_Fidelity == " .. moho64ui_Looks().fidelity)

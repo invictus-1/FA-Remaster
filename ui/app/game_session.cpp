@@ -782,6 +782,14 @@ struct GameSession::Picture : WorldSource {
     // The cinematics' switches (UI_NisRenderIcons, ren_SelectBoxes, ren_Oblivion).
     if (!lookApplied || looks.strategicIcons != lookNow.strategicIcons || looks.iconsDrawn != lookNow.iconsDrawn)
       picture.SetStrategicIcons(looks.strategicIcons && looks.iconsDrawn);
+    if (!lookApplied || !(looks.shotIcons == lookNow.shotIcons)) {  // (the console's variables of the shots' icons, the blink)
+      const LookSettings::ShotIcons& s = looks.shotIcons;
+      render::ShotIconSettings shots;
+      shots.fromZoom = s.fromZoom, shots.symbols = s.symbols, shots.size = s.size, shots.yellow = s.yellow;
+      shots.glow = s.glow, shots.glowMin = s.glowMin, shots.glowMax = s.glowMax, shots.glowSeconds = s.glowSeconds;
+      picture.SetProjectileIcons(shots);
+      picture.SetIconBlink(s.blinkSeconds, s.blinkRate);
+    }
     ApplyCineMarks();  // (the selection's marks, ren_SelectBoxes, and the life bars and work bars: none while the cinematic camera shows)
     if (!lookApplied || looks.worldShown != lookNow.worldShown) picture.SetWorldShown(looks.worldShown);
     lookNow = looks;
