@@ -679,9 +679,9 @@ class Device {
   // [cardkind] What this device runs on: 0 not known (the Mac: always), 1 a card of its own, 2 graphics built into the processor (its
   // memory is the computer's: CardMemory is then all of it that the system lets it use), 3 the processor itself (software).
   virtual int CardKind() { return 0; }
-  // [cardpick] Whether the player should hear what the picture runs on: 0 no; 1 the processor itself draws it (no driver for any card);
-  // 2 the graphics in the processor draw it although there is a card of its own, `passed`, whose driver cannot (too old, or it cannot
-  // show in this window); 3 (Linux) an NVIDIA card on the open NVK driver. `taken`: the name of what draws.
+  // [cardpick] Whether the player should hear what the picture runs on: 0 no; 1 the processor itself draws it (`passed`: the
+  // card that could not, where one is known); 2 the graphics in the processor draw it although there is a card of its own, `passed`,
+  // whose driver is not there (Linux, NVIDIA's), is too old or cannot show in this window; 3 (Linux) an NVIDIA card on the open NVK driver. `taken`: the name of what draws.
   virtual int CardConcern(std::string* taken, std::string* passed) {
     *taken = AdapterName(), passed->clear();
     return CardKind() == 3 ? 1 : 0;

@@ -79,6 +79,7 @@ struct wl_surface;
 #include "gfx_latency.h"
 #include "gfx_pacing.h"
 #include "gfx_vulkan_dxc.h"
+#include "pci_cards.h"  // [cardpick]
 #include "hitch_log.h"  // [hitches]
 #include "render_trace.h"  // [tracy]
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -1656,6 +1657,19 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     if (error) *error = cards.empty() ? "Vulkan: no graphics card with a Vulkan driver was found" : "Vulkan: no card with Vulkan 1.3 (or 1.2 with dynamic rendering) that can draw into this window";
     return false;
   }
+#if defined(__linux__)
+  // (a card whose driver is not there at all is not in Vulkan's list: asked of the kernel)
+  if (props_.deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && passedCard_.empty()) {
+    bool named = false;
+    for (VkPhysicalDevice card : cards) {
+      VkPhysicalDeviceProperties p;
+      vkGetPhysicalDeviceProperties(card, &p);
+      named = named || p.vendorID == 0x10de;
+    }
+    if (!named) passedCard_ = NvidiaCardOnBus();
+    if (!passedCard_.empty()) printf("render: Vulkan: there is an %s in this computer without a Vulkan driver: not taken\n", passedCard_.c_str());
+  }
+#endif
   concern_ = props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 1 : props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && !passedCard_.empty() ? 2 : nvk ? 3 : 0;
   VkPhysicalDeviceMemoryProperties memoryProps;
   vkGetPhysicalDeviceMemoryProperties(physical_, &memoryProps);

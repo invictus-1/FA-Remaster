@@ -571,13 +571,11 @@ void SimFrames::Beat(const moho::Sim& sim) {
     // [stealthlook] [plainveil] A switch counts only for a unit that has that kind of intel: the game's own unit script (without
     // FAF) switches every kind on for every unit, EnableUnitIntel(nil) as it is finished, and the words' bit 31 says no more than
     // that, so every unit and building wore the stealth veil (issue 15). The simulation's own answer, as IsIntelEnabled gives it.
-    if (((v.intel[5] | v.intel[6] | v.intel[7]) >> 31) != 0) {
-      const moho::Entity* const of = sim.FindEntityById(v.id);
-      if (const moho::EntityIntel* const has = of ? of->intel.get() : nullptr) {
-        const auto on = [has](int kind) { return has->has[kind] && has->on[kind]; };
-        u.intelOn = static_cast<uint8_t>((on(12) ? 1 : 0) | (on(13) ? 2 : 0) | (on(11) ? 4 : 0));
-        u.stealthField = has->h[6].exists && has->h[6].enabled ? static_cast<float>(has->h[6].radius) : 0.0f;
-      }
+    const moho::Entity* const of = sim.FindEntityById(v.id);
+    if (const moho::EntityIntel* const has = of ? of->intel.get() : nullptr) {
+      const auto on = [has](int kind) { return has->has[kind] && has->on[kind]; };
+      u.intelOn = static_cast<uint8_t>((on(12) ? 1 : 0) | (on(13) ? 2 : 0) | (on(11) ? 4 : 0));
+      u.stealthField = has->h[6].exists && has->h[6].enabled ? static_cast<float>(has->h[6].radius) : 0.0f;
     }
     u.hasShield = v.hasShield;
     u.shieldRatio = v.shieldRatio;
