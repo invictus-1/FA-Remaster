@@ -94,8 +94,9 @@ class MeshRenderer {
   // its nearest surface alone (its depth laid first), in its tint, lit by its shape and brighter along its outline, the
   // ground and what stands behind showing through. It casts no shadow, and is left out of what the rest of the frame takes
   // from the list (ForEachAdded: the ground cover's discs, the rays' scene): it is not there.
-  void SeeThroughGhost();
-  // [formlook] Which of the see-through pass Draw takes (its `glass`): 0 all, 1 all but those ghosts, 2 those ghosts alone. The
+  // `ofInterface`: [formlook] one of the interface's ghosts (ghostTurn), not a cloaked unit's body or a stealth veil.
+  void SeeThroughGhost(bool ofInterface = false);
+  // [formlook] Which of the see-through pass Draw takes (its `glass`): 0 all, 1 all but the interface's ghosts, 2 those alone. The
   // ghosts lay their depth, so before the effects they cut their shape out of the smoke behind them; the original draws them
   // after the effects (UnitPlace and UnitFormationPreview: STAGE_POSTEFFECT).
   int ghostTurn = 0;
@@ -378,7 +379,7 @@ class MeshRenderer {
   };
   // What a pass tests first, for every model of the list, kept apart from the rest so that going
   // through tens of thousands of them reads little memory.
-  enum : uint8_t { kScenery = 1, kPosed = 2, kHasGlass = 4, kHasSolid = 8, kGhost = 16 };  // ([glitches] kGhost: SeeThroughGhost)
+  enum : uint8_t { kScenery = 1, kPosed = 2, kHasGlass = 4, kHasSolid = 8, kGhost = 16, kOfInterface = 32 };  // ([glitches] kGhost: SeeThroughGhost; [formlook] its `ofInterface`)
   struct Cull {
     Vec3 centre;
     float radius;

@@ -3281,7 +3281,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     // ([formlook] the original look's ground is lighter, and its shader lays white over it at 0.2 where ours starts at 0.12: as strong)
     const Vec3 tint = g.formation && look == Look::Original ? g.tint * 2.0f : g.tint;
     meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &tint);
-    if (ghostLook == 1 || g.formation) meshes.SeeThroughGhost();  // [glitches]
+    if (ghostLook == 1 || g.formation) meshes.SeeThroughGhost(true);  // [glitches]
   }
   for (const Figure& f : figures) {  // [maptool]
     if (f.hidden) continue;  // [deathtest]
@@ -7323,7 +7323,7 @@ void World::Render() {
   if (!ghosts.empty()) {  // [formlook] the interface's ghosts, over the smoke and the fire as the original's
     Stage("ghosts");
     meshes.ghostTurn = 2;
-    meshes.Draw(view, environment_, false, true);
+    meshes.Draw(view, environment_, false, true, 2);  // (2: no scenery to test again)
     meshes.ghostTurn = 0;
   }
   Stage("rain, snow");
