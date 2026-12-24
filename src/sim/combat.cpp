@@ -1831,6 +1831,8 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
     // jbe: strict, and a NaN distance is left out); ours kept one at exactly R.
     if (!(R * R > Dist2XZ(t->position, p))) return;
     if (a < 0 || a >= kReconArmies || !HasBlip(t, a)) return;
+    // (the rebuild's last test, 0x6acea3..0x6acef2: while the army's no-rush time runs, nothing outside its circle)
+    if (OutsideNoRush(sim, u, t->position)) return;
     u->blipCache.push_back(t);
   });
   // (by id only where it is the final order, no grid, or where the check below compares; the grid order below does
@@ -1844,7 +1846,7 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
       if (t->dead || t->destroyQueued || !t->army) return;
       if (Relation(u->army, t->army) == 2) return;
       if (!(R * R > Dist2XZ(t->position, p))) return;
-      if (a < 0 || a >= kReconArmies || !HasBlip(t, a)) return;
+      if (a < 0 || a >= kReconArmies || !HasBlip(t, a) || OutsideNoRush(sim, u, t->position)) return;
       old.push_back(t);
     });
     std::sort(old.begin(), old.end(), [](const Unit* x, const Unit* y) { return x->id < y->id; });
