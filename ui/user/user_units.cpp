@@ -5557,9 +5557,9 @@ void OrderLinesForWorld(lua_State* L, bool shown, uint32_t rollover, WorldScene*
 //   gone from the interface at once.
 // - Clicks on a hovered waypoint (read 2026-10-19; HandleEvent 0x870612 .. 0x8708af, SCommandModeData::HandleEvent
 //   0x81fcd0, the same in FAF's copy 0x12903b8): see "Clicks on a hovered waypoint" below.
-// Left out (READ, not built): the no-rush circle 0x8b0ee0 tests (the focus army's +0x1bc..+0x1d0: a target
-// farther from its start than the radius is not sent while the timer runs; the interface's other orders do not
-// test it either).
+// - The no-rush circle 0x8b0ee0 tests (the focus army's +0x1bc..+0x1d0): a target farther from its start than the
+//   radius is not sent while the timer runs. The interface's other orders do not test it: the simulation refuses them
+//   (sim/build.h, OutsideNoRush), which a SetCommandTarget does not go through.
 namespace {
 
 // A command by its id, from the queues of the units the interface knows (the original's session command table,
@@ -5987,6 +5987,14 @@ uint32_t ReleaseWaypointDrag(lua_State* L, const float at[3], const float playab
   if (FocusArmyNow(L) >= 0 &&
       (cx < static_cast<int>(playable[0]) || cx >= static_cast<int>(playable[2]) || cz < static_cast<int>(playable[1]) || cz >= static_cast<int>(playable[3])))
     return command;
+  if (const int own = FocusArmyNow(L) + 1; own > 0) {
+    const UserState* user = UserState::From(L);
+    for (const ArmyView& a : user->economyCopied ? user->armiesCopy : ArmyViews(*UserState::From(L)->LiveSim("a dragged order"))) {
+      if (a.index != own || a.noRushTicks <= 0) continue;
+      const float dx = a.start[0] + a.noRushOffset[0] - sent[0], dz = a.start[1] + a.noRushOffset[1] - sent[2];
+      if (std::sqrt(dx * dx + dz * dz) > a.noRushRadius) return command;
+    }
+  }
   if (c.type == static_cast<int>(CommandType::TransportLoadUnits) &&
       (!ontoUnit || !(InCategory(L, ontoUnit, "FERRYBEACON") || InCategory(L, ontoUnit, "TRANSPORTATION") || InCategory(L, ontoUnit, "AIRSTAGINGPLATFORM"))))
     return command;
