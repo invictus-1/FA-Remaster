@@ -14,6 +14,7 @@ Entries = {
         "Fixed: without FAF, sub-commanders told to guard a building did nothing. Now they help with its upgrade, repair it, and build it again when it is destroyed. Found by SimonSchick.",
         "Fixed: while the no-rush time runs, a waypoint could be dragged outside your circle. This fix is SimonSchick's own.",
         "Fixed: neutral civilians' buildings had the first player's colour. Now they have their own, as in the original.",
+        "Fixed: the idle engineers' list and its key held your commander too, and an engineer on board a transport. And a drag no longer lays a whole row of buildings the original places one by one, such as radars.",
     } },
     { date = "2026-12-23", lines = {
         "The open sea looks alive: gusts of wind run over it, smooth streaks lie between them, and light comes through the wave crests. The earlier sea: Options > Remastered > Open Sea, Off.",

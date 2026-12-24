@@ -2,7 +2,7 @@
 -- marks that should default off with on as an option I shouldn't be able to see ally pause marks take up my entire
 -- screen"). Allies' Pause Marks (remaster_allies_pause_marks) is OFF by default: the game's red pause mark on the
 -- player's own paused units only; on, on an ally's too (the original's way). The two armies are made allies and each
--- gets six paused generators beside the player's commander (ui/tests/pause_marks_sim.lua): the player's on the left of
+-- gets six paused extractors beside the player's commander (ui/tests/pause_marks_sim.lua): the player's on the left of
 -- it, the ally's on the right. The run ends with the camera where the case says, for the picture (--screenshot):
 --   /pausecase far      at full zoom out, the setting as it is (the default: Off)
 --   /pausecase near     at a normal zoom (80), the same
@@ -51,15 +51,15 @@ ForkThread(function()
     end
     check("the two armies are allies", IsAlly(1, 2), true)
     WaitSeconds(1)
-    -- the player's own generators: paused as the simulation has them
-    UISelectionByCategory("STRUCTURE ENERGYPRODUCTION", false, false, false, false)
+    -- the player's own extractors (a kind with the Pause command: the original pauses no other, 0x6a73f0)
+    UISelectionByCategory("STRUCTURE MASSEXTRACTION", false, false, false, false)
     local own = GetSelectedUnits() or {}
     local paused = 0
     for _, u in own do
         if GetIsPaused({u}) then paused = paused + 1 end
     end
     SelectUnits(nil)
-    check("the player's six generators are there, paused", table.getn(own) .. " " .. paused, "6 6")
+    check("the player's six extractors are there, paused", table.getn(own) .. " " .. paused, "6 6")
 
     local cam = GetCamera("WorldCamera")
     if near then

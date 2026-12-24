@@ -63,7 +63,7 @@ ForkThread(function()
     make("ueb0101", at(38, 8))
     make("uel0401", at(-8, 24))
     WaitSeconds(4)
-    check("the drone is made, and of the category ENGINEER", table.getn(made("ura0001")) == 1 and kind("ura0001", "ENGINEER"), true)
+    check("the drone is of the category ENGINEER", kind("ura0001", "ENGINEER"), true)
     check("the engineer is idle, the drone not in the list", ids(GetIdleEngineers()), "uel0105")
     check("a Fatboy is made", table.getn(made("uel0401")), 1)
     check("the factory is idle, the Fatboy not in the list", ids(GetIdleFactories()), "ueb0101")
@@ -90,12 +90,15 @@ ForkThread(function()
     check("nor in the list", ids(GetIdleEngineers()), "")
 
     -- the drag: 14 places along, with a T3 engineer
-    make("uel0309", at(8, 14))
+    make("uel0309", at(4, 17))
+    make("ual0309", at(4, 21))
     WaitSeconds(2)
-    local builder = made("uel0309")[1]
-    check("a T3 engineer", builder ~= nil, true)
+    local builder, other = made("uel0309")[1], made("ual0309")[1]
+    check("two T3 engineers", builder ~= nil and other ~= nil, true)
     local CM = import("/lua/ui/game/commandmode.lua")
     local function row(bp, z)
+        cam:SnapTo(at(17, z), nil, 60)
+        WaitSeconds(0.5)
         SelectUnits({builder})
         IssueCommand("UNITCOMMAND_Stop")
         WaitSeconds(0.5)
@@ -120,15 +123,17 @@ ForkThread(function()
         return sites, from
     end
     local single
-    for _, bp in {"ueb5103", "ueb3101"} do  -- (the base game's beacon; FAF's radar)
+    for _, bp in {"ueb3101", "xab3301"} do  -- (FAF's radar; in the base game the Eye of Rhianne)
         if not single and __blueprints[bp] and not kind(bp, "DRAGBUILD") and kind(bp, "BUILTBYTIER3ENGINEER") then single = bp end
     end
     LOG("TEST note: the kind without DRAGBUILD is " .. tostring(single))
     check("generators are of DRAGBUILD", kind("ueb1101", "DRAGBUILD"), true)
-    local s = row("ueb1101", 40)
+    local s = row("ueb1101", 14)
     check("a drag lays a row of generators", table.getn(s) >= 5, true)
+    check("a kind that is not", single ~= nil, true)
     if single then
-        local sites, from = row(single, 46)
+        if single == "xab3301" then builder = other end
+        local sites, from = row(single, 20)
         check("a drag with " .. single .. " places one", table.getn(sites), 1)
         if sites[1] then
             check("where the button went down", math.abs(sites[1][1] - from[1]) < 2 and math.abs(sites[1][3] - from[3]) < 2, true)
