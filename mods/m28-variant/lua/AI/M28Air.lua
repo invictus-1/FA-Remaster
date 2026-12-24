@@ -364,7 +364,7 @@ function AssignScoutingIntervalPriorities(iTeam)
 
     --Same for water zones with mexes
     for iPond, tPondSubtable in M28Map.tPondDetails do
-        for iWaterZone, tWZData in tPondSubtable[M28Map.subrefPondWaterZones] do
+        for iWaterZone, tWZData in (tPondSubtable[M28Map.subrefPondWaterZones] or {}) do --FA Remastered variant: a pond may have no water zones
             local tWZTeamData = tWZData[M28Map.subrefWZTeamData][iTeam]
             if not(tWZTeamData[M28Map.refiScoutingPriority]) then
                 if tWZData[M28Map.subrefLZOrWZMexCount] > 0 then
@@ -446,7 +446,7 @@ function RecordTorpedoBomberPriorityLocations(iTeam, iAirSubteam)
         if bDebugMessages == true then LOG(sFunctionRef..': Start of code for iAirSubteam '..iAirSubteam..' in iTeam '..iTeam..' at the game time='..GetGameTimeSeconds()) end
         for iPond, tPondSubtable in M28Map.tPondDetails do
             M28Team.tTeamData[iTeam][M28Team.subrefiRallyPointWaterZonesByPond][iPond] = {}
-            for iWaterZone, tWZData in tPondSubtable[M28Map.subrefPondWaterZones] do
+            for iWaterZone, tWZData in (tPondSubtable[M28Map.subrefPondWaterZones] or {}) do --FA Remastered variant: a pond may have no water zones
                 local tWZTeamData = tWZData[M28Map.subrefWZTeamData][iTeam]
                 if tWZTeamData[M28Map.subrefWZbContainsNavalBuildLocation] or (M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false and M28Utilities.IsTableEmpty(EntityCategoryFilterDown(M28UnitInfo.refCategoryNavalFactory, tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits])) == false) then
                     iCurAdjacencyLevel = 0
@@ -1832,7 +1832,7 @@ function RecordOtherLandAndWaterZonesByDistance(tStartLZOrWZData)
             if bDebugMessages == true then LOG(sFunctionRef..': Size of tTableToSort after adding all land zones='..table.getn(tTableToSort)) end
             --Add all water zones in the map
             for iPond, tPondSubtable in M28Map.tPondDetails do
-                for iWaterZone, tWZData in tPondSubtable[M28Map.subrefPondWaterZones] do
+                for iWaterZone, tWZData in (tPondSubtable[M28Map.subrefPondWaterZones] or {}) do --FA Remastered variant: a pond may have no water zones
                     table.insert(tTableToSort, { [M28Map.subrefiPlateauOrPond] = iPond, [M28Map.subrefiLandOrWaterZoneRef] = iWaterZone, [M28Map.subrefbIsWaterZone] = true, [M28Map.subrefiDistance] = M28Utilities.GetDistanceBetweenPositions(tWZData[M28Map.subrefMidpoint], tStartMidpoint)})
                 end
             end
@@ -9821,7 +9821,7 @@ function UpdateScoutingShortlist(iTeam)
 
         --Same for water zones with mexes
         for iPond, tPondSubtable in M28Map.tPondDetails do
-            for iWaterZone, tWZData in tPondSubtable[M28Map.subrefPondWaterZones] do
+            for iWaterZone, tWZData in (tPondSubtable[M28Map.subrefPondWaterZones] or {}) do --FA Remastered variant: a pond may have no water zones
                 local tLZOrWZTeamData = tWZData[M28Map.subrefWZTeamData][iTeam]
                 iIntervalWanted =  tiTimeByPriority[tLZOrWZTeamData[M28Map.refiScoutingPriority]] + math.pow(tLZOrWZTeamData[M28Map.refiRecentlyFailedScoutAttempts], 2)
                 if tLZOrWZTeamData[M28Map.refiRadarCoverage] >= 50 then iIntervalWanted = iIntervalWanted * iRadarFactor end
