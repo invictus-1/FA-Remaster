@@ -731,10 +731,11 @@ static bool LeftOfTheOne(int vk) {
   return vk == 192;
 #endif
 }
-static void UnboundKey(lua_State* L, int vk, bool shift, bool ctrl, bool alt) {
+static void UnboundKey(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool closing = false) {
   const int code = KeycodeMSWToMaui(vk);
   UserState* user = UserState::From(L);
-  if (!user->ui().inputCapture.empty()) return;  // (a dialog that takes the keys, as the one that asks for a new binding)
+  // (a dialog that takes the keys, as the one that asks for a new binding; the open console still closes under one)
+  if (!closing && !user->ui().inputCapture.empty()) return;
   const bool console = code == '~' || LeftOfTheOne(vk);
   const bool chat = code == 13 && user->gameInterface;
   if (!console && !chat) return;
@@ -787,7 +788,7 @@ void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool r
     // alone, which this key types on an American one: ours.)
     if (!repeat && map.consoleLine && UserState::From(L)->ui().focus == map.consoleLine && LeftOfTheOne(vk)) {
       map.consoleLine->AbandonKeyboardFocus(L);
-      UnboundKey(L, vk, shift, ctrl, alt);
+      UnboundKey(L, vk, shift, ctrl, alt, true);
       map.consoleLine = nullptr;
     }
     return;

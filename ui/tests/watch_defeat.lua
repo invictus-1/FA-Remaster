@@ -41,7 +41,7 @@ ForkThread(function()
 
     local cdr = GetArmyAvatars()[1]
     SelectUnits({cdr})
-    SimCallback({Func = 'ToggleSelfDestruct', Args = {owner = own, noDelay = true}}, true)
+    SimCallback({Func = 'ToggleSelfDestruct', Args = {owner = own, noDelay = true, units = {cdr:GetEntityId()}}}, true)
     local waited = 0
     while not GetArmiesTable().armiesTable[own].outOfGame and waited < 20 do
         WaitSeconds(0.5)

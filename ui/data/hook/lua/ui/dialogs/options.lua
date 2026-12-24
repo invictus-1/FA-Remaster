@@ -207,11 +207,34 @@ do
         return held
     end
 
+    -- After Apply the values now in force are the old ones Cancel goes back to: each item's own `init` notes them again.
+    -- (The Apply button is a local of the game's dialog; what it calls is not.)
+    do
+        local logic = import('/lua/options/optionslogic.lua')
+        if rawget(logic, 'RemasterAfterSet') == nil then  -- (once, however often this file is read)
+            local gameSet = logic.SetCurrent
+            rawset(logic, 'RemasterAfterSet', false)
+            logic.SetCurrent = function(...)
+                local result = gameSet(unpack(arg))
+                local after = rawget(logic, 'RemasterAfterSet')
+                if after then after() end
+                return result
+            end
+        end
+    end
+
     function CreateDialog(over, exitBehavior)
         -- (the sliders that showed their effect while dragged are given the kept values when the dialog closes, by
         -- OK or by Cancel: options.lua's RemasterEndPreview, before the caller's own exit)
         local held = RemasterHoldInits()
+        local logic = import('/lua/options/optionslogic.lua')
+        rawset(logic, 'RemasterAfterSet', function()
+            for _, one in held do
+                if one.known then one.init() end
+            end
+        end)
         RemasterGameCreateDialog(over, function()
+            rawset(logic, 'RemasterAfterSet', false)
             if RemasterGiveInits then RemasterGiveInits() end
             local ended, why = pcall(import('/lua/options/options.lua').RemasterEndPreview)
             if not ended then WARN("FA Remastered: the Options' slider preview was not ended: " .. tostring(why)) end

@@ -7,10 +7,10 @@ local function check(what, got, want)
     else failed = failed + 1 LOG("TEST FAIL " .. what .. ": got " .. tostring(got) .. ", want " .. tostring(want)) end
 end
 -- (a part of its own thread, so that a script error ends that part alone)
-local function part(what, does)
+local function part(what, does, seconds)
     local ended = false
     ForkThread(function() does() ended = true end)
-    local last = GetSystemTimeSeconds() + 25
+    local last = GetSystemTimeSeconds() + (seconds or 25)
     while not ended and GetSystemTimeSeconds() < last do WaitFrames(1) end
     check(what .. ": to its end", ended, true)
 end
@@ -158,7 +158,50 @@ ForkThread(function()
         end
         WaitSeconds(11)
         check("three at once: each had its turn", table.concat({tostring(done[1]), tostring(done[2]), tostring(done[3]), tostring(done[4])}, " "), "1 2 3 nil")
-    end)
+
+        -- what is said, in its order: the texts of the boxes as they come (the largest text of each)
+        local Tabs, said, last = import(UI .. "tabs.lua"), {}, nil
+        local watching = true
+        ForkThread(function()
+            while watching do
+                local now
+                GetFrame(0):ApplyFunction(function(c)
+                    if c.CloseSoundPlayed ~= nil then
+                        c:ApplyFunction(function(t) if t.GetText and not now then now = t:GetText() end end)
+                    end
+                end)
+                if now and now ~= last and now ~= LOC("<LOC objui_0000>Objective Added") and not string.find(now, "Objective") then table.insert(said, now) end
+                last = now
+                WaitFrames(1)
+            end
+        end)
+        local function Say(does)
+            said, last = {}, nil
+            does()
+            WaitSeconds(10)
+            return table.concat(said, ", ")
+        end
+        local paused, resumed = LOC("<LOC pause_0002>Game Paused"), LOC("<LOC pause_0001>Game Resumed")
+        check("paused four times quickly: the first and the last are said", Say(function()
+            for i = 1, 4 do Tabs.OnPause(math.mod(i, 2) == 1, nil, 3, true) WaitSeconds(0.1) end
+        end), paused .. ", " .. resumed)
+        check("paused, resumed, paused at once: said once", Say(function()
+            for i = 1, 3 do Tabs.OnPause(math.mod(i, 2) == 1, nil, 3, true) WaitSeconds(0.1) end
+        end), paused)
+        check("the player's own result goes before the others'", Say(function()
+            Announce("One", goal) Announce("Two", goal) Announce("Three", goal)
+            Tabs.TabAnnouncement("main", "Mine")
+        end), "Mine, One, Two, Three")
+        local gone = import("/lua/maui/group.lua").Group(GetFrame(0))
+        for side, at in {Left = 300, Top = 300, Width = 20, Height = 20} do gone[side]:Set(at) end
+        check("without a place, and with one that goes away: both said", Say(function()
+            Announce("Nowhere", nil)
+            Announce("Gone", gone, nil, function() error("a test's own error") end)
+            Announce("After", goal)
+            ForkThread(function() WaitSeconds(2.5) gone:Destroy() end)
+        end), "Nowhere, Gone, After")
+        watching = false
+    end, 60)
 
     part("score arrow", function()
         local Score = import(UI .. "score.lua")
@@ -191,6 +234,15 @@ ForkThread(function()
         local window = import("/lua/maui/window.lua").Window(frame, "Test", false, false, false, false, false, "old_faults_window")
         check("a larger screen's window has its title here", window.Top() >= frame.Top() and window.Left() >= frame.Left(), true)
         window:Destroy()
+        -- windows that get their place only after they are made
+        local Chat = import(UI .. "chat.lua")
+        Chat.CreateConfigWindow()
+        check("the chat's options open", Chat.GUI.config and not IsDestroyed(Chat.GUI.config) and Chat.GUI.config.Width() > 100, true)
+        Chat.CloseChatConfig()
+        local before = 0
+        local function Titled() local n = 0 frame:ApplyFunction(function(c) if c.GetText and c:GetText() == LOC("<LOC console_0000>Console Config") then n = n + 1 end end) return n end
+        import("/lua/ui/dialogs/console.lua").ConfigWindow(frame)
+        check("and the console's", Titled(), 1)
     end)
 
     part("idle tabs", function()

@@ -5,6 +5,8 @@ do
     local gameInit = Window.__init
     Window.__init = function(self, parent, title, icon, pin, config, lockSize, lockPosition, prefID, defaultPosition, textureTable)
         gameInit(self, parent, title, icon, pin, config, lockSize, lockPosition, prefID, defaultPosition, textureTable)
+        -- (without a kept or a given place the caller sets it afterwards: there is nothing to read yet)
+        if not (defaultPosition or prefID and Prefs.GetFromCurrentProfile(prefID)) then return end
         if self.Top() < parent.Top() then self.Top:Set(parent.Top()) end
         if self.Left() < parent.Left() then self.Left:Set(parent.Left()) end
     end

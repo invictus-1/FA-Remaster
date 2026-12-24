@@ -15,3 +15,19 @@ do
         arrow = false
     end
 end
+
+-- Watch after Defeat (ours, gameresult.lua's hook): the player who only looks on may click an army's name to see through
+-- its eyes, as in a replay; the game's list takes such a click in replays only.
+function RemasterNamesClickable()
+    for _, line in controls.armyLines or {} do
+        if line.armyID and not line.bg then
+            line:EnableHitTest()
+            line.HandleEvent = function(self, event)
+                if event.Type == 'ButtonPress' then
+                    ConExecute('SetFocusArmy ' .. tostring(self.armyID - 1))
+                    return true
+                end
+            end
+        end
+    end
+end

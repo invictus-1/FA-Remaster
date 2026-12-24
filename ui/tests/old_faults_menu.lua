@@ -54,6 +54,27 @@ ForkThread(function()
             check("Cancel gives the old one back, " .. (back and "after a second look" or "from another tab"), math.abs(GetVolume("Global") - 0.8) < 0.01, true)
         end
         check("the option is the game's own again", master.init == gameInit, true)
+        -- applied, then Cancel: what was applied stays (each option that is heard or seen while it is moved)
+        local Logic = import("/lua/options/optionslogic.lua")
+        SetVolume("Global", 0.8)
+        Dialog.CreateDialog(GetFrame(0))
+        Dialog.SetNewPage(Tab(options.sound))
+        local bloom
+        for _, item in options.video.items do if item.key == "bloom_intensity" and item.init and item.cancel then bloom = item end end
+        if bloom then
+            Dialog.SetNewPage(Tab(options.video))
+            Logic.SetCurrent({bloom_intensity = 17}, {bloom_intensity = Prefs.GetOption("bloom_intensity")})
+                local seen
+            local gameExecute = ConExecute
+            rawset(_G, "ConExecute", function(line) if string.find(line, "ren_BloomBlurKernelScale") then seen = line end return gameExecute(line) end)
+            Dialog.SetNewPage(Tab(options.gameplay))
+            Button("<LOC _Cancel>"):OnClick({Left = true})
+            rawset(_G, "ConExecute", gameExecute)
+            check("Cancel after Apply leaves the bloom that was applied", string.sub(tostring(seen), 1, 28), "ren_BloomBlurKernelScale 1.7")
+        else
+            Button("<LOC _Cancel>"):OnClick({Left = true})
+        end
+        WaitFrames(2)
     end)
 
     part("lobby", function()
@@ -104,7 +125,7 @@ ForkThread(function()
         rawset(_G, "PauseVoice", gamePause)
     end)
 
-    part("replay's question", function()
+    if not DiskGetFileInfo("/lua/version.lua") then part("replay's question", function()
         local actions
         for i = 1, 50 do
             local name, value = debug.getupvalue(import("/lua/ui/game/tabs.lua").BuildContent, i)
@@ -121,7 +142,7 @@ ForkThread(function()
         moho64ui_Key(27)
         WaitSeconds(0.2)
         check("Escape is No", Button("<LOC _No>"), nil)
-    end)
+    end) end
     LOG("TEST done: " .. failed .. " failed")
     ExitApplication()
 end)

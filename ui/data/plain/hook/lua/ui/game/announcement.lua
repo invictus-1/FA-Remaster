@@ -2,13 +2,37 @@
 -- Announcements that come close together are all shown, one after the other: in the original a third one took the second's
 -- place while the first still faded, and what hung on the second (a finished objective's icon going away) never happened.
 -- One waits at least a second and a half for its turn to end when others wait behind it. And the closing sound starts once.
+-- Two of them are not like the rest (RemasterNext, set by tabs.lua's hook): the player's own result goes before what still
+-- waits, and "Paused" / "Resumed" takes the place of one that waits, since only the last one is true.
+RemasterNext = false
 do
     local gameCreate = CreateAnnouncement
     local waiting, serving = {}, false
+    local shown = false  -- (what the box on the screen says)
     local least = 1.5
 
+    -- What the announcement flies out of and back into: at the goal's place, and where it last was once the goal is gone
+    -- (the original read a control that was not there any more, in every frame); the middle above when there is none.
+    local function Goal(goal)
+        local frame = GetFrame(0)
+        local group = Group(frame)
+        group:DisableHitTest()
+        local last = {Left = frame.Left() + frame.Width() / 2, Top = frame.Top() + 60, Width = 0, Height = 0}
+        for name in {Left = 1, Top = 1, Width = 1, Height = 1} do
+            local side = name
+            group[side]:Set(function()
+                if goal and not IsDestroyed(goal) then last[side] = goal[side]() end
+                return last[side]
+            end)
+        end
+        return group
+    end
+
     local function Show(one)
-        local ok, why = pcall(gameCreate, one.text, one.goal, one.second, one.done)
+        local goal = Goal(one.goal)
+        one.stand = goal
+        shown = one
+        local ok, why = pcall(gameCreate, one.text, goal, one.second, one.done)
         if not ok then
             WARN("FA Remastered: an announcement was not shown: " .. tostring(why))
             if bg then
@@ -16,6 +40,7 @@ do
                 bg = false
             end
             if one.done then pcall(one.done) end
+            goal:Destroy()
             return
         end
         local box = bg
@@ -30,7 +55,7 @@ do
     local function Leave(box)
         local done = box.OnFinished
         box.OnFinished = nil
-        if done then done() end
+        if done then pcall(done) end
         box.OnFrame = function(self, delta)
             local alpha = self:GetAlpha() - delta * 2
             if alpha > 0 then return self:SetAlpha(alpha, true) end
@@ -41,7 +66,8 @@ do
 
     local function Serve()
         while waiting[1] do
-            Show(table.remove(waiting, 1))
+            local one = table.remove(waiting, 1)
+            Show(one)
             local box, since, leaving = bg, GetSystemTimeSeconds(), false
             while bg and bg == box and not IsDestroyed(box) do
                 if waiting[1] and not leaving and GetSystemTimeSeconds() - since >= least then
@@ -51,13 +77,31 @@ do
                 WaitFrames(1)
             end
             if bg == box then bg = false end
+            shown = false
+            if one.stand and not IsDestroyed(one.stand) then one.stand:Destroy() end
         end
         serving = false
     end
 
     function CreateAnnouncement(text, goalControl, secondaryText, onFinished)
         if import('/lua/ui/dialogs/score.lua').dialog then return gameCreate(text, goalControl, secondaryText, onFinished) end
-        table.insert(waiting, {text = text, goal = goalControl, second = secondaryText, done = onFinished})
+        local one, kind = {text = text, goal = goalControl, second = secondaryText, done = onFinished, kind = RemasterNext}, RemasterNext
+        RemasterNext = false
+        local at = table.getn(waiting) + 1
+        if kind == 'own' then
+            at = 1
+        elseif kind == 'pause' then
+            for i, other in waiting do
+                if other.kind == 'pause' then
+                    table.remove(waiting, i)
+                    at = i
+                    break
+                end
+            end
+        end
+        -- (paused, resumed, paused in a second: the box that says "Paused" is still there)
+        if kind == 'pause' and shown and shown.kind == 'pause' and shown.text == text and shown.second == secondaryText then return end
+        table.insert(waiting, at, one)
         if not serving then
             serving = true
             ForkThread(Serve)

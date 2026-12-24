@@ -51,6 +51,15 @@ function OrdersMake(a)
     say(a[5], u and u:GetEntityId() or "none")
 end
 
+-- (without FAF a prop does not say what it is, and its worth has another name)
+local function isWreck(v) return v.IsWreckage or v.AssociatedBP ~= nil end
+local function isTree(v)
+    if v.IsTreeGroup then return false end
+    local id = string.lower(tostring(v:GetBlueprint().BlueprintId))
+    return v.IsTree or string.find(id, "/trees/") ~= nil and not string.find(id, "/groups/")
+end
+local function worth(v, what) return tostring(v["Max" .. what .. "Reclaim"] or v[what .. "Reclaim"]) end
+
 function OrdersWreck(a)
     local x, y, z = ground(a[3], a[4])
     local u = CreateUnitHPR(a[2], a[1], x, y, z, 0, 0, 0)
@@ -60,9 +69,9 @@ function OrdersWreck(a)
         for i = 1, 100 do
             WaitTicks(2)
             for _, v in GetReclaimablesInRect(Rect(x - 6, z - 6, x + 6, z + 6)) or {} do
-                if v.IsWreckage and not v:BeenDestroyed() then
+                if isWreck(v) and not v:BeenDestroyed() then
                     local p = v:GetPosition()
-                    say("wreck", v:GetEntityId() .. " " .. p[1] .. " " .. p[3] .. " " .. tostring(v.MaxMassReclaim) .. " " .. p[2])
+                    say("wreck", v:GetEntityId() .. " " .. p[1] .. " " .. p[3] .. " " .. worth(v, "Mass") .. " " .. p[2])
                     return
                 end
             end
@@ -75,7 +84,7 @@ function OrdersTree(a)
     local x, z, r = a[1], a[2], a[3]
     local best, bestD
     for _, v in GetReclaimablesInRect(Rect(x - r, z - r, x + r, z + r)) or {} do
-        if v.IsTree and not v.IsTreeGroup and not v:BeenDestroyed() then
+        if isTree(v) and not v:BeenDestroyed() then
             local p = v:GetPosition()
             local d = (p[1] - x) * (p[1] - x) + (p[3] - z) * (p[3] - z)
             if not bestD or d < bestD then best, bestD = v, d end
@@ -86,7 +95,7 @@ function OrdersTree(a)
         return
     end
     local p = best:GetPosition()
-    say("tree", best:GetEntityId() .. " " .. p[1] .. " " .. p[3] .. " " .. tostring(best.MaxMassReclaim) .. " " .. tostring(best.MaxEnergyReclaim) .. " " .. p[2])
+    say("tree", best:GetEntityId() .. " " .. p[1] .. " " .. p[3] .. " " .. worth(best, "Mass") .. " " .. worth(best, "Energy") .. " " .. p[2])
 end
 
 function OrdersHalfBuilt(a)

@@ -76,10 +76,19 @@ local function NextGame(nextStage, noted, advice)
     SavePreferences()
     RestartSession()
 end
+-- (found by their words: FAF's question keeps them as fields, the original's does not)
+local function ButtonOf(popup, text)
+    local found
+    if popup and not IsDestroyed(popup) then
+        popup:ApplyFunction(function(c)
+            if c.OnClick and c.label and c.label.GetText and c.label:GetText() == text then found = c end
+        end)
+    end
+    return found
+end
 local function Buttons(popup)
-    local d = popup and popup.content
-    if not d or not d._button1 or not d._button2 then return "none" end
-    return d._button1.label:GetText() .. " / " .. d._button2.label:GetText()
+    if not ButtonOf(popup, "Lower settings") or not ButtonOf(popup, "Keep") then return "none" end
+    return "Lower settings / Keep"
 end
 
 ForkThread(function()
@@ -106,7 +115,7 @@ ForkThread(function()
         check("its two buttons", Buttons(main.RemasterFirstStart.dialog), "Lower settings / Keep")
         check("not noted while it asks", Noted(), nil)
         check("asking changes nothing", Remastered(), before)
-        main.RemasterFirstStart.dialog.content._button2:OnClick()
+        ButtonOf(main.RemasterFirstStart.dialog, "Keep"):OnClick({Left = true})
         check("Keep: kept", main.RemasterFirstStart.state, 'kept')
         check("Keep: nothing changed", Remastered(), before)
         check("Keep: the check is noted", Noted(), 1)
@@ -124,7 +133,7 @@ ForkThread(function()
     end
     if stage == 4 then
         check("the question again", WaitFor(function() return main.RemasterFirstStart.state == 'asking' end, 30), true)
-        main.RemasterFirstStart.dialog.content._button1:OnClick()
+        ButtonOf(main.RemasterFirstStart.dialog, "Lower settings"):OnClick({Left = true})
         check("Lower settings: the check is noted at once", Noted(), 1)
         check("Lower settings: lowered", WaitFor(function() return main.RemasterFirstStart.state == 'lowered' end, 60), true)
         local steps = main.RemasterFirstStart.steps
@@ -146,7 +155,7 @@ ForkThread(function()
         check("the note", main.RemasterFirstStart.note, rayTracing
             and "To keep the game smooth, Ray Tracing is now off and the Remastered Preset is at Low. Your graphics card still takes 24 ms a frame: Render Scale in Options > Remastered can make it faster. Options > Remastered changes it back."
             or "To keep the game smooth, the Remastered Preset is at Low. Your graphics card still takes 24 ms a frame: Render Scale in Options > Remastered can make it faster. Options > Remastered changes it back.")
-        check("the note shows, with its one button", main.RemasterFirstStart.noteDialog and main.RemasterFirstStart.noteDialog.content._button1.label:GetText(), LOC("<LOC _Ok>"))
+        check("the note shows, with its one button", ButtonOf(main.RemasterFirstStart.noteDialog, LOC("<LOC _Ok>")) ~= nil, true)
         check("the profile keeps them (saved as the Options dialog saves)", Prefs.GetFromCurrentProfile('options').remaster_preset, 1)
         NextGame(5, false, 2)
         return
@@ -156,7 +165,7 @@ ForkThread(function()
         check("after the main menu's recommendation was used it says still", main.RemasterFirstStart.question,
             "Even with the recommended settings, your graphics card still takes 24 ms a frame; 60 frames a second need under 16.7. Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.")
         moho64ui_SetFrameCostForTests(12)
-        main.RemasterFirstStart.dialog.content._button1:OnClick()
+        ButtonOf(main.RemasterFirstStart.dialog, "Lower settings"):OnClick({Left = true})
         check("Lower settings: lowered", WaitFor(function() return main.RemasterFirstStart.state == 'lowered' end, 60), true)
         check("one step: the card fast after it", table.getn(main.RemasterFirstStart.steps), 1)
         check("the looks", Remastered(), LevelLine(rayTracing and 3 or 2))

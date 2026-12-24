@@ -19,6 +19,7 @@ function OperationVictory(ending, skipDialog)
         now.allPrimary = now.allPrimary or primary
         now.allSecondary = now.allSecondary or secondary
         Prefs.SetToCurrentProfile('campaign', all)
+        SavePreferences()
     end
     if not skipDialog and not ending.success then SetFrontEndData('NextOpBriefing', false) end
 end

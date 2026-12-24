@@ -479,10 +479,13 @@ int main(int argc, char** argv) {
         for (const std::string& name : list) all += (all.empty() ? "" : ", ") + name;
         return all;
       };
+      bool fafNotWhole = false;  // (FAF is there, some of its files are not: said, never played silently without it)
       if (const std::vector<std::string> gone = fafProblem.empty() ? ui::MissingFafFiles(faf) : std::vector<std::string>(); !gone.empty())
+        fafNotWhole = true,
         fafProblem = "Files of FAF are missing in\n" + faf + "/gamedata\n\n" + fileNames(gone) +
-                     "\n\nStart FAF and open any game or replay in it once, so that it fetches them. Then start FA Remastered again.";
-      const bool plain = files == "plain" || (files.empty() && !fafProblem.empty());
+                     "\n\nStart FAF and open any game or replay in it once, so that it fetches them. Then start FA Remastered again.\n"
+                     "To play without FAF, run the FA Remastered installer again and choose it there.";
+      const bool plain = files == "plain" || (files.empty() && !fafProblem.empty() && !fafNotWhole);
       if (plain) {
 #ifdef _WIN32
         std::vector<std::string> steams;
