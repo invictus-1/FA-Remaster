@@ -266,6 +266,8 @@ struct BackgroundPipeline {
   std::shared_ptr<PendingPipeline> what;
   Stage stage = Queued;
   PipelineRec made;
+  bool later = false;             // [firstwater] (asked for by BeginLaterPipelines)
+  unsigned long laterThread = 0;  // (Windows: the thread for later ones that makes it)
   std::string why;  // (NotMade: why; it is made again on the frames' thread, which says so)
 };
 
@@ -361,6 +363,19 @@ class D3D12Device final : public Device {
   bool EndPipelineBatch(std::string* error) override;
   void BeginBackgroundPipelines() override { backgroundAsked_ = dxil_ && !shaderCache_.empty(); }  // [snowhitch]
   void EndBackgroundPipelines() override { backgroundAsked_ = false; }
+  void BeginLaterPipelines() override { laterAsked_ = dxil_ && !shaderCache_.empty(); }  // [firstwater]
+  void EndLaterPipelines() override { laterAsked_ = false; }
+  void HurryPipeline(Pipeline pipeline) override {  // [firstwater]
+    const PipelineRec* rec = Find(pipeline);
+    if (!rec || !rec->background) return;
+    std::lock_guard<std::mutex> lock(backgroundMutex_);
+    auto at = std::find(laterQueue_.begin(), laterQueue_.end(), rec->background);
+    if (at == laterQueue_.end()) return Press(*rec->background);
+    laterQueue_.erase(at);
+    backgroundQueue_.push_front(rec->background);
+    BeginBackgroundThreads();
+    backgroundWake_.notify_all();
+  }
   int BackgroundPipelinesWaiting() override {  // [bgload]
     std::lock_guard<std::mutex> lock(backgroundMutex_);
     return static_cast<int>(backgroundQueue_.size()) + backgroundMaking_;
@@ -667,7 +682,15 @@ class D3D12Device final : public Device {
   int backgroundMaking_ = 0;  // [bgload] (those being made now)
   bool backgroundStop_ = false;
   std::shared_ptr<BackgroundPipeline> AskBackground(std::shared_ptr<PendingPipeline> what);
-  void BackgroundWork();
+  void BackgroundWork(bool later);
+  // [firstwater] those asked for later (BeginLaterPipelines), and their two threads
+  bool laterAsked_ = false;
+  std::deque<std::shared_ptr<BackgroundPipeline>> laterQueue_;
+  std::vector<std::shared_ptr<BackgroundPipeline>> laterMaking_;  // (those being made now)
+  std::vector<std::thread> laterThreads_;
+  void BeginBackgroundThreads();                                 // (the first time one is asked for; under backgroundMutex_)
+  bool Unqueue(const std::shared_ptr<BackgroundPipeline>& job);  // (out of the queue it waits in; under backgroundMutex_)
+  void Press(const BackgroundPipeline& job);  // (one being made for later is waited for now: its thread at the others' priority; under backgroundMutex_)
   void TakeBackground(uint32_t index);
 
   Com<IDXGIFactory4> factory_;
@@ -995,10 +1018,12 @@ D3D12Device::~D3D12Device() {
   {  // [snowhitch] the thread making pipelines ahead: what it is making finished, the rest left
     std::lock_guard<std::mutex> lock(backgroundMutex_);
     backgroundStop_ = true;
+    for (const auto& job : laterMaking_) Press(*job);  // [firstwater] (what they are making is waited for now)
   }
   backgroundWake_.notify_all();
-  for (std::thread& t : backgroundThreads_)
-    if (t.joinable()) t.join();
+  for (std::vector<std::thread>* threads : {&backgroundThreads_, &laterThreads_})
+    for (std::thread& t : *threads)
+      if (t.joinable()) t.join();
   {  // [spikes] (the upload buffers' releaser: what it holds let go of first)
     std::lock_guard<std::mutex> lock(releaseMutex_);
     releaseStop_ = true;
@@ -3187,7 +3212,7 @@ Pipeline D3D12Device::CreatePipeline(const PipelineDesc& desc, std::string* erro
     rec.pending = PendingPipeline::Of(desc);
     return Keep(std::move(rec));
   }
-  if (backgroundAsked_) {  // [snowhitch] (made on the device's own thread; taken the first time it is set)
+  if (backgroundAsked_ || laterAsked_) {  // [snowhitch] (made on the device's own thread; taken the first time it is set)
     rec.used = true;
     rec.topology = desc.topology == Topology::Lines ? D3D_PRIMITIVE_TOPOLOGY_LINELIST : D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
     rec.background = AskBackground(PendingPipeline::Of(desc));
@@ -3208,7 +3233,7 @@ Pipeline D3D12Device::CreateCompute(const ComputeDesc& desc, std::string* error)
     rec.pending = PendingPipeline::Of(desc);
     return Keep(std::move(rec));
   }
-  if (backgroundAsked_) {  // [snowhitch]
+  if (backgroundAsked_ || laterAsked_) {  // [snowhitch]
     rec.used = rec.compute = true;
     rec.background = AskBackground(PendingPipeline::Of(desc));
     return Keep(std::move(rec));
@@ -3238,30 +3263,68 @@ std::shared_ptr<BackgroundPipeline> D3D12Device::AskBackground(std::shared_ptr<P
   job->what = std::move(what);
   {
     std::lock_guard<std::mutex> lock(backgroundMutex_);
-    backgroundQueue_.push_back(job);
-    if (backgroundThreads_.empty()) {  // [bgpool] (half the processor's threads, 2 to 8: the frames and the loading go on beside)
-      const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
-      for (unsigned t = 0; t < n; ++t) backgroundThreads_.emplace_back([this] { BackgroundWork(); });
+    if (laterAsked_) {  // [firstwater]
+      job->later = true;
+      laterQueue_.push_back(job);
+      while (laterThreads_.size() < 2) laterThreads_.emplace_back([this] { BackgroundWork(true); });
+    } else {
+      backgroundQueue_.push_back(job);
+      BeginBackgroundThreads();
     }
   }
   backgroundWake_.notify_all();
   return job;
 }
 
+void D3D12Device::Press(const BackgroundPipeline& job) {
+#if defined(_WIN32)
+  if (job.stage != BackgroundPipeline::Making || !job.laterThread) return;
+  if (HANDLE thread = OpenThread(THREAD_SET_INFORMATION, FALSE, job.laterThread)) {
+    SetThreadPriority(thread, THREAD_PRIORITY_NORMAL);
+    CloseHandle(thread);
+  }
+#else
+  (void)job;
+#endif
+}
+
+void D3D12Device::BeginBackgroundThreads() {
+  if (!backgroundThreads_.empty()) return;
+  // [bgpool] (half the processor's threads, 2 to 8: the frames and the loading go on beside)
+  const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
+  for (unsigned t = 0; t < n; ++t) backgroundThreads_.emplace_back([this] { BackgroundWork(false); });
+}
+
+bool D3D12Device::Unqueue(const std::shared_ptr<BackgroundPipeline>& job) {
+  for (auto* queue : {&backgroundQueue_, &laterQueue_}) {
+    auto at = std::find(queue->begin(), queue->end(), job);
+    if (at == queue->end()) continue;
+    queue->erase(at);
+    backgroundWake_.notify_all();  // (those for later wait until the others' queue is empty)
+    return true;
+  }
+  return false;
+}
+
 // [snowhitch] The device's own threads ([bgpool] several): the pipelines asked for, each taken in the order asked by the next
 // thread free (the shader cache is written a file at a time under a name of the thread's own, the kept pipelines under their
 // lock; Direct3D 12's device may be called from any thread).
-void D3D12Device::BackgroundWork() {
+void D3D12Device::BackgroundWork(bool later) {
+  std::deque<std::shared_ptr<BackgroundPipeline>>& queue = later ? laterQueue_ : backgroundQueue_;
   for (;;) {
     std::shared_ptr<BackgroundPipeline> job;
     {
       std::unique_lock<std::mutex> lock(backgroundMutex_);
-      backgroundWake_.wait(lock, [this] { return backgroundStop_ || !backgroundQueue_.empty(); });
+      backgroundWake_.wait(lock, [&] { return backgroundStop_ || (!queue.empty() && (!later || (backgroundQueue_.empty() && !backgroundMaking_))); });
       if (backgroundStop_) return;
-      job = backgroundQueue_.front();
-      backgroundQueue_.pop_front();
+      job = queue.front();
+      queue.pop_front();
       job->stage = BackgroundPipeline::Making;
-      ++backgroundMaking_;  // [bgload]
+#if defined(_WIN32)
+      if (later) job->laterThread = GetCurrentThreadId(), SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);  // [firstwater] (a game is played beside)
+#endif
+      if (!later) ++backgroundMaking_;  // [bgload]
+      else laterMaking_.push_back(job);
     }
     const PendingPipeline& what = *job->what;
     HitchLog::Scope made(what.compute ? "compute pipeline made ahead" : "pipeline made ahead", what.name);  // [hitches] (elsewhere)
@@ -3274,12 +3337,14 @@ void D3D12Device::BackgroundWork() {
     made.End();
     {
       std::lock_guard<std::mutex> lock(backgroundMutex_);
-      --backgroundMaking_;  // [bgload]
+      if (!later) --backgroundMaking_;  // [bgload]
+      else laterMaking_.erase(std::find(laterMaking_.begin(), laterMaking_.end(), job));
       job->made = std::move(rec);
       job->why = why;
       job->stage = ok ? BackgroundPipeline::Made : BackgroundPipeline::NotMade;
     }
     backgroundDone_.notify_all();
+    backgroundWake_.notify_all();  // [firstwater] (those for later wait until none of these is left)
   }
 }
 
@@ -3291,10 +3356,11 @@ void D3D12Device::TakeBackground(uint32_t index) {
   {
     std::unique_lock<std::mutex> lock(backgroundMutex_);
     if (job->stage == BackgroundPipeline::Queued) {
-      backgroundQueue_.erase(std::find(backgroundQueue_.begin(), backgroundQueue_.end(), job));
+      Unqueue(job);
       here = true;
     } else {
       const bool making = job->stage == BackgroundPipeline::Making;
+      if (making) Press(*job);
       const HitchLog::Awaited awaited("Direct3D 12", job->what->name, "wanted while it was being made behind");  // [firstgame]
       const auto start = std::chrono::steady_clock::now();
       backgroundDone_.wait(lock, [&] { return job->stage == BackgroundPipeline::Made || job->stage == BackgroundPipeline::NotMade; });
@@ -3436,8 +3502,7 @@ void D3D12Device::Destroy(Pipeline pipeline) {
   if (!rec) return;
   if (rec->background) {  // [snowhitch] (asked for in the background and not taken: not made, or let go of when made)
     std::lock_guard<std::mutex> lock(backgroundMutex_);
-    auto at = std::find(backgroundQueue_.begin(), backgroundQueue_.end(), rec->background);
-    if (at != backgroundQueue_.end()) backgroundQueue_.erase(at);
+    Unqueue(rec->background);
   }
   if (rec->state) Retire(rec->state.Get());
   *rec = PipelineRec{};

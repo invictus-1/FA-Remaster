@@ -2503,6 +2503,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     }
     if (!LeanSettings()) leanRefused_ = false;
     if (look == Look::Modern && haveMap_ && !sidePicture && !photoTiled) water.KeepLooks();  // [lookswap]
+    if (look == Look::Modern) water.drawn = {oceanWaves, surf, winterWater && snowLying > 0, waterDetail, oceanLift};  // [firstwater] (before the Prepares, here and below)
     if (ripplesOn) water.PrepareRipples();
     // (winter water's pipeline made while the option is on, before the first snow needs it)
     if (winterWater && look == Look::Modern && haveMap_ && map.water.present) water.PrepareWinter(ripplesOn);

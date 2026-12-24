@@ -52,6 +52,10 @@ struct wl_surface;
 #include "third_party/vulkan/include/vulkan/vulkan_wayland.h"
 #include "third_party/vulkan/include/vulkan/vulkan_metal.h"
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/resource.h>  // [firstwater] (a thread's own priority)
+#include <sys/syscall.h>
+#endif
 #include <unistd.h>  // [hitches] (getpid: the kept pipelines' file written under a name of its own first)
 #if defined(__APPLE__)
 #include <sys/sysctl.h>  // [vkpresent] (the computer's memory: hw.memsize)
@@ -576,6 +580,8 @@ struct BackgroundPipeline {
   enum Stage { Queued, Making, Made, NotMade };
   std::shared_ptr<PendingPipeline> what;
   Stage stage = Queued;
+  bool later = false;             // [firstwater] (asked for by BeginLaterPipelines)
+  unsigned long laterThread = 0;  // (Windows: the thread for later ones that makes it)
   PipelineRec made;
   std::string why;
   bool unwanted = false;  // [lookswap] (let go of while it was being made: the thread making it lets go of what it made)
@@ -640,6 +646,19 @@ class VulkanDevice final : public Device {
   bool EndPipelineBatch(std::string* error) override;
   void BeginBackgroundPipelines() override { backgroundAsked_ = !shaderCache_.empty(); }  // [snowhitch]
   void EndBackgroundPipelines() override { backgroundAsked_ = false; }
+  void BeginLaterPipelines() override { laterAsked_ = !shaderCache_.empty(); }  // [firstwater]
+  void EndLaterPipelines() override { laterAsked_ = false; }
+  void HurryPipeline(Pipeline pipeline) override {  // [firstwater]
+    const PipelineRec* rec = Find(pipeline);
+    if (!rec || !rec->background) return;
+    std::lock_guard<std::mutex> lock(backgroundMutex_);
+    auto at = std::find(laterQueue_.begin(), laterQueue_.end(), rec->background);
+    if (at == laterQueue_.end()) return Press(*rec->background);
+    laterQueue_.erase(at);
+    backgroundQueue_.push_front(rec->background);
+    BeginBackgroundThreads();
+    backgroundWake_.notify_all();
+  }
   int BackgroundPipelinesWaiting() override {  // [bgload]
     std::lock_guard<std::mutex> lock(backgroundMutex_);
     return static_cast<int>(backgroundQueue_.size()) + backgroundMaking_;
@@ -877,6 +896,7 @@ class VulkanDevice final : public Device {
   std::atomic<bool> pipelineCacheGrew_{false};  // ([snowhitch] also set on the device's own thread)
   void OpenPipelineCache();
   void SavePipelineCache();
+  std::mutex saveMutex_;  // [firstwater]
 
   VkInstance instance_ = VK_NULL_HANDLE;
   VkSurfaceKHR surface_ = VK_NULL_HANDLE;
@@ -1188,7 +1208,15 @@ class VulkanDevice final : public Device {
   int backgroundMaking_ = 0;  // [bgload] (those being made now)
   bool backgroundStop_ = false;
   std::shared_ptr<BackgroundPipeline> AskBackground(std::shared_ptr<PendingPipeline> what);
-  void BackgroundWork();
+  void BackgroundWork(bool later);
+  // [firstwater] those asked for later (BeginLaterPipelines), and their two threads
+  bool laterAsked_ = false;
+  std::deque<std::shared_ptr<BackgroundPipeline>> laterQueue_;
+  std::vector<std::shared_ptr<BackgroundPipeline>> laterMaking_;  // (those being made now)
+  std::vector<std::thread> laterThreads_;
+  void BeginBackgroundThreads();                                 // (the first time one is asked for; under backgroundMutex_)
+  bool Unqueue(const std::shared_ptr<BackgroundPipeline>& job);  // (out of the queue it waits in; under backgroundMutex_)
+  void Press(const BackgroundPipeline& job);  // (one being made for later is waited for now: its thread at the others' priority; under backgroundMutex_)
   void TakeBackground(uint32_t index);
   std::vector<uint32_t> freeBuffers_, freeTextures_, freePipelines_;
 
@@ -1350,10 +1378,12 @@ VulkanDevice::~VulkanDevice() {
   {  // [snowhitch] the thread making pipelines ahead: what it is making finished, the rest left
     std::lock_guard<std::mutex> lock(backgroundMutex_);
     backgroundStop_ = true;
+    for (const auto& job : laterMaking_) Press(*job);  // [firstwater] (what they are making is waited for now)
   }
   backgroundWake_.notify_all();
-  for (std::thread& t : backgroundThreads_)
-    if (t.joinable()) t.join();
+  for (std::vector<std::thread>* threads : {&backgroundThreads_, &laterThreads_})
+    for (std::thread& t : *threads)
+      if (t.joinable()) t.join();
   if (!device_) {
     if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
     if (instance_) vkDestroyInstance(instance_, nullptr);
@@ -4025,10 +4055,7 @@ void VulkanDevice::Destroy(Pipeline pipeline) {
   if (!rec) return;
   if (rec->background) {  // [snowhitch] (asked for in the background and not taken: not made; or made and its pipeline let go of)
     std::unique_lock<std::mutex> lock(backgroundMutex_);
-    auto at = std::find(backgroundQueue_.begin(), backgroundQueue_.end(), rec->background);
-    if (at != backgroundQueue_.end()) {
-      backgroundQueue_.erase(at);
-    } else {
+    if (!Unqueue(rec->background)) {
       std::shared_ptr<BackgroundPipeline> job = rec->background;
       job->unwanted = true;
       if (job->made.pipeline) Bin().pipelines.push_back(job->made.pipeline);
@@ -4353,7 +4380,7 @@ Pipeline VulkanDevice::CreatePipeline(const PipelineDesc& desc, std::string* err
     rec.pending = PendingPipeline::Of(desc);
     return Keep(rec);
   }
-  if (backgroundAsked_) {  // [snowhitch] (made on the device's own thread; taken the first time it is set)
+  if (backgroundAsked_ || laterAsked_) {  // [snowhitch] (made on the device's own thread; taken the first time it is set)
     rec.used = true;
     rec.depth = desc.depthTarget;
     rec.background = AskBackground(PendingPipeline::Of(desc));
@@ -4372,7 +4399,7 @@ Pipeline VulkanDevice::CreateCompute(const ComputeDesc& desc, std::string* error
     rec.pending = PendingPipeline::Of(desc);
     return Keep(rec);
   }
-  if (backgroundAsked_) {  // [snowhitch]
+  if (backgroundAsked_ || laterAsked_) {  // [snowhitch]
     rec.used = rec.compute = true;
     rec.background = AskBackground(PendingPipeline::Of(desc));
     return Keep(rec);
@@ -4400,39 +4427,82 @@ std::shared_ptr<BackgroundPipeline> VulkanDevice::AskBackground(std::shared_ptr<
   job->what = std::move(what);
   {
     std::lock_guard<std::mutex> lock(backgroundMutex_);
-    backgroundQueue_.push_back(job);
-    if (backgroundThreads_.empty()) {  // [bgpool] (half the processor's threads, 2 to 8; the pipeline cache is the driver's to lock)
-      const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
-      for (unsigned t = 0; t < n; ++t) backgroundThreads_.emplace_back([this] { BackgroundWork(); });
+    if (laterAsked_) {  // [firstwater]
+      job->later = true;
+      laterQueue_.push_back(job);
+      while (laterThreads_.size() < 2) laterThreads_.emplace_back([this] { BackgroundWork(true); });
+    } else {
+      backgroundQueue_.push_back(job);
+      BeginBackgroundThreads();
     }
   }
   backgroundWake_.notify_all();
   return job;
 }
 
+void VulkanDevice::Press(const BackgroundPipeline& job) {
+#if defined(_WIN32)
+  if (job.stage != BackgroundPipeline::Making || !job.laterThread) return;
+  if (HANDLE thread = OpenThread(THREAD_SET_INFORMATION, FALSE, job.laterThread)) {
+    SetThreadPriority(thread, THREAD_PRIORITY_NORMAL);
+    CloseHandle(thread);
+  }
+#else
+  (void)job;
+#endif
+}
+
+void VulkanDevice::BeginBackgroundThreads() {
+  if (!backgroundThreads_.empty()) return;
+  // [bgpool] (half the processor's threads, 2 to 8; the pipeline cache is the driver's to lock)
+  const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 8u);
+  for (unsigned t = 0; t < n; ++t) backgroundThreads_.emplace_back([this] { BackgroundWork(false); });
+}
+
+bool VulkanDevice::Unqueue(const std::shared_ptr<BackgroundPipeline>& job) {
+  for (auto* queue : {&backgroundQueue_, &laterQueue_}) {
+    auto at = std::find(queue->begin(), queue->end(), job);
+    if (at == queue->end()) continue;
+    queue->erase(at);
+    backgroundWake_.notify_all();  // (those for later wait until the others' queue is empty)
+    return true;
+  }
+  return false;
+}
+
 // [snowhitch] The device's own threads ([bgpool] several): the pipelines asked for, each taken in the order asked by the next thread free (the pipeline cache
 // is the driver's, which keeps it safe from several threads; the layouts are shared under their own lock).
-void VulkanDevice::BackgroundWork() {
+void VulkanDevice::BackgroundWork(bool later) {
+#if defined(__linux__)
+  if (later) setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);  // [firstwater] (Linux: a thread's own; it cannot be raised again)
+#endif
+  std::deque<std::shared_ptr<BackgroundPipeline>>& queue = later ? laterQueue_ : backgroundQueue_;
   for (;;) {
     std::shared_ptr<BackgroundPipeline> job;
     {
       std::unique_lock<std::mutex> lock(backgroundMutex_);
-      backgroundWake_.wait(lock, [this] { return backgroundStop_ || !backgroundQueue_.empty(); });
+      backgroundWake_.wait(lock, [&] { return backgroundStop_ || (!queue.empty() && (!later || (backgroundQueue_.empty() && !backgroundMaking_))); });
       if (backgroundStop_) return;
-      job = backgroundQueue_.front();
-      backgroundQueue_.pop_front();
+      job = queue.front();
+      queue.pop_front();
       job->stage = BackgroundPipeline::Making;
-      ++backgroundMaking_;  // [bgload]
+#if defined(_WIN32)
+      if (later) job->laterThread = GetCurrentThreadId(), SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);  // [firstwater] (a game is played beside)
+#endif
+      if (!later) ++backgroundMaking_;  // [bgload]
+      else laterMaking_.push_back(job);
     }
     const PendingPipeline& what = *job->what;
     HitchLog::Scope made(what.compute ? "compute pipeline made ahead" : "pipeline made ahead", what.name);  // [hitches] (elsewhere)
     PipelineRec rec;
     std::string why;
+    bool last = false;
     const bool ok = what.compute ? MakeCompute(what.computeDesc, &rec, &why, true) : MakePipeline(what.desc, &rec, &why, true);
     made.End();
     {
       std::lock_guard<std::mutex> lock(backgroundMutex_);
-      --backgroundMaking_;  // [bgload]
+      if (!later) --backgroundMaking_;  // [bgload]
+      else laterMaking_.erase(std::find(laterMaking_.begin(), laterMaking_.end(), job));
       job->made = rec;
       job->why = why;
       if (job->unwanted && job->made.pipeline) {  // [lookswap] (never set, so no frame on the card has it)
@@ -4440,8 +4510,11 @@ void VulkanDevice::BackgroundWork() {
         job->made.pipeline = VK_NULL_HANDLE;
       }
       job->stage = ok ? BackgroundPipeline::Made : BackgroundPipeline::NotMade;
+      last = job->later && laterQueue_.empty();
     }
     backgroundDone_.notify_all();
+    backgroundWake_.notify_all();  // [firstwater] (those for later wait until none of these is left)
+    if (last) SavePipelineCache();  // [firstwater] (kept now: a game may end any way, and they took minutes)
   }
 }
 
@@ -4453,10 +4526,11 @@ void VulkanDevice::TakeBackground(uint32_t index) {
   {
     std::unique_lock<std::mutex> lock(backgroundMutex_);
     if (job->stage == BackgroundPipeline::Queued) {
-      backgroundQueue_.erase(std::find(backgroundQueue_.begin(), backgroundQueue_.end(), job));
+      Unqueue(job);
       here = true;
     } else {
       const bool making = job->stage == BackgroundPipeline::Making;
+      if (making) Press(*job);
       const HitchLog::Awaited awaited("Vulkan", job->what->name, "wanted while it was being made behind");  // [firstgame]
       const auto start = std::chrono::steady_clock::now();
       backgroundDone_.wait(lock, [&] { return job->stage == BackgroundPipeline::Made || job->stage == BackgroundPipeline::NotMade; });
@@ -4548,12 +4622,16 @@ void VulkanDevice::OpenPipelineCache() {
 
 void VulkanDevice::SavePipelineCache() {
   if (lost_.load(std::memory_order_acquire)) return;  // [devicelost] (a lost device's cache is not written over the kept file)
-  if (!pipelineCache_ || !pipelineCacheGrew_ || shaderCache_.empty()) return;
-  pipelineCacheGrew_ = false;
+  if (!pipelineCache_ || shaderCache_.empty()) return;
+  std::unique_lock<std::mutex> lock(saveMutex_, std::try_to_lock);  // [firstwater] (also from the threads making pipelines for later: written there now, the next time)
+  if (!lock.owns_lock() || !pipelineCacheGrew_.exchange(false)) return;
   size_t size = 0;
   if (vkGetPipelineCacheData(device_, pipelineCache_, &size, nullptr) != VK_SUCCESS || !size || size >= (1024u << 20)) return;
   std::vector<uint8_t> data(size);
-  if (vkGetPipelineCacheData(device_, pipelineCache_, &size, data.data()) != VK_SUCCESS) return;
+  if (vkGetPipelineCacheData(device_, pipelineCache_, &size, data.data()) != VK_SUCCESS) {  // (grown between the two asks: the next time)
+    pipelineCacheGrew_ = true;
+    return;
+  }
   // (written under another name first, then put in its place: a half-written file is never read)
   const std::string path = shaderCache_ + "/pipelines-vulkan.bin";
 #if defined(_WIN32)

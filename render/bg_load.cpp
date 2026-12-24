@@ -246,9 +246,12 @@ gfx::Pipeline LoadingDevice::CreatePipeline(const gfx::PipelineDesc& desc, std::
     p = real_->CreatePipeline(desc, error);
   } else {
     if (Recording()) ++rec_.pipelinesAsked;  // [warmtarget] (a recorded warm frame's: asked for, as a warm frame's are)
+    const bool later = later_;  // [firstwater]
     Ask(desc.name, [&] {
       real_->BeginBackgroundPipelines();
+      if (later) real_->BeginLaterPipelines();
       p = real_->CreatePipeline(desc, error);
+      if (later) real_->EndLaterPipelines();
       real_->EndBackgroundPipelines();
     });
   }
@@ -267,9 +270,12 @@ gfx::Pipeline LoadingDevice::CreateCompute(const gfx::ComputeDesc& desc, std::st
     p = real_->CreateCompute(desc, error);
   } else {
     if (Recording()) ++rec_.pipelinesAsked;  // [warmtarget]
+    const bool later = later_;  // [firstwater]
     Ask(desc.name, [&] {
       real_->BeginBackgroundPipelines();
+      if (later) real_->BeginLaterPipelines();
       p = real_->CreateCompute(desc, error);
+      if (later) real_->EndLaterPipelines();
       real_->EndBackgroundPipelines();
     });
   }
@@ -287,6 +293,14 @@ void LoadingDevice::BeginBackgroundPipelines() {
 }
 void LoadingDevice::EndBackgroundPipelines() {
   if (Direct()) real_->EndBackgroundPipelines();
+}
+void LoadingDevice::BeginLaterPipelines() {  // [firstwater]
+  if (Direct()) real_->BeginLaterPipelines();
+  else later_ = true;
+}
+void LoadingDevice::EndLaterPipelines() {
+  if (Direct()) real_->EndLaterPipelines();
+  else later_ = false;
 }
 
 gfx::Structure LoadingDevice::CreateGeometry(const gfx::GeometryPart* parts, int count) {

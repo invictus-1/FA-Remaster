@@ -370,6 +370,15 @@ class Device {
   // once, as outside these.
   virtual void BeginBackgroundPipelines() {}
   virtual void EndBackgroundPipelines() {}
+  // [firstwater] Between these: pipelines asked for to be there one day, none of them wanted by the picture now. Made in the
+  // background too, but after all others, by two threads of low priority, and not counted by BackgroundPipelinesWaiting: no
+  // loading screen waits for them (NVIDIA's Vulkan driver takes 5 to 20 s for each of the water's). May lie inside or outside
+  // the two above. Where a backend cannot, each is made at once, as outside these.
+  virtual void BeginLaterPipelines() {}
+  virtual void EndLaterPipelines() {}
+  // [firstwater] One asked for later that is wanted now: made next, before all others waiting (and counted from here on).
+  // Nothing for any other. The frames' thread.
+  virtual void HurryPipeline(Pipeline pipeline) { (void)pipeline; }
   // [bgload] The pipelines asked for in the background that the device's own thread has not made yet (queued, or being
   // made): a world opened behind the one drawn is ready when none of its are left (WorldPicture::MapReady). Any thread.
   virtual int BackgroundPipelinesWaiting() { return 0; }
