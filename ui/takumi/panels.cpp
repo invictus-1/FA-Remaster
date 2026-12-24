@@ -24,6 +24,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "../../render/maptool/map_commands.h"
@@ -149,7 +150,8 @@ struct Panels::Impl {
   bool side = true;
   std::string map;  // as the commands had it last frame
   unsigned heard = 0;
-  std::deque<std::string> mine;  // the commands asked for here and not answered yet
+  std::deque<std::pair<uint32_t, std::string>> mine;  // the commands asked for here and not answered yet, numbered
+  uint32_t asked = 0;
   float busy = 0;                // seconds a command has been at work
   bool stale = true;  // what is shown of the map is to be asked for again
   std::string notice;
@@ -312,11 +314,13 @@ struct Panels::Impl {
   static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) { return one->Message(hwnd, msg, wp, lp); }
 
   LRESULT Message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_CLOSE && RockUnkept() && !closing) {  // (a rock not kept is nowhere but here; what else is not saved is asked for after it)
+    // (a yes is for one close: when the program stays open after all, the next one asks again)
+    const bool sure = msg == WM_CLOSE && std::exchange(closing, false);
+    if (msg == WM_CLOSE && RockUnkept() && !sure) {  // (a rock not kept is nowhere but here; what else is not saved is asked for after it)
       ask = kAskRock;
       return 0;
     }
-    if (msg == WM_CLOSE && (commands->Unsaved() || PaintUnsaved() || PartsUnsaved()) && !closing) {
+    if (msg == WM_CLOSE && (commands->Unsaved() || PaintUnsaved() || PartsUnsaved()) && !sure) {
       ask = kAskClose;
       return 0;
     }
@@ -345,9 +349,10 @@ struct Panels::Impl {
     JsonValue v;
     std::string why;
     render::ReadJson(values, &v, &why);
-    mine.push_back(name);
-    commands->Run(name, v, [this, then, bad](bool ok, const std::string& json) {
-      mine.pop_front();  // (answered in their order)
+    const uint32_t number = ++asked;
+    mine.push_back({number, name});
+    commands->Run(name, v, [this, number, then, bad](bool ok, const std::string& json) {
+      std::erase_if(mine, [number](const auto& m) { return m.first == number; });  // (one refused at once is answered before those that wait)
       JsonValue answer;
       std::string wrong;
       render::ReadJson(json, &answer, &wrong);
@@ -7141,7 +7146,7 @@ struct Panels::Impl {
   }
 
   void Notice(float seconds) {
-    const std::string at = busy < 0.25f || stroke ? "" : mine.empty() ? "other" : mine.front();
+    const std::string at = busy < 0.25f || stroke ? "" : mine.empty() ? "other" : mine.front().second;
     std::string text;
     bool bad = false;
     if (at == "map_open") text = "Opening the map\xE2\x80\xA6";
