@@ -116,7 +116,7 @@ FILM_FILES = [f"menu_{h}.{e}" for h in (2160, 1440, 1080) for e in ("mp4", "jpg"
 SKIP_NAMES = {"__pycache__", "Thumbs.db", "desktop.ini", ".DS_Store"}
 MAPS_LAB_NOTES = {"readme.txt", "sha256.txt"}  # (the visuals track's notes in a map's folder of _maps: lab-only, never shipped)
 SKIP_PATTERNS = ["*.pyc", "*.py", "*.md", "*.blend", "*.blend1", "*.pdb", "*.o", "*.obj", "*.ilk", "*.tmp",
-                 "*.bak", "*.bak_*"]  # (the art pipeline's backups: 96 files, 175 MB in the units of 2026-11-28)
+                 "*.bak", "*.bak_*", "*.before_*"]  # (the art pipeline's backups: 96 files, 175 MB in the units of 2026-11-28)
 
 
 def skipped(name):
@@ -1089,9 +1089,44 @@ def select_files(a):
     entries = stock_builds(entries, extra, roots)
     maps_licences(entries, getattr(a, "maps_unverified", False), extra, roots)
     game_ground_check(entries, extra, getattr(a, "game", None))
+    entries = game_text_check(entries, extra, getattr(a, "game", None))
     if not entries:
         fail("no files to pack")
     return kind, arc_root, entries, extra
+
+
+_GAME_TEXT = {}
+
+
+def game_text_check(entries, extra, game):
+    """The entries without the effect blueprints that are the game's own with fields of ours, those fields in a
+    STOCK_BUILDS.json in their place (the program makes the files on the player's PC); then no text of the pack may be
+    mostly a file of the game's, of any kind (game_text.py)."""
+    import game_in_maps
+    import game_text
+    if not any(os.path.splitext(arc)[1].lower() in game_text.TEXTS for _, arc in entries):
+        return entries
+    game = game or game_in_maps.GAME
+    if game not in _GAME_TEXT:
+        try:
+            _GAME_TEXT[game] = game_text.Game(game)
+        except OSError as e:
+            fail(f"the pack's texts cannot be held against the game's own ({e}); --game <Forged Alliance's folder>")
+    text = _GAME_TEXT[game]
+    below = re.compile(r"(.*/_effects/export/moho64/)(.+)", re.I)
+    root = next((m[1] for _, arc in entries if (m := below.fullmatch(arc))), None)
+    if root:
+        entries, made, problems = game_text.recipes(text, entries, lambda arc: m[2] if (m := below.fullmatch(arc)) else None)
+        if problems:
+            fail(f"{len(problems)} effect blueprint(s) that cannot be read as the game's own with fields of ours:\n  " + "\n  ".join(problems[:12]))
+        if made:
+            entries.append((json.dumps({"files": made}, separators=(",", ":"), ensure_ascii=False).encode("utf-8"), root + STOCK_BUILDS))
+            extra["effect_builds"] = len(made)
+            say(f"effects: {len(made)} blueprint(s) left out, to be made on the player's PC from their own game files ({STOCK_BUILDS})")
+    bad = game_text.check(text, entries)
+    if bad:
+        fail(f"{len(bad)} file(s) that are mostly the game's own, which never ship:\n  " + "\n  ".join(bad[:12]))
+    return entries
 
 
 def maps_instead(entries, folder, map_root):

@@ -2,6 +2,7 @@
 #include "app/stock_builds.h"
 
 #include <cctype>
+#include <chrono>
 #include <utility>
 
 #include "core/log.h"
@@ -495,21 +496,25 @@ bool BuildStockBlueprint(std::string_view base, std::string_view recipe, std::st
   return Build(base, v, out, why);
 }
 
-std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed) {
+std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed, bool effects) {
+  const auto t0 = std::chrono::steady_clock::now();
   std::vector<StockBuild> builds;
   int bad = 0;
-  for (const std::string& list : vfs.FindFiles("/maps", "stock_builds.json")) {
+  std::vector<std::string> lists;
+  if (!effects) lists = vfs.FindFiles("/maps", "stock_builds.json");
+  else if (vfs.Exists("/remastered/stock_builds.json")) lists = {"/remastered/stock_builds.json"};
+  for (const std::string& list : lists) {
     const std::string folder = list.substr(0, list.rfind('/') + 1);  // "/maps/setons_r/"
-    if (folder.find('/', 6) != folder.size() - 1) continue;          // (a map's own folder only, not one below it)
+    if (!effects && folder.find('/', 6) != folder.size() - 1) continue;  // (a map's own folder only, not one below it)
     const auto text = vfs.ReadFile(list);
     Json v;
     const Json* files = nullptr;
     if (!text || !ParseJson(*text, &v) || !(files = v.Find("files")) || files->type != Json::Object) {
-      Logf(LogLevel::Error, "moho64ui: %s cannot be read: the map's blueprints it names are not made", list.c_str());
+      Logf(LogLevel::Error, "moho64ui: %s cannot be read: the blueprints it names are not made", list.c_str());
       ++bad;
       continue;
     }
-    size_t made = 0, there = 0;
+    size_t made = 0, there = 0, without = 0;
     for (const auto& [name, recipe] : files->fields) {
       const std::string path = Vfs::Normalize(folder + name);
       const Json* base = recipe.Find("base");
@@ -517,12 +522,15 @@ std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed) {
       StockBuild b;
       b.path = path;
       if (path.compare(0, folder.size(), folder) != 0 || !EndsWith(path, ".bp")) {
-        why = "it is no blueprint of the map's folder";
+        why = "it is no blueprint of that folder";
       } else if (!all && vfs.Exists(path)) {
         ++there;
         continue;
       } else if (!base || base->type != Json::String || !EndsWith(Vfs::Normalize(base->text), ".bp")) {
         why = "its entry names no \"base\"";
+      } else if (effects && !vfs.Exists(base->text)) {
+        ++without;  // (an effect FAF alone has, in a game without it)
+        continue;
       } else if (const auto own = vfs.ReadFile(base->text); !own) {
         why = "the game's files have no " + base->text;
       } else if (Build(*own, recipe, &b.text, &why)) {
@@ -533,7 +541,8 @@ std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed) {
       ++bad;
       Logf(LogLevel::Error, "moho64ui: the blueprint %s could not be made: %s", path.c_str(), why.c_str());
     }
-    Logf(LogLevel::Info, "moho64ui: %s: %zu blueprints made from the game's own files, %zu are there as files", list.c_str(), made, there);
+    Logf(LogLevel::Info, "moho64ui: %s: %zu blueprints made from the game's own files, %zu are there as files, %zu not in this game; %.0f ms", list.c_str(),
+         made, there, without, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
   }
   if (failed) *failed = bad;
   return builds;

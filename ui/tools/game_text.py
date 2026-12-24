@@ -1,0 +1,210 @@
+"""The game's own words in what we ship (package.py). Two things:
+
+1. recipes(): the visuals track's effect blueprints are mostly the game's own with a few fields of ours. Those files are not ours to
+   give away (Chris, 2026-12-16, on the maps' props; FAF's have no licence at all, so not one number of theirs ships). So the pack
+   leaves them out and brings STOCK_BUILDS.json with our fields alone; the program makes the files in memory at each start from the
+   game the player has (ui/app/stock_builds.cpp).
+2. check(): refuses any text of a pack that is mostly one of the game's files: a blueprint, a script, any kind.
+
+Reads Steam's archives (<game>/gamedata/*.scd, <game>/maps) and FAF's (*.nx2). Nothing of them is written anywhere."""
+import collections
+import json
+import os
+import re
+import sys
+import zipfile
+
+FAF = os.environ.get("PACKAGE_FAF_GAMEDATA") or "C:/ProgramData/FAForever/gamedata"
+TEXTS = {".bp", ".lua", ".txt", ".json", ".xml", ".csv", ".fx", ".hlsl", ".md", ".cfg", ".ini", ".scd"}
+# Files of the game that Chris allowed by name (2026-10-18 and 2026-12-16, "stock_data": the remaster of the game's own Seton's).
+ALLOWED = {"maps/setons_r/setons_r_save.lua", "maps/setons_r/setons_r_script.lua", "maps/setons_r/setons_r_scenario.lua"}
+# Maps wholly ours: their save and scenario files hold the format's own words, as any two maps of the game do (0.8 of the lines).
+FORMAT = re.compile(r"maps/(tx_\w+)/\1_(save|scenario)\.lua")
+
+_WORD = re.compile(r"--\[\[.*?\]\]|--[^\n]*|#[^\n]*|\[\[(.*?)\]\]|'((?:\\.|[^'\\\n])*)'|\"((?:\\.|[^\"\\\n])*)\"|((?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)"
+                   r"|([A-Za-z_]\w*)|(\S)", re.S)
+
+
+class NotPlain(ValueError):
+    pass
+
+
+def read_blueprint(data):
+    """(kind, {field: value}) of a text that is one plain blueprint; tables without names are lists. NotPlain otherwise."""
+    words = []
+    for m in _WORD.finditer(data.decode("utf-8-sig", "strict")):
+        for kind, group in (("text", 1), ("text", 2), ("text", 3), ("number", 4), ("name", 5), ("sign", 6)):
+            if m[group] is not None:
+                if group in (2, 3) and "\\" in m[group]:
+                    raise NotPlain("an escaped letter")
+                words.append((kind, float(m[group]) if kind == "number" else m[group]))
+                break
+    words.append(("end", ""))
+    at = 0
+
+    def value():
+        nonlocal at
+        kind, v = words[at]
+        at += 1
+        if kind in ("text", "number"):
+            return v
+        if kind == "sign" and v == "-" and words[at][0] == "number":
+            at += 1
+            return -words[at - 1][1]
+        if kind == "name" and v in ("true", "false"):
+            return v == "true"
+        if (kind, v) != ("sign", "{"):
+            raise NotPlain(f"{v!r} as a value")
+        fields, items = {}, []
+        while words[at] != ("sign", "}"):
+            if words[at][0] == "name" and words[at + 1] == ("sign", "="):
+                key = words[at][1]
+                at += 2
+                fields[key] = value()  # (a name given twice: the last counts, as in Lua)
+            else:
+                items.append(value())
+            if words[at] in (("sign", ","), ("sign", ";")):
+                at += 1
+            elif words[at] != ("sign", "}"):
+                raise NotPlain(f"{words[at][1]!r} after a value")
+        at += 1
+        if fields and items:
+            raise NotPlain("a table that is a list too")
+        return items if items else fields
+
+    if words[0][0] != "name" or not words[0][1].endswith("Blueprint"):
+        raise NotPlain(f"it begins with {words[0][1]!r}")
+    at = 1
+    fields = value()
+    if words[at][0] != "end" or not isinstance(fields, dict):
+        raise NotPlain("more than one blueprint")
+    return words[0][1], fields
+
+
+def as_json(v):
+    """A number as it is written: 15.0 as 15; the program gives JSON's text to Lua as it stands."""
+    if isinstance(v, float) and v == int(v) and abs(v) < 1e15:
+        return int(v)
+    if isinstance(v, dict):
+        return {k: as_json(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [as_json(x) for x in v]
+    return v
+
+
+class Game:
+    """The texts of the game's archives, read once."""
+
+    def __init__(self, folder, faf=FAF):
+        self.sources = []  # (tag, path)
+        for tag, d in (("game", os.path.join(folder, "gamedata")), ("faf", faf)):
+            found = [os.path.join(d, n) for n in sorted(os.listdir(d))] if os.path.isdir(d) else []
+            found = [p for p in found if zipfile.is_zipfile(p)]
+            if not found:
+                raise OSError(f"{d}: no archives of the game there")
+            self.sources += [(tag, p) for p in found]
+        self.maps = os.path.join(folder, "maps")
+        self._lines = None
+        self.effects = {"game": {}, "faf": {}}
+        for tag, p in self.sources:
+            if os.path.basename(p).lower().split(".")[0] in ("effects", "projectiles"):
+                with zipfile.ZipFile(p) as z:
+                    for n in z.namelist():
+                        if n.lower().endswith(".bp"):
+                            self.effects[tag]["/" + n.lower()] = z.read(n)
+
+    def index(self):
+        if self._lines is None:
+            files = {}
+            for tag, p in self.sources:
+                with zipfile.ZipFile(p) as z:
+                    for i in z.infolist():
+                        if os.path.splitext(i.filename)[1].lower() in TEXTS and 32 <= i.file_size < 1500000:
+                            files[f"{tag}:{os.path.basename(p)}:{i.filename}"] = lines_of(z.read(i))
+            for r, _, fs in os.walk(self.maps):
+                for f in fs:
+                    if os.path.splitext(f)[1].lower() in TEXTS:
+                        with open(os.path.join(r, f), "rb") as h:
+                            files["game:maps:" + os.path.relpath(os.path.join(r, f), self.maps).replace("\\", "/")] = lines_of(h.read())
+            names = list(files)
+            where = collections.defaultdict(list)
+            for k, n in enumerate(names):
+                for line in set(files[n]):
+                    where[line].append(k)
+            self._lines = names, [collections.Counter(files[n]) for n in names], where
+        return self._lines
+
+    def nearest(self, data):
+        """(share, telling share, name): the game's file that holds the most of this text's lines; the telling ones are those
+        that do not stand in many of the game's files (a format's own words do)."""
+        mine = collections.Counter(lines_of(data))
+        total = sum(mine.values())
+        if total < 6:
+            return 0.0, 0.0, ""
+        names, counts, where = self.index()
+        telling = {line: n for line, n in mine.items() if len(where.get(line, ())) < 60}
+        votes = collections.Counter(k for line in (telling or mine) for k in where.get(line, ()))
+        best = (0.0, 0.0, "")
+        for k, _ in votes.most_common(8):
+            share = sum(min(n, counts[k][line]) for line, n in mine.items()) / total
+            tell = sum(min(n, counts[k][line]) for line, n in telling.items()) / max(1, sum(telling.values()))
+            best = max(best, (share, tell, names[k]))
+        return best
+
+
+def lines_of(data):
+    """The text's lines without blanks, letter case and the ways to write a number or a text; short ones left out."""
+    text = re.sub(r"(-?\d+)\.(\d*?)0+(?=\D)", lambda m: m[1] + ("." + m[2] if m[2] else ""), data.decode("utf-8", "replace"))
+    out = []
+    for line in text.split("\n"):
+        line = re.sub(r"\s+", "", line).lower().rstrip(",").replace("[[", "'").replace("]]", "'").replace('"', "'")
+        if len(re.sub(r"[{}()\[\],=]|end|then", "", line)) > 2:
+            out.append(line)
+    return out
+
+
+def bytes_of(src):
+    if isinstance(src, bytes):
+        return src
+    with open(src, "rb") as f:
+        return f.read()
+
+
+def recipes(game, entries, inner):
+    """(entries kept, {path: recipe}, problems) for the effect blueprints among `entries`; `inner(arc)` gives a file's path below
+    the effects' folder, None for any other file."""
+    kept, made, problems = [], {}, []
+    for src, arc in entries:
+        rel = inner(arc)
+        if rel is None or not rel.lower().endswith(".bp"):
+            kept.append((src, arc))
+            continue
+        base = "/effects/emitters/" + os.path.basename(rel).lower()
+        text = game.effects["faf"].get(base) or game.effects["game"].get(base)
+        if text is None:  # (no file of the game has this name: ours, and the check looks at it)
+            kept.append((src, arc))
+            continue
+        try:
+            kind, ours = read_blueprint(bytes_of(src))
+            kind_, theirs = read_blueprint(text)
+        except (NotPlain, UnicodeDecodeError, IndexError) as e:
+            problems.append(f"{arc}: {e}")
+            continue
+        if kind != kind_:
+            problems.append(f"{arc}: a {kind}, the game's {base} is a {kind_}")
+            continue
+        made[rel.replace("\\", "/")] = {"base": base, "set": {k: as_json(v) for k, v in ours.items() if k not in theirs or theirs[k] != v},
+                                        **({"unset": gone} if (gone := sorted(k for k in theirs if k not in ours)) else {})}
+    return kept, made, problems
+
+
+def check(game, entries):
+    """What of `entries` is mostly the game's own: "path: 96 % of <the game's file>"."""
+    bad = []
+    for src, arc in entries:
+        if os.path.splitext(arc)[1].lower() not in TEXTS or arc.lower() in ALLOWED or FORMAT.fullmatch(arc.lower()):
+            continue
+        share, tell, name = game.nearest(bytes_of(src))
+        if share > 0.7 or (share > 0.5 and tell > 0.5):
+            bad.append(f"{arc}: {share:.0%} of its lines stand in {name}")
+    return bad
