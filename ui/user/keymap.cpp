@@ -2347,9 +2347,11 @@ void RegisterKeyMapBindings(lua_State* L) {
     if (told) return 0;
     told = lua_toboolean(S, 1) != 0;
     int kind = Looks().cardConcern;
-    std::string taken = Looks().cardTaken, passed = Looks().cardPassed;
+    std::string taken = Looks().cardTaken;
+    std::string passed = Looks().cardPassed;
     if (!imitated.empty()) {
-      const size_t a = imitated.find('|'), b = a == std::string::npos ? a : imitated.find('|', a + 1);
+      const size_t a = imitated.find('|');
+      const size_t b = a == std::string::npos ? a : imitated.find('|', a + 1);
       kind = std::atoi(imitated.c_str());
       taken = a == std::string::npos ? "" : imitated.substr(a + 1, b == std::string::npos ? b : b - a - 1);
       passed = b == std::string::npos ? "" : imitated.substr(b + 1);
