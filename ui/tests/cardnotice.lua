@@ -1,8 +1,8 @@
 -- The main menu's message when something other than the player's graphics card draws the picture (/moho64ui/lua/cardnotice.lua,
--- called by the menu's hook; Chris, 2026-12-24). What the renderer says is made up by MOHO64UI_CARD_CONCERN. Four starts on one
--- profile, `-- /turn <n>`: 1 the message comes by itself, OK, and does not come again in this run; 2 it comes again, Escape closes
--- it, the same; then "Don't show again" (its answer asked for directly); 3 it stays away; 4 (another card named) it comes again.
--- 5: nothing to say, no message.
+-- called by the menu's hook; Chris, 2026-12-24). What the renderer says is made up by MOHO64UI_CARD_CONCERN. Starts on one
+-- profile, `-- /turn <n>`: 1 the message comes by itself, OK, and does not come again in this run, after a game either (whose
+-- menu has Lua made anew); 2 it comes again, Escape closes it, the same; 6 it comes again, "Don't show again"; 3 it stays away;
+-- 4 (another card named) it comes again. 5: nothing to say, no message. 7: no profile yet, its dialog up: no message over it.
 --   MOHO64UI_CARD_CONCERN="2|Built-in|My Card" moho64ui --own ui/data --init <init.lua> --prefs <a copy> --stage frontend --no-world
 --     --lua ui/tests/cardnotice.lua --frames 600 -- /turn 1
 local failed = 0
@@ -24,9 +24,17 @@ local function up() return Advice.Controls.box and not IsDestroyed(Advice.Contro
 ForkThread(function()
     WaitSeconds(6)
     local kind, taken, passed = moho64ui_CardConcern()
+    if turn ~= 3 and turn ~= 5 and turn ~= 7 then  -- (the message is up: said in this run)
+        check("said once in a run", kind, nil)
+        kind, taken, passed = 2, "Intel(R) UHD Graphics 630 (CFL GT2)", "NVIDIA GeForce RTX 3060"
+        if turn == 4 then kind, taken, passed = 1, "llvmpipe (LLVM 19.1.0, 256 bits)", "" end
+    end
     if turn == 5 then
         check("nothing to say", kind, nil)
         check("no message", Notice.State.state .. " " .. tostring(up()), "off false")
+    elseif turn == 7 then
+        check("no profile yet", Advice.ProfileUnsure(), true)
+        check("something to say, and no message over the dialog", tostring(kind) .. " " .. Notice.State.state .. " " .. tostring(up()), "2 off false")
     elseif turn == 3 then
         check("chosen not to see it again: no message", Notice.State.state .. " " .. tostring(up()), "before false")
     else
@@ -46,17 +54,15 @@ ForkThread(function()
             else box.keep.OnClick(box.keep) end
             WaitSeconds(5)
             check("answered, and the message stays away in this run", Notice.State.state ~= 'asking', true)
-            if turn == 2 then
-                check("Escape: not for good", Notice.State.state, "told")
-                Notice.State.state = 'off'
-                Advice.Controls.box = false
-                Notice.Try()
-                check("asked again: it comes", up(), true)
-                if up() then Advice.Controls.box.keep.OnClick(Advice.Controls.box.keep) end
+            if turn == 6 or turn == 4 then
                 check("Don't show again", Notice.State.state, "never")
                 check("kept", GetPreference('remaster_card_told'), kind .. "|" .. taken .. "|" .. passed)
-            elseif turn == 1 then
-                check("OK: not for good", Notice.State.state .. " " .. tostring(GetPreference('remaster_card_told')), "told nil")
+            else
+                check("not for good", Notice.State.state .. " " .. tostring(GetPreference('remaster_card_told')), "told nil")
+                Notice.State.state = 'off'  -- (as the menu's Lua is after a game)
+                Advice.Controls.box = false
+                Notice.Try()
+                check("after a game: it stays away", Notice.State.state .. " " .. tostring(up()), "off false")
             end
         end
     end

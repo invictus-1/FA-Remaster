@@ -2334,14 +2334,18 @@ void RegisterKeyMapBindings(lua_State* L) {
     else lua_pushnumber(S, kind);
     return 1;
   });
-  // moho64ui_CardConcern() -> kind, taken, passed: what the player should hear of what draws the picture (LookSettings::
-  // cardConcern), nil when nothing or while no picture has opened.
+  // moho64ui_CardConcern([told]) -> kind, taken, passed: what the player should hear of what draws the picture (LookSettings::
+  // cardConcern), nil when nothing or while no picture has opened, and for the rest of the run once told (true) was passed:
+  // the menu's Lua is made anew after every game, so it cannot remember that itself.
   // (tests: MOHO64UI_CARD_CONCERN="<kind>|<taken>|<passed>" says so in its place)
   lua_register(L, "moho64ui_CardConcern", [](lua_State* S) -> int {
     static const std::string imitated = [] {
       const char* v = std::getenv("MOHO64UI_CARD_CONCERN");
       return std::string(v ? v : "");
     }();
+    static bool told = false;
+    if (told) return 0;
+    told = lua_toboolean(S, 1) != 0;
     int kind = Looks().cardConcern;
     std::string taken = Looks().cardTaken, passed = Looks().cardPassed;
     if (!imitated.empty()) {

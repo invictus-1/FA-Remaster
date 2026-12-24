@@ -32,6 +32,7 @@ end
 function Try()
     if State.state ~= 'off' then return State.state end
     if Advice.Controls.box and not IsDestroyed(Advice.Controls.box) then return State.state end
+    if Advice.ProfileUnsure() then return State.state end  -- (never over the first start's dialog for the player's name)
     local ask = rawget(_G, 'moho64ui_CardConcern')
     if not ask then return State.state end  -- (an older program)
     local kind, taken, passed = ask()
@@ -43,6 +44,7 @@ function Try()
     end
     local title, lines = Text(kind, taken, passed)
     State.state, State.lines = 'asking', lines
+    ask(true)  -- (said: nothing more in this run, after a game either)
     LOG("FA Remastered: the graphics card's message: " .. table.concat(lines, " "))
     Advice.Box({
         title = title, lines = lines, white = 1, yes = "<LOC _Ok>", no = "Don't show again",
