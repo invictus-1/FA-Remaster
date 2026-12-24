@@ -1697,6 +1697,13 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
     return "";
   }
   out.close();
+  if (!out) {  // (a full disk shows only when what is still in memory goes out; no half report stays behind, to be sent later)
+    std::error_code gone;
+    std::filesystem::remove(file, gone);
+    *why = "cannot write " + ShortenUserFolder(TextOf(file)) + " whole (is the disk full?)";
+    Logf(LogLevel::Warning, "moho64ui: the report: %s", why->c_str());
+    return "";
+  }
   Logf(LogLevel::Info, "moho64ui: the report: written, %zu bytes: %s", bytes.size(), ShortenUserFolder(TextOf(file)).c_str());
   NoteEvent("report", !byItself.empty() ? "a report written by itself (" + byItself + " the time before)" : std::string("a report written"));
   return TextOf(file);
@@ -1792,6 +1799,10 @@ int l_SettingsFile(lua_State* L) {
     std::ofstream out(file, std::ios::binary);
     if (!out || !out.write(text.data(), static_cast<std::streamsize>(text.size()))) return fail("cannot write " + ShortenUserFolder(TextOf(file)));
     out.close();
+    if (!out) {
+      std::filesystem::remove(file, ec);
+      return fail("cannot write " + ShortenUserFolder(TextOf(file)) + " whole (is the disk full?)");
+    }
     Logf(LogLevel::Info, "moho64ui: the settings file: written, %zu bytes: %s", text.size(), ShortenUserFolder(TextOf(file)).c_str());
     lua_pushstring(L, TextOf(file).c_str());
     return 1;
@@ -1805,7 +1816,7 @@ int l_SettingsFile(lua_State* L) {
     for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
       std::error_code each;
       if (!it->is_regular_file(each)) continue;
-      const std::string name = Name(it->path());
+      const std::string name = NameOrNone(it->path());  // (the player's own Desktop: any name may lie there)
       if (ours(name)) found.push_back({name, FileTime(it->path()), it->last_write_time(each)});
     }
     std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.time != b.time ? a.time > b.time : a.name > b.name; });
@@ -1971,7 +1982,7 @@ int l_ReportFile(lua_State* L) {
     for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
       std::error_code each;
       if (!it->is_regular_file(each)) continue;
-      const std::string name = Name(it->path());
+      const std::string name = NameOrNone(it->path());  // (the player's own Desktop: any name may lie there)
       if (ours(name)) found.push_back({name, FileTime(it->path()), it->last_write_time(each), it->path()});
     }
     std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.time != b.time ? a.time > b.time : a.name > b.name; });
@@ -2034,6 +2045,11 @@ int l_ReportFile(lua_State* L) {
     {
       std::ofstream f(out, std::ios::binary | std::ios::trunc);
       if (!f || !f.write(bytes->data(), static_cast<std::streamsize>(bytes->size()))) return fail("cannot write " + ShortenUserFolder(TextOf(out)));
+      f.close();
+      if (!f) {
+        std::filesystem::remove(out, ec);
+        return fail("cannot write " + ShortenUserFolder(TextOf(out)) + " whole (is the disk full?)");
+      }
     }
     // (the replay proof beside it, so that the replay compares by itself and its timeline shows the verdict; a .gfp of
     // an earlier opening of that name goes when this report has none: it is not this replay's)

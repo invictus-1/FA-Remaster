@@ -16,9 +16,21 @@
 #include <type_traits>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "core/log.h"
 #include "core/sim_heap.h"
 #include "maui/control.h"
+#include "maui/host_call.h"
+#include "maui/world_source.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
 #include "user/events.h"
@@ -157,6 +169,7 @@ struct KeyMap {
   std::set<uint32_t> repeats;         // the bindings that run again while the key is held
   std::set<int> down;                 // the Windows key codes held right now
   std::set<std::string> unbuilt;      // console commands already reported as not built
+  Control* consoleLine = nullptr;     // the line the console key gave the keyboard to (only ever compared with the focus)
 
   KeyMap() {
     for (int i = 0; i < 256; ++i) {
@@ -614,7 +627,7 @@ void LoadKeyMappings(lua_State* L) {
     return;
   }
   lua_pushstring(L, "keyNames");
-  lua_gettable(L, -2);
+  GetHostTable(L, -2);
   if (lua_istable(L, -1)) {
     int names = lua_gettop(L);
     lua_pushnil(L);
@@ -631,7 +644,7 @@ void LoadKeyMappings(lua_State* L) {
   lua_settop(L, errfunc);
   if (Import(L, "/lua/keymap/keymapper.lua", errfunc)) {
     lua_pushstring(L, "GetKeyMappings");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_pcall(L, 0, 1, errfunc) != 0) {
       LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
     } else if (lua_istable(L, -1)) {
@@ -655,7 +668,7 @@ void CommandGraphShown(lua_State* L, bool show) {
   lua_pushstring(L, "/lua/ui/game/commandgraph.lua");
   if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "OnCommandGraphShow");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       lua_pushboolean(L, show ? 1 : 0);
       if (lua_pcall(L, 1, 0, 0) != 0) Logf(LogLevel::Warning, "OnCommandGraphShow: %s", lua_tostring(L, -1));
@@ -683,10 +696,10 @@ static bool PaletteOpen(lua_State* L) {
   lua_pushstring(L, "/moho64ui/lua/palette.lua");
   if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "State");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_istable(L, -1)) {
       lua_pushstring(L, "open");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       open = lua_toboolean(L, -1) != 0;
     }
   }
@@ -702,6 +715,54 @@ static void RunKeyAction(lua_State* L, KeyMap& map, int vk, bool shift, bool ctr
   EventsFromKey() = true;
   ExecuteConsoleCommand(L, action);
   EventsFromKey() = false;
+}
+
+// A key pressed that has no action, with whatever modifiers: the original's own two (its key handler, FA exe 0x838d10, at
+// 0x838ded). The tilde's key shows or hides the console (uimain.ToggleConsole, 0x83d810); Enter opens the chat
+// (chat.ActivateChat({Shift, Ctrl, Alt}), 0x83e9a0). READ 2026-12-24, after an outside report that the console does not
+// open: neither was here before. Ours: the key left of the 1 whatever the keyboard's layout calls it (the original goes by
+// Windows' VK_OEM_3 alone, which is another key on a German or British keyboard: that one opens it too); and neither
+// while a dialog takes the keys (the original would open the chat behind a question the same Enter answers).
+// The key left of the 1, whatever it types there. (SDL's window gives keys by their place: that one is always 192.)
+static bool LeftOfTheOne(int vk) {
+#ifdef _WIN32
+  return vk != 0 && MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC) == 0x29;
+#else
+  return vk == 192;
+#endif
+}
+static void UnboundKey(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool closing = false) {
+  const int code = KeycodeMSWToMaui(vk);
+  UserState* user = UserState::From(L);
+  // (a dialog that takes the keys, as the one that asks for a new binding; the open console still closes under one)
+  if (!closing && !user->ui().inputCapture.empty()) return;
+  const bool console = code == '~' || LeftOfTheOne(vk);
+  const bool chat = code == 13 && user->gameInterface;
+  if (!console && !chat) return;
+  const char* const module = console ? "/lua/ui/uimain.lua" : "/lua/ui/game/chat.lua";
+  const char* const name = console ? "ToggleConsole" : "ActivateChat";
+  NoteEvent("key", console ? "the console" : "the chat");
+  const int top = lua_gettop(L);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, module);
+  if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, name);
+    GetHostTable(L, -2);
+    if (lua_isfunction(L, -1)) {
+      if (chat) {
+        lua_newtable(L);
+        for (const auto& [modifier, held] : {std::pair<const char*, bool>("Shift", shift), {"Ctrl", ctrl}, {"Alt", alt}}) {
+          lua_pushstring(L, modifier);
+          lua_pushboolean(L, held);
+          lua_rawset(L, -3);
+        }
+      }
+      if (lua_pcall(L, chat ? 1 : 0, 0, 0) != 0)
+        Logf(LogLevel::Warning, "Error running '%s:%s': %s", module, name, lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+      if (console) Map(L).consoleLine = user->ui().focus;
+    }
+  }
+  lua_settop(L, top);
 }
 
 void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool repeat) {
@@ -723,6 +784,13 @@ void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool r
       std::string action = it->second;
       RunKeyAction(L, map, vk, shift, ctrl, alt, action);
     }
+    // The console's own line: the key that opened it closes it on every keyboard. (Its script closes on the character `
+    // alone, which this key types on an American one: ours.)
+    if (!repeat && map.consoleLine && UserState::From(L)->ui().focus == map.consoleLine && LeftOfTheOne(vk)) {
+      map.consoleLine->AbandonKeyboardFocus(L);
+      UnboundKey(L, vk, shift, ctrl, alt, true);
+      map.consoleLine = nullptr;
+    }
     return;
   }
   // While the photo mode is open no action of the key map runs but its own (Chris, 2026-10-19: "that way things don't
@@ -739,7 +807,10 @@ void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool r
     return;
   }
   if (repeat && !map.repeats.count(code)) return;
-  if (it == map.actions.end()) return;
+  if (it == map.actions.end()) {
+    UnboundKey(L, vk, shift, ctrl, alt);
+    return;
+  }
   std::string action = it->second;  // the action may change the key map
   RunKeyAction(L, map, vk, shift, ctrl, alt, action);
 }
@@ -820,7 +891,7 @@ void CallScript(lua_State* L, const char* module, const char* function, const st
   lua_pushstring(L, module);
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, function);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     lua_pushstring(L, argument.c_str());
     if (lua_isfunction(L, -2) && lua_pcall(L, 1, 0, top + 1) != 0)
       LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
@@ -850,7 +921,7 @@ void SetOptionStates(lua_State* L, const char* option, const std::vector<std::pa
   lua_pushstring(L, "/lua/options/optionslogic.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "SetCustomData");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     lua_pushstring(L, option);
     lua_newtable(L);
     lua_pushstring(L, "states");
@@ -1306,13 +1377,34 @@ struct ConVarNow {
   double number = 0;
   std::string text;
 };
+// The variables of the shots' icons and the hit unit's blink (LookSettings::ShotIcons): their field, a number's or a switch's.
+struct ShotIconVar {
+  const char* name;
+  float LookSettings::ShotIcons::*number;
+  bool LookSettings::ShotIcons::*flag;
+  float least;  // (a number's least value: a period or a rate of 0 would divide by it)
+};
+const ShotIconVar* ShotIconVarOf(const std::string& key) {
+  using I = LookSettings::ShotIcons;
+  static const ShotIconVar all[] = {
+      {"UI_StrategicProjectileLOD", &I::fromZoom, nullptr, 0},         {"ui_ProjectileIconScale", &I::size, nullptr, 0},
+      {"UI_RenProjectileGlowMin", &I::glowMin, nullptr, 0},            {"UI_RenProjectileGlowMax", &I::glowMax, nullptr, 0},
+      {"UI_RenProjectileGlowPeriod", &I::glowSeconds, nullptr, 0.01f}, {"UI_RenProjectileIcons", nullptr, &I::symbols, 0},
+      {"UI_forceWeaponsToYellow", nullptr, &I::yellow, 0},             {"UI_RenProjectileGlow", nullptr, &I::glow, 0},
+      {"ui_StrategicIconBlinkDuration", &I::blinkSeconds, nullptr, 0}, {"ui_StrategicIconBlinkRate", &I::blinkRate, nullptr, 0.01f}};
+  for (const ShotIconVar& v : all)
+    if (Upper(v.name) == key) return &v;
+  return nullptr;
+}
 ConVarNow ConVarOf(lua_State* L, const std::string& key) {
   ConVarNow v;
   auto set = [&v](const char* name, char kind, double number) { v.name = name, v.kind = kind, v.number = number; };
   const LookSettings& looks = Looks();
   const CameraControls& keys = CameraKeys();
   const CustomNameStyle& names = CustomNames();
-  if (key == "UI_RENDERCUSTOMNAMES") set("ui_RenderCustomNames", 'b', names.on);
+  if (const ShotIconVar* shot = ShotIconVarOf(key))
+    set(shot->name, shot->flag ? 'b' : 'f', shot->flag ? static_cast<double>(looks.shotIcons.*shot->flag) : static_cast<double>(looks.shotIcons.*shot->number));
+  else if (key == "UI_RENDERCUSTOMNAMES") set("ui_RenderCustomNames", 'b', names.on);
   else if (key == "UI_CUSTOMNAMECOLOR") set("ui_CustomNameColor", 'u', names.color);
   else if (key == "UI_CUSTOMNAMEFONTSIZE") set("ui_CustomNameFontSize", 'i', names.size);
   else if (key == "UI_CUTSOMNAMEFONT") set("ui_CutsomNameFont", 's', 0), v.text = names.font;
@@ -1420,6 +1512,19 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     SetGameSpeedTo(L, rate > 50 ? 50 : rate < -10 ? -10 : rate);
     return;
   }
+  // wld_RunWithTheWind [0|1] ("If true, run beats as fast as we can.", the exe's byte 0x10a6467, read by the session's
+  // frame at 0x895b78 and 0x895cda: a beat is due with every frame): FAF's chat command /to-tick sets and clears it.
+  if (Upper(name) == "WLD_RUNWITHTHEWIND") {
+    GamePace* pace = UserState::From(L)->config().pace;
+    if (!pace || UserState::From(L)->config().net) return;
+    const std::vector<std::string> words = Words(rest);
+    pace->wind = words.empty() ? !pace->wind : !(words[0] == "0" || Upper(words[0]) == "FALSE" || Upper(words[0]) == "OFF");
+    return;
+  }
+  // WLD_SingleStep ("Single-step the sim one tick."): one beat of a paused game, by the command stream's SingleStep
+  // (0x6e5f70, message 6; Sim::SingleStep 0x7489c0: nothing in a game that is not paused). FAF has it among its keys. A
+  // replay takes no orders: there the step is our own (remaster_step).
+  if (Upper(name) == "WLD_SINGLESTEP") return SingleStepSession(L);
   // The numbered groups' commands (FA exe 0x834a80, 0x834c10): the engine only passes the name
   // on, as a string, to the game's selection script, which keeps the sets. Without a session they
   // print the engine's "no session" line (0x834a98, 0x834c28), without a name their usage
@@ -1507,7 +1612,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     lua_pushstring(L, "/lua/ui/game/gamemain.lua");
     if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
       lua_pushstring(L, "HideGameUI");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       if (lua_isfunction(L, -1) && lua_pcall(L, 0, 0, top + 1) != 0)
         LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
     }
@@ -1627,6 +1732,11 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "UI_ALWAYSRENDERSTRATEGICICONS") return void(looks.iconsAlways = value.empty() ? !looks.iconsAlways : on);
     if (key == "UI_NISRENDERICONS") return void(looks.strategicIcons = value.empty() ? !looks.strategicIcons : on);
+    if (const ShotIconVar* shot = ShotIconVarOf(key)) {  // (a switch without a value turns over, a number stays)
+      if (shot->flag) looks.shotIcons.*shot->flag = value.empty() ? !(looks.shotIcons.*shot->flag) : on;
+      else if (!value.empty()) looks.shotIcons.*shot->number = std::max(shot->least, static_cast<float>(std::atof(value.c_str())));
+      return;
+    }
     if (key == "UI_RENDERICONS") return void(looks.iconsDrawn = value.empty() ? !looks.iconsDrawn : on);
     if (key == "REN_SELECTBOXES") return void(looks.selectionMarks = value.empty() ? !looks.selectionMarks : on);
     if (key == "REN_MINIMAPRANGES") return void(looks.minimapRanges = value.empty() ? !looks.minimapRanges : on);
@@ -1970,7 +2080,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     lua_pushstring(L, "/lua/ui/game/commandmode.lua");
     if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
       lua_pushstring(L, "StartCommandMode");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       lua_pushstring(L, mode.c_str());
       lua_newtable(L);
       lua_pushstring(L, "name");
@@ -2001,7 +2111,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       LogScriptError("failed to load \"/lua/ui/dialogs/createunit.lua\" module");
     } else {
       lua_pushstring(L, "CreateDialog");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       lua_pushnumber(L, user->ui().mouseX);
       lua_pushnumber(L, user->ui().mouseY);
       if (lua_pcall(L, 2, 0, top + 1) != 0) LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
@@ -2034,6 +2144,11 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     if (key == "CREATEUNIT") return CreateUnitCommand(L, ConsoleWords(text));  // (0x832c50)
     if (key == "KILLSELECTEDUNITS") return SelectionOrdersItself(L, false);
     if (key == "DESTROYSELECTEDUNITS") return SelectionOrdersItself(L, true);
+    if (key == "ISSUECOMMAND") {
+      const std::vector<std::string> words = ConsoleWords(text);
+      return words.size() < 2 ? void() : SelectionPlainOrder(L, words[1]);
+    }
+    if (key == "EXIT") return ExitProgram();  // (0x4f2b40: the application's own way out, without a question)
   }
   // SetFocusArmy <zero based army index or -1> (FA exe: the ConCommand 0xf5b0d0, "Pass in army index or -1", registered
   // at 0xbe43f0; its Execute 0x834e50, READ 2026-10-27): with anything but one word after the name its usage, the name

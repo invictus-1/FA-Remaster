@@ -27,6 +27,7 @@
 
 #include "core/hostfs.h"
 #include "core/log.h"
+#include "maui/host_call.h"
 #include "net/discovery.h"
 #include "net/lobby_core.h"
 #include "script/script_state.h"
@@ -62,7 +63,7 @@ class Lobby : public ScriptObject {
     lua_insert(L, base + 1);
     PushObject(L, this);
     lua_pushstring(L, fn);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (!lua_isfunction(L, -1)) {
       lua_settop(L, base);
       return;
@@ -80,7 +81,7 @@ class Lobby : public ScriptObject {
     lua_pushcfunction(L, ScriptTraceback);
     PushObject(L, this);
     lua_pushstring(L, fn);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (!lua_isfunction(L, -1)) {
       lua_settop(L, base);
       lua_pushnil(L);
@@ -578,7 +579,7 @@ class Discovery : public ScriptObject {
     lua_insert(L, base + 1);
     PushObject(L, this);
     lua_pushstring(L, fn);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (!lua_isfunction(L, -1)) {
       lua_settop(L, base);
       return;

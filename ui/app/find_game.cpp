@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <iterator>
+#include <set>
 
 #include "core/hostfs.h"
 
@@ -285,6 +287,64 @@ FoundGame FindGame(const std::string& faf, const std::string& home, const std::s
   if (ReadLuaPath(*lua, "custom_vault_path", &vault) && vault[0] == '/' && !hostfs::IsDirectory(vault) && hostfs::IsDirectory(home + vault))
     mapped(vault, home + vault);
   return found;
+}
+
+std::string FafFilesProblem(const std::string& faf) {
+  const std::string again = "\n\nStart FAF and open any game or replay in it once, then start FA Remastered again."
+                            " To play without FAF, run the FA Remastered installer again and choose it there.";
+  const auto lua = hostfs::ReadFile(faf + "/fa_path.lua");
+  if (!lua || lua->find_first_not_of(" \t\r\n") == std::string::npos)
+    return "FAF's file " + faf + "/fa_path.lua, which names the game's folder, is empty or cannot be read." + again;
+  if (!HasPackedFiles(faf + "/gamedata")) return "FAF's folder " + faf + "/gamedata has no game files (.nx2)." + again;
+  std::string written;
+  if (ReadLuaPath(*lua, "fa_path", &written) && !written.empty() && !HasGame(written))
+    return "Forged Alliance was not found. FAF's file fa_path.lua names the folder\n" + written +
+           "\nand there is no game in it (gamedata with its .scd files).\n\nInstall Supreme Commander: Forged Alliance, or choose its folder in FAF's settings." + again;
+  return "";
+}
+
+namespace {
+
+// The packed files of a folder with this ending, in small letters, without it.
+std::set<std::string> PackedFiles(const std::string& folder, const std::string& ending) {
+  std::set<std::string> out;
+  for (const std::string& name : hostfs::ListDirectory(folder)) {
+    const std::string lower = hostfs::ToLower(name);
+    if (lower.size() > ending.size() && lower.compare(lower.size() - ending.size(), ending.size(), ending) == 0)
+      out.insert(lower.substr(0, lower.size() - ending.size()));
+  }
+  return out;
+}
+
+}  // namespace
+
+std::vector<std::string> MissingGameFiles(const std::string& game, bool withFaf) {
+  const std::set<std::string> there = PackedFiles(game + "/gamedata", ".scd");
+  std::vector<std::string> out;
+  if (there.empty()) return out;
+  // (ambience.scd and skins.scd are empty; editor.scd, mods.scd and objects.scd hold nothing a match asks for)
+  for (const char* name : {"effects", "env", "meshes", "projectiles", "props", "textures", "units"})
+    if (!there.count(name)) out.push_back(std::string(name) + ".scd");
+  if (withFaf) return out;
+  for (const char* name : {"lua", "mohodata", "moholua", "schook"})  // (FAF has its own of these)
+    if (!there.count(name)) out.push_back(std::string(name) + ".scd");
+  // (the texts: one language is enough, whichever)
+  const auto language = there.lower_bound("loc_");
+  if (language == there.end() || language->compare(0, 4, "loc_") != 0) out.push_back("loc_US.scd");
+  return out;
+}
+
+std::vector<std::string> MissingFafFiles(const std::string& faf) {
+  const std::set<std::string> there = PackedFiles(faf + "/gamedata", ".nx2");
+  std::vector<std::string> out;
+  const auto init = hostfs::ReadFile(faf + "/bin/init_faf.lua");
+  if (there.empty() || !init) return out;
+  const std::string named = hostfs::ToLower(*init);
+  for (const char* name : {"effects", "env", "lua", "meshes", "projectiles", "textures", "units"}) {
+    const std::string file = std::string(name) + ".nx2";
+    if (!there.count(name) && named.find('"' + file + '"') != std::string::npos) out.push_back(file);
+  }
+  return out;
 }
 
 }  // namespace moho::ui

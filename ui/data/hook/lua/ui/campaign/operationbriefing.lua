@@ -7,15 +7,17 @@
 -- visit's film), which FAF's CreateUI(parent, scenarioPath) cannot take: such a call opens that
 -- operation's scenario. (This program's own code, a hook: the game's files stay as they are.
 -- Listed as a deviation from FAF in ui/README.md.)
+-- Without FAF the briefing is the original's, called with an operation's ID and its data: passed on as they are.
 local FAFCreateUI = CreateUI
+local plain = not DiskGetFileInfo('/lua/version.lua')
 function CreateUI(parent, scenarioPath)
-    if type(parent) == 'string' then
+    if type(parent) == 'string' and not plain then
         scenarioPath = '/maps/' .. parent .. '/' .. parent .. '_scenario.lua'
         parent = nil
     end
     -- FAF's briefing takes its title from opName, which only FAF's co-op maps have: the stock operations'
     -- long_name, as the original's briefing showed it (else the title reads "[no text]")
-    local opFile = scenarioPath and string.gsub(scenarioPath, '_scenario.lua', '_operation.lua')
+    local opFile = scenarioPath and not plain and string.gsub(scenarioPath, '_scenario.lua', '_operation.lua')
     if opFile and DiskGetFileInfo(opFile) then
         local opData = import(opFile).operationData
         if opData and not opData.opName then
@@ -43,4 +45,42 @@ function CreateUI(parent, scenarioPath)
         import('/moho64ui/lua/campaignsky.lua').CreatePanel(launch:GetParent())
     end
     return result
+end
+
+-- The briefing's film stopped by its button: the other buttons go on first, so that Restart has its voice again and the
+-- button its picture, and no voice stays stopped behind the briefing (Skip, Back, Escape, Launch). (The original's own fault, in FAF's briefing too.)
+do
+    local held = false
+    function PauseVoice(category, pause)  -- (this file's calls only)
+        held = pause
+        return _G.PauseVoice(category, pause)
+    end
+    local gameCreate = CreateUI
+    function CreateUI(...)
+        held = false
+        local buttons, gameButton = {}, UIUtil.CreateButtonStd
+        UIUtil.CreateButtonStd = function(...)
+            local button = gameButton(unpack(arg))
+            table.insert(buttons, {file = arg[2], button = button})
+            return button
+        end
+        local ok, result = pcall(gameCreate, unpack(arg))
+        UIUtil.CreateButtonStd = gameButton
+        if not ok then error(result, 0) end
+        local play = false
+        for _, one in buttons do
+            if one.file == '/dialogs/movie-control/nav-pause' then play = one.button end
+        end
+        for _, one in buttons do
+            local button = one.button
+            if play and button ~= play and button.OnClick then
+                local gameClick = button.OnClick
+                button.OnClick = function(...)
+                    if held then play.OnClick(play) end
+                    return gameClick(unpack(arg))
+                end
+            end
+        end
+        return result
+    end
 end

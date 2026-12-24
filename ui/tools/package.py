@@ -33,7 +33,7 @@ do). Seven subcommands (publish and fetch at the end):
 
     py ui/tools/package.py packset --units <visuals/work> [--units-faf <visuals/work_mods/faf_base>] [--maps <visuals/maps>]
                                    [--new-maps <terrain/ship>] --out <folder> [--workers 8] [--made <text>]
-        Today's whole set under fixed names: maps-setons_r, shared (_effects, _terrain, _ui, _maps) + shared-hd, ground-ultra (the ground's 8k tier,
+        Today's whole set under fixed names: maps-setons_r, maps-campaign and maps-game (side files for the campaign's and the game's own maps), shared (_effects, _terrain, _ui, _maps) + shared-hd, ground-ultra (the ground's 8k tier,
         optional, group "ultra"), units-<faction> + units-<faction>-hd for each faction that holds a unit, units-faf +
         units-faf-hd; with --new-maps the terrain tool's maps: maps-setons_new, ground-setons_new + ground-setons_new-hd; a table of files, bytes, pack bytes, times; packset.json.
 
@@ -2126,7 +2126,7 @@ def pack_args(**kw):
 # The set's titles (pack.json "title", carried into packs.json by publish) and the one label ("label": the installer's
 # word for a pack's kind where "Units" would mislead). Chris's first real install, 2026-12-04: the rows showed the
 # packs' file names.
-SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "maps-setons_new": "New Seton's, 20 and 40 km", "ground-setons_new": "Ground of the New Seton's", "maps-campaign": "Campaign maps, remastered", "shared": "Ground and effects", "units-uef": "UEF units",
+SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "maps-setons_new": "New Seton's, 20 and 40 km", "ground-setons_new": "Ground of the New Seton's", "maps-campaign": "Campaign maps, remastered", "maps-game": "Light for the game's own maps", "shared": "Ground and effects", "units-uef": "UEF units",
               "units-cybran": "Cybran units", "units-aeon": "Aeon units", "units-seraphim": "Seraphim units", "units-faf": "FAF's own units",
               "units-other": "Other units", "ground-ultra": "Ultra ground (8k)"}
 SET_LABELS = {"shared": "Shared", "ground-setons_new": "Shared"}
@@ -2343,6 +2343,10 @@ def cmd_packset(a):
         campaign = sorted((d for d in os.listdir(a.maps) if re.fullmatch(r"x1ca_\d+", d, re.I) and os.path.isdir(os.path.join(a.maps, d))), key=str.lower)
         if campaign:
             plan.append(("maps-campaign", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(campaign), requires_pack="shared", maps_instead=a.maps_instead, **common), None))
+        # (the light of the game's own maps, 2026-12-24: side files of a few KB each, a small pack of their own)
+        stock = sorted((d for d in os.listdir(a.maps) if re.fullmatch(r"(scmp|x1mp)_\d+", d, re.I) and os.path.isdir(os.path.join(a.maps, d))), key=str.lower)
+        if stock:
+            plan.append(("maps-game", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(stock), requires_pack="shared", **common), None))
     new = os.path.abspath(a.new_maps) if a.new_maps else None
     if new:
         # (the terrain tool's maps, 2026-12-23: FOLDER/maps and FOLDER/_terrain, their ground in a pack of its own, as only they use it: two packs

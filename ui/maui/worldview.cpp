@@ -27,6 +27,7 @@
 #include "core/log.h"
 #include "maui/control.h"
 #include "maui/font.h"
+#include "maui/host_call.h"
 #include "maui/input.h"
 #include "maui/world_source.h"
 #include "script/script_handle.h"
@@ -258,6 +259,7 @@ WorldCamera ViewOf(const Camera* c) {
 // degrees) for a view's width of them; the lean stays between cam_MinSpinPitch (0.1) and almost
 // straight down. Letting go (0x7a6e40) starts the way back.
 const float kSpinSpeed = 360.0f, kMinSpinPitch = 0.1f, kMaxSpinPitch = 1.5608f;
+float NearestAngle(float from, float to);  // (below)
 void TakeCameraBack(lua_State* L, Camera* c);  // (below: the cinematic camera hands the camera back first)
 void SpinCamera(lua_State* L, Camera* c, float dx, float dy, float viewWidth) {
   if (viewWidth <= 0) return;
@@ -265,8 +267,7 @@ void SpinCamera(lua_State* L, Camera* c, float dx, float dy, float viewWidth) {
   float k = kSpinSpeed / viewWidth * kDegrees;
   if (!c->turned) c->turnedPitch = ZoomPitchOf(c);
   c->heading -= dx * k;
-  while (c->heading < -kPi) c->heading += 2 * kPi;
-  while (c->heading > kPi) c->heading -= 2 * kPi;
+  c->heading = NearestAngle(0, c->heading);
   c->turnedPitch = std::max(kMinSpinPitch, std::min(c->turnedPitch + dy * k, kMaxSpinPitch));
   c->turned = true, c->swingBack = false;
 }
@@ -303,9 +304,11 @@ Camera* CheckCamera(lua_State* L, int idx) {
   return c;
 }
 
-// A position argument: a vector table {x, y, z} (by index or by name).
+// A position argument: a vector table {x, y, z} (by index or by name). One that holds infinity or no number at all (0 / 0) is
+// none: `out` stays as it is.
 bool ReadVector(lua_State* L, int idx, float out[3]) {
   if (!lua_istable(L, idx)) return false;
+  float read[3];
   static const char* const kNames[] = {"x", "y", "z"};
   for (int i = 0; i < 3; ++i) {
     lua_rawgeti(L, idx, i + 1);
@@ -314,9 +317,11 @@ bool ReadVector(lua_State* L, int idx, float out[3]) {
       lua_pushstring(L, kNames[i]);
       lua_gettable(L, idx);
     }
-    out[i] = static_cast<float>(lua_tonumber(L, -1));
+    read[i] = static_cast<float>(lua_tonumber(L, -1));
     lua_pop(L, 1);
+    if (!std::isfinite(read[i])) return false;
   }
+  std::copy(read, read + 3, out);
   return true;
 }
 
@@ -344,7 +349,10 @@ void SetZoomClamped(Camera* c, float z) { c->zoom = c->targetZoom = ClampZoom(c,
 
 // The heading `to` turned to the nearest of its equals from `from`, so a turn goes the short way
 // (NormalizeQuadrant, FA exe 0x7a88a0).
+// (A script may name any number: one so large that a turn no longer changes it, or infinity, went round for ever here.)
 float NearestAngle(float from, float to) {
+  if (!std::isfinite(to - from)) return std::isfinite(from) ? from : 0.0f;
+  if (std::fabs(to - from) > 1000.0f) to = from + std::remainder(to - from, 2 * kPi);
   while (to - from > kPi) to -= 2 * kPi;
   while (to - from < -kPi) to += 2 * kPi;
   return to;
@@ -832,7 +840,7 @@ void CommandGraphScript(lua_State* L, const char* fn, Control* view, const UiEve
   lua_pushstring(L, "/lua/ui/game/commandgraph.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, fn);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       int args = 0;
       if (e) {
@@ -860,7 +868,7 @@ void EndScriptCommandMode(lua_State* L) {
   lua_pushstring(L, "/lua/ui/game/commandmode.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "EndCommandMode");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       lua_pushboolean(L, 0);
       if (lua_pcall(L, 1, 0, top + 1) != 0)
@@ -1482,9 +1490,10 @@ class WorldView : public Control {
     lua_pushstring(L, "/lua/user/prefs.lua");
     if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
       lua_pushstring(L, "GetOption");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       lua_pushstring(L, "display_eta");
-      if (lua_pcall(L, 1, 1, 0) == 0) on = lua_toboolean(L, -1);
+      if (!lua_isfunction(L, -2)) on = false;
+      else if (lua_pcall(L, 1, 1, 0) == 0) on = lua_toboolean(L, -1);
       else Logf(LogLevel::Warning, "Error running '/lua/user/prefs.lua:GetOption': %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
     }
     lua_settop(L, top);
@@ -1558,12 +1567,12 @@ class WorldView : public Control {
     lua_pushstring(L, "/lua/ui/game/econoverlayparams.lua");
     if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
       lua_pushstring(L, "EconOverlayParams");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       if (lua_istable(L, -1)) {
         const int t = lua_gettop(L);
         auto text = [&](const char* key, std::string* out) {
           lua_pushstring(L, key);
-          lua_gettable(L, t);
+          GetHostTable(L, t);
           if (lua_isstring(L, -1)) *out = lua_tostring(L, -1);
           lua_pop(L, 1);
         };
@@ -1644,7 +1653,7 @@ class WorldView : public Control {
     lua_pushstring(L, "/lua/ui/game/commandmode.lua");
     if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
       lua_pushstring(L, "GetCommandMode");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       if (lua_isfunction(L, -1) && lua_pcall(L, 0, 1, 0) == 0 && lua_istable(L, -1)) {
         lua_rawgeti(L, -1, 1);
         if (lua_isstring(L, -1)) *mode = lua_tostring(L, -1);
@@ -2121,6 +2130,8 @@ class WorldView : public Control {
       waypointDrag_ = false;
       CancelWaypointDrag(L);
     }
+    // (taken away while it is dragged or turned, as by the split screen's key: nobody else would let the pointer go)
+    if (cameraDrag_ || spinning_ || photoTurn_) UserState::From(L)->ui().holdPointer = false;
     Control::Destroy(L);
     UserState* user = UserState::From(L);
     bool shown = false;  // ([head2] by a view of any head)
@@ -2315,6 +2326,16 @@ class WorldView : public Control {
     const bool clear = !rightShift_, held = RightHeldLong(L);
     const float heading = rightHeading_;  // (the press's, or the pointer's since: TurnHeldFormation)
     if (order == "Invalid") return true;  // (an enemy the selection cannot attack: no order, FA exe 0x821a24)
+    // The unit under the press is gone at the release (destroyed while the button was down): the action's weak pointer is
+    // empty, and the order is the one it was, without a unit (HandleEvent 0x81fd2b..0x81fd4c, then per order): an Attack is
+    // one of the ground there (0x81ff17), a Guard one of the place (0x8203ce), a transport's an unload there (0x821068);
+    // Reclaim, Repair, Capture and CallTransport give none (0x8218a9, 0x821842, 0x8217cf, 0x820e01). Until 2026-12-24
+    // all of them became a Move to the place, so a selection that was to shoot a dying enemy walked there.
+    if (under != 0xffffffffu && order != "Move" && !(order == "Guard" && held) && !UnitStands(L, under)) {
+      if (order == "Attack") AttackClick(L, 0xffffffffu, rightAt_, rightHovered_, rightDouble_, clear, rightCtrl_, held, heading, rightX_, rightY_);
+      else IssueFormationOrder(L, order, rightAt_[0], rightAt_[1], rightAt_[2], 0xffffffffu, clear, rightCtrl_, held, heading);
+      return true;
+    }
     if ((order == "CallTransport" || order == "Transport") && IssueTransportOrderAt(L, order, under, clear)) return true;
     // A tree, a rock or a wreck right under the cursor with no unit there, and the selection can
     // reclaim: the click reclaims it (below). (As players know it from the original; its code for what
@@ -2776,10 +2797,10 @@ void TakeWorldViewParams(lua_State* L) {
   lua_pushstring(L, "/lua/ui/controls/worldview.lua");
   if (lua_isfunction(L, -2) && lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "WorldViewParams");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_istable(L, -1)) {
       lua_pushstring(L, "ui_ExtractSnapTolerance");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       if (!lua_isnil(L, -1)) Looks().extractSnapTolerance = static_cast<float>(lua_tonumber(L, -1));
     }
   }
@@ -3737,7 +3758,7 @@ void CallPhotoPanel(lua_State* L, const char* fn) {
   lua_pushstring(L, "/moho64ui/lua/photomode.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, fn);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1) && lua_pcall(L, 0, 0, top + 1) != 0)
       LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
   } else {
@@ -4563,7 +4584,7 @@ void TellTracking(lua_State* L, const std::string& name) {
   lua_pushstring(L, "/lua/ui/game/tracking.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "OnTrackUnit");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       lua_pushstring(L, name.c_str());
       lua_pushboolean(L, tracking);

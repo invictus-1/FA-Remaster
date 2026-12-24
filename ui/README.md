@@ -1293,7 +1293,13 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   mission's objectives; X1CA_002..006 by the command line and the tutorial (the menu's first-time
   prompt, X1CA_TUT) also reach their first objectives. Tests `tests/campaign.lua` (launch to the first objectives, then the
   operation's end as the simulation hands it: noted in the profile, the next briefing waiting) and
-  `tests/briefing.lua` (the operation briefing's own Launch button).
+  `tests/briefing.lua` (the operation briefing's own Launch button), both with FAF's files and without;
+  `tests/campaign_menu.lua` (every film, briefing and button of the campaign's menus).
+- Old faults of the original's interface, mended (2026-12-24; ours, deviations from the original). In both games: an
+  operation won once stays won when it is played again and lost; Options: Cancel gives back what was tried on another tab
+  too, and after Apply what was applied; Escape skips the campaign's films (the menu's "exit?" came up behind them); the
+  briefing's voice goes on when its film is stopped and another button pressed. Without FAF about twenty more, each named
+  at the head of its file in `data/plain/hook` (`tests/old_faults.lua`, `tests/old_faults_menu.lua`).
 - Day, night and weather in the campaign (Chris, 2026-12-07; ours, a deviation from the original): a panel on the
   briefing with a switch (off: the map's own light) and the skirmish lobby's lists, kept in the profile
   (`ui/data/lua/campaignsky.lua`). The choices go into every campaign session's options

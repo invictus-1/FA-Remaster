@@ -294,6 +294,9 @@ class UserState {
   UserState& operator=(const UserState&) = delete;
 
   bool Boot();             // /lua/userInit.lua
+  // The window's close button or Alt+F4: the game's own question whether to quit (uimain.ShowEscapeDialog(true), the
+  // original's 0x8cdaa0 -> 0x83d340; the script asks nothing with the player's option Quick Exit). False: it could not ask.
+  bool AskToQuit();
   bool StartMainScript();  // the root frames, then uimain.SetupUI()
   bool StartFrontEnd();    // uimain.StartFrontEndUI()
   // The game's loading screen in the front end's own state, as the original's DoPreload shows it
@@ -434,6 +437,7 @@ class UserState {
   bool lastSyncTicked = true;
   void AdvanceTickFraction(double seconds);
   bool isReplayCopy = false;  // SessionIsReplay
+  bool gameOverNoted = false;  // uimain.NoteGameOver was called (DeliverSync)
   std::vector<ArmyView> armiesCopy;  // ArmyViews (GetArmiesTable)
   // The map's resource deposits (the simulation's CSimResources list, which the original's interface reads
   // directly: CWldSession+0x424, its find-nearest slot 0x546760) and its water, for the extractor's snap and
@@ -531,6 +535,7 @@ void RegisterBasicBindings(lua_State* L);
 // A script has asked for the program to end (ExitApplication): the host's loops stop after the
 // frame. One flag for the whole program, whichever state asked.
 bool ExitRequested();
+void ExitProgram();  // (ExitApplication, the console's exit)
 // The host itself asks for the same end (ours: the graphics device lost for good, GameSession::ServeDevice).
 void RequestExit();
 // Not Windows: SIGTERM, SIGINT and SIGHUP ask for that same end (the loops stop after the frame); a second one
@@ -603,6 +608,8 @@ void HeldFormationForWorld(lua_State* L, const float at[3], float heading, std::
 // none): "RULEUCC_Move", "RULEUCC_Attack", ..., empty for nothing. `coordWith` (an Attack): the order it is
 // coordinated with (the command stream's coordinated id; 0xffffffff none): a double click on another attack's
 // waypoint (AttackClick in user_units.cpp).
+// Whether the unit of that id is still there for the interface (not destroyed and gone from the last sync).
+bool UnitStands(lua_State* L, uint32_t entity);
 bool IssueToSelectionAt(lua_State* L, const std::string& order, uint32_t entity, bool clear, bool ctrl = false,
                         bool form = false, float heading = NAN, uint32_t coordWith = 0xffffffffu);
 // The right click's transport orders on a unit ("CallTransport", "Transport": RightClickOrder's answers).
@@ -1043,6 +1050,16 @@ struct LookSettings {
   // world itself (off: black under the interface). WorldPicture::SetStrategicIcons,
   // SetSelectionMarks, SetWorldShown (renderer request 27).
   bool strategicIcons = true, selectionMarks = true, worldShown = true;
+  // The shots seen from far up and the hit unit's blink, the original's console variables at its values (the renderer's
+  // shot_icons.h ShotIconSettings and WorldPicture::SetIconBlink): UI_StrategicProjectileLOD, ui_ProjectileIconScale,
+  // UI_RenProjectileGlowMin / Max / Period, UI_RenProjectileIcons, UI_forceWeaponsToYellow, UI_RenProjectileGlow;
+  // ui_StrategicIconBlinkDuration and ui_StrategicIconBlinkRate.
+  struct ShotIcons {
+    float fromZoom = 128, size = 1, glowMin = 0.01f, glowMax = 0.15f, glowSeconds = 2;
+    bool symbols = true, yellow = true, glow = true;
+    float blinkSeconds = 0.5f, blinkRate = 0.6f;
+    bool operator==(const ShotIcons&) const = default;
+  } shotIcons;
   // ui_RenderIcons (0xf57b27, on at first; the key action Render_Icons): off, no strategic icon is drawn for a unit that
   // is neither selected nor under the mouse (READ 0x85c0b1: those two, bytes +0x55 and +0x56 of the icon's record, still
   // are: which is which is INFERRED). Here off leaves them all out, as the cinematics' switch does.
@@ -1488,6 +1505,8 @@ void TeleportSelectedUnits(lua_State* L);
 // The console's CreateUnit <unit id> [army, 0-based] [x y]: `words` with the command's own name first (user_units.cpp).
 void CreateUnitCommand(lua_State* L, const std::vector<std::string>& words);
 void SelectionOrdersItself(lua_State* L, bool destroy);
+// The console's IssueCommand <word>: the game's own Stop key without FAF.
+void SelectionPlainOrder(lua_State* L, const std::string& word);
 // The chat messages the script has sent since the last frame come back to it (session_bindings.cpp); in a network
 // game also what the other players sent, and the rest of the network game's NetEvents.
 void DeliverChat(lua_State* L);
@@ -1558,6 +1577,8 @@ void ArmyColorsForWorld(lua_State* L, std::vector<uint32_t>* out);
 // like every command, so the simulation pauses with a beat (CWldSession::RequestPause / Resume,
 // FA exe 0x8942b0 / 0x894330).
 void RequestSessionPause(lua_State* L, bool pause);
+// WLD_SingleStep: one beat of the paused game (a paused replay: remaster_step's).
+void SingleStepSession(lua_State* L);
 void RequestSessionEnd(lua_State* L);  // the command stream's EndGame
 // The game's speed in the speed keys' steps, and setting it (session_bindings.cpp): only where
 // the game's option lets the players change it (the client manager's byte +0x454).

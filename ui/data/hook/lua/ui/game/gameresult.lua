@@ -66,6 +66,8 @@ function DoGameResult(armyIndex, result)
         if GetFocusArmy() == -1 and not SessionIsGameOver() then
             RemasterWatchAfterDefeat.state = 'watching'
             LOG("FA Remastered: Watch after Defeat: the view is free over the whole map")
+            local clickable = rawget(import("/lua/ui/game/score.lua"), 'RemasterNamesClickable')  -- (without FAF only)
+            if clickable then clickable() end
             local announced = pcall(function()
                 import("/lua/ui/game/announcement.lua").CreateAnnouncement(
                     LOC("You now watch the whole map"),

@@ -19,8 +19,8 @@ function OperationVictory(ovTable, skipDialog)
         campaigns[campaignID] = campaigns[campaignID] or {}
         campaigns[campaignID][opKey] = campaigns[campaignID][opKey] or {{}, {}, {}}
         campaigns[campaignID][opKey][difficulty] = campaigns[campaignID][opKey][difficulty] or {}
-        campaigns[campaignID][opKey][difficulty].allPrimary = ovTable.allPrimary
-        campaigns[campaignID][opKey][difficulty].allSecondary = ovTable.allSecondary
+        campaigns[campaignID][opKey][difficulty].allPrimary = ovTable.allPrimary or campaigns[campaignID][opKey][difficulty].allPrimary
+        campaigns[campaignID][opKey][difficulty].allSecondary = ovTable.allSecondary or campaigns[campaignID][opKey][difficulty].allSecondary
         Prefs.SetToCurrentProfile('campaign', campaigns)
         SavePreferences()
         -- (Only after a won operation: the original also did it after a lost one, which opened the

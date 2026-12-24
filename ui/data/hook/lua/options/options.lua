@@ -24,6 +24,14 @@ end
 -- after Cancel the one before. (The game's own `cancel` is called only for the tab shown, so it would miss a slider
 -- dragged on a tab the player then left.) The sliders' values are in hundredths, as their `set` sends them.
 RemasterPreviewed = {}
+-- (a kept value that is no number, from a preferences file changed by hand, is the default: an error here would stop the
+-- game's Apply at the start, and every option after this one)
+local function Hundredths(command, default)
+    return function(key, value, startup)
+        if type(value) ~= 'number' then value = default end
+        ConExecute(command .. " " .. tostring(value / 100))
+    end
+end
 local function Preview(command, default)
     return function(control, value)
         if type(value) ~= 'number' then return end
@@ -1153,9 +1161,7 @@ local looks = {
         tip = "How strongly the units' own lights glow at night. 100: the earlier glow, at full strength and reach, each army's colour as bright as its lamps say and crowded bases adding up.",
         type = 'slider',
         default = 75,
-        set = function(key, value, startup)
-            ConExecute("remaster_unit_glow " .. tostring(value / 100))
-        end,
+        set = Hundredths('remaster_unit_glow', 75),
         update = Preview('remaster_unit_glow', 75),
         custom = {
             min = 0,
@@ -1171,9 +1177,7 @@ local looks = {
         tip = "How much haze and mist the air holds in clear weather: the mist on low ground, the dust in the air, the haze the far land fades into. 100: as made. 0: clear air. 200: twice as thick. Fog, storms and snowfall are the weather's own and stay. The menu's flight follows it too.",
         type = 'slider',
         default = 100,
-        set = function(key, value, startup)
-            ConExecute("remaster_haze_mist " .. tostring(value / 100))
-        end,
+        set = Hundredths('remaster_haze_mist', 100),
         update = Preview('remaster_haze_mist', 100),
         custom = {
             min = 0,
@@ -1188,9 +1192,7 @@ local looks = {
         tip = "Sharpens the picture's fine detail, the units' textures most, without halos. 0: no sharpening, the earlier picture. Not with an upscaler, which sharpens by itself.",
         type = 'slider',
         default = 50,
-        set = function(key, value, startup)
-            ConExecute("remaster_sharpen " .. tostring(value / 100))
-        end,
+        set = Hundredths('remaster_sharpen', 50),
         update = Preview('remaster_sharpen', 50),
         custom = {
             min = 0,

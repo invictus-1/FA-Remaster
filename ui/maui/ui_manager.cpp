@@ -8,6 +8,7 @@
 
 #include "core/log.h"
 #include "maui/control.h"
+#include "maui/host_call.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
 #include "user/user_state.h"
@@ -109,7 +110,7 @@ int UiManager::CreateRootFrames(lua_State* L, const std::vector<std::pair<int, i
     bool ok = lua_pcall(L, 1, 1, top + 1) == 0;
     if (ok) {
       lua_pushstring(L, "Frame");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       ok = lua_pcall(L, 0, 1, top + 1) == 0;
     }
     Frame* frame = ok ? dynamic_cast<Frame*>(GetObject(L, -1)) : nullptr;
@@ -153,7 +154,7 @@ void UiManager::OnResize(lua_State* L, int head, int width, int height) {
   bool ok = lua_pcall(L, 1, 1, top + 1) == 0;
   if (ok) {
     lua_pushstring(L, "OnApplicationResize");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       lua_pushnumber(L, head);
       lua_pushnumber(L, width);

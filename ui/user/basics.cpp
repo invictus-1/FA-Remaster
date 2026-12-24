@@ -240,8 +240,7 @@ int l_Random(lua_State* L) {
 std::atomic<bool> g_exitRequested{false};  // (lock-free: also set from a signal's handler, ExitOnSignals)
 // ExitApplication(): the program ends (the main menu's Exit, the game menu's "exit to Windows").
 int l_ExitApplication(lua_State*) {
-  g_exitRequested = true;
-  Logf(LogLevel::Info, "moho64ui: ExitApplication");
+  ExitProgram();
   return 0;
 }
 
@@ -398,6 +397,10 @@ int l_RestartSession(lua_State*) {
 }  // namespace
 
 bool ExitRequested() { return g_exitRequested; }
+void ExitProgram() {
+  g_exitRequested = true;
+  Logf(LogLevel::Info, "moho64ui: ExitApplication");
+}
 void RequestExit() { g_exitRequested = true; }
 #ifdef _WIN32
 void ExitOnSignals() {}

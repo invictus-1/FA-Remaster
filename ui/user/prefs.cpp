@@ -452,6 +452,10 @@ void SavePreferencesOf(lua_State* L) {
   const auto back = hostfs::WriteFile(tmp, out, true) ? hostfs::ReadFile(tmp) : std::nullopt;
   if (!back || *back != out) {
     Logf(LogLevel::Warning, "moho64ui: preferences NOT saved: %s could not be written whole (the file before is kept)", tmp.c_str());
+    // (said in the menu as well, once: the player changes options, is told nothing and finds the old ones at the next start)
+    static bool told = false;
+    if (!told) AddMenuNotice("Your settings could not be saved: the disk is full or the folder cannot be written.");
+    told = true;
     return;
   }
   // (the renames are hostfs's own since the engine's answer to ui request 57: one spelling of the path for the

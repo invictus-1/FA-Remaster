@@ -1994,3 +1994,12 @@ tr: 炽天使的单位与建筑如何成形。光线描绘：先以光线自下�
 
 en: Drawn in Light
 tr: 光线描绘
+
+en: Your settings could not be saved: the disk is full or the folder cannot be written.
+tr: 无法保存设置：磁盘已满或文件夹不可写入。
+
+en: FA Remastered has no Steam matchmaking. For games over the internet there is FAF: faforever.com
+tr: FA Remastered 不提供 Steam 匹配。如需进行互联网对战，请使用 FAF：faforever.com
+
+en: and %d more
+tr: 以及另外 %d 项

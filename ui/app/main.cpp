@@ -53,6 +53,7 @@
 #include "core/vfs.h"
 #include "draw/movie.h"
 #include "maui/control.h"
+#include "maui/host_call.h"
 #include "maui/texture_info.h"
 #ifdef MOHO64UI_WORLD_PICTURE
 #include "render/cinematic.h"  // (the read-back backdrop: Dense Branch Shields, the Lighting Prototype)
@@ -459,7 +460,10 @@ int main(int argc, char** argv) {
         fafProblem = "FA Remastered is set to play with Forged Alliance Forever (FAF) and did not find it in\n" + faf +
                      "\n\nInstall FAF (faforever.com) and open any game or replay in it once, so that it fetches its game files, then start FA Remastered again. "
                      "If FAF lies in another folder, or to play without FAF, run the FA Remastered installer again and choose it there.";
-#else
+      else
+        fafProblem = ui::FafFilesProblem(faf);
+#endif
+#ifndef _WIN32
       // Linux and Mac: FAF's folder, and the game's where FAF's fa_path.lua does not name it as it lies here; FAF's own
       // file stays as it is, the path it writes stands for the folder found.
       const char* homeSet = std::getenv("HOME");
@@ -470,7 +474,18 @@ int main(int argc, char** argv) {
       faf = found.faf;
       fafProblem = found.problem;
 #endif
-      const bool plain = files == "plain" || (files.empty() && !fafProblem.empty());
+      auto fileNames = [](const std::vector<std::string>& list) {
+        std::string all;
+        for (const std::string& name : list) all += (all.empty() ? "" : ", ") + name;
+        return all;
+      };
+      bool fafNotWhole = false;  // (FAF is there, some of its files are not: said, never played silently without it)
+      if (const std::vector<std::string> gone = fafProblem.empty() ? ui::MissingFafFiles(faf) : std::vector<std::string>(); !gone.empty())
+        fafNotWhole = true,
+        fafProblem = "Files of FAF are missing in\n" + faf + "/gamedata\n\n" + fileNames(gone) +
+                     "\n\nStart FAF and open any game or replay in it once, so that it fetches them. Then start FA Remastered again.\n"
+                     "To play without FAF, run the FA Remastered installer again and choose it there.";
+      const bool plain = files == "plain" || (files.empty() && !fafProblem.empty() && !fafNotWhole);
       if (plain) {
 #ifdef _WIN32
         std::vector<std::string> steams;
@@ -490,7 +505,7 @@ int main(int argc, char** argv) {
 #endif
         const ui::PlainGame game = ui::FindPlainGame(config.game, faf, home, steamLibraries);
         if (game.game.empty())
-          installProblem = (game.emptied.empty() ? "Supreme Commander: Forged Alliance was not found on this PC.\n\nInstall it (on Steam), then start FA Remastered again. "
+          installProblem = (files.empty() && !fafProblem.empty() ? fafProblem + "\n\nWithout FAF: " : std::string()) + (game.emptied.empty() ? "Supreme Commander: Forged Alliance was not found on this PC.\n\nInstall it (on Steam), then start FA Remastered again. "
                                                  : "FA Remastered is set to play the Supreme Commander: Forged Alliance in\n" + game.emptied +
                                                        "\nand there is no game in that folder (gamedata with its .scd files).\n\n") +
 #ifdef _WIN32
@@ -500,6 +515,7 @@ int main(int argc, char** argv) {
 #endif
         installGame = plainGame = game.game;
         installNote = "without FAF: the game is in " + game.game + " (" + game.how + ")";
+        if (files.empty() && !fafProblem.empty()) installNote += "; not with FAF's files: " + fafProblem;
         for (const std::string& data : {ownFolder, dir + "/data", dir + "/../ui/data"})
           if (o.init.empty() && !data.empty() && hostfs::IsFile(data + "/plain/init.lua")) o.init = data + "/plain/init.lua";
         if (o.init.empty() && installProblem.empty()) installProblem = "FA Remastered's own file data/plain/init.lua is missing. Run the FA Remastered installer again.";
@@ -513,6 +529,15 @@ int main(int argc, char** argv) {
         if (installProblem.empty()) installNote = "the game is in " + found.game + " (" + found.how + ")" + (found.fafHow.empty() ? "" : "; FAF: " + found.fafHow);
 #endif
         o.init = faf + "/bin/init_faf.lua";
+      }
+      // Some of the game's packed files gone (deleted, or taken along by a clean-up program): the match would stop loading
+      // in the middle, with a script's words. So by name here, before anything starts.
+      if (installProblem.empty()) {
+        std::string game = installGame;
+        if (const auto lua = game.empty() ? hostfs::ReadFile(faf + "/fa_path.lua") : std::nullopt) ui::ReadLuaPath(*lua, "fa_path", &game);
+        if (const std::vector<std::string> gone = ui::MissingGameFiles(game, !plain); !gone.empty())
+          installProblem = "Files of Supreme Commander: Forged Alliance are missing in\n" + game + "/gamedata\n\n" + fileNames(gone) +
+                           "\n\nLet Steam fetch them: in Steam, right-click the game, Properties, Installed Files, \"Verify integrity of game files\". Then start FA Remastered again.";
       }
     }
     if (text) {
@@ -767,7 +792,15 @@ int main(int argc, char** argv) {
          hostfs::DisplayPath(ours).c_str());
     if (!installNote.empty()) Logf(LogLevel::Info, "moho64ui: %s", installNote.c_str());
   }
-  if (!MountFromInitFile(o.init, initAnswers, vfs, cfg.hookDirs, nullptr, &cfg.protocols)) return 1;
+  // (what a player is told when the game's own files are not as they should be; the log has the cause)
+  const std::string unreadable = std::string("FA Remastered cannot start: the game's files could not be read as they should.\n\n") +
+                                 (plainGame.empty() ? "Start FAF and open any game or replay in it once, so that it puts its files in order, then start FA Remastered again."
+                                                    : "Let Steam check the files of Supreme Commander: Forged Alliance (Properties, Installed Files), then start FA Remastered again.") +
+                                 " If it still does not start, turn off the mods you added last.\n\nThe log names the cause:\n" + ui::RunLogFile();
+  if (!MountFromInitFile(o.init, initAnswers, vfs, cfg.hookDirs, nullptr, &cfg.protocols)) {
+    TellPlayer(unreadable, windowed, false);
+    return 1;
+  }
   // (FAF's game files hold /lua/version.lua, FAF's own; the original's lua.scd has none)
   const bool fafData = !PlainGameFiles(vfs);
   if (!fafData) SetNewGameVersion(kGameVersion3599);  // (before the first script state: sim/replay.h)
@@ -1409,7 +1442,7 @@ int main(int argc, char** argv) {
     bool started = lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1);
     if (started) {
       lua_pushstring(L, "StartCommandLineSession");
-      lua_gettable(L, -2);
+      ui::GetHostTable(L, -2);
       lua_pushstring(L, commandLineMap.c_str());
       lua_pushboolean(L, 0);
       started = lua_pcall(L, 2, 0, 0) == 0;
@@ -1427,6 +1460,13 @@ int main(int argc, char** argv) {
   if (!o.luaFile.empty()) {  // debugging aid: a Lua file of your own, run before the frames (it may fork threads)
     if (auto code = hostfs::ReadFile(o.luaFile)) front->RunString(*code, "@" + o.luaFile);
     else Logf(LogLevel::Error, "cannot read %s", o.luaFile.c_str());
+  }
+  if (const auto* screen = front->ui().GetFrame(0); !ok && windowed && filesFound && (!screen || screen->children().empty())) {
+    // (a player's start: until 2026-12-24 the window opened all the same, on an empty screen without a word. A menu with
+    // a mistake in it that shows something all the same is left to the player.)
+    Logf(LogLevel::Error, "moho64ui: the game's interface did not come up (above): the program ends");
+    TellPlayer(unreadable, true, false);
+    return 1;
   }
   if (ok && !sessionIn.empty()) {  // start a game at once from a recorded configuration (what --session-out wrote)
     lua_State* L = front->L();
@@ -1447,6 +1487,9 @@ int main(int argc, char** argv) {
     cfg.width = shown->ui().width(), cfg.height = shown->ui().height();
     if (cfg.heads >= 2 && shown->ui().width(1) > 0) cfg.head1Width = shown->ui().width(1), cfg.head1Height = shown->ui().height(1);
   };
+  // (the old front end stays shown when a new one does not come up: its preferences are older than the game's, which
+  // are on the disk by then, and must not be written over them at the program's end)
+  bool frontStale = false;
   // A new front end, its main menu up (after a game is left, or when a launch did not load).
   auto freshFrontEnd = [&]() {
     if ((wantBackdrop == 1 || (wantBackdrop < 0 && windowed)) && !noWorld) {
@@ -1463,6 +1506,7 @@ int main(int argc, char** argv) {
     if (fresh->Boot() && fresh->StartMainScript() && fresh->StartFrontEnd()) {
       front = std::move(fresh);
       shown = front.get();
+      frontStale = false;
       if (o.luaAgain && !o.luaFile.empty()) {  // (--lua-again: the test's file in this front end too)
         Logf(LogLevel::Info, "moho64ui: --lua-again: %s runs in the new front end", o.luaFile.c_str());
         if (auto code = hostfs::ReadFile(o.luaFile)) front->RunString(*code, "@" + o.luaFile);
@@ -1470,6 +1514,7 @@ int main(int argc, char** argv) {
       }
     } else {
       Logf(LogLevel::Error, "moho64ui: the front end did not come up again");
+      frontStale = true;
     }
   };
   int loadingDrawn = 0;  // frames the loading screen drew while the world loaded (the window's)
@@ -1950,6 +1995,7 @@ int main(int argc, char** argv) {
       hooks.clock = [&](double seconds) { session.AdvanceClock(seconds); };
     }
     // (the window's title while the picture is made anew after the graphics device was lost: GameSession::ServeDevice)
+    hooks.prefsStale = [&]() { return frontStale && !game; };
     hooks.title = [&](std::function<void(const std::string&)> setTitle) { session.windowTitle = std::move(setTitle); };
     hooks.catchingUp = [&]() { return session.CatchingUp(); };
     hooks.framePeriod = [&]() { return session.MenuFramePeriod(); };  // (the menu's flight: at most 60 frames a second)
@@ -2050,7 +2096,10 @@ int main(int argc, char** argv) {
     session.closing = true;
     if (session.Loading()) session.End();
     session.WaitForBeat();  // (a beat still on its thread at the end: done before anything looks at the game again)
-    if (done < 0) ok = false;
+    if (done < 0) {
+      ok = false;
+      TellPlayer("FA Remastered cannot start: its window could not be opened.\n\nThe log names the cause:\n" + ui::RunLogFile(), true, false);
+    }
   } else {
     // Without a window each frame is 1/60 s of the game, as fast as the frames go. MOHO64UI_REAL_TIME=1 (tests): at
     // most 60 frames a second of the PC's clock, each the time since the last (at most 0.25 s, as a window's), so the
@@ -2145,7 +2194,7 @@ int main(int argc, char** argv) {
   if (o.frames) Logf(LogLevel::Info, "moho64ui: ran %d frames", done);
   // (the program closes: CScApp::Destroy writes the preferences; in a jump back held before the new interface is there,
   // the game's were written when it went, and the front end shown holds older ones)
-  if (!(session.Rewinding() && !game)) ui::SavePreferencesOf(shown->L());
+  if (!(session.Rewinding() && !game) && !(frontStale && !game)) ui::SavePreferencesOf(shown->L());
   session.CloseReplayFile();  // (the program ends in a game: its replay is whole, its moments kept as at the game's end)
   for (const auto& line : session.Status()) Logf(LogLevel::Info, "moho64ui: session: %s", line.c_str());
   if (dumpUi) shown->ui().Dump();
