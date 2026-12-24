@@ -13,8 +13,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include "camera.h"
 #include "gfx.h"
 #include "linalg.h"
+#include "shot_icons.h"
 #include "view.h"
 
 namespace moho {
@@ -52,6 +54,9 @@ class StrategicIcons {
     // missile launchers): its "work" is that cycle, which the original shows only on the unit under
     // the mouse or selected, not always as a build's.
     bool fireClock = false;
+    // [lifebarrule] No life bar over it, whatever is asked: its blueprint says LifeBarRender = false (ferry beacons) or
+    // Display.HideLifebars = true, as the original's icon pass reads them (0x85c00d, 0x85c08c).
+    bool noLifeBar = false;
   };
   // The kind a unit blueprint file describes ("/units/uel0201/uel0201_unit.bp"); read once.
   // Never null.
@@ -117,6 +122,32 @@ class StrategicIcons {
   // The same symbol drawn into plain pixels (0xAARRGGBB rows from the top, `width` x `height`), its
   // middle at (x, y): for pictures made without the graphics card (a minimap).
   void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false) const;
+  // [projicons] The shots seen from far up, as the original's CWldSession::RenderProjectileIcons (0x8621b0) shows them in
+  // every world view and on the minimap: a nuke, an antinuke and a shell of the great guns by the symbol its blueprint
+  // names (StrategicIconName, a whole path), every other shot as a small square of Display.StrategicIconSize pixels.
+  using ShotSettings = ShotIconSettings;  // (shot_icons.h)
+  ShotSettings shots;
+  // [hitblink] A unit of the focus army that was just hit: its symbol goes out in part of the frames for this long, in
+  // steps of the game's clock (ui_StrategicIconBlinkDuration, ui_StrategicIconBlinkRate; the original's 0x85dc06).
+  float blinkSeconds = 0.5f, blinkRate = 0.6f;
+  // Is the symbol of a unit hit at beat `hitTick` (0: never) out at beat `tick` + `blend`?
+  bool BlinkedOut(uint32_t hitTick, uint32_t tick, float blend) const;
+  // What a shot shows, by its blueprint file ("/projectiles/.../x_proj.bp"); read once, never null.
+  struct ShotKind {
+    bool shows = false;       // its blueprint has the category PROJECTILE (the effects' own have not)
+    bool named = false;       // it names a symbol (one whose file is missing shows nothing, as the original's)
+    int icon = -1;
+    float square = 1;         // Display.StrategicIconSize
+    uint32_t glow = 0;        // the symbol's light: 0x00BBGGRR, the mean of its bright pixels
+  };
+  const ShotKind* ShotFor(const std::string& blueprintPath);
+  // Is the camera far enough out for them? `width`, `height`: its picture's (the zoom counts across the longer side).
+  bool ShotsShown(const Camera& camera, int width, int height) const;
+  // One shot, over all else of the symbols; `color`: its army's icon colour. `clock`: seconds, for the glow.
+  void AddShot(const ShotKind* kind, Vec3 position, Vec3 color, double clock);
+  // The same into plain pixels, its middle at the pixel (x, y), without the glow (the minimap; as Blit).
+  void BlitShot(const ShotKind* kind, Vec3 color, int x, int y, uint32_t* pixels, int width, int height) const;
+  int shotsDrawn = 0;  // in the last Draw
   // Draws the list into the current pass, which must be the window's.
   void Draw();
 
@@ -161,6 +192,15 @@ class StrategicIcons {
     float thick;
   };
   std::vector<Bar> bars_;
+  struct Shot {  // [projicons]
+    float x, y;       // the centre, in screen pixels
+    int icon;         // -1: a square
+    float square;     // its side, in screen pixels
+    uint32_t color;   // 0xAABBGGRR, of the square
+    uint32_t glow;    // 0xAABBGGRR; alpha 0: none
+  };
+  std::vector<Shot> shotList_;
+  std::unordered_map<std::string, std::unique_ptr<ShotKind>> shotKinds_;
   int Icon(const std::string& name, const char* suffix = "_rest");
   int Load(const std::string& key, const std::string& path, int size = 0);  // into the symbols' texture; known by `key`
 

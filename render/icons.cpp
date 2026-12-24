@@ -37,6 +37,18 @@ VOut VS(VIn i) {
   return o;
 }
 float4 PS(VOut i) : SV_Target {
+  // [projicons] (a shot's: 4 added to u: its glow, a round soft light, uv 0..1 over the quad; 2 added: its symbol in the
+  // picture's own colours, no army's put in - the nuke's yellow lies near the middle grey's edge)
+  if (i.uv.x >= 4) {
+    float2 d = float2(i.uv.x - 4, i.uv.y) * 2 - 1;
+    float fall = saturate(1 - length(d));
+    return float4(i.color.rgb, i.color.a * fall * (2 - fall));
+  }
+  if (i.uv.x >= 2) {
+    float4 own = symbols.SampleLevel(samplerPointClamp, float2(i.uv.x - 2, i.uv.y), 0);
+    if (own.a <= 0) discard;
+    return own;
+  }
   float4 c = symbols.SampleLevel(samplerPointClamp, i.uv, 0);
   float3 d = c.rgb - 0.5;
   if (dot(d, d) < 0.25) c.rgb = i.color.rgb;
@@ -47,6 +59,11 @@ float4 PS(VOut i) : SV_Target {
 )hlsl";
 
 const char kIconFolder[] = "/textures/ui/common/game/strategicicons/";
+constexpr float kGlowWide = 2.2f;  // [projicons] a symbol's glow: this many times the symbol's width
+// [projicons] what the game's (the last one: FAF's) projectile blueprints name
+const char* const kShotSymbols[] = {
+    "/textures/ui/common/game/unit-over/icon-nuke_bmp.dds", "/textures/ui/common/game/strategicicons/icon_strategic_antinuke.dds",
+    "/textures/ui/common/game/strategicicons/icon_strategic_artillery.dds", "/textures/ui/common/game/strategicicons/icon_tactical_nuke_missile.dds"};
 
 }  // namespace
 
@@ -69,6 +86,9 @@ bool StrategicIcons::Init(std::string* error) {
   atlasPixels_.assign(static_cast<size_t>(kAtlasSize) * kAtlasSize * 4, 0);
   // the last pixel: plain mid-grey, which the shader draws in whatever colour is asked (the bars)
   for (int c = 0; c < 4; ++c) atlasPixels_[atlasPixels_.size() - 4 + static_cast<size_t>(c)] = c < 3 ? 128 : 255;
+  // [projicons] (the shots' few symbols now, not with the first nuke of a game: a new symbol makes the whole texture anew)
+  for (const char* path : kShotSymbols)
+    if (vfs_->Exists(path)) Load(path, path);
   return true;
 }
 
@@ -173,6 +193,9 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
   if (readable)
     for (const BpValue& weapon : bp["Weapon"].items)
       if (weapon["RenderFireClock"].kind == BpValue::Bool && weapon["RenderFireClock"].boolean) kind->fireClock = true;
+  if (readable)  // [lifebarrule]
+    kind->noLifeBar = (bp["LifeBarRender"].kind == BpValue::Bool && !bp["LifeBarRender"].boolean) ||
+                      (bp["Display"]["HideLifebars"].kind == BpValue::Bool && bp["Display"]["HideLifebars"].boolean);
   auto said = said_.find(blueprintPath);
   if (said != said_.end()) {  // the simulation's word for it, in place of the file's
     const Said& s = said->second;
@@ -235,6 +258,7 @@ void StrategicIcons::Begin(const View& view) {
   marks_.clear();
   under_.clear();
   bars_.clear();
+  shotList_.clear();
   pixel_ = scale > 0 ? scale : std::max({1.0f, playerScale, std::floor(static_cast<float>(view.height) / 1080.0f + 0.25f)});
 }
 
@@ -261,6 +285,104 @@ void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, i
       const uint32_t red = (c[0] * a + ((to >> 16) & 0xff) * ia) / 255, green = (c[1] * a + ((to >> 8) & 0xff) * ia) / 255,
                      blue = (c[2] * a + (to & 0xff) * ia) / 255;
       to = 0xff000000u | red << 16 | green << 8 | blue;
+    }
+  }
+}
+
+// --- [projicons], [hitblink] ---
+
+bool StrategicIcons::BlinkedOut(uint32_t hitTick, uint32_t tick, float blend) const {
+  if (hitTick == 0 || tick < hitTick || !(static_cast<float>(tick - hitTick) < blinkSeconds * 10)) return false;
+  const double phase = (static_cast<double>(tick) + static_cast<double>(blend)) * static_cast<double>(blinkRate);
+  return phase - std::floor(phase) > 0.5;
+}
+
+const StrategicIcons::ShotKind* StrategicIcons::ShotFor(const std::string& path) {
+  auto known = shotKinds_.find(path);
+  if (known != shotKinds_.end()) return known->second.get();
+  ShotKind* kind = shotKinds_.emplace(path, std::make_unique<ShotKind>()).first->second.get();
+  auto text = path.empty() ? std::nullopt : vfs_->ReadFile(path);
+  BpValue bp;
+  if (!text || !ReadBlueprintFile(*text, &bp)) return kind;
+  for (const BpValue& category : bp["Categories"].items)
+    if (category.kind == BpValue::String && category.string == "PROJECTILE") kind->shows = true;
+  if (!kind->shows) return kind;
+  kind->square = static_cast<float>(bp["Display"]["StrategicIconSize"].NumberOr(1));
+  const std::string symbol = bp["StrategicIconName"].StringOr(std::string());
+  if (symbol.empty()) return kind;
+  kind->named = true;
+  kind->icon = Load(symbol, symbol);
+  if (kind->icon < 0) return kind;
+  const Rect& r = rects_[static_cast<size_t>(kind->icon)];
+  uint32_t sum[3] = {0, 0, 0}, count = 0;
+  for (int y = 0; y < r.height; ++y)
+    for (int x = 0; x < r.width; ++x) {
+      const uint8_t* p = &atlasPixels_[(static_cast<size_t>(r.y + y) * kAtlasSize + static_cast<size_t>(r.x + x)) * 4];
+      if (p[3] < 128 || std::max({p[0], p[1], p[2]}) < 128) continue;
+      for (int c = 0; c < 3; ++c) sum[c] += p[c];
+      ++count;
+    }
+  if (count) kind->glow = sum[2] / count << 16 | sum[1] / count << 8 | sum[0] / count;
+  return kind;
+}
+
+// (the camera's zoom, the ui's: worldview.cpp EyeDistance and FovYOf, whose upright field of view is the camera's own over
+// the picture's aspect; the original asks its target zoom, which a zoom under way reaches a moment later)
+bool StrategicIcons::ShotsShown(const Camera& camera, int width, int height) const {
+  const float aspect = std::max(1.0f, static_cast<float>(width) / static_cast<float>(std::max(height, 1)));
+  return shots.on && 2 * camera.distance * std::tan(camera.fovY * 0.5f) * aspect >= shots.fromZoom;
+}
+
+void StrategicIcons::AddShot(const ShotKind* kind, Vec3 position, Vec3 color, double clock) {
+  if (!kind->shows || (kind->named && (kind->icon < 0 || !shots.symbols))) return;
+  float x, y;
+  if (!OnScreen(position, &x, &y)) return;
+  Shot s{std::floor(x + 0.5f), std::floor(y + 0.5f), kind->icon, 0, 0, 0};  // (rounded to whole pixels, as the original)
+  float half = 0;
+  if (kind->named) {
+    const Rect& r = rects_[static_cast<size_t>(kind->icon)];
+    half = static_cast<float>(std::max(r.width, r.height)) * pixel_ * shots.size * 0.5f;
+    if (shots.glow && shots.glowSeconds > 0) {
+      // (the original writes the glow into the picture's alpha, from which its bloom makes the light round the symbol; its
+      // clock ran on once for every such shot, so that two nukes pulsed twice as fast: here all keep the one time)
+      const double at = std::fmod(std::max(clock, 0.0), static_cast<double>(shots.glowSeconds)) / static_cast<double>(shots.glowSeconds);
+      const float up = static_cast<float>(at <= 0.5 ? at * 2 : 2 - at * 2);
+      const float alpha = std::clamp(shots.glowMin + (shots.glowMax - shots.glowMin) * up, 0.0f, 1.0f);
+      s.glow = kind->glow | static_cast<uint32_t>(alpha * 255.0f) << 24;
+      half *= kGlowWide;
+    }
+  } else {
+    s.square = std::max(1.0f, std::floor(kind->square * pixel_ * shots.size + 0.5f));
+    half = s.square * 0.5f;
+    auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    s.color = shots.yellow ? 0xff00ffffu : 0xff000000u | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x);
+  }
+  if (x + half < 0 || y + half < 0 || x - half > static_cast<float>(view_.width) || y - half > static_cast<float>(view_.height)) return;
+  shotList_.push_back(s);
+}
+
+void StrategicIcons::BlitShot(const ShotKind* kind, Vec3 color, int cx, int cy, uint32_t* pixels, int width, int height) const {
+  if (!shots.on || !kind->shows || (kind->named && (kind->icon < 0 || !shots.symbols))) return;
+  const Rect r = kind->named ? rects_[static_cast<size_t>(kind->icon)] : Rect{};
+  const int w = std::max(1, static_cast<int>(std::floor((kind->named ? static_cast<float>(r.width) : kind->square) * shots.size + 0.5f)));
+  const int h = std::max(1, static_cast<int>(std::floor((kind->named ? static_cast<float>(r.height) : kind->square) * shots.size + 0.5f)));
+  auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+  const uint32_t square = shots.yellow ? 0xffffff00u : 0xff000000u | byte(color.x) << 16 | byte(color.y) << 8 | byte(color.z);
+  for (int y = 0; y < h; ++y) {
+    const int py = cy - h / 2 + y;
+    if (py < 0 || py >= height) continue;
+    for (int x = 0; x < w; ++x) {
+      const int px = cx - w / 2 + x;
+      if (px < 0 || px >= width) continue;
+      uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
+      if (!kind->named) {
+        to = square;
+        continue;
+      }
+      const uint8_t* s = &atlasPixels_[(static_cast<size_t>(r.y + y * r.height / h) * kAtlasSize + static_cast<size_t>(r.x + x * r.width / w)) * 4];
+      const uint32_t a = s[3], ia = 255 - a;
+      if (a == 0) continue;
+      to = 0xff000000u | (s[0] * a + ((to >> 16) & 0xff) * ia) / 255 << 16 | (s[1] * a + ((to >> 8) & 0xff) * ia) / 255 << 8 | (s[2] * a + (to & 0xff) * ia) / 255;
     }
   }
 }
@@ -366,7 +488,8 @@ float StrategicIcons::ComeIn(const Kind* kind, Vec3 position) const {
 void StrategicIcons::Draw() {
   if (!showSymbols) listed_.clear();
   drawn = static_cast<int>(listed_.size());
-  if (listed_.empty() && bars_.empty() && marks_.empty() && under_.empty()) return;
+  shotsDrawn = static_cast<int>(shotList_.size());
+  if (listed_.empty() && bars_.empty() && marks_.empty() && under_.empty() && shotList_.empty()) return;
   if (atlasChanged_) {  // symbols were added: the texture is made anew (a game uses a few dozen, early on)
     if (atlas_) device_->Destroy(atlas_);
     gfx::TextureDesc td;
@@ -390,7 +513,7 @@ void StrategicIcons::Draw() {
   for (uint32_t i = 0; i < listed_.size(); ++i) order_[starts[255 - listed_[i].priority]++] = i;
 
   vertices_.clear();
-  vertices_.reserve((under_.size() + listed_.size() + marks_.size()) * 6);
+  vertices_.reserve((under_.size() + listed_.size() + marks_.size() + shotList_.size() * 2) * 6);
   const float texel = 1.0f / static_cast<float>(kAtlasSize);
   // (what lies under the symbols first, then the symbols; the marks come after them, over them)
   const size_t first = under_.size(), last = first + order_.size();
@@ -422,6 +545,25 @@ void StrategicIcons::Draw() {
     // building's bar on his 4K screen, showed at once. Life and shield keep it: a unit near death still shows its red.)
     const float filled = bar.kind == 1 ? std::floor(2 * half * bar.fraction + 0.5f) : std::max(2 * pixel_, 2 * half * bar.fraction);
     if (bar.fraction > 0 && filled > 0) rect(x0, y0, x0 + filled, y0 + high, color);
+  }
+  // [projicons] the shots last, over the units' symbols, as the original's pass after RenderStrategicIcons
+  auto quad = [&](float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t color) {
+    const Vertex a{x0, y0, u0, v0, color}, b{x1, y0, u1, v0, color}, c{x1, y1, u1, v1, color}, d{x0, y1, u0, v1, color};
+    for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
+  };
+  for (const Shot& s : shotList_) {
+    if (s.icon < 0) {
+      const float x0 = std::floor(s.x - s.square * 0.5f + 0.5f), y0 = std::floor(s.y - s.square * 0.5f + 0.5f);
+      rect(x0, y0, x0 + s.square, y0 + s.square, s.color);
+      continue;
+    }
+    const Rect& r = rects_[static_cast<size_t>(s.icon)];
+    const float wide = static_cast<float>(r.width) * pixel_ * shots.size, high = static_cast<float>(r.height) * pixel_ * shots.size;
+    const float x0 = std::floor(s.x - wide * 0.5f + 0.5f), y0 = std::floor(s.y - high * 0.5f + 0.5f);
+    quad(x0, y0, x0 + wide, y0 + high, 2 + static_cast<float>(r.x) * texel, static_cast<float>(r.y) * texel,
+         2 + static_cast<float>(r.x + r.width) * texel, static_cast<float>(r.y + r.height) * texel, 0xffffffffu);
+    const float gx = wide * 0.5f * kGlowWide, gy = high * 0.5f * kGlowWide;
+    if (s.glow >> 24) quad(s.x - gx, s.y - gy, s.x + gx, s.y + gy, 4, 0, 5, 1, s.glow);
   }
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view_.constants, sizeof view_.constants);
