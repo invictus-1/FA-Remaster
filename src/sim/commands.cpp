@@ -248,10 +248,10 @@ bool OrderTakenWithoutTask(Unit* u) {
 }
 
 // a unit blueprint's General.<key> string ("" when it has none)
-std::string GeneralString(Sim& sim, const BlueprintInfo& bp, const char* key) {
+std::string GeneralString(Sim& sim, const BlueprintInfo& bp, const char* key, const char* none = "") {
   lua_State* L = sim.L();
   const int top = lua_gettop(L);
-  std::string r;
+  std::string r = none;  // (what a blueprint without the key has)
   sim.blueprints().PushTable(L, bp);
   if (lua_istable(L, -1)) {
     lua_pushstring(L, "General");
@@ -298,8 +298,10 @@ bool RefusesUpgradeAgain(Sim& sim, Unit* u, const std::string& bpId) {
   // The blueprint tests at the case's start (read): no blueprint for the order refuses (0x6f00af); an order
   // blueprint with a General.SeedUnit (size bp+0x1ec) is taken only by a unit of that blueprint (stricmp with the
   // unit's id bp+8, 0x6f00f8 -> 0x6f0102); without one, a unit whose own General.UpgradesTo is empty (size at
-  // ubp+0x184+0x14, 0x6f015b) refuses. (The UpgradesFromBase / UpgradesTo / UpgradesFrom compares after that,
-  // 0x6f017d..0x6f027d, are not modelled here.) Seen (oracle recording of FAF 3840 pro replay 6v6_1 dualgap): at 1321
+  // ubp+0x184+0x14, 0x6f015b) refuses. Then (0x6f017d..0x6f0286) the order's UpgradesFromBase (bp+0x1bc): "none", which
+  // is also what a blueprint without the key has (as UpgradesFrom, ctor 0x51ee49 / 0x51ee5f): the unit's UpgradesTo
+  // must be the order's blueprint (0x6f01c1) or the order's UpgradesFrom (0x6f0204: compared with UpgradesTo, not
+  // with the unit); any other: it must be the unit's id (0x6f024f) or the unit's own UpgradesFromBase. Seen (oracle recording of FAF 3840 pro replay 6v6_1 dualgap): at 1321
   // army 4's player gives an Upgrade to xsb1202 to eight units, its commander 0x400000 (guarding) among them: the
   // original's commander keeps its one Guard order, ours queued the Upgrade behind it.
   if (u->blueprint) {
@@ -308,18 +310,21 @@ bool RefusesUpgradeAgain(Sim& sim, Unit* u, const std::string& bpId) {
     const std::string seed = GeneralString(sim, *to, "SeedUnit");
     if (!seed.empty()) {
       if (!SameIdNoCase(seed, u->blueprint->id)) return true;
-    } else if (GeneralString(sim, *u->blueprint, "UpgradesTo").empty()) {
-      return true;
+    } else {
+      const std::string mine = GeneralString(sim, *u->blueprint, "UpgradesTo");
+      if (mine.empty()) return true;
+      const std::string base = GeneralString(sim, *to, "UpgradesFromBase", "none");
+      if (SameIdNoCase(base, "none")) {
+        if (!SameIdNoCase(mine, to->id) && !SameIdNoCase(mine, GeneralString(sim, *to, "UpgradesFrom", "none"))) return true;
+      } else if (!SameIdNoCase(base, u->blueprint->id) &&
+                 !SameIdNoCase(base, GeneralString(sim, *u->blueprint, "UpgradesFromBase", "none"))) {
+        return true;
+      }
     }
   }
-  // ui REQUESTS 54: the refresh-UI flag first (0x6f010c, byte unit+0xa2 = 1), once the blueprint tests have passed
-  // (0x6f00b5..0x6f0102 for a SeedUnit, else from 0x6f014d), whether the order is then refused as a repeat or not.
-  // (The tests here are DispatchTask's, UpgradeOrderFits; the issue's own also takes UpgradesFromBase: not read.)
-  {
-    UnitCommand probe;
-    probe.blueprintId = bpId;
-    if (UpgradeOrderFits(sim, u, probe)) sim.RequestRefreshUI(u);
-  }
+  // ui REQUESTS 54: the refresh-UI flag first (0x6f010c, byte unit+0xa2 = 1), once the blueprint tests have passed,
+  // whether the order is then refused as a repeat or not.
+  sim.RequestRefreshUI(u);
   if (u->commands.empty()) return false;
   const UnitCommand& last = *u->commands.back();
   if (last.type != CommandType::Upgrade) return false;
@@ -1125,18 +1130,18 @@ void StartHead(Sim& sim, Unit* u) {
       // the brake spline and hands out its first point there and then. By the next beat the steering hands out
       // the second, so a unit told to stop skips the first brake point (seen: thirteen hovercraft, each one
       // brake step ahead of ours from the beat after the order). A second stop here would make the brake spline
-      // afresh from where the unit stands. (A Stop a SCRIPT queued has not cleared anything when it gets here:
-      // not read what the original does with one behind other orders; it stops the motion as before.)
-      const bool fromStream = c.fromStream;
+      // afresh from where the unit stands. (A script's Stop is the same function: 0x60a490 reads no motion at all.)
       // The attacker's Stop (0x60a49e, when unit+0x544 has one) clears the desired target and tells every weapon
       // SetTarget(none), so the acquire tasks look again, an AutoInitiateAttackCommand weapon two beats on. Seen: MP2
       // 7325, army 0's interceptors (ura0102) given a Stop by the player while their AutoCannons hold an air target:
       // the original's weapons look again and auto-attack it (an Attack order at 7328); ours kept the targets and
       // never ordered the attack.
       AttackerStop(sim, u);
+      const std::shared_ptr<UnitCommand> stop = u->commands.front();
+      SiloStopBuild(sim, u);  // (0x60a4a3..0x60a4b2: the silo's missile and its build list are given up too)
+      if (u->dead || u->destroyQueued) return;  // (OnAutoModeOff is a script's)
       sim.RequestRefreshUI(u);  // (0x60a4b9: byte unit+0xa2 = 1; ui REQUESTS 54)
-      PopHead(u);
-      if (!fromStream) MotionStop(u);
+      if (!u->commands.empty() && u->commands.front() == stop) PopHead(u);
       SetMoving(u, false);
       continue;
     }
@@ -1162,9 +1167,10 @@ void StartHead(Sim& sim, Unit* u) {
       return;
     }
     if (c.type == CommandType::Pause) {  // 0x608fa4: Unit::SetPaused(!paused)
-      u->paused = !u->paused;
-      sim.CallMethod(sim.L(), u, u->paused ? "OnPaused" : "OnUnpaused", 0);
-      PopHead(u);
+      const std::shared_ptr<UnitCommand> pause = u->commands.front();
+      SetUnitPaused(sim, u, !u->paused);
+      if (u->dead || u->destroyQueued) return;
+      if (!u->commands.empty() && u->commands.front() == pause) PopHead(u);
       continue;
     }
     {
@@ -1276,7 +1282,11 @@ void StartHead(Sim& sim, Unit* u) {
       // 1's engineers given a Guard with no target left (no entity, no place): the original's queues are empty at
       // 4474; ours walked them off toward the order's empty place.
       AttackerStop(sim, u);
-      PopHead(u);
+      const std::shared_ptr<UnitCommand> guard = u->commands.front();
+      SiloStopBuild(sim, u);  // (0x60a4a3, as the Stop case above)
+      if (u->dead || u->destroyQueued) return;
+      sim.RequestRefreshUI(u);
+      if (!u->commands.empty() && u->commands.front() == guard) PopHead(u);
       continue;
     }
     bool mobile = u->motion.bp && u->motion.bp->mobile();
@@ -1851,9 +1861,11 @@ bool RefusesWhileEnhancing(const Unit* u, bool clear, int type) {
 // refused by a unit when the target's position (the entity's +0xac, else the order's point +0x18) is not inside the
 // playable rect (STIMap::IsWithin 0x6efcf9, margin 0, the unit's army's whole-map flag): 0x6efe44, the unit does not
 // take the order. Every way an order reaches a unit goes through it (UNIT_IssueCommand 0x6f12c0: the command
-// stream, the scripts' Issue* functions, the platoons, the factories, the auto-attack).
+// stream, the scripts' Issue* functions, the platoons, the factories, the auto-attack). The same place, right after
+// (0x6efd09..0x6efd83, read 2026-12-24): while the no-rush time runs, one outside the army's no-rush circle (OutsideNoRush).
 bool RefusesTargetOutside(Sim& sim, const Unit* u, const Vec3* target) {
-  return target && sim.map() && !sim.IsWithin(target->x, target->z, 0.0f, Sim::UseWholeMap(u->army));
+  if (!target) return false;
+  return (sim.map() && !sim.IsWithin(target->x, target->z, 0.0f, Sim::UseWholeMap(u->army))) || OutsideNoRush(sim, u, *target);
 }
 
 // ProcessUnitCommand, the Guard case (0x6f08a7: the type switch 0x6efdc2, index type - 2 = 13; IssueGuard, the
@@ -1920,12 +1932,14 @@ bool RefusesMoveOrder(Sim& sim, const Unit* u, bool hasTarget, const Vec3* point
 // ProcessUnitCommand, the Attack case (0x6f0024: Attack 10 and FormAttack 11, index 3 of the jump table 0x6f1240 by
 // the byte table 0x6f128c, read): a unit that has no motion (IsMobile 0x6a4a10, vt+0x30: unit+0x4b0) and no attacker
 // (unit+0x544, which the Unit ctor makes when the blueprint has a weapon that is no DummyWeapon, 0x6a5fb6..0x6a5fd7;
-// KillCleanup deletes it, 0x6a87dc) does not take the order (0x6efe44). (It goes on to refuse a target entity whose
-// army is an ally, IArmy::IsAlly 0x5bd630 at 0x6f0060: not modelled here.) Seen: FAF 3840 pro replay 2v2_5 2483, army
+// KillCleanup deletes it, 0x6a87dc) does not take the order (0x6efe44). Seen: FAF 3840 pro replay 2v2_5 2483, army
 // 3's player gives an Attack to a group with its naval factory 0x300020 still being built (a FACTORY, so the
 // being-built rule lets it through): the original's queue stays empty; ours took the Attack and held it.
-bool RefusesAttackOrder(const Unit* u) {
-  return !(u->motion.bp && u->motion.bp->mobile()) && (u->weapons.empty() || u->combatGone);
+bool RefusesAttackOrder(const Unit* u, const Entity* target) {
+  if (!(u->motion.bp && u->motion.bp->mobile()) && (u->weapons.empty() || u->combatGone)) return true;
+  // 0x6f003e..0x6f0067: a target of an ally's army, the unit's own included (each army is in its own ally set from the
+  // start, 0x6feacc). A target without an army passes.
+  return target && target->army && ::moho::combat::IsAlly(u->army, target->army);
 }
 
 // ProcessUnitCommand, the Repair case (0x6f075e: type 20, index 8 of the type switch 0x6efdc2). The unit does not take
@@ -1943,6 +1957,52 @@ bool RefusesRepair(Sim& sim, const Unit* u, const Entity* target) {
   if (!BpInCategory(sim, u->blueprint, "REPAIR")) return true;
   if (target->army && ::moho::combat::IsEnemy(u->army, target->army)) return true;
   return target == u;
+}
+
+// ProcessUnitCommand, the cases of the type switch 0x6efdc2 (type - 2 through 0x6f128c, 0x6f1240; read 2026-12-24) that ask
+// the unit alone whether it can carry the order out. The interface sends an order to the whole selection as soon as ONE
+// unit of it can (it ors their caps, 0x840326), so this is what keeps the others out of it: such a unit's queue is not
+// even cleared. Without it a Sacrifice given with the commander selected as well took the commander. Caps are the live ones
+// (vt+0x40, +0x60).
+bool RefusesByType(Sim& sim, Unit* u, int type, const Entity* target) {
+  lua_State* L = sim.L();
+  switch (static_cast<CommandType>(type)) {
+    case CommandType::Dive:  // 0x6f02c6: the blueprint's motion type (bp+0x290) must be 5
+      return !u->motion.bp || u->motion.bp->motionType != kMotionSurfacingSub;
+    case CommandType::BuildFactory:
+    case CommandType::BuildMobile:  // 0x6f02ef
+      return !BpInCategory(sim, u->blueprint, "FACTORY") && !BpInCategory(sim, u->blueprint, "ENGINEER") &&
+             !BpInCategory(sim, u->blueprint, "NEEDMOBILEBUILD") && !BpInCategory(sim, u->blueprint, "POD");
+    case CommandType::Teleport: return !(LiveCommandCaps(L, u) & 0x1000u);         // 0x6f0080
+    case CommandType::OverCharge: return !(LiveCommandCaps(L, u) & 0x40000u);      // 0x6efffb
+    case CommandType::SpecialAction: return !(LiveCommandCaps(L, u) & 0x200000u);  // 0x6effd2
+    case CommandType::Sacrifice:  // 0x6f0748: the cap, then all of the Repair case (0x6f075e)
+      return !(LiveCommandCaps(L, u) & 0x10000u) || RefusesRepair(sim, u, target);
+    case CommandType::Ferry:  // 0x6f1106: carried, not TRANSPORTATION, or without a transport object (unit+0x55c)
+      return u->transportedBy || !BpInCategory(sim, u->blueprint, "TRANSPORTATION") || !u->transport;
+    case CommandType::KillSelf:  // 0x6f11ba: being built, or the script's CheckCanBeKilled(itself) says no
+      if (u->beingBuilt) return true;
+      PushObject(L, u);
+      return ::moho::combat::CallMethodBool(sim, L, u, "CheckCanBeKilled", 1) != 1;
+    case CommandType::Capture: {
+      // 0x6f043c: carried and no POD, or not in CAPTURE. (Seen: IssueFromStream.) Then, with a target (0x6f04f6): no unit
+      // behind it (a blip's unit, 0x579670), one that is not capturable (attributes +0x69: Unit:SetCapturable), of an
+      // ally's army or of the unit's own (GetAllianceWith 0x579430 == 1), dead, or being built.
+      if ((u->transportedBy && !BpInCategory(sim, u->blueprint, "POD")) || !BpInCategory(sim, u->blueprint, "CAPTURE")) return true;
+      if (!target) return false;
+      if (target->kind == Entity::Kind::Blip) target = static_cast<const ReconBlip*>(target)->source;
+      if (!target || target->kind != Entity::Kind::Unit) return true;
+      Unit* tu = const_cast<Unit*>(static_cast<const Unit*>(target));
+      if (tu->HasLuaObject()) {
+        PushObjectValue(L, tu, "Capturable");  // (true until a script says otherwise)
+        const bool can = lua_isnil(L, -1) || lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        if (!can) return true;
+      }
+      return ::moho::combat::IsAlly(tu->army, u->army) || tu->dead || tu->beingBuilt;
+    }
+    default: return false;
+  }
 }
 
 std::shared_ptr<UnitCommand> Issue(lua_State* L, const std::vector<Unit*>& units, CommandType type,
@@ -1972,10 +2032,14 @@ std::shared_ptr<UnitCommand> Issue(lua_State* L, const std::vector<Unit*>& units
     const Entity* seen = TargetSeenWhileBuilt(*sim, u, targetEntity);  // (FAF's hook: CQUEMOV while built)
     if (type == CommandType::Guard && RefusesGuard(*sim, L, u, seen)) continue;
     if (type == CommandType::Repair && RefusesRepair(*sim, u, seen)) continue;
-    if (RefusesTargetOutside(*sim, u, target)) continue;
+    // (no entity seen: the order's own point, which an order on an entity leaves at (0, 0, 0); IssueFromStream has the example)
+    const Vec3 noPoint{};
+    if (RefusesTargetOutside(*sim, u, seen == targetEntity ? target : &noPoint)) continue;
     if (MoveCaseType(static_cast<int>(type)) && RefusesMoveOrder(*sim, u, target || targetEntity, target)) continue;
-    if ((type == CommandType::Attack || type == CommandType::FormAttack) && RefusesAttackOrder(u)) continue;
+    if ((type == CommandType::Attack || type == CommandType::FormAttack) && RefusesAttackOrder(u, seen)) continue;
+    if (RefusesByType(*sim, u, static_cast<int>(type), seen)) continue;
     if (upgradeTo && RefusesUpgradeAgain(*sim, u, *upgradeTo)) continue;
+    if (u->commands.size() > 500) continue;  // (0x6f13bf: a queue of more than 500 takes no order that does not clear it)
     // IssueToUnits 0x6f12c0 makes the command for the first unit that takes it (0x6f13ca..0x6f13fb): an order no
     // unit takes uses no id of the command database's pool (CommandIdPool)
     if (c->units.empty()) {
@@ -1987,7 +2051,18 @@ std::shared_ptr<UnitCommand> Issue(lua_State* L, const std::vector<Unit*>& units
   }
   return c;
 }
+}  // namespace
 
+bool RefusesScriptOrder(Sim& sim, Unit* u, CommandType type, const Vec3* at, const Entity* target) {
+  if (u->dead || RefusesOrderWhileBuilt(sim, u)) return true;
+  const Entity* seen = TargetSeenWhileBuilt(sim, u, target);
+  const Vec3 noPoint{};
+  return RefusesTargetOutside(sim, u, seen == target ? at : &noPoint) ||
+         (MoveCaseType(static_cast<int>(type)) && RefusesMoveOrder(sim, u, at || target, at)) ||
+         RefusesByType(sim, u, static_cast<int>(type), seen) || u->commands.size() > 500;
+}
+
+namespace {
 // ---- the command stream's orders (engine-ref command_stream.md 5) ----------------------------------------------
 
 // A command's entity target. The player's orders on an enemy name its recon blip (the UI only knows blips), and so
@@ -2214,12 +2289,12 @@ static bool ReclaimOrderValid(lua_State* L, const Unit* u, Entity* t);
 
 // UNIT_IssueFactoryCommand 0x6f14d0 for a stream order (command_stream.md 5.5): the command goes to the rally
 // queue of every factory among the units (the orders its products inherit), not to the factories' own queues.
-// (Not built: the army's +0x1c4..+0x1d8 distance test on the target, meaning not traced.)
 std::shared_ptr<UnitCommand> IssueFactoryFromStream(Sim& sim, const std::vector<Unit*>& units,
                                                     const StreamIssueData& d, bool clear) {
   std::shared_ptr<UnitCommand> c;
   for (Unit* u : units) {
     if (u->dead || u->transportedBy) continue;
+    if (d.target.type != 0 && OutsideNoRush(sim, u, d.target.pos)) continue;
     if (!IsFactoryBuilder(sim, u)) continue;
     if (!c) {
       c = MakeStreamCommand(sim, d);
@@ -2314,17 +2389,9 @@ std::shared_ptr<UnitCommand> IssueFromStream(Sim& sim, const std::vector<Unit*>&
     if (d.type == static_cast<int>(CommandType::Reclaim) &&
         !ReclaimOrderValid(sim.L(), u, const_cast<Entity*>(seen)))
       continue;
-    // The Capture case (0x6f043c: type 21, index 9 of the type switch 0x6efdc2), its unit side (read): the unit does
-    // not take the order (0x6efe44) when it rides a transport and is no POD (GetTransportedBy 0x5e3c30, 0x6f043c..
-    // 0x6f04a7) or when it is not in CAPTURE (0xe2ec50, IsInCategory 0x67b050 at 0x6f04d0, 0x6f04ee); its queue is
-    // untouched by the clear. (Then, with a target (0x6f04f6), the target side: no unit behind it (vt+0x1c blip ->
-    // 0x579670, else vt+0x10), not capturable (vt+0x40 +0x69), an ally (GetAllianceWith 0x579430 == 1), dead (vt+0x28)
-    // or being built (vt+0x34) refuse too: not modelled here.) Seen (FAF 3840 pro replay eonnacia): at 9465 army 0's
-    // player gives a Capture to three engineers and the Cybran build drones 0xb0, 0xd3, 0xef (ura0001o / ura0002o:
-    // POD, no CAPTURE); the original's drones keep their queues (0xb0 none, 0xd3 / 0xef one order), ours queued it.
-    if (d.type == static_cast<int>(CommandType::Capture) &&
-        ((u->transportedBy && !BpInCategory(sim, u->blueprint, "POD")) || !BpInCategory(sim, u->blueprint, "CAPTURE")))
-      continue;
+    // (The Capture case, its unit side, RefusesByType. Seen, FAF 3840 pro replay eonnacia: at 9465 army 0's player gives a
+    // Capture to three engineers and the Cybran build drones 0xb0, 0xd3, 0xef (ura0001o / ura0002o: POD, no CAPTURE); the
+    // original's drones keep their queues (0xb0 none, 0xd3 / 0xef one order), ours queued it.)
     // (with the entity slot zeroed the place test reads the order's own point, cmd+0x18 (0x6efcad), which a stream order
     // on an entity leaves at (0, 0, 0): outside a map whose playable rect starts above 0. Seen: 6v6_1 (FAF 3840) 6143,
     // army 2's player gives an Attack (blip 0x30900000) to two units and the point defence 0x20004f (uab2301: CQUEMOV)
@@ -2333,8 +2400,9 @@ std::shared_ptr<UnitCommand> IssueFromStream(Sim& sim, const std::vector<Unit*>&
     if (RefusesWhileEnhancing(u, clear, d.type)) continue;
     if (MoveCaseType(d.type) && RefusesMoveOrder(sim, u, d.target.type != 0, &d.target.pos)) continue;
     if ((d.type == static_cast<int>(CommandType::Attack) || d.type == static_cast<int>(CommandType::FormAttack)) &&
-        RefusesAttackOrder(u))
+        RefusesAttackOrder(u, seen))
       continue;
+    if (RefusesByType(sim, u, d.type, seen)) continue;
     if (d.type == static_cast<int>(CommandType::Upgrade) && RefusesUpgradeAgain(sim, u, d.blueprint)) continue;
     if (reverseLoad && RefusesReverseLoad(sim, u, units, reverseTarget)) continue;  // (its case, 0x6f0f53)
     if (d.type == static_cast<int>(CommandType::TransportLoadUnits) && RefusesLoadOrder(sim, u, seen))
@@ -2604,7 +2672,10 @@ std::shared_ptr<UnitCommand> IssueAutoAttack(Sim& sim, Unit* u, Entity* target, 
   {
     const Entity* f = viaBlip && fakeId ? sim.FindEntity(fakeId) : nullptr;
     const Vec3 at = f ? f->position : target->position;
-    if (RefusesTargetOutside(sim, u, &at)) return nullptr;
+    // (UNIT_IssueCommand's tests, 0x5d945f with clear 1; CheckAutoInitiate let it come here: only these can still say no)
+    if (RefusesOrderWhileBuilt(sim, u) || RefusesTargetOutside(sim, u, &at) ||
+        RefusesWhileEnhancing(u, true, static_cast<int>(CommandType::Attack)))
+      return nullptr;
   }
   auto c = std::make_shared<UnitCommand>();
   AssignEngineCommandId(sim, c);
@@ -2921,9 +2992,11 @@ int l_IssueOther(lua_State* L) {
   // first position table's (the loop below takes them in the same way)
   Vec3 targetAt{};
   bool hasTarget = false;
+  const Entity* targetEntity = nullptr;
   for (int i = 2; i <= lua_gettop(L) && !hasTarget; ++i) {
     if (lua_type(L, i) == LUA_TSTRING || lua_type(L, i) == LUA_TNUMBER) continue;
     if (Entity* e = ToObject<Entity>(L, i)) {
+      targetEntity = e;
       targetAt = e->position;
       hasTarget = true;
     } else if (lua_istable(L, i)) {
@@ -2937,7 +3010,7 @@ int l_IssueOther(lua_State* L) {
   if (T == CommandType::Upgrade)
     for (int i = 2; i <= lua_gettop(L) && upgradeTo.empty(); ++i)
       if (lua_type(L, i) == LUA_TSTRING) upgradeTo = lua_tostring(L, i);
-  auto c = Issue(L, units, T, hasTarget ? &targetAt : nullptr, nullptr, upgradeTo.empty() ? nullptr : &upgradeTo);
+  auto c = Issue(L, units, T, hasTarget ? &targetAt : nullptr, targetEntity, upgradeTo.empty() ? nullptr : &upgradeTo);
   Entity* issuedAt = nullptr;  // (the entity argument, for the command's issue target)
   for (int i = 2; i <= lua_gettop(L); ++i) {
     if (lua_type(L, i) == LUA_TSTRING && c->blueprintId.empty()) c->blueprintId = lua_tostring(L, i);
@@ -2975,7 +3048,7 @@ int l_IssueFactoryAssist(lua_State* L) {
   for (Unit* u : UnitsArg(L, 1)) {
     if (!(LiveCommandCaps(L, u) & 0x8u) || !u->isFactoryBuilder || u->dead) continue;  // RULEUCC_Guard
     if (RefusesGuard(sim, L, u, e)) continue;  // (the Guard case of ProcessUnitCommand, above)
-    if (RefusesTargetOutside(sim, u, hasTarget ? &targetAt : nullptr)) continue;
+    if (RefusesTargetOutside(sim, u, hasTarget ? &targetAt : nullptr) || u->commands.size() > 500) continue;
     if (!c) {
       c = std::make_shared<UnitCommand>();
       AssignEngineCommandId(sim, c);

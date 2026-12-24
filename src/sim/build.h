@@ -167,6 +167,9 @@ void SiloTick(Sim& sim, Unit* u);
 // Whether the unit has a silo builder (the original's unit +0x558): only a unit in the category SILO gets one
 // (Unit::Unit 0x6a6237..0x6a629f: IsInCategory("SILO") -> AI_CreateSiloBuilder 0x5cf980).
 bool HasSiloBuilder(Sim& sim, const Unit* u);
+void SiloStopBuild(Sim& sim, Unit* u);                         // 0x5cf130 (the Stop order, Unit:StopSiloBuild)
+void SetUnitPaused(Sim& sim, Unit* u, bool on);                // Unit::SetPaused 0x6a73f0: only with the cap for it
+bool OutsideNoRush(const Sim& sim, const Unit* u, const Vec3& at);  // a place the no-rush rule refuses (0x6f151d, 0x6efd09)
 int TickCapture(Sim& sim, lua_State* L, Unit* u, BuildTask& t);
 void EndCapture(Sim& sim, lua_State* L, Unit* u, BuildTask& t);
 // Child tasks another task starts for its unit: the repair / build-assist task (CUnitRepairTask::operator new

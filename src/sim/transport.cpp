@@ -1059,12 +1059,14 @@ int l_RemoveCommandCap(lua_State* L) {
   Sim::From(L)->RequestRefreshUI(u);
   return 0;
 }
-// RestoreCommandCaps: back to the blueprint's (not read: taken from its name and FAF's use). TestCommandCaps(cap)
+// RestoreCommandCaps 0x6c8990: back to the blueprint's (0x6c89b3..0x6c89bd). TestCommandCaps(cap)
 // 0x6c8a60: whether the unit's BLUEPRINT has it (0x6c8b38..0x6c8b4e: GetBlueprint, vt+0x1c, then bp+0x17c, the
 // General.CommandCaps mask), not the live caps that Add / RemoveCommandCap change, as TestToggleCaps reads the
 // blueprint's toggle caps (0x6c9168, bp+0x180)
 int l_RestoreCommandCaps(lua_State* L) {
-  CheckObject<Unit>(L, 1)->commandCaps = -1;
+  Unit* u = CheckObject<Unit>(L, 1);
+  u->commandCaps = -1;
+  Sim::From(L)->RequestRefreshUI(u);  // (0x6c89c0: unit+0xa2 = 1)
   return 0;
 }
 int l_TestCommandCaps(lua_State* L) {
@@ -3959,9 +3961,9 @@ bool LoadCaseAccepts(Sim& sim, lua_State* L, Unit* u, Unit* T) {
 // IssueTransportLoad calls in one beat, each with one bomber and the same staging platform, leave the platform with
 // TWO commands; ours refused the second as "already last" and it held one.)
 bool ValidLoadIssue(Sim& sim, lua_State* L, Unit* u, Unit* T) {
-  if (u->dead || !LoadCaseAccepts(sim, L, u, T)) return false;
-  if (u->commands.size() >= 501) return false;
-  return true;
+  // (first what every order is asked, the transport's place among it; the load case may run a script, OnTransportReject)
+  if (RefusesScriptOrder(sim, u, CommandType::TransportLoadUnits, T ? &T->position : nullptr, T)) return false;
+  return LoadCaseAccepts(sim, L, u, u->beingBuilt && !InCat(sim, u, "FACTORY") ? nullptr : T);
 }
 
 int l_IssueTransportLoad(lua_State* L) {
@@ -4033,11 +4035,14 @@ int IssueUnload(lua_State* L, bool specific) {
       return 1;
     }
   }
-  for (Unit* u : set) {
-    if (u->layer == "Seabed") continue;
-    Append(u, c);
-  }
-  for (Unit* u : extra) Append(u, c);
+  // (ProcessUnitCommand: the place, then the unload case 0x6f1189, a unit on the seabed or with neither a transport object
+  // nor a carrier)
+  const Vec3* at = c->hasPos ? &c->pos : nullptr;
+  for (const auto* list : {&set, &extra})
+    for (Unit* u : *list) {
+      if (u->layer == "Seabed" || (!u->transport && !u->transportedBy)) continue;
+      if (!RefusesScriptOrder(sim, u, c->type, at, nullptr)) Append(u, c);
+    }
   PushUnitCommand(L, c);
   return 1;
 }
@@ -4072,10 +4077,8 @@ int l_IssueFerry(lua_State* L) {
   c->targetId = tid;
   c->pos = p;
   c->hasPos = true;
-  for (Unit* u : set) {
-    if (u->dead) continue;
-    Append(u, c);
-  }
+  for (Unit* u : set)
+    if (!RefusesScriptOrder(sim, u, c->type, &c->pos, sim.FindEntity(tid))) Append(u, c);
   PushUnitCommand(L, c);
   return 1;
 }
@@ -4115,8 +4118,8 @@ int l_IssueTeleportToBeacon(lua_State* L) {
                       lua_typename(L, lua_type(L, 2)));
   }
   for (Unit* u : set) {
-    if (u->dead || u->layer == "Seabed" || (!u->transport && !u->transportedBy)) continue;
-    Append(u, c);
+    if (u->layer == "Seabed" || (!u->transport && !u->transportedBy)) continue;
+    if (!RefusesScriptOrder(sim, u, c->type, c->hasPos ? &c->pos : nullptr, sim.FindEntity(c->targetId))) Append(u, c);
   }
   return 0;
 }

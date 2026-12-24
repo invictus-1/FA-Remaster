@@ -227,6 +227,10 @@ void RecheckUpgradeChain(Sim& sim, Unit* u);
 // What IssueClearCommands (0x6f1950) does to one unit: ClearCommandQueue 0x6ee2d0 and its attacker's Stop
 // 0x5d56f0 (also CSquad::Stop 0x724820, for CPlatoon:Stop).
 void IssueClearCommandsTo(Sim& sim, Unit* u, bool stopAttacker = true);
+// ProcessUnitCommand's tests for an order a script gives without clear, for the calls that do not go through Issue: dead or
+// being built, its place outside the map or the no-rush circle, what its type asks of the unit, a full queue. (A type with a case of its own
+// outside RefusesByType is the caller's.) `at`: the target's place, none for an order without one.
+bool RefusesScriptOrder(Sim& sim, Unit* u, CommandType type, const Vec3* at, const Entity* target);
 // The Attack order a weapon with AutoInitiateAttackCommand gives its own idle unit (CAcquireTargetTask 0x5d9415).
 std::shared_ptr<UnitCommand> IssueAutoAttack(Sim& sim, Unit* u, Entity* target, bool viaBlip = false,
                                              bool pastDeath = false, uint32_t fakeId = 0);

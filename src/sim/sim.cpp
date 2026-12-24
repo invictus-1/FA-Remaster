@@ -1339,7 +1339,8 @@ void Sim::NoteEconAdder(Unit* u) {
   econAdders_.emplace_back(u->entSeq, u);
 }
 
-void Sim::RunTurns(const char* stage, size_t n, const std::function<void(size_t)>& turn) {
+void Sim::RunTurns(const char* stage, size_t n, const std::function<void(size_t)>& turn, const std::vector<uint32_t>* alone) {
+  const auto isAlone = [alone](size_t k) { return alone && !alone->empty() && std::binary_search(alone->begin(), alone->end(), static_cast<uint32_t>(k)); };
   static const bool parStages = !(getenv("MOHO64_PAR_STAGES") && !strcmp(getenv("MOHO64_PAR_STAGES"), "0"));
   const bool checked = workers().Check().mode != ParCheck::kOff;
   const bool onPool = checked || (parStages && workers().Threads() > 1 && !wtrap::On());
@@ -1351,6 +1352,7 @@ void Sim::RunTurns(const char* stage, size_t n, const std::function<void(size_t)
       DeferSink& sink = deferSinks_[static_cast<size_t>(w)];
       tl_deferSink = &sink;
       for (size_t k = b; k < e; ++k) {
+        if (isAlone(k)) continue;
         sink.key = static_cast<uint32_t>(k);
         sink.seq = 0;
         turn(k);
@@ -1360,10 +1362,16 @@ void Sim::RunTurns(const char* stage, size_t n, const std::function<void(size_t)
     MergeDeferSinks();
   } else {
     for (size_t k = 0; k < n; ++k) {
+      if (isAlone(k)) continue;
       DeferTurn(static_cast<uint32_t>(k));
       turn(k);
     }
   }
+  if (alone)
+    for (uint32_t k : *alone) {
+      DeferTurn(k);
+      turn(k);
+    }
   deferring_ = false;
 }
 
