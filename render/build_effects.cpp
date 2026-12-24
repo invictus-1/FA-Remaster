@@ -130,8 +130,90 @@ float2 AeonPoolLean(float2 at, float strength) {
   return lean * (strength * 0.55 * saturate((1 - length(at)) * 8));
 }
 
+// [serabuild] (Chris, 2026-12-23: "try to make the build up look cool like aeon's"; of the plan: "For build up that works for me
+// love") The Seraphim's newer build look (World::seraBuild), for the units with build files of their own (ModelLod::buildMap): the
+// unit stands at its size from the start. First it is drawn in light, its armour's lines alone, from the foot up, a bright point at
+// the head of each; dark glass closes behind them; then its plates come in one by one, slowing down, each touching with a short
+// light that runs out into the lines beside it, its surface real from then on; at the end the lines' light sinks to what the
+// finished unit has. All of it by how far it is built; time only for a breath in the lines.
+// Set before BuildSolid is called (mesh_renderer.cpp, SeraTake): whether it is on for this model; x how near the next line is (1 on
+// its middle, 0 at 12 / 2048 of the texture off it), y when the plate beside this place comes (0: none near), z when the plate this
+// place is of comes (0: the hull), w how much of the texture a pixel spans; the pixel; whether this is a shadow map's.
+static bool seraOn = false, seraShadow = false;
+static float4 seraAt = 0;
+static float2 seraPixel = 0;
+static const float kSeraFlight = 0.14;  // (how long a plate is under way, of the whole build)
+float SeraLands(float order) { return lerp(0.36, 0.87, order); }
+float SeraGrain(float2 pixel) { return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715)))); }
+// A corner of a plate still under way (`packed`: models.cpp, PackPlates): off the hull along the plate's own way (1.5 times its distance and its turn as it sets out) and turned a
+// little about the unit's upright axis. `look`: y the length its distance counts in, z the most it is turned.
+void SeraPlace(float f, uint4 packed, float4 look, inout float3 p, inout float3 normal, inout float3 tangent, inout float3 binormal) {
+  float u = saturate((f - SeraLands(packed.y / 255.0)) / kSeraFlight + 1);
+  if (u >= 1) return;
+  uint more = packed.z | packed.w << 8;
+  float2 o = float2(more & 63, more >> 6 & 63) / 63.0 * 2 - 1;
+  float3 way = float3(o, 1 - abs(o.x) - abs(o.y));
+  if (way.z < 0) way.xy = (1 - abs(way.yx)) * (step(0, way.xy) * 2 - 1);
+  float off = (1 - u) * (1 - u) * (1.5 - u * 0.9);
+  p += normalize(way) * ((more >> 12) / 15.0 * look.y * off);
+  float s, c;
+  sincos(look.z * off * ((packed.y & 1) ? 1.0 : -0.6), s, c);
+  float2x2 turn = float2x2(c, -s, s, c);
+  p.xz = mul(turn, p.xz);
+  normal.xz = mul(turn, normal.xz);
+  tangent.xz = mul(turn, tangent.xz);
+  binormal.xz = mul(turn, binormal.xz);
+}
+float SeraBuildSolid(float f, float3 shape, out float3 work) {
+  work = 0;
+  static const float3 kLine = float3(0.20, 0.48, 1.0), kRim = float3(1.0, 0.92, 0.75);
+  const float clockNow = time * (1 - buildStill);
+  // (a line sharp from near, never thinner than a pixel; from far, where a pixel spans more of the texture than a line's
+  // surroundings have in it, what the picture's smaller copies hold of it)
+  static const float kReach = 12.0 / 2048;
+  float wide = clamp(seraAt.w * 0.75, 1.7 / 2048, kReach * 0.6), off = (1 - seraAt.x) * kReach;
+  float thread = lerp(1 - smoothstep(wide * 0.55, wide * 1.35, off), saturate(seraAt.x * 1.6), saturate((seraAt.w - kReach * 0.6) / (kReach * 0.6)));
+  // (and no brighter for being drawn wider than it is: a building site far off is a dark body with faint lines, no blue blot)
+  float faint = lerp(max(saturate(2.6 / 2048 / wide), 0.4), 0.32, saturate((seraAt.w - kReach * 0.6) / (kReach * 0.6)));
+  float grain = SeraGrain(seraPixel);
+  [branch] if (seraAt.z > 0) {  // a plate
+    float since = f - SeraLands(seraAt.z), u = since / kSeraFlight + 1;
+    if (u <= 0 || (u < 1 && (seraShadow || saturate(u / 0.4) <= grain))) return -1;  // (in flight it throws no shadow)
+    if (aeonHolesOnly) return 1;
+    if (u < 1) {
+      float set = smoothstep(0.5, 1, u);
+      work = lerp(kLine, float3(0.85, 0.93, 1), 0.5) * ((1 - set) * 0.10) + kRim * (thread * faint * smoothstep(0.75, 1, u) * 0.9);
+      return clamp(set, 0.01, 0.99);
+    }
+    float touch = saturate(1 - since / 0.05);
+    work = kRim * (touch * touch * (thread * faint * 2.8 + 0.06));
+    return 1;
+  }
+  float n = CloudNoise(shape * 5.3 + 3.1), m = CloudNoise(shape * 13.7 + 9.4);
+  float drawn = (f / 0.28) * 1.20 + 0.05 - shape.y - (n * 0.7 + m * 0.3) * 0.24;                // (above 0: its lines are drawn here)
+  float glass = ((f - 0.10) / 0.27) * 1.2 - 0.04 - shape.y - m * 0.13;                           // (above 0: the glass has closed here)
+  thread *= drawn > 0 ? 1 : 0;
+  if (glass <= 0 && thread < 0.3) return -1;
+  thread *= faint;
+  float lands = SeraLands(seraAt.y), since = f - lands;
+  float solid = seraAt.y > 0.002 ? smoothstep(0, 0.05, since) : smoothstep(0.80, 0.95, f);
+  if (seraShadow) return glass > 0 && saturate(f / 0.4) > grain ? 1 : -1;  // (its shadow comes with it, not all at once)
+  if (aeonHolesOnly) return solid;
+  float breath = 0.88 + 0.12 * sin(clockNow * 1.5 + n * 9);
+  float sink = 1 - smoothstep(0.80, 0.99, f);
+  float head = drawn > 0 ? exp(-drawn / 0.055) : 0;
+  work = kLine * (thread * 2.3 * breath * sink * lerp(1, 0.5, solid)) + lerp(kLine, float3(1, 1, 1), 0.6) * (thread * head * 5.0);
+  if (glass > 0) work += kLine * (0.20 * exp(-glass / 0.025) * step(f, 0.45));  // (where it closes)
+  if (seraAt.y > 0.002 && since > 0) {  // (the plate beside it has touched: its light runs out into the line)
+    float run = saturate(1 - since / 0.07);
+    work += kRim * (thread * run * run * 2.4);
+  }
+  return solid;
+}
+
 float RemasteredBuildSolid(int faction, float f, float3 shape, float3 rest, float4 aeonLook, float4 aeonMore, out float3 work) {
   work = 0;
+  [branch] if (faction == 3 && seraOn) return SeraBuildSolid(f, shape, work);  // [serabuild]
   [branch] if (faction == 1 && aeonLook.x > 0.5) return AeonBuildSolid(f, shape, rest, aeonLook, aeonMore, work);
   // (the derivatives first, before anything that differs from pixel to pixel: the faction is the draw's)
   float dy = fwidth(shape.y);
@@ -237,6 +319,13 @@ void RemasteredBuildSurface(int faction, float solid, float3 rest, float high, f
     emission = lerp(gold * (0.06 * (falling.w > 0 ? falling.w : 1)), emission, solid);
     // ([aeonbuild] a light rim where the skin turns away: the unit's shape read against the pool of the same metal)
     [branch] if (aeonLook.x > 0.5) emission += gold * ((1 - solid) * 0.3 * pow(edge, 4) * (falling.w > 0 ? falling.w : 1));
+  } else if (faction == 3 && seraOn) {
+    // [serabuild] the hull dim blue glass, lit a little from within so that it reads as light by day too, a plate under way pale and half clear, each its own surface once it is set
+    const bool plate = seraAt.z > 0;
+    base = lerp(plate ? float3(0.42, 0.52, 0.66) : float3(0.030, 0.060, 0.120), base, solid);
+    metallic = lerp(plate ? 0.5 : 0.0, metallic, solid);
+    roughness = lerp(plate ? 0.22 : 0.09, roughness, solid);
+    emission = emission * solid + float3(0.45, 0.70, 1.0) * ((1 - solid) * (plate ? 0.10 * pow(edge, 5) : 0.035 + 0.30 * pow(edge, 3)) * (falling.w > 0 ? falling.w : 1));
   } else if (faction == 3) {
     // Seraphim: dark, lit from within, more toward the outline
     base *= lerp(0.25, 1, solid);
@@ -624,7 +713,8 @@ void BuildEffects::TakeSites(const Frame& frame, ModelCache* models) {
     // (as the mesh shader draws it while it is built: the Seraphim's grows from a quarter of its size, the Aeon's from
     // three quarters and rises out of the ground)
     const float f = std::clamp(u.fractionComplete, 0.0f, 1.0f);
-    const float grown = s.faction == 3 ? 0.25f + 0.75f * f : s.faction == 1 && !aeonBuild ? std::max(0.75f, f) : 1.0f;
+    const bool whole = s.faction == 3 && seraBuild && !model->lods.empty() && model->lods[0].buildMap;  // [serabuild] (at its size from the start)
+    const float grown = whole ? 1.0f : s.faction == 3 ? 0.25f + 0.75f * f : s.faction == 1 && !aeonBuild ? std::max(0.75f, f) : 1.0f;
     const float sunk = s.faction == 1 && !aeonBuild ? 0.8f * (1 - std::min(1.0f, 1.25f * f)) * (model->boundsMax.y - model->boundsMin.y) : 0.0f;
     const Vec3 middle = (model->boundsMin + model->boundsMax) * (0.5f * grown) - Vec3{0, sunk, 0};
     s.centre = Vec3{u.position[0], u.position[1], u.position[2]} + Rotate(s.turn, middle * model->scale);

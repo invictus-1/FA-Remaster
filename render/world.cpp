@@ -1195,6 +1195,15 @@ static float HullSink(const Model* model) {
   const float freeboard = model->deckHeight < 1e29f ? std::max(model->deckHeight * model->scale, 0.0f) : 1e30f;
   return std::clamp(0.35f * beam - keel, 0.0f, std::min(keel, 0.5f * freeboard));
 }
+// [serabuild] The Seraphim's factories' script holds what is built over its pad and lets it down as it is done (a slider on its
+// first bone: CreateSeraphimFactoryBuildingEffects). In their newer look it is drawn on the pad where it stands: how far down from
+// the pose's height, what is left of it near the end (what hovers: its height over the ground) let back in.
+static float SeraLift(const Model& model, const Pose& pose, float fractionComplete) {
+  if (fractionComplete >= 1 || !pose.nowCount || pose.now[0].bone != 0 || model.bones.empty() || model.lods.empty() || !model.lods[0].buildMap) return 0;
+  const float at = pose.now[0].position[1], next = pose.nextCount && pose.next[0].bone == 0 ? pose.next[0].position[1] : at;
+  const float rise = at + (next - at) * pose.blend - model.bones[0].position.y * model.scale, back = std::clamp((fractionComplete - 0.85f) / 0.15f, 0.0f, 1.0f);
+  return std::max(rise, 0.0f) * (1 - back * back * (3 - 2 * back));
+}
 
 // [lowhull] How low a hull's deck lies over the water as it floats: 0 from a small ship's freeboard on, 1 where the waves run over
 // it (the surfaced submarines, 0.01 to 0.05 units, and the smallest boats): their white on it is torn foam then, not the full
@@ -2957,6 +2966,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();
   meshes.aeonBuild = build.aeonBuild = meshes.remasteredBuild && aeonBuild;  // [aeonbuild]
+  meshes.seraBuild = build.seraBuild = meshes.remasteredBuild && seraBuild;  // [serabuild]
   build.aeonGold = build.aeonBuild && meshes.aeonTint > 0.5f;
   if (aeonSitesTold_) aeonSites_.swap(aeonSitesNew_), aeonSitesNew_.clear(), aeonSitesTold_ = false;
   aeonFlashes_.clear();
@@ -5217,6 +5227,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
           lies.y += own.rise * near - HullSink(whole) * own.settled;
           TiltTo(own.slopeX * near, own.slopeZ * near, &turned);
         }
+        if (meshes.seraBuild && !IsStructure(u.blueprint, dying)) lies.y -= SeraLift(*whole, pose, u.fractionComplete);  // [serabuild] (shot down on the pad: it dies where it stood)
         meshes.Add(body, Mat4::FromTRS(lies, turned, body->scale), colorOf(u.Army()), u.fractionComplete, &pose, nullptr, nullptr, u.id + 1);
         if (const WearLook* w = WearOf(u.id)) meshes.Wear(*w);  // (its scars go down with it)
         ++dyingDrawn;
@@ -5452,6 +5463,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         pose.nowCount = pose.nextCount = static_cast<uint32_t>(photo->bones.size());
         pose.blend = 0;
       }
+      if (meshes.seraBuild && !building) drawAt.y -= SeraLift(*model, pose, fractionComplete);  // [serabuild]
       // [machinery] a factory's parts at work (machinery.h): posed after the simulation's bones, as it is seen and finished
       float belt = -1;
       if (model->machinery && !asRemembered && u.Seen() && fractionComplete >= 1)

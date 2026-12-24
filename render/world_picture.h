@@ -571,6 +571,7 @@ class WorldPicture {
     kRoundSmoke,     // smoke cut off at its picture's sides fades toward a circle (World::cardRound): with SetSmokeEdgeFade
     kAeonBuild,      // the Aeon's build look: 0 our earlier remaster of it (the game's own is the effects' build look off), 1 pale blue, 2 gold (World::aeonBuild)
     kAeonDomes,      // the Aeon's domes with light flowing over them, rings where they are hit: with the Energy Shields
+    kSeraBuild,      // the Seraphim's build look (World::seraBuild): 0 our earlier remaster of it, 1 drawn in light, then its plates. OFF at first (Chris sees its film first)
     kCount
   };
   void SetNewLook(NewLook look, int value);

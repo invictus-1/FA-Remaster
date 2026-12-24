@@ -29,7 +29,8 @@ struct ScmVertex {
   float binormal[3];
   float uv0[2];
   float uv1[2];
-  uint8_t bones[4];  // only the first is a bone: each vertex follows one (what sways: the rest, ModelLod::treeStep)
+  uint8_t bones[4];  // only the first is a bone: each vertex follows one (what sways: the rest, ModelLod::treeStep; [serabuild] a
+                     // Seraphim unit's plates: the rest, ModelLod::buildPlates)
 };
 
 // A bone of a model's skeleton, standing at rest: where it is in the model's own space (model
@@ -166,6 +167,12 @@ struct ModelLod {
   // wreck's texture places too), which it takes on as it cools (BakedDebris: the instance's burn); none where the unit has
   // no remastered wreck (then its own textures throughout).
   gfx::Texture burntAlbedo, burntNormals, burntSpecular, burntSecondary;
+  // [serabuild] A remastered Seraphim unit's own build files (World::seraBuild; docs/render-build.md): its picture (red how near
+  // the next armour line is, green when the plate there comes, 0 where none is near), and whether its vertices say which plate
+  // they are of (its finest level: PackPlates); `buildReach` the length its plates' distances count in (model units).
+  gfx::Texture buildMap;
+  bool buildPlates = false;
+  float buildReach = 0;
   // [texstream] (MeshRenderer::Draw, the frames' thread) the largest it was drawn at in a main pass, by that pass's stamp
   mutable uint64_t wantStamp = 0;
   mutable float wantPixels = 0;

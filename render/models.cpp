@@ -359,6 +359,29 @@ void MakePaintSpots(const char* vertices, int64_t vertexCount, const char* indic
 
 }  // namespace
 
+// [serabuild] Which plate each vertex of a remastered Seraphim unit's finest level is of (<file>_build.bin, the visuals track's:
+// "SBLD", version 1, the vertices' count, the .scm's CRC-32; then four bytes a vertex in the .scm's order: when its plate comes, 0
+// the hull, which never moves; the way it comes from, octahedral, two bytes; how far, a byte: 255 a tenth of the model's largest
+// side), into the three spare bytes after its bone: when (8 bits), the way (6 and 6), how far (4). False: not of this mesh by its
+// count of vertices (the CRC-32 is for the check of the files, tools' side: not read here).
+bool PackPlates(const std::string& plates, int64_t vertexCount, const char* vertices, std::string* packed) {
+  if (plates.size() != 16 + static_cast<size_t>(vertexCount) * 4 || plates.compare(0, 4, "SBLD") != 0) return false;
+  uint32_t head[3];
+  std::memcpy(head, plates.data() + 4, sizeof head);
+  if (head[0] != 1 || head[1] != static_cast<uint32_t>(vertexCount)) return false;
+  packed->assign(vertices, static_cast<size_t>(vertexCount) * sizeof(ScmVertex));
+  const auto* from = reinterpret_cast<const uint8_t*>(plates.data()) + 16;
+  for (int64_t i = 0; i < vertexCount; ++i, from += 4) {
+    const uint32_t x = (from[1] * 63u + 127u) / 255u, y = (from[2] * 63u + 127u) / 255u, away = (from[3] * 15u + 127u) / 255u;
+    const uint32_t rest = x | y << 6 | away << 12;
+    char* to = packed->data() + static_cast<size_t>(i) * sizeof(ScmVertex) + offsetof(ScmVertex, bones);
+    to[1] = static_cast<char>(from[0]);
+    to[2] = static_cast<char>(rest & 255u);
+    to[3] = static_cast<char>(rest >> 8);
+  }
+  return true;
+}
+
 // [spikes] A mesh made ahead (ModelCache::MakeAhead, on the meshes' thread): what LoadScm made of its file with the inputs
 // Build will give it, its two buffers prepared on the device (PrepareBuffer), finished when Build takes it (TakeScm).
 struct ScmAhead {
@@ -382,7 +405,7 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
              Vec3* boundsMax, std::string* error, std::vector<Model::BoneBox>* boneBoxes = nullptr,
              std::shared_ptr<const HitShape>* hitShape = nullptr, int64_t hitShapeMost = 0, bool trees = false,
              std::vector<Vec3>* paintSpots = nullptr, ScmAhead* ahead = nullptr, float* deckHeight = nullptr, bool fileInverse = true,
-             const std::string& name = {}) {
+             const std::string& name = {}, const std::string* plates = nullptr) {
   auto fail = [&](const char* what) {
     *error = what;
     return false;
@@ -421,6 +444,16 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
   // fork took them): the spare bytes after its vertices' bone index tagged (y 173 + the carried product, z when it is welded in)
   std::string flowTagged;
   if (factory_flow::on && factory_flow::TagVertices(standing, vertexCount, vertices, &flowTagged)) vertices = flowTagged.data();
+  // [serabuild] (`plates`: its <file>_build.bin)
+  std::string platesPacked;
+  if (plates && flowTagged.empty() && !trees) {
+    if (PackPlates(*plates, vertexCount, vertices, &platesPacked)) {
+      vertices = platesPacked.data();
+      lod->buildPlates = true;
+    } else {
+      fprintf(stderr, "render: mesh %s: its build file is not of this mesh: it is built as a unit without one\n", name.c_str());
+    }
+  }
   if (boundsMin) {
     *boundsMin = {1e30f, 1e30f, 1e30f};
     *boundsMax = {-1e30f, -1e30f, -1e30f};
@@ -559,6 +592,9 @@ std::string ScmKey(const std::string& mesh, const std::vector<ModelBone>& skelet
   key += '|' + std::to_string(first) + std::to_string(shape) + std::to_string(trees) + std::to_string(spots) + '|' + std::to_string(most);
   return key;
 }
+
+// [serabuild] a mesh's build file: beside it
+std::string PlatesFile(const std::string& mesh) { return mesh.size() > 4 ? mesh.substr(0, mesh.size() - 4) + "_build.bin" : std::string(); }
 
 std::string Lower(std::string s) {
   for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -1372,6 +1408,8 @@ std::vector<std::string> ModelCache::UnitFiles(const std::string& unitId) {
   }
   if (!lab.empty())
     for (const char* kind : {"albedo", "normal", "spec", "ao"}) files.push_back(lab + kind + ".dds");
+  for (const char* end : {"_build.dds", "_lod0_build.bin"})  // [serabuild]
+    if (plan.previewed && vfs_->Exists(plan.preview + plan.file + end)) files.push_back(plan.preview + plan.file + end);
   if (wearArt && plan.previewed && !lab.empty())  // [grime] (its wear art, where Build takes it)
     for (const char* kind : {"masks", "damage_albedo", "damage_normal"}) files.push_back(lab + kind + ".dds");
   return files;
@@ -1761,10 +1799,12 @@ void ModelCache::MeshesWork(const MeshJob& job) {
     if (!file) {
       scm->missing = true;
     } else {
+      const std::string platesPath = plan.previewed && unit && first ? PlatesFile(s.mesh) : std::string();  // [serabuild]
+      const std::optional<std::string> plates = !platesPath.empty() && vfs_->Exists(platesPath) ? read(platesPath) : std::nullopt;
       scm->ok = LoadScm(device_, *file, bones, &scm->lod, first ? &scm->boundsMin : nullptr, first ? &scm->boundsMax : nullptr, &scm->error,
                         first ? &scm->boneBoxes : nullptr, shape ? &scm->hitShape : nullptr, most, sways, spots ? &scm->paintSpots : nullptr,
                         scm.get(), first && unit ? &scm->deckHeight : nullptr,
-                        s.mesh.compare(0, 9, "/preview/") != 0, s.mesh);  // ([restinverse] not a remastered mesh)
+                        s.mesh.compare(0, 9, "/preview/") != 0, s.mesh, plates ? &*plates : nullptr);  // ([restinverse] not a remastered mesh)
     }
     if (scm->ok && shape && scm->hitShape) shaped = true;
     const bool stop = i == 0 && !scm->ok;  // (Build makes nothing more of a model whose finest level failed)
@@ -2525,6 +2565,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
         lod.vertexCount = pre->lod.vertexCount;
         lod.indexBytes = pre->lod.indexBytes;
         lod.treeStep = pre->lod.treeStep;
+        lod.buildPlates = pre->lod.buildPlates;  // [serabuild]
         lod.vertices = device_->FinishBuffer(std::move(pre->vertices));
         lod.indices = device_->FinishBuffer(std::move(pre->indices));
         loaded = lod.vertices && lod.indices;
@@ -2541,10 +2582,12 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       }
       auto mesh = s.mesh == skeletonMesh ? skeletonFile : textures_->ReadFile(s.mesh);
       there = mesh.has_value();
+      const std::string platesPath = previewed && unit && first ? PlatesFile(s.mesh) : std::string();  // [serabuild]
+      const std::optional<std::string> plates = !platesPath.empty() && vfs_->Exists(platesPath) ? textures_->ReadFile(platesPath) : std::nullopt;
       loaded = mesh && LoadScm(device_, *mesh, m->bones, &lod, first ? &m->boundsMin : nullptr, first ? &m->boundsMax : nullptr, &error,
                                first ? &m->boneBoxes : nullptr, shape, most, sways, unit && first ? &m->paintSpots : nullptr, nullptr,
                                unit && first ? &m->deckHeight : nullptr,  // ([hull sit] a unit's deck)
-                               s.mesh.compare(0, 9, "/preview/") != 0, s.mesh);  // ([restinverse] not a remastered mesh)
+                               s.mesh.compare(0, 9, "/preview/") != 0, s.mesh, plates ? &*plates : nullptr);  // ([restinverse] not a remastered mesh)
     }
     if (!loaded) {
       // a missing coarser level is common: the finer ones then stand in
@@ -2623,6 +2666,12 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       }
       if (i == 0 && (lod.wearMasks || lod.damageAlbedo))
         printf("render: %s: wear art%s%s\n", what.c_str(), lod.wearMasks ? ", masks " : "", lod.wearMasks ? masks.c_str() : "");
+    }
+    // [serabuild] its build picture, for every level (they share their textures' layout)
+    if (previewed && unit && lod.labPbr && lod.faction == 3 && vfs_->Exists(plan.preview + file + "_build.dds")) {
+      lod.buildMap = textures_->Get(plan.preview + file + "_build.dds", gfx::Texture{});
+      const Vec3 size = m->boundsMax - m->boundsMin;
+      lod.buildReach = 0.1f * std::max({size.x, size.y, size.z});
     }
     // [treads] (not the Seraphim's, whose albedo's alpha is their team colour)
     if (ownTreadsHeight && treadDepth > 0 && lod.labPbr && lod.faction != 3) lod.treadDepth = treadDepth;
