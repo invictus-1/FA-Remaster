@@ -521,6 +521,7 @@ void TargetEntities(lua_State* L, Camera* c, const std::vector<uint32_t>& ids, b
   c->toZoom = zoom;
   c->toHeading = c->heading, c->toPitch = PitchOf(c);
   c->mode = track ? 2 : 0;
+  if (track) c->toldTracking = false;  // (told each time, followed already or not: 0x7a882e)
   if (!track) c->entities.clear();
   if (seconds <= 0) {
     for (int i = 0; i < 3; ++i) c->focus[i] = c->toFocus[i];
@@ -2132,6 +2133,7 @@ class WorldView : public Control {
   // A dragger posted over this one (UICommandDragger::DragCancel 0x824290): the waypoint back to its order's place.
   void DragCancel(lua_State* L) override {
     if (photoTurn_) EndPhotoTurn(L);
+    rightHeld_ = false;  // (else the next drag of another button would turn, and give, the old order)
     if (!waypointDrag_) return;
     waypointDrag_ = false;
     CancelWaypointDrag(L);
@@ -2184,6 +2186,21 @@ class WorldView : public Control {
     source->SetPhotoLens(s.lens);
     Logf(LogLevel::Debug, "moho64ui: the photo mode's focus by a click at %.0f %.0f: %.1f", x, y, d);
   }
+  // The held order's formation turns to face from its place towards the pointer, once the button has been held half a
+  // second: with each move of the drag, and once a frame, the pointer still or not (CFormation::UpdateOrientation
+  // 0x838860, called by the session's frame at 0x895bc6).
+  void TurnHeldFormation(lua_State* L, float x, float y) {
+    if (!rightHeld_ || dead() || !RightHeldLong(L)) return;
+    float to[3];
+    Unproject(L, x, y, to);
+    auto far = [](const float* a, const float* b) {
+      return (a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]) >= 0.0025f;
+    };
+    if (!far(to, rightAt_) || !far(to, rightLast_)) return;
+    rightHeading_ = std::atan2(to[0] - rightAt_[0], to[2] - rightAt_[2]);
+    rightTurned_ = true;
+    for (int i = 0; i < 3; ++i) rightLast_[i] = to[i];
+  }
   void DragMove(lua_State* L, const UiEvent& e) override {
     spinX_ = e.x, spinY_ = e.y;  // (a turn with Space goes on from where this drag ends)
     if (photoTurn_) {  // (the photo mode's turn: the drag's pixels since the last frame)
@@ -2198,18 +2215,8 @@ class WorldView : public Control {
       MoveWaypointDrag(L, to);
       return;
     }
-    if (rightHeld_) {  // (the formation's facing, once the button has been held half a second)
-      if (!RightHeldLong(L)) return;
-      float to[3];
-      Unproject(L, e.x, e.y, to);
-      auto far = [](const float* a, const float* b) {
-        return (a[0] - b[0]) * (a[0] - b[0]) + (a[2] - b[2]) * (a[2] - b[2]) >= 0.0025f;
-      };
-      if (far(to, rightAt_) && far(to, rightLast_)) {
-        rightHeading_ = std::atan2(to[0] - rightAt_[0], to[2] - rightAt_[2]);
-        rightTurned_ = true;
-        for (int i = 0; i < 3; ++i) rightLast_[i] = to[i];
-      }
+    if (rightHeld_) {
+      TurnHeldFormation(L, e.x, e.y);
       return;
     }
     if (miniDrag_) {  // the left button held on a minimap: the main camera looks where the pointer is
@@ -2307,8 +2314,9 @@ class WorldView : public Control {
     // A tree, a rock or a wreck right under the cursor with no unit there, and the selection can
     // reclaim: the click reclaims it (below). (As players know it from the original; its code for what
     // is under the cursor beside units is not read. The cursor must be ON it, within a few pixels: a
-    // click beside a tree stays a move.)
-    const bool reclaims = under == 0xffffffffu && !held && !miniMap && CanReclaimAtPlace(L, rightAt_, MapUnitsOf(L, 4));
+    // click beside a tree stays a move.) Held long or not: the hold's rest is asked of only for Attack, Guard, Move and
+    // Patrol (HandleEvent 0x81fcd0 reads the formation's +0x5c at 0x81fe59, 0x82013f, 0x820755 and 0x8209d3 alone).
+    const bool reclaims = under == 0xffffffffu && !miniMap && CanReclaimAtPlace(L, rightAt_, MapUnitsOf(L, 4));
     // A Move on a waypoint of the selection's moves: they become a patrol instead (0x8207c2; user_units.cpp).
     if (order == "Move" && !reclaims && ConvertMovesToPatrol(L, rightHovered_, rightX_, rightY_)) return true;
     // With Alt held, a right click that would be a move is FAF's attack-move: an AggressiveMove, as FAF's program sends
@@ -2554,7 +2562,7 @@ class WorldView : public Control {
         // (The left button while the right one holds an order: the selection's next formation, and the order counts as
         // held from now on, no half second to wait for. FA exe 0x870cbc, a press, and 0x870bdb, a double click's second:
         // LuaFinalize 0x838a80, which sets the hold's rest, +0x5c, to 0.)
-        if (rightHeld_ && e.left && NextFormation(L)) rightSince_ = -kFormationHold;
+        if (rightHeld_ && e.left && !inputLocked && NextFormation(L)) rightSince_ = -kFormationHold;
         return true;
       }
     if (Control::HandleEvent(L, e)) return true;
@@ -4558,6 +4566,7 @@ void TellTracking(lua_State* L, const std::string& name) {
 void AdvanceCameras(lua_State* L, float seconds) {
   UserState* user = UserState::From(L);
   for (auto& entry : user->cameras) AdvanceCamera(L, static_cast<Camera*>(entry.second.get()), seconds);
+  if (WorldView* held = dynamic_cast<WorldView*>(user->ui().engineDragger)) held->TurnHeldFormation(L, user->ui().mouseX, user->ui().mouseY);
   std::vector<std::string> turnedOver;  // (told after the walk: a script may make a camera)
   for (auto& entry : user->cameras)
     if (Camera* c = static_cast<Camera*>(entry.second.get()); (c->mode == 2) != c->toldTracking) turnedOver.push_back(entry.first);

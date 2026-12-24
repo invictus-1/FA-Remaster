@@ -29,7 +29,9 @@ ForkThread(function()
     main.OnFocusArmyUnitDamaged = function(unit)
         calls = calls + 1
         if unit:GetArmy() ~= GetFocusArmy() then others = others + 1 end
-        if unit:GetHealth() >= unit:GetMaxHealth() then unhurt = unhurt + 1 end
+        -- (in the call the unit still has the health it had before, 0x8b8ff5; afterwards less)
+        local before = unit:GetHealth()
+        ForkThread(function() if not unit:IsDead() and unit:GetHealth() >= before then unhurt = unhurt + 1 end end)
         local key = GameTick() .. "/" .. unit:GetEntityId()
         if seen[key] then twice = twice + 1 end
         seen[key] = true
@@ -67,7 +69,7 @@ ForkThread(function()
     LOG("TEST note " .. after .. " s after the last hit, " .. calls .. " hits in all")
     check("twenty seconds after the last hit", after >= 20 and after <= 22.5, true)
     check("only the player's own units were told", others, 0)
-    check("only units that had lost health", unhurt, 0)
+    check("each has less health right after than it had in the call", unhurt, 0)
     check("each once a beat", twice, 0)
 
     local from = GetSystemTimeSeconds()

@@ -203,7 +203,8 @@ struct UnitStore : UserState::Extra {
   // beat's OnSync, finds the selection smaller than this.
   size_t selectionSetSize = 0;
   std::vector<UserUnit*> loadedOff;  // (units that left the selection in this sync because they were loaded or docked)
-  std::vector<UserUnit*> damaged;  // (the focus army's units with less health than a sync ago: ReportDamagedUnits)
+  // The focus army's units with less health than a sync ago, and that health (ReportDamagedUnits).
+  std::vector<std::pair<UserUnit*, float>> damaged;
   // (units a selected unit became in this sync, its upgrade made, with the old one's selection sets: RefreshUserUnits
   // notes them, CheckForNecessaryUIRefresh hands the selection and the sets over)
   std::vector<std::pair<UserUnit*, std::vector<std::string>>> handedOver;
@@ -6540,7 +6541,7 @@ void RefreshUserUnits(lua_State* L) {
     } else {
       oldCreator = slot->view.creator;
       if (!slot->view.attached && v.attached) nowAttached.push_back(slot.get());
-      if (v.health < slot->view.health && v.army == reconArmy) store.damaged.push_back(slot.get());
+      if (v.health < slot->view.health && v.army == reconArmy) store.damaged.emplace_back(slot.get(), slot->view.health);
       std::swap(slot->view, v);
     }
     slot->gone = false;
@@ -6636,7 +6637,7 @@ void RefreshUserUnits(lua_State* L) {
 void ReportDamagedUnits(lua_State* L) {
   UserState* user = UserState::From(L);
   if (!user->units) return;
-  std::vector<UserUnit*> damaged;
+  std::vector<std::pair<UserUnit*, float>> damaged;
   damaged.swap(Store(L).damaged);  // (a script's own doing in the call cannot change the list under the walk)
   if (damaged.empty()) return;
   const int top = lua_gettop(L);
@@ -6648,12 +6649,17 @@ void ReportDamagedUnits(lua_State* L) {
     lua_gettable(L, -2);
     const int fn = lua_gettop(L);
     if (lua_isfunction(L, fn))
-      for (UserUnit* u : damaged) {
+      for (auto [u, before] : damaged) {
+        // (During the call the unit has the health it had before: the original tells it at 0x8b8ff5 and takes the new
+        // values after, 0x8b9038.)
+        const float now = u->view.health;
+        u->view.health = before;
         lua_pushvalue(L, fn);
         PushObject(L, u);
         if (lua_pcall(L, 1, 0, top + 1) != 0)
           Logf(LogLevel::Warning, "Error running '/lua/ui/game/gamemain.lua:OnFocusArmyUnitDamaged': %s",
                lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+        u->view.health = now;
         lua_settop(L, fn);
       }
   }
