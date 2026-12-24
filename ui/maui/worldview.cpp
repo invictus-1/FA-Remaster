@@ -114,6 +114,7 @@ class Camera : public ScriptObject {
   // pitch in modes 3 and 4. The camera is an event for WaitFor (+0x10): unsignalled when a timed
   // command begins, signalled when it ends. Spin's rates: turns and map units a second.
   int mode = 0;
+  bool toldTracking = false;  // (the script was told it follows units: TellTracking)
   bool signalled = false;
   bool ease = true;
   int accMode = 0;  // 0 Linear, 1 FastInSlowOut, 2 SlowInOut
@@ -2549,7 +2550,13 @@ class WorldView : public Control {
     // (another button pressed while a drag of this view is open: not taken, nor shown to the script's handler, which
     // may post a dragger of its own and so cancel the open one; the reasons are at the press's handling below)
     if (!dead() && (e.type == EventType::ButtonPress || e.type == EventType::ButtonDClick))
-      if (UiManager& uim = UserState::From(L)->ui(); uim.engineDragger == this && uim.draggerKey != e.keyCode) return true;
+      if (UiManager& uim = UserState::From(L)->ui(); uim.engineDragger == this && uim.draggerKey != e.keyCode) {
+        // (The left button while the right one holds an order: the selection's next formation, and the order counts as
+        // held from now on, no half second to wait for. FA exe 0x870cbc, a press, and 0x870bdb, a double click's second:
+        // LuaFinalize 0x838a80, which sets the hold's rest, +0x5c, to 0.)
+        if (rightHeld_ && e.left && NextFormation(L)) rightSince_ = -kFormationHold;
+        return true;
+      }
     if (Control::HandleEvent(L, e)) return true;
     if (dead() || inputLocked) return false;
     // Each event the script leaves to the view works out again whether the selection's moves could become a patrol
@@ -4518,9 +4525,43 @@ int l_ViewNumberForTests(lua_State* L) {
 }
 }  // namespace
 
+// The game's script hears when a camera begins to follow units (mode 2) and when it ends, tracking.lua OnTrackUnit(camera,
+// tracking), which shows the word "Tracking" under the clock (FA exe, READ 2026-12-24: every way into and out of mode 2
+// tells CameraTrackingListener::Receive 0x8714b0; calls of 0x7ae2b0 in TargetEntities 0x7a882e / 0x7a886a, TargetNothing,
+// CameraReset, TargetLocation, TargetBox, TargetNoseCam, TargetManual, and when the last unit is gone). Here once a frame,
+// by what the camera does then.
+void TellTracking(lua_State* L, const std::string& name) {
+  UserState* user = UserState::From(L);
+  auto it = user->cameras.find(name);  // (by name: another's script may have done anything to the cameras)
+  if (it == user->cameras.end() || !user->gameInterface) return;
+  Camera* c = static_cast<Camera*>(it->second.get());
+  const bool tracking = c->mode == 2;
+  if (tracking == c->toldTracking) return;
+  c->toldTracking = tracking;
+  const int top = lua_gettop(L);
+  lua_pushcfunction(L, ScriptTraceback);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/ui/game/tracking.lua");
+  if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, "OnTrackUnit");
+    lua_gettable(L, -2);
+    if (lua_isfunction(L, -1)) {
+      lua_pushstring(L, name.c_str());
+      lua_pushboolean(L, tracking);
+      if (lua_pcall(L, 2, 0, top + 1) != 0)
+        Logf(LogLevel::Warning, "Error running '/lua/ui/game/tracking.lua:OnTrackUnit': %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+    }
+  }
+  lua_settop(L, top);
+}
+
 void AdvanceCameras(lua_State* L, float seconds) {
   UserState* user = UserState::From(L);
   for (auto& entry : user->cameras) AdvanceCamera(L, static_cast<Camera*>(entry.second.get()), seconds);
+  std::vector<std::string> turnedOver;  // (told after the walk: a script may make a camera)
+  for (auto& entry : user->cameras)
+    if (Camera* c = static_cast<Camera*>(entry.second.get()); (c->mode == 2) != c->toldTracking) turnedOver.push_back(entry.first);
+  for (const std::string& name : turnedOver) TellTracking(L, name);
   for (auto& entry : user->cameras) {
     Camera* c = static_cast<Camera*>(entry.second.get());
     if (c->name.rfind("WorldCamera", 0) != 0) continue;

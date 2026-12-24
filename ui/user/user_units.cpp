@@ -203,6 +203,7 @@ struct UnitStore : UserState::Extra {
   // beat's OnSync, finds the selection smaller than this.
   size_t selectionSetSize = 0;
   std::vector<UserUnit*> loadedOff;  // (units that left the selection in this sync because they were loaded or docked)
+  std::vector<UserUnit*> damaged;  // (the focus army's units with less health than a sync ago: ReportDamagedUnits)
   // (units a selected unit became in this sync, its upgrade made, with the old one's selection sets: RefreshUserUnits
   // notes them, CheckForNecessaryUIRefresh hands the selection and the sets over)
   std::vector<std::pair<UserUnit*, std::vector<std::string>>> handedOver;
@@ -278,6 +279,9 @@ struct UnitStore : UserState::Extra {
   std::vector<std::pair<int, std::string>> sentForTests;
   // The last attack sent coordinated with another (AttackClick), for the tests (moho64ui_OrderGraph's coordinated).
   uint32_t coordinatedOrder = 0xffffffffu, coordinatedWith = 0xffffffffu;
+  // Which of the game's formations a group's orders name (CFormation+0x3c): the first until the player takes the next
+  // (NextFormation), then that one for every later order of the game.
+  int formIndex = 0;
   // The build template being placed (see BuildTemplate), and the units a script has added to
   // the selection's marks without selecting them (AddToSessionExtraSelectList).
   BuildTemplate buildTemplate;
@@ -562,6 +566,26 @@ int MotionTypeOf(lua_State* L, const std::string& blueprint) {
   lua_pop(L, 1);
   store.motionTypes[blueprint] = type;
   return type;
+}
+// How many formations the game's /lua/formations.lua has for these units (FA exe 0x575a30 with the kind of 0x8381e0, READ
+// 2026-12-24: SurfaceFormations without an air unit (Physics.MotionType 2), AirFormations with nothing else,
+// ComboFormations for both). The game's own and FAF's have two of each: the attack's, then the growth's.
+int FormationCount(lua_State* L, const std::vector<UserUnit*>& units) {
+  bool air = false, other = false;
+  for (const UserUnit* u : units) (MotionTypeOf(L, u->view.blueprint) == 2 ? air : other) = true;
+  const int top = lua_gettop(L);
+  int n = 0;
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/formations.lua");
+  if (lua_pcall(L, 1, 1, 0) != 0) {
+    Logf(LogLevel::Warning, "the formations' script: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+  } else if (lua_istable(L, -1)) {
+    lua_pushstring(L, air ? (other ? "ComboFormations" : "AirFormations") : "SurfaceFormations");
+    lua_rawget(L, -2);
+    if (lua_istable(L, -1)) n = luaL_getn(L, -1);
+  }
+  lua_settop(L, top);
+  return n;
 }
 bool Moves(lua_State* L, const UserUnit* u) {
   const int type = MotionTypeOf(L, u->view.blueprint);
@@ -1898,7 +1922,7 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
       if (it != Store(L).units.end()) to[0] = it->second->view.position[0], to[1] = it->second->view.position[2];
     }
     const float heading = std::isnan(headingGiven) ? std::atan2(to[0] - mean[0], to[1] - mean[1]) : headingGiven;
-    d.formIndex = 0;
+    d.formIndex = Store(L).formIndex;
     d.scale = 1;
     d.qw = std::cos(heading * 0.5f), d.qx = 0, d.qy = std::sin(heading * 0.5f), d.qz = 0;
   }
@@ -2001,6 +2025,17 @@ bool IssueToSelection(lua_State* L, const std::string& order, float x, float y, 
 bool IssueFormationOrder(lua_State* L, const std::string& order, float x, float y, float z, uint32_t entity, bool clear,
                          bool ctrl, bool form, float heading) {
   return IssueOrder(L, order, x, y, z, entity, clear, std::string(), ctrl, form, heading);
+}
+bool NextFormation(lua_State* L) {
+  UnitStore& store = Store(L);
+  std::vector<UserUnit*> units;
+  for (UserUnit* u : store.selection)
+    if (!u->gone && !u->view.dead) units.push_back(u);
+  const int count = FormationCount(L, units);
+  if (count <= 1) return false;
+  store.formIndex = (store.formIndex + 1) % count;
+  Logf(LogLevel::Debug, "moho64ui: formation %d of %d", store.formIndex + 1, count);
+  return true;
 }
 
 // A Script order at a place, or at the unit under the mouse (0x821acf; real replays hold both, with the unit's own place
@@ -6483,6 +6518,7 @@ void RefreshUserUnits(lua_State* L) {
   // lies in memory.)
   auto at = store.units.begin();
   uint32_t lastId = 0;
+  store.damaged.clear();
   for (size_t i = 0; i < views.size(); ++i) {
     UnitView& v = views[i];
     if (i && v.id <= lastId) at = store.units.lower_bound(v.id);
@@ -6504,6 +6540,7 @@ void RefreshUserUnits(lua_State* L) {
     } else {
       oldCreator = slot->view.creator;
       if (!slot->view.attached && v.attached) nowAttached.push_back(slot.get());
+      if (v.health < slot->view.health && v.army == reconArmy) store.damaged.push_back(slot.get());
       std::swap(slot->view, v);
     }
     slot->gone = false;
@@ -6587,6 +6624,40 @@ void RefreshUserUnits(lua_State* L) {
   static const bool here = std::getenv("MOHO64UI_VIEWS_HERE") != nullptr;  // (nothing is read on the beats' thread then: nothing to ask for)
   RefreshUnitCopies(L, *sim, store, reconArmy, states, ready && !here ? &ready->asked : nullptr);
   ReportQueueChange(L);
+}
+
+// The game's script hears of each unit of the focus army that lost health since the last sync:
+// /lua/ui/game/gamemain.lua OnFocusArmyUnitDamaged(unit), from which its UserMusic.lua counts up to the battle music (FA
+// exe, READ 2026-12-24: UserEntity::UpdateEntityData 0x8b8fb2 .. 0x8b8ff5, a UserUnit whose old health is above the
+// beat's and whose army is the session's focus army, calls vt+0x38, UserUnit::NotifyFocusArmyUnitDamaged 0x8c1350: one
+// call a unit and beat, an error logged as a warning). After the beat's own numbers are here (GameTick is this beat's,
+// as in the original, which sets the session's tick first, 0x8945a3) and before OnSync. The script is looked up once a
+// sync, not once a unit.
+void ReportDamagedUnits(lua_State* L) {
+  UserState* user = UserState::From(L);
+  if (!user->units) return;
+  std::vector<UserUnit*> damaged;
+  damaged.swap(Store(L).damaged);  // (a script's own doing in the call cannot change the list under the walk)
+  if (damaged.empty()) return;
+  const int top = lua_gettop(L);
+  lua_pushcfunction(L, ScriptTraceback);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/ui/game/gamemain.lua");
+  if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, "OnFocusArmyUnitDamaged");
+    lua_gettable(L, -2);
+    const int fn = lua_gettop(L);
+    if (lua_isfunction(L, fn))
+      for (UserUnit* u : damaged) {
+        lua_pushvalue(L, fn);
+        PushObject(L, u);
+        if (lua_pcall(L, 1, 0, top + 1) != 0)
+          Logf(LogLevel::Warning, "Error running '/lua/ui/game/gamemain.lua:OnFocusArmyUnitDamaged': %s",
+               lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+        lua_settop(L, fn);
+      }
+  }
+  lua_settop(L, top);
 }
 
 // CWldSession::CheckForNecessaryUIRefresh (FA exe 0x8943e0, READ 2026-10-21), once a beat, after the beat's OnSync()

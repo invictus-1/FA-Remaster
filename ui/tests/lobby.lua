@@ -116,7 +116,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text, "8 Water")
-    check("76 rows: Go to Section, 8 headers, 67 options", table.getn(items), 76)
+    check("77 rows: Go to Section, 8 headers, 68 options", table.getn(items), 77)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -252,6 +252,16 @@ do  -- the renderer's looks of 2026-12-22 (its request 104): Deeper Clouds, Ligh
     check("Gold and Earlier reach the program", gold .. " " .. moho64ui_Looks().aeonBuild, "2 0")
     ConExecute("remaster_aeon_build blue")
     check("and the console's blue", moho64ui_Looks().aeonBuild, 1)
+    -- Seraphim Construction (Chris, 2026-12-24), in the same way
+    states, inAny = {}, false
+    for _, s in video.remaster_sera_build.custom.states do table.insert(states, s.text .. "=" .. s.key) end
+    for level = 0, 4 do inAny = inAny or O.RemasterPresetValues(level).remaster_sera_build ~= nil end
+    check("Seraphim Construction: Drawn in Light unless chosen, in no preset level", table.concat(states, " ") .. " | " .. video.remaster_sera_build.default ..
+        " " .. tostring(moho64ui_Looks().seraBuild) .. " " .. tostring(inAny), "Drawn in Light=1 Earlier=0 | 1 true false")
+    video.remaster_sera_build.set('remaster_sera_build', 0, false)
+    check("Earlier reaches the program", tostring(moho64ui_Looks().seraBuild), "false")
+    ConExecute("remaster_sera_build light")
+    check("and the console's light", tostring(moho64ui_Looks().seraBuild), "true")
     -- a profile that chose a level before these looks were there: the level's values, not the defaults
     local Prefs = import('/lua/user/prefs.lua')
     local saved, old = Prefs.GetFromCurrentProfile('options') or {}, {}

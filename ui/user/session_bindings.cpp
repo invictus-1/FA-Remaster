@@ -131,12 +131,24 @@ int l_SetGameSpeed(lua_State* L) {
 }
 // SessionRequestPause() / SessionResume() (FA exe 0x897800 / 0x8978d0). The game script hears of
 // the pause from the simulation's sync table (PausedBy), as in the original.
+// Then this player's own script hears of it at once, gamemain.lua OnUserPause(pause), each time, paused already or not
+// (CWldSession::RequestPause 0x8942b0 and the resume 0x894330 tell the session's PauseListener, 0x869630): the game's own
+// holds a mission's spoken message with it (missiontext.lua), FAF's does nothing.
+void CallModule(lua_State* L, const char* module, const char* fn, int nargs);
+void TellUserPause(lua_State* L, bool pause) {
+  UserState* user = UserState::From(L);
+  if (!user->HasSim() || !user->gameInterface) return;
+  lua_pushboolean(L, pause);
+  CallModule(L, "/lua/ui/game/gamemain.lua", "OnUserPause", 1);
+}
 int l_SessionRequestPause(lua_State* L) {
   RequestSessionPause(L, true);
+  TellUserPause(L, true);
   return 0;
 }
 int l_SessionResume(lua_State* L) {
   RequestSessionPause(L, false);
+  TellUserPause(L, false);
   return 0;
 }
 // SessionGetCommandSourceNames() (FA exe 0x897af0): the names of the session's command sources
@@ -970,6 +982,7 @@ void UserState::DeliverSync(const std::string& blob) {
   RefreshUserUnits(L);
   CopyFromSimulation();
   part(&Times().syncUnits);
+  ReportDamagedUnits(L);
   int top = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);
   lua_getglobal(L, "Sync");

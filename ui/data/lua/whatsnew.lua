@@ -15,6 +15,9 @@ Entries = {
         "Fixed: while the no-rush time runs, a waypoint could be dragged outside your circle. This fix is SimonSchick's own.",
         "Fixed: neutral civilians' buildings had the first player's colour. Now they have their own, as in the original.",
         "Fixed: the idle engineers' list and its key held your commander too, and an engineer on board a transport. And a drag no longer lays a whole row of buildings the original places one by one, such as radars.",
+        "The battle music plays again: it starts when your units come under fire for a while, and the quiet music returns when it is over.",
+        "Hold the right button for an order and click the left one: your group takes its other formation, for this order and the next ones, until you do it again.",
+        "What the Seraphim build is now drawn in light first, then its armour comes in plate by plate. The earlier look: Options > Remastered > Seraphim Construction.",
     } },
     { date = "2026-12-23", lines = {
         "The open sea looks alive: gusts of wind run over it, smooth streaks lie between them, and light comes through the wave crests. The earlier sea: Options > Remastered > Open Sea, Off.",

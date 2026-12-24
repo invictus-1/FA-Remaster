@@ -557,6 +557,8 @@ void RegisterSessionBindings(lua_State* L);
 // (OnSelectionChanged) when a selected unit asked for its panels to be made again (UnitView::refreshUI).
 void RegisterUserUnitBindings(lua_State* L);
 void RefreshUserUnits(lua_State* L);
+// (after it and the beat's own copies, before OnSync: the script hears of the player's units that were hit)
+void ReportDamagedUnits(lua_State* L);
 void CheckForNecessaryUIRefresh(lua_State* L);
 // The script's command mode ended, not cancelled (worldview.cpp; IUIManager::UI_EndCommandMode 0x83e080).
 void EndScriptCommandMode(lua_State* L);
@@ -587,6 +589,9 @@ bool IssueToSelection(lua_State* L, const std::string& order, float x, float y, 
 // the target) is the formation's facing.
 bool IssueFormationOrder(lua_State* L, const std::string& order, float x, float y, float z, uint32_t entity, bool clear,
                          bool ctrl, bool form, float heading);
+// The left button pressed while the right one holds such an order: the next of the formations the selection has
+// (CFormation::LuaFinalize 0x838a80), for this order and every later one. false: it has no other.
+bool NextFormation(lua_State* L);
 // The same with a unit as the target ("Attack", "Guard", "Repair", "Reclaim", "Capture", "Move":
 // the unit's entity id); and what a right click orders by the unit under the cursor (0xffffffff:
 // none): "RULEUCC_Move", "RULEUCC_Attack", ..., empty for nothing. `coordWith` (an Attack): the order it is
@@ -912,7 +917,10 @@ struct LookSettings {
   //    it on"); with Weather Effects, from the next map as the shallows. Console remaster_open_sea 0|1.
   //  - aeonBuild: the Aeon's build effect, 0 our earlier one, 1 blue, 2 gold (the renderer's numbers); with Battle Effects;
   //    in no preset level. Console remaster_aeon_build earlier|blue|gold (0|1|2).
+  //  - seraBuild: the Seraphim's build effect, drawn in light and then plate by plate (false: our earlier one); with
+  //    Battle Effects; in no preset level. Console remaster_sera_build earlier|light (0|1).
   int aeonBuild = 1;
+  bool seraBuild = true;
   int deepClouds = 2;
   bool effectsLight = true, shallowLight = true, openSea = true;
   int DeepCloudsLook() const { return deepClouds <= 0 ? 0 : deepClouds == 1 ? 2 : 1; }

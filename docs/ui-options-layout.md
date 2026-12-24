@@ -164,7 +164,7 @@ finish of the picture:
 | Sky & Light | Atmosphere, Deeper Clouds (2026-12-22), Cloud Layout, Storm Clouds, Night Sky, Haze & Mist, Soft Shadows, Ray Tracing | 7 |
 | Ground & Weather | Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Snow Bake, Weather Effects, Season, Legacy Campaign Look | 7 |
 | Water | Water Ripples, Ocean Glitter, Sea Sparkle, Shore Soak | 4 |
-| Effects & Battle | Remastered Effects, Effects Quality, Shell Tracers, Battle Effects, Aeon Construction, Light of Fires and Shots (both 2026-12-22), Scorch Glow, Energy Shields, Shield Bending, Remastered Gateway | 8 |
+| Effects & Battle | Remastered Effects, Effects Quality, Shell Tracers, Battle Effects, Aeon Construction, Seraphim Construction (2026-12-24), Light of Fires and Shots (both others 2026-12-22), Scorch Glow, Energy Shields, Shield Bending, Remastered Gateway | 8 |
 | Units & Readability | Close-up Detail, Unit Glow at Night, Unit Glow Colour, Hidden Unit Outlines, Ghost Look, Guide over Grass, Cloak Look, Stealth Veil | 8 |
 | Picture & Camera | Photographic Look, Sharpen, Cinematic Lens Blur | 3 |
 |  |  | **43** |
@@ -225,7 +225,7 @@ so presets and the palette are untouched. It is part of the recommendation as it
   SKY & LIGHT         Atmosphere, Cloud Layout, Storm Clouds, Night Sky, Soft Shadows, Ray Tracing
   GROUND & WEATHER    Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Snow Bake, Weather Effects, Season
   WATER               Water Ripples, Ocean Glitter, Sea Sparkle, Shore Soak
-  EFFECTS & BATTLE    Remastered Effects, Effects Quality, Shell Tracers, Battle Effects, Aeon Construction, Light of Fires and Shots (both 2026-12-22), Scorch Glow,
+  EFFECTS & BATTLE    Remastered Effects, Effects Quality, Shell Tracers, Battle Effects, Aeon Construction, Seraphim Construction (2026-12-24), Light of Fires and Shots (both others 2026-12-22), Scorch Glow,
                       Energy Shields, Shield Bending, Remastered Gateway
   UNITS & READABILITY Close-up Detail, Unit Glow at Night [slider], Unit Glow Colour, Hidden Unit Outlines,
                       Ghost Look, Guide over Grass, Cloak Look, Stealth Veil
