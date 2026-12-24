@@ -566,7 +566,8 @@ Neither OnParentDestroyed nor OnAttachedDestroyed is called by us.
 `data/fixes/plain/hook`, joined only where the player's files are the plain ones (`Sim::fixes`; `MOHO64_FIXES=0` plays
 without). Found on 2026-12-24 by taking all 568 units of the plain game through their lives, the odd ways included (killed
 in the beat they were made, half built, captured, given away, reclaimed, an upgrade broken off, shot down as cargo).
-One pattern: a unit's OnKilled ends with an error before the script takes the body away, and the dead unit stays.
+One pattern: a unit's OnKilled ends with an error before the script's part of its death. The radars and the pods then
+stay as dead bodies for the rest of the match; the sonar ships and the satellite go, without their death's script.
 
 - The three sonar ships (UAS0305, UES0305, URS0305), killed while the upgrade that makes them is under way.
 - The Cybran radars and sonar (URB3101, URB3104, URB3201), killed in the beat they are finished.
