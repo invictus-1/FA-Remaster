@@ -6753,10 +6753,10 @@ bool GameSession::RunningAhead() const { return aheadTo_ != 0; }
 // Whether the moments' scans wait (Timeline::hold): the game loads (a jump back too), runs ahead to a beat, or is more
 // than a quarter second of its time behind (its beats are begun as they fall due: a game that keeps up stays below a
 // beat). The last up to twice the game's speed only: watched faster, a replay is behind because a frame begins one beat
-// at the most, however idle the PC is; there the scan's low priority is all that holds it.
+// at the most, however idle the PC is; there the scan's low priority is all that holds it. So with wld_RunWithTheWind.
 void GameSession::HoldScans() {
   const uint32_t tick = !sim_ ? 0 : BeatRunning() ? beatFrom_ : sim_->tick();  // (a beat on its thread: the one it started from)
-  const bool waits = !sim_ || aheadTo_ || tick < std::max(fastForwardTo, seekTo_) || (due_ > 0.25 && pace.rate <= 3);
+  const bool waits = !sim_ || aheadTo_ || tick < std::max(fastForwardTo, seekTo_) || (due_ > 0.25 && pace.rate <= 3 && !wind_);
   for (Timeline* t : {timeline_.get(), postgame_.get()})
     if (t) t->hold = waits;
 }
