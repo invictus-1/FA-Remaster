@@ -3287,13 +3287,15 @@ bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out) {
 
 // Whether a unit has nothing to do, as the original asks it in four places (the lists' Tick 0x8c0b01, IsIdle 0x8c460c,
 // UISelectionByCategory 0x8664c6, IssueDockCommand 0x8c0d00): it hangs on no parent, is not docked or loaded (+0x1a2),
-// and its queue is empty with the orders just given and taken out (0x8b6f60).
+// and its queue is empty with the orders just given and taken out (0x8b6f60). The original's two lists follow at the
+// next beat's Tick, ours at once.
 bool NothingToDo(lua_State* L, const UserUnit* u) {
   if (u->view.attached) return false;
-  const std::vector<UnitStore::Removal>& removals = Store(L).removals;
-  if (!QueueChangesFor(L, u->view.id) &&
-      std::none_of(removals.begin(), removals.end(), [&](const UnitStore::Removal& r) { return r.unit == u->view.id; }))
-    return u->view.queueLength == 0;
+  if (!QueueChangesFor(L, u->view.id)) {
+    if (u->view.queueLength == 0) return true;  // (an order taken out can only make a queue shorter)
+    const std::vector<UnitStore::Removal>& removals = Store(L).removals;
+    if (std::none_of(removals.begin(), removals.end(), [&](const UnitStore::Removal& r) { return r.unit == u->view.id; })) return false;
+  }
   UnitStateView s;
   return StateOf(L, u, &s) ? s.queue.empty() : u->view.queueLength == 0;
 }
