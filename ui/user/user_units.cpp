@@ -26,6 +26,7 @@
 
 #include "core/log.h"
 #include "draw/draw.h"
+#include "maui/host_call.h"
 #include "maui/world_source.h"
 #include "script/script_handle.h"
 #include "script/script_state.h"
@@ -57,6 +58,7 @@ class UserUnit : public ScriptObject {
   // interface asked it (the copies made at each sync keep such a unit's fresh: RefreshUnitCopies).
   mutable UnitStateView stateCopy;
   mutable uint64_t stateSync = ~0ull;
+  mutable uint64_t stateHas = 0;  // the sync whose beat the copy holds already (later than stateSync when read between a beat and its sync)
   mutable uint64_t askedSync = 0;
   // What the unit itself may not build (the engine's UnitRestrictedBlueprints), at which sync, and when last asked
   // (RestrictionsOf; the same rules as the state's copy).
@@ -251,6 +253,16 @@ struct UnitStore : UserState::Extra {
     uint64_t sync = 0;
   };
   std::map<uint32_t, Retype> retypes;
+  // Counts the player has changed in a factory's queue that the simulation's queues do not show yet, in the order made:
+  // the original keeps them with its copy of the order (0x8b49d0, on DecreaseCommandCount's way at 0x836b3e) and counts
+  // them in whenever it asks for the order's count (0x8b4220: never below none). Without them a second click before the
+  // next beat, and every click in a paused game, was sent for the order the first had taken already, and was lost.
+  struct CountChange {
+    uint32_t command = 0xffffffffu;
+    int delta = 0;
+    uint64_t firstSync = 0;  // (as QueueChange's)
+  };
+  std::vector<CountChange> countChanges;
   // The changes the interface's own copy of each unit's queues has taken from the orders it issued, which the
   // simulation's queues do not show yet (READ 2026-10-21): ISSUE_Command (0x8b0180, its loop 0x8b0517..0x8b0588) and
   // ISSUE_FactoryCommand (0x8b0730, 0x8b0a60..0x8b0ac8) give each unit's copy (the unit's slot 0x18, its own queue
@@ -416,7 +428,7 @@ void ReportSelection(lua_State* L, const std::vector<UserUnit*>& before, const s
   lua_pushstring(L, "/lua/ui/game/gamemain.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "OnSelectionChanged");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       PushUnitList(L, before, false);
       PushUnitList(L, now, false);
@@ -1549,6 +1561,12 @@ namespace {
 // unit stands now, INFERRED as the simulation's view gives an order on a unit its place).
 const char* CommandName(int type);  // (below)
 
+// The user state's sync count from which the simulation's queues include what is written into the command stream now.
+uint64_t FirstSyncOfWritten(UserState* user) {
+  const int owed = user->config().syncsOwed ? user->config().syncsOwed() : 0;
+  return user->syncCount + static_cast<uint64_t>(owed) + 1;
+}
+
 void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssueData& d, uint32_t id, bool clear, bool factory) {
   {  // (the interface's last events: user/events.h)
     char text[160];
@@ -1581,8 +1599,7 @@ void NoteIssued(lua_State* L, const std::vector<uint32_t>& ids, const StreamIssu
   // waited so until it read the sync's copies): the change went with the beat before the order's, whose queue lacks
   // it, so a factory's new entry showed, went for a beat and came back (Chris's big test 2026-11-01, item 7: the
   // queue's icon flickered).
-  const int owed = user->config().syncsOwed ? user->config().syncsOwed() : 0;
-  const uint64_t firstSync = user->syncCount + static_cast<uint64_t>(owed) + 1;
+  const uint64_t firstSync = FirstSyncOfWritten(user);
   for (auto it = store.queueChanges.begin(); it != store.queueChanges.end();) {  // (units nobody asked about since)
     const bool shown = std::all_of(it->second.begin(), it->second.end(), [&](const UnitStore::QueueChange& c) { return c.firstSync <= user->syncCount; });
     it = shown ? store.queueChanges.erase(it) : std::next(it);
@@ -1736,7 +1753,7 @@ void ReportCommandIssued(lua_State* L, const char* type, const std::vector<UserU
   lua_pushstring(L, "/lua/ui/game/commandmode.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "OnCommandIssued");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       lua_newtable(L);
       lua_pushstring(L, "CommandType");
@@ -2112,7 +2129,7 @@ bool IssueScriptAt(lua_State* L, float x, float y, float z, uint32_t entity, boo
     return false;
   }
   lua_pushstring(L, "VerifyScriptCommand");
-  lua_gettable(L, -2);
+  GetHostTable(L, -2);
   lua_newtable(L);  // the command, as the script's OnCommandIssued gets it
   lua_pushstring(L, "CommandType");
   lua_pushstring(L, "Script");
@@ -2275,6 +2292,12 @@ bool IssueTransportOrderAt(lua_State* L, const std::string& order, uint32_t enti
   if (!factories.empty()) IssueRallyToUnits(L, factories, d, clear);
   ReportCommandIssued(L, name, units, d.target.pos.x, d.target.pos.y, d.target.pos.z, clear, std::string(), entity);
   return true;
+}
+
+bool UnitStands(lua_State* L, uint32_t entity) {
+  const UnitStore& store = Store(L);
+  auto it = store.units.find(entity);
+  return it != store.units.end() && !it->second->gone;
 }
 
 bool IssueToSelectionAt(lua_State* L, const std::string& order, uint32_t entity, bool clear, bool ctrl, bool form, float heading,
@@ -3320,6 +3343,24 @@ void DropRemovedOrders(lua_State* L, const UserUnit* u, UnitStateView* out) {
   }
 }
 
+// The counts the player has changed since (UnitStore::countChanges), but for those the unit's copy holds already; an order of which none is left is no more in the queue
+// (the simulation takes it out with the message, 0x6f16a0).
+void CountChangedOrders(lua_State* L, const UserUnit* u, UnitStateView* out) {
+  std::vector<UnitStore::CountChange>& changes = Store(L).countChanges;
+  if (changes.empty()) return;
+  const uint64_t sync = UserState::From(L)->syncCount;
+  changes.erase(std::remove_if(changes.begin(), changes.end(), [&](const UnitStore::CountChange& c) { return c.firstSync + 10 < sync; }), changes.end());
+  for (const UnitStore::CountChange& change : changes) {
+    if (change.firstSync <= u->stateHas) continue;
+    for (std::vector<CommandView>* q : {&out->queue, &out->factoryQueue}) {
+      auto at = std::find_if(q->begin(), q->end(), [&](const CommandView& c) { return c.id == change.command; });
+      if (at == q->end()) continue;
+      at->count += change.delta;
+      if (at->count <= 0) q->erase(at);
+    }
+  }
+}
+
 // An order the patrol conversion has given a new type shows it at once, as the original's copy of the order takes it
 // (0x8b4ac0; UnitStore::retypes), until the simulation's queues show it (or ten syncs on: INFERRED, as above).
 void RetypeSentOrders(lua_State* L, UnitStateView* out) {
@@ -3354,14 +3395,17 @@ bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out) {
     *out = u->stateCopy;
     ApplyQueueChanges(L, u, out);
     DropRemovedOrders(L, u, out);
+    CountChangedOrders(L, u, out);
     RetypeSentOrders(L, out);
     return true;
   }
   Sim* sim = TheSim(L);
   if (!sim || !UnitStateOf(*sim, u->view.id, out)) return false;
   u->stateCopy = *out, u->stateSync = user->syncCount;
+  u->stateHas = FirstSyncOfWritten(user) - 1;  // (every beat that is through, its sync given or not)
   ApplyQueueChanges(L, u, out);
   DropRemovedOrders(L, u, out);
+  CountChangedOrders(L, u, out);
   RetypeSentOrders(L, out);
   return true;
 }
@@ -3877,7 +3921,12 @@ int l_ClearCurrentFactoryForQueueDisplay(lua_State* L) {
   Store(L).queueFactory = 0xffffffffu;
   return 0;
 }
+bool InReplay(lua_State* L) {
+  UserState* user = UserState::From(L);
+  return user->economyCopied ? user->isReplayCopy : TheSim(L)->isReplay;
+}
 int ChangeBuildCount(lua_State* L, bool more) {
+  if (InReplay(L)) return 0;  // (the watcher gives no orders: the message would go nowhere, and the changed count would stand)
   UnitStore& store = Store(L);
   auto it = store.units.find(store.queueFactory);
   if (it == store.units.end()) return 0;
@@ -3889,13 +3938,21 @@ int ChangeBuildCount(lua_State* L, bool more) {
   const std::vector<QueueStack> stacks = StacksOf(queue);
   if (index < 1 || index > static_cast<int>(stacks.size())) return 0;
   const QueueStack& stack = stacks[static_cast<size_t>(index - 1)];
+  const uint64_t firstSync = FirstSyncOfWritten(UserState::From(L));
   if (more) {
-    Writer(L).IncreaseCommandCount(stack.orders.back().id, count);
+    // (the entry's last order that is a factory's, 0x8368c8: the simulation adds to no other, 0x6f1650)
+    for (size_t i = stack.orders.size(); i-- > 0 && count > 0;) {
+      if (stack.orders[i].type != static_cast<int>(CommandType::BuildFactory)) continue;
+      Writer(L).IncreaseCommandCount(stack.orders[i].id, count);
+      store.countChanges.push_back({stack.orders[i].id, count, firstSync});
+      break;
+    }
     return 0;
   }
   for (size_t i = stack.orders.size(); i-- > 0 && count > 0;) {
     const int take = std::min(count, std::max(stack.orders[i].count, 1));
     Writer(L).DecreaseCommandCount(stack.orders[i].id, take);
+    store.countChanges.push_back({stack.orders[i].id, -take, firstSync});
     count -= take;
   }
   return 0;
@@ -3918,7 +3975,7 @@ int l_RenderOverlayEconomy(lua_State* L) {
 // one of the player's units, as the last beat left it.
 int l_DeleteCommand(lua_State* L) {
   const uint32_t id = static_cast<uint32_t>(static_cast<int64_t>(luaL_checknumber(L, 1)));
-  if (!UserState::From(L)->HasSim()) return 0;
+  if (!UserState::From(L)->HasSim() || InReplay(L)) return 0;
   const int focusArmy = FocusArmyNow(L);
   for (const auto& [unitId, u] : Store(L).units) {
     if (u->gone || u->view.dead || u->view.army != focusArmy + 1) continue;
@@ -3928,6 +3985,7 @@ int l_DeleteCommand(lua_State* L) {
       for (const CommandView& c : *queue)
         if (c.id == id) {
           Writer(L).DecreaseCommandCount(id, 1);
+          Store(L).countChanges.push_back({id, -1, FirstSyncOfWritten(UserState::From(L))});  // (0x84408e)
           return 0;
         }
   }
@@ -3954,7 +4012,7 @@ void ReportQueueChange(lua_State* L) {
   lua_pushstring(L, "/lua/ui/game/gamemain.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "OnQueueChanged");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       if (gone) lua_pushnil(L);
       else PushBuildQueue(L, queue);
@@ -4676,7 +4734,7 @@ bool AdjacencyBonus(lua_State* L, uint32_t unit, const std::string& blueprint) {
   lua_pushstring(L, "/lua/ui/game/gamemain.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "OnDetectAdjacencyBonus");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       PushUnitById(L, unit);
       PushBlueprint(L, blueprint);
@@ -5125,7 +5183,11 @@ int64_t WorkTicks(lua_State* L, UnitStore& store, OrderGraph& g, const OrderGrap
     return 0;
   }
   lua_pushstring(L, "GetConstructEconomyModel");
-  lua_gettable(L, -2);
+  GetHostTable(L, -2);
+  if (!lua_isfunction(L, -1)) {
+    lua_settop(L, top);
+    return 0;
+  }
   const int model = lua_gettop(L);
   float left = 1, rate = 0;
   for (uint32_t id : g.carriers[n.command]) {
@@ -6124,7 +6186,7 @@ void CallCursorText(lua_State* L, const char* fn, int top, int args) {
   bool ok = lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1);
   if (ok) {
     lua_pushstring(L, fn);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     lua_remove(L, -2);
     ok = lua_isfunction(L, -1);
     if (ok) {
@@ -6387,10 +6449,10 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store, int viewsReconA
       if (at != ready->end() && at->id == u->view.id) s = &*at;
     }
     if (s && s->there) {  // (taken once: it holds the unit's old copy then)
-      std::swap(u->stateCopy, s->state), u->stateSync = now, s->there = false;
+      std::swap(u->stateCopy, s->state), u->stateSync = u->stateHas = now, s->there = false;
     } else {
       ++store.viewsCheck.statesHere;
-      if (UnitStateOf(sim, u->view.id, &u->stateCopy)) u->stateSync = now;
+      if (UnitStateOf(sim, u->view.id, &u->stateCopy)) u->stateSync = u->stateHas = now;
     }
     if (!builds(u)) return;
     if (s && s->restrictions) u->restrictedCopy.swap(s->restricted), s->restrictions = false;
@@ -6611,7 +6673,7 @@ static void AddToSelectionSet(lua_State* L, UserUnit* u, const std::string& name
   lua_pushstring(L, "/lua/ui/game/selection.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "AddUnitToSelectionSet");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       lua_pushstring(L, name.c_str());
       PushObject(L, u);
@@ -6784,7 +6846,7 @@ void ReportDamagedUnits(lua_State* L) {
   lua_pushstring(L, "/lua/ui/game/gamemain.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "OnFocusArmyUnitDamaged");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     const int fn = lua_gettop(L);
     if (lua_isfunction(L, fn))
       for (auto [u, before] : damaged) {

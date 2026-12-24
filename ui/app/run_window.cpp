@@ -226,6 +226,15 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   cb.focus = [&](bool inFront) {
     if (!holding) WindowFocus(current().L(), current().ui(), inFront);
   };
+  // The close button and Alt+F4 ask as the original does (UserState::AskToQuit). Asked again within ten seconds, or while the
+  // window holds its picture (a load), or when the question cannot be put: it closes.
+  auto closeAsked = std::chrono::steady_clock::now() - std::chrono::hours(1);
+  cb.closeAsked = [&]() {
+    const auto now = std::chrono::steady_clock::now();
+    if (holding || now - closeAsked < std::chrono::seconds(10)) return false;
+    closeAsked = now;
+    return current().AskToQuit();
+  };
   cb.resized = [&](int w, int h) {
     if (w == target->Width() && h == target->Height()) return;
     target = std::make_unique<SoftwareTarget>(w, h);

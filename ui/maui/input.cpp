@@ -6,6 +6,7 @@
 
 #include "core/log.h"
 #include "maui/control.h"
+#include "maui/host_call.h"
 #include "script/script_state.h"
 #include "user/events.h"
 #include "user/keymap.h"
@@ -107,7 +108,7 @@ void CallOnMouseButtonPress(lua_State* L, const UiEvent& e) {
   bool ok = lua_pcall(L, 1, 1, top + 1) == 0;
   if (ok) {
     lua_pushstring(L, "OnMouseButtonPress");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     lua_newtable(L);
     lua_pushstring(L, "Type");
     lua_pushstring(L, TypeName(e.type));
@@ -252,7 +253,7 @@ void CallDragger(lua_State* L, const char* fn, int args, float x, float y) {
   int self = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);
   lua_pushstring(L, fn);
-  lua_gettable(L, self);
+  GetHostTable(L, self);
   if (lua_isfunction(L, -1)) {
     lua_pushvalue(L, self);
     if (args) {

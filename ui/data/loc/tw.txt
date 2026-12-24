@@ -1990,3 +1990,6 @@ tr: 熾天使的單位與建築如何成形。光線描繪：先以光線自下�
 
 en: Drawn in Light
 tr: 光線描繪
+
+en: Your settings could not be saved: the disk is full or the folder cannot be written.
+tr: 無法儲存設定：磁碟已滿或資料夾無法寫入。

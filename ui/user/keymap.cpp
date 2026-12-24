@@ -16,9 +16,20 @@
 #include <type_traits>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include "core/log.h"
 #include "core/sim_heap.h"
 #include "maui/control.h"
+#include "maui/host_call.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
 #include "user/events.h"
@@ -157,6 +168,7 @@ struct KeyMap {
   std::set<uint32_t> repeats;         // the bindings that run again while the key is held
   std::set<int> down;                 // the Windows key codes held right now
   std::set<std::string> unbuilt;      // console commands already reported as not built
+  Control* consoleLine = nullptr;     // the line the console key gave the keyboard to (only ever compared with the focus)
 
   KeyMap() {
     for (int i = 0; i < 256; ++i) {
@@ -614,7 +626,7 @@ void LoadKeyMappings(lua_State* L) {
     return;
   }
   lua_pushstring(L, "keyNames");
-  lua_gettable(L, -2);
+  GetHostTable(L, -2);
   if (lua_istable(L, -1)) {
     int names = lua_gettop(L);
     lua_pushnil(L);
@@ -631,7 +643,7 @@ void LoadKeyMappings(lua_State* L) {
   lua_settop(L, errfunc);
   if (Import(L, "/lua/keymap/keymapper.lua", errfunc)) {
     lua_pushstring(L, "GetKeyMappings");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_pcall(L, 0, 1, errfunc) != 0) {
       LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
     } else if (lua_istable(L, -1)) {
@@ -655,7 +667,7 @@ void CommandGraphShown(lua_State* L, bool show) {
   lua_pushstring(L, "/lua/ui/game/commandgraph.lua");
   if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "OnCommandGraphShow");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       lua_pushboolean(L, show ? 1 : 0);
       if (lua_pcall(L, 1, 0, 0) != 0) Logf(LogLevel::Warning, "OnCommandGraphShow: %s", lua_tostring(L, -1));
@@ -683,10 +695,10 @@ static bool PaletteOpen(lua_State* L) {
   lua_pushstring(L, "/moho64ui/lua/palette.lua");
   if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "State");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_istable(L, -1)) {
       lua_pushstring(L, "open");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       open = lua_toboolean(L, -1) != 0;
     }
   }
@@ -702,6 +714,52 @@ static void RunKeyAction(lua_State* L, KeyMap& map, int vk, bool shift, bool ctr
   EventsFromKey() = true;
   ExecuteConsoleCommand(L, action);
   EventsFromKey() = false;
+}
+
+// A key pressed that has no action, with whatever modifiers: the original's own two (its key handler, FA exe 0x838d10, at
+// 0x838ded). The tilde's key shows or hides the console (uimain.ToggleConsole, 0x83d810); Enter opens the chat
+// (chat.ActivateChat({Shift, Ctrl, Alt}), 0x83e9a0). READ 2026-12-24, after an outside report that the console does not
+// open: neither was here before. Ours: the key left of the 1 whatever the keyboard's layout calls it (the original goes by
+// Windows' VK_OEM_3 alone, which is another key on a German or British keyboard: that one opens it too); and Enter only
+// in a game with no dialog open (the original would open the chat behind a question the same Enter answers).
+// The key left of the 1, whatever it types there. (SDL's window gives keys by their place: that one is always 192.)
+static bool LeftOfTheOne(int vk) {
+#ifdef _WIN32
+  return vk != 0 && MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC) == 0x29;
+#else
+  return vk == 192;
+#endif
+}
+static void UnboundKey(lua_State* L, int vk, bool shift, bool ctrl, bool alt) {
+  const int code = KeycodeMSWToMaui(vk);
+  const bool console = code == '~' || LeftOfTheOne(vk);
+  UserState* user = UserState::From(L);
+  const bool chat = code == 13 && user->gameInterface && user->ui().inputCapture.empty();
+  if (!console && !chat) return;
+  const char* const module = console ? "/lua/ui/uimain.lua" : "/lua/ui/game/chat.lua";
+  const char* const name = console ? "ToggleConsole" : "ActivateChat";
+  NoteEvent("key", console ? "the console" : "the chat");
+  const int top = lua_gettop(L);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, module);
+  if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, name);
+    GetHostTable(L, -2);
+    if (lua_isfunction(L, -1)) {
+      if (chat) {
+        lua_newtable(L);
+        for (const auto& [modifier, held] : {std::pair<const char*, bool>("Shift", shift), {"Ctrl", ctrl}, {"Alt", alt}}) {
+          lua_pushstring(L, modifier);
+          lua_pushboolean(L, held);
+          lua_rawset(L, -3);
+        }
+      }
+      if (lua_pcall(L, chat ? 1 : 0, 0, 0) != 0)
+        Logf(LogLevel::Warning, "Error running '%s:%s': %s", module, name, lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+      if (console) Map(L).consoleLine = user->ui().focus;
+    }
+  }
+  lua_settop(L, top);
 }
 
 void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool repeat) {
@@ -723,6 +781,13 @@ void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool r
       std::string action = it->second;
       RunKeyAction(L, map, vk, shift, ctrl, alt, action);
     }
+    // The console's own line: the key that opened it closes it on every keyboard. (Its script closes on the character `
+    // alone, which this key types on an American one: ours.)
+    if (!repeat && map.consoleLine && UserState::From(L)->ui().focus == map.consoleLine && LeftOfTheOne(vk)) {
+      map.consoleLine->AbandonKeyboardFocus(L);
+      UnboundKey(L, vk, shift, ctrl, alt);
+      map.consoleLine = nullptr;
+    }
     return;
   }
   // While the photo mode is open no action of the key map runs but its own (Chris, 2026-10-19: "that way things don't
@@ -739,7 +804,10 @@ void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool r
     return;
   }
   if (repeat && !map.repeats.count(code)) return;
-  if (it == map.actions.end()) return;
+  if (it == map.actions.end()) {
+    UnboundKey(L, vk, shift, ctrl, alt);
+    return;
+  }
   std::string action = it->second;  // the action may change the key map
   RunKeyAction(L, map, vk, shift, ctrl, alt, action);
 }
@@ -820,7 +888,7 @@ void CallScript(lua_State* L, const char* module, const char* function, const st
   lua_pushstring(L, module);
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, function);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     lua_pushstring(L, argument.c_str());
     if (lua_isfunction(L, -2) && lua_pcall(L, 1, 0, top + 1) != 0)
       LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
@@ -850,7 +918,7 @@ void SetOptionStates(lua_State* L, const char* option, const std::vector<std::pa
   lua_pushstring(L, "/lua/options/optionslogic.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "SetCustomData");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     lua_pushstring(L, option);
     lua_newtable(L);
     lua_pushstring(L, "states");
@@ -1507,7 +1575,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     lua_pushstring(L, "/lua/ui/game/gamemain.lua");
     if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
       lua_pushstring(L, "HideGameUI");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       if (lua_isfunction(L, -1) && lua_pcall(L, 0, 0, top + 1) != 0)
         LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
     }
@@ -1970,7 +2038,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     lua_pushstring(L, "/lua/ui/game/commandmode.lua");
     if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
       lua_pushstring(L, "StartCommandMode");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       lua_pushstring(L, mode.c_str());
       lua_newtable(L);
       lua_pushstring(L, "name");
@@ -2001,7 +2069,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       LogScriptError("failed to load \"/lua/ui/dialogs/createunit.lua\" module");
     } else {
       lua_pushstring(L, "CreateDialog");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       lua_pushnumber(L, user->ui().mouseX);
       lua_pushnumber(L, user->ui().mouseY);
       if (lua_pcall(L, 2, 0, top + 1) != 0) LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");

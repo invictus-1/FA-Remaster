@@ -294,6 +294,9 @@ class UserState {
   UserState& operator=(const UserState&) = delete;
 
   bool Boot();             // /lua/userInit.lua
+  // The window's close button or Alt+F4: the game's own question whether to quit (uimain.ShowEscapeDialog(true), the
+  // original's 0x8cdaa0 -> 0x83d340; the script asks nothing with the player's option Quick Exit). False: it could not ask.
+  bool AskToQuit();
   bool StartMainScript();  // the root frames, then uimain.SetupUI()
   bool StartFrontEnd();    // uimain.StartFrontEndUI()
   // The game's loading screen in the front end's own state, as the original's DoPreload shows it
@@ -434,6 +437,7 @@ class UserState {
   bool lastSyncTicked = true;
   void AdvanceTickFraction(double seconds);
   bool isReplayCopy = false;  // SessionIsReplay
+  bool gameOverNoted = false;  // uimain.NoteGameOver was called (DeliverSync)
   std::vector<ArmyView> armiesCopy;  // ArmyViews (GetArmiesTable)
   // The map's resource deposits (the simulation's CSimResources list, which the original's interface reads
   // directly: CWldSession+0x424, its find-nearest slot 0x546760) and its water, for the extractor's snap and
@@ -603,6 +607,8 @@ void HeldFormationForWorld(lua_State* L, const float at[3], float heading, std::
 // none): "RULEUCC_Move", "RULEUCC_Attack", ..., empty for nothing. `coordWith` (an Attack): the order it is
 // coordinated with (the command stream's coordinated id; 0xffffffff none): a double click on another attack's
 // waypoint (AttackClick in user_units.cpp).
+// Whether the unit of that id is still there for the interface (not destroyed and gone from the last sync).
+bool UnitStands(lua_State* L, uint32_t entity);
 bool IssueToSelectionAt(lua_State* L, const std::string& order, uint32_t entity, bool clear, bool ctrl = false,
                         bool form = false, float heading = NAN, uint32_t coordWith = 0xffffffffu);
 // The right click's transport orders on a unit ("CallTransport", "Transport": RightClickOrder's answers).

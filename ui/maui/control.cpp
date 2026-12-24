@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "core/log.h"
+#include "maui/host_call.h"
 #include "maui/world_source.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
@@ -55,7 +56,7 @@ bool Control::RunScript(lua_State* L, const char* fn, int nargs, int nresults) {
     return false;
   }
   lua_pushstring(L, fn);
-  lua_gettable(L, -2);
+  GetHostTable(L, -2);
   if (!lua_isfunction(L, -1)) {
     lua_settop(L, base);
     return false;
@@ -122,6 +123,11 @@ bool Control::HitTest(float x, float y) const {
 // children (control.h).
 void Control::SetParent(Control* parent) {
   if (parent == parent_ || !parent) return;
+  for (const Control* c = parent; c; c = c->parent_)
+    if (c == this) {  // (a control under itself: every walk of the tree would go round for ever)
+      LogScriptError("SetParent: a control cannot be put under itself or under one of its own children; it stays where it is");
+      return;
+    }
   if (parent_) {
     auto& sib = parent_->children_;
     sib.erase(std::remove(sib.begin(), sib.end(), this), sib.end());

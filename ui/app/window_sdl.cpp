@@ -74,6 +74,7 @@ bool VideoUp() {
     // (SDL's own SIGTERM / SIGINT handlers only queue a quit, which a run without a window never reads: ours instead,
     // ui::ExitOnSignals)
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+    SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");  // (the close button asks first: WINDOW_CLOSE_REQUESTED below)
     up = SDL_InitSubSystem(SDL_INIT_VIDEO) ? 1 : 0;
     if (!up) Logf(LogLevel::Warning, "moho64ui: no window system (SDL: %s)", SDL_GetError());
     else TellScreens();
@@ -552,7 +553,9 @@ bool Window::Pump() {
         closed = true;
         break;
       case SDL_EVENT_WINDOW_CLOSE_REQUESTED:  // (the second head's window closes with the program, not by itself)
-        if (!w.noActivate) closed = true;
+        if (w.noActivate) break;
+        if (w.callbacks.closeAsked && !(SDL_GetWindowFlags(Sdl(w.sdl_)) & SDL_WINDOW_MINIMIZED) && w.callbacks.closeAsked()) break;
+        closed = true;
         break;
       case SDL_EVENT_MOUSE_MOTION: {
         UiEvent e = MouseEvent(ev.motion.x, ev.motion.y);

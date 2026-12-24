@@ -1046,6 +1046,11 @@ def test_packset_and_fetch(work, mods, maps):
     put(os.path.join(maps, "x1ca_002", "LICENCES.json"), json.dumps({"files": {
         "look.json": {"licence": "own", "source": "x", "original_derived": False}}}).encode())
     put(os.path.join(maps, "x1ca_002_candidate", "look.json"), b"{}")
+    # (the light of the game's own maps: a side file each, a small pack of their own; a candidate's folder is none)
+    for stock in ("SCMP_009", "X1MP_002", "SCMP_009_try"):
+        put(os.path.join(maps, stock, "overlay", "materials.json"), b"{}")
+        put(os.path.join(maps, stock, "LICENCES.json"), json.dumps({"files": {
+            "overlay/materials.json": {"licence": "own", "source": "x", "original_derived": False}}}).encode())
     # (it names a prop of its own that no pack holds: the whole set is refused; then the prop lies in the shared pack's _maps)
     look = os.path.join(maps, "x1ca_002", "look.json")
     put(look, b'{"a": "/maps/x1ca_002/env/props/rock_prop.bp", "own": "/maps/x1ca_002/x1ca_002_save.lua"}')
@@ -1061,7 +1066,7 @@ def test_packset_and_fetch(work, mods, maps):
     code, text = pkg("packset", "--units", work, "--units-faf", faf, "--maps", maps, "--new-maps", new, "--out", sout, "--workers", "4", "--made", MADE)
     check(code == 0, "packset on the made-up folders: exit 0")
     got = sorted(n[:-7] for n in os.listdir(sout) if n.endswith(".fapack"))
-    want = sorted(["maps-setons_r", "maps-campaign", "maps-setons_new", "ground-setons_new", "ground-setons_new-hd", "shared", "shared-hd", "ground-ultra", "units-uef", "units-uef-hd", "units-cybran",
+    want = sorted(["maps-setons_r", "maps-campaign", "maps-game", "maps-setons_new", "ground-setons_new", "ground-setons_new-hd", "shared", "shared-hd", "ground-ultra", "units-uef", "units-uef-hd", "units-cybran",
                    "units-cybran-hd", "units-seraphim", "units-aeon", "units-other", "units-faf", "units-faf-hd"])
     check(got == want, f"packset: the fixed names ({got})")
     note("(units-seraphim has no hd pack: its textures are 1024; units-aeon and units-other hold a unit without textures)")
@@ -1080,7 +1085,10 @@ def test_packset_and_fetch(work, mods, maps):
     of = sorted({f["path"].split("/")[1] for f in cl["files"]})
     check(ci["kind"] == "maps" and ci.get("side_maps") == ["x1ca_002"] and of == ["x1ca_002"] and not any("x1ca" in f["path"].lower() for f in ml["files"]),
           f"packset: the campaign maps' looks in a pack of their own, no candidate folder in it ({of})")
-    check(mi["requires"] == ["shared"] and ci["requires"] == ["shared"], "packset: both map packs require the shared one")
+    gm, gl = listing(os.path.join(sout, "maps-game.fapack"))
+    of = sorted({f["path"].split("/")[1] for f in gl["files"]}, key=str.lower)
+    check(gm["kind"] == "maps" and [n.lower() for n in of] == ["scmp_009", "x1mp_002"], f"packset: the light of the game's own maps in a pack of its own ({of})")
+    check(mi["requires"] == ["shared"] and ci["requires"] == ["shared"] and gm["requires"] == ["shared"], "packset: the map packs require the shared one")
     ni, nl = listing(os.path.join(sout, "maps-setons_new.fapack"))
     hi, hl = listing(os.path.join(sout, "ground-setons_new.fapack"))
     check(ni["requires"] == ["ground-setons_new", "maps-setons_r", "shared"] and ni["scenery"] == ["TX_SCENERY"] and ni["maps"] == ["TX_SCENERY", "TX_SETONS20"]

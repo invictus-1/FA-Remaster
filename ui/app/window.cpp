@@ -79,6 +79,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   };
   switch (msg) {
     case WM_CLOSE:
+      if (w->callbacks.closeAsked && !IsIconic(hwnd) && w->callbacks.closeAsked()) return 0;
       w->closed = true;
       return 0;
     case WM_XBUTTONDOWN:
@@ -767,6 +768,8 @@ int l_WindowPoke(lua_State* L) {
     SetWindowPos(hwnd, nullptr, 0, 0, rc.right - rc.left, rc.bottom - rc.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
   } else if (what == "move") {
     SetWindowPos(hwnd, nullptr, a, b, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  } else if (what == "close") {
+    SendMessageW(hwnd, WM_CLOSE, 0, 0);
   } else if (what == "maximize") {
     ShowWindow(hwnd, SW_MAXIMIZE);
   } else if (what == "restore") {

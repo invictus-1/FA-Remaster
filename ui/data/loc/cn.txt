@@ -1994,3 +1994,6 @@ tr: 炽天使的单位与建筑如何成形。光线描绘：先以光线自下�
 
 en: Drawn in Light
 tr: 光线描绘
+
+en: Your settings could not be saved: the disk is full or the folder cannot be written.
+tr: 无法保存设置：磁盘已满或文件夹不可写入。

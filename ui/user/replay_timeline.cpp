@@ -10,6 +10,7 @@
 
 #include "core/hostfs.h"
 #include "core/log.h"
+#include "maui/host_call.h"
 #include "script/script_state.h"
 #include "sim/describe.h"
 #include "sim/replay.h"
@@ -555,7 +556,7 @@ void TimelineCommand(lua_State* L, const std::string& value) {
   lua_pushstring(L, "/moho64ui/lua/timeline.lua");
   if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, fn);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1) && lua_pcall(L, 0, 0, top + 1) != 0)
       LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
   } else {

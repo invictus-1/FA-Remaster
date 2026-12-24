@@ -818,6 +818,7 @@ class GameSession {
   std::string capture2To_;            // ([head2] the second window's next picture shown is saved here: CaptureSecondWindow)
   std::vector<uint8_t> capture2Rgba_;  // (what the renderer reads it back into)
   void ViewerControls(const std::string& orders);  // the player's pause / resume / end while a replay plays
+  uint32_t replayOverAt_ = 0;    // (the beat at which the replay's file was seen to end)
   bool replayEndAsked_ = false;  // (the viewer's End Replay: the replay's game ends in its next beat)
   Vfs* vfs_;
   std::set<std::string> modRemastersMounted_;  // (MODS.json keys mounted so far: the file system has no unmount)

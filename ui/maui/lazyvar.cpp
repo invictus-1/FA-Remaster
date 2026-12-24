@@ -4,6 +4,7 @@
 
 #include "core/log.h"
 #include "maui/control.h"
+#include "maui/host_call.h"
 #include "script/script_state.h"
 
 namespace moho::ui {
@@ -21,7 +22,7 @@ bool LazyVar::Create(lua_State* L, float initial) {
   bool ok = lua_pcall(L, 1, 1, 0) == 0;
   if (ok) {
     lua_pushstring(L, "Create");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     lua_pushnumber(L, initial);
     ok = lua_pcall(L, 1, 1, 0) == 0;
   }

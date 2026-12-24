@@ -1994,3 +1994,6 @@ tr: Wie die Einheiten und Gebäude der Seraphim entstehen. „In Licht gezeichne
 
 en: Drawn in Light
 tr: In Licht gezeichnet
+
+en: Your settings could not be saved: the disk is full or the folder cannot be written.
+tr: Ihre Einstellungen konnten nicht gespeichert werden: Der Datenträger ist voll oder der Ordner lässt sich nicht beschreiben.

@@ -20,6 +20,7 @@
 #include "core/vfs.h"
 #include "maui/control.h"
 #include "maui/font.h"
+#include "maui/host_call.h"
 #include "script/script_state.h"
 #include "script/threads.h"
 #include "user/bindings.h"
@@ -415,7 +416,7 @@ bool UserState::CallUiMain(const char* fn) {
   bool ok = lua_pcall(L, 1, 1, top + 1) == 0;
   if (ok) {
     lua_pushstring(L, fn);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     ok = lua_pcall(L, 0, 0, top + 1) == 0;
   }
   if (!ok) LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
@@ -560,6 +561,27 @@ void UserState::GameLoaded() {
   RetestScreenMade(L);  // (ours, only with --retest: the re-test panel made again over the game's screen if it was open)
 }
 
+bool UserState::AskToQuit() {
+  lua_State* L = state_->L();
+  const int top = lua_gettop(L);
+  lua_pushcfunction(L, ScriptTraceback);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/ui/uimain.lua");
+  bool ok = lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1);
+  if (ok) {
+    lua_pushstring(L, "ShowEscapeDialog");
+    GetHostTable(L, -2);
+    ok = lua_isfunction(L, -1);
+    if (ok) {
+      lua_pushboolean(L, 1);
+      ok = lua_pcall(L, 1, 0, top + 1) == 0;
+    }
+  }
+  if (!ok && lua_isstring(L, -1)) Logf(LogLevel::Warning, "Error running '/lua/ui/uimain.lua:ShowEscapeDialog': %s", lua_tostring(L, -1));
+  lua_settop(L, top);
+  return ok;
+}
+
 bool UserState::StartFrontEnd() {
   uiState_ = "frontend";
   const bool ok = CallUiMain("StartFrontEndUI");
@@ -592,7 +614,7 @@ void UserState::Frame(double seconds) {
     bool ok = lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1);
     if (ok) {
       lua_pushstring(L, "UpdateDisconnectDialog");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       ok = lua_isfunction(L, -1) && lua_pcall(L, 0, 0, top + 1) == 0;
       if (!ok && lua_isstring(L, -1))  // (the original's words, 0x83d4d1)
         Logf(LogLevel::Warning, "Error running '/lua/ui/uimain.lua:UpdateDisconnectDialog': %s", lua_tostring(L, -1));

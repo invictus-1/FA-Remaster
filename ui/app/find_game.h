@@ -10,7 +10,7 @@
 //   the player's maps  custom_vault_path in the same file, with the same fault of the home folder left out.
 // Plain functions that are given the home folder, so a test can make one up (ui/tests/find_game_test.cpp). They only
 // read. For a game with FAF Steam is asked only when fa_path.lua is there: without it no game was ever opened in FAF,
-// and its own game files are missing as well. FindGame is not called on Windows.
+// and its own game files are missing as well. FindGame is not called on Windows (there: FafFilesProblem).
 //
 // WITHOUT FAF (Chris, 2026-12-22) the game's folder is all that is needed: FindPlainGame, on every system.
 #pragma once
@@ -51,6 +51,18 @@ std::vector<std::string> SteamLibraries(const std::string& home, const std::stri
 
 // All of it. `faf`: the folder install.cfg names ("": the default).
 FoundGame FindGame(const std::string& faf, const std::string& home, const std::string& dataHome);
+
+// Windows: why a game with FAF's files cannot start although FAF's init file and fa_path.lua are there, for the player ("":
+// nothing found against it). FAF's fa_path.lua is empty (cut short), its gamedata holds no game files, or the folder it
+// names has no game in it any more. A file this cannot read is no reason: FAF's init file has the last word.
+std::string FafFilesProblem(const std::string& faf);
+
+// The packed files (gamedata/*.scd) a match needs that are not in the game's folder, with their ending. Empty: all there,
+// or a folder without any (that is another message). `withFaf`: those that FAF does not bring itself.
+std::vector<std::string> MissingGameFiles(const std::string& game, bool withFaf);
+
+// The same of FAF's own (gamedata/*.nx2), of those its bin/init_faf.lua names: FAF may pack its files another way one day.
+std::vector<std::string> MissingFafFiles(const std::string& faf);
 
 // Forged Alliance's folder for a game without FAF: the one install.cfg names (`named`; it alone counts, another is never
 // taken in its place without a word), else the one FAF's fa_path.lua names, else the first Steam library that has it.

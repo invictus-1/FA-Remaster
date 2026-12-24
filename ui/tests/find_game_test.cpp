@@ -162,6 +162,46 @@ int main(int argc, char** argv) {
     Check("fa_path \"" + std::string(wide == root ? "<the test's folder>" : wide) + "\"", holds ? f.maps.empty() && !f.problem.empty() : f.maps.size() == 1,
           std::to_string(f.maps.size()));
   }
+  {  // Windows with FAF's files: what is wrong with them, before anything is mounted
+    const std::string home = root + "/fafproblem", faf = home + "/faf", game = home + "/game";
+    Game(game);
+    Write(faf + "/gamedata/lua.nx2", "x");
+    Check("no fa_path.lua", !ui::FafFilesProblem(faf).empty());
+    for (const char* cut : {"", "  \r\n\n"}) {
+      Write(faf + "/fa_path.lua", cut);
+      Check("an empty fa_path.lua", ui::FafFilesProblem(faf).find("is empty") != std::string::npos);
+    }
+    Write(faf + "/fa_path.lua", Line(game));
+    Check("all there: no problem", ui::FafFilesProblem(faf).empty(), ui::FafFilesProblem(faf));
+    Write(faf + "/fa_path.lua", Line(home + "/gone"));
+    Check("a folder without the game is named", ui::FafFilesProblem(faf).find(home + "/gone") != std::string::npos);
+    Write(faf + "/fa_path.lua", "-- another form\nfa_path = Somewhere()\n");
+    Check("a line it cannot read is no reason", ui::FafFilesProblem(faf).empty());
+    Write(home + "/bare/fa_path.lua", Line(game));
+    Check("no game files of FAF's", ui::FafFilesProblem(home + "/bare").find("gamedata") != std::string::npos);
+  }
+  {  // some of the packed files gone
+    const std::string home = root + "/missing", game = home + "/game", faf = home + "/faf";
+    auto text = [](const std::vector<std::string>& list) {
+      std::string all;
+      for (const std::string& name : list) all += name + " ";
+      return all;
+    };
+    Check("no files at all: another message's", ui::MissingGameFiles(game, false).empty() && ui::MissingFafFiles(faf).empty());
+    for (const char* name : {"Effects", "env", "lua", "meshes", "mohodata", "moholua", "projectiles", "props", "schook", "textures", "loc_DE"})
+      Write(game + "/gamedata/" + name + ".SCD", "x");
+    Check("one of the game's is named", text(ui::MissingGameFiles(game, false)) == "units.scd ", text(ui::MissingGameFiles(game, false)));
+    Write(game + "/gamedata/units.scd", "x");
+    Check("all of them, in another language", ui::MissingGameFiles(game, false).empty(), text(ui::MissingGameFiles(game, false)));
+    Write(home + "/few/gamedata/units.scd", "x");
+    for (const char* name : {"effects", "env", "meshes", "projectiles", "props", "textures"}) Write(home + "/few/gamedata/" + name + ".scd", "x");
+    Check("with FAF its own scripts do", ui::MissingGameFiles(home + "/few", true).empty(), text(ui::MissingGameFiles(home + "/few", true)));
+    Check("without FAF they are missing", text(ui::MissingGameFiles(home + "/few", false)) == "lua.scd mohodata.scd moholua.scd schook.scd loc_US.scd ",
+          text(ui::MissingGameFiles(home + "/few", false)));
+    Write(faf + "/gamedata/lua.nx2", "x");
+    Write(faf + "/bin/init_faf.lua", "allowed[\"lua.nx2\"] = true\nallowed[\"Units.nx2\"] = true\n");
+    Check("of FAF's what its init file names", text(ui::MissingFafFiles(faf)) == "units.nx2 ", text(ui::MissingFafFiles(faf)));
+  }
   // ---- a game without FAF
   {  // install.cfg, one reader for the program and the installer
     auto c = ui::ReadInstallConfig("\xEF\xBB\xBF" "# files = plain\r\nFAF = \"C:/a b\"\r\n");

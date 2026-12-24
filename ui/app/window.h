@@ -27,6 +27,8 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
     // Alt+Enter (ours, Chris 2026-11-13): the player asks for the other mode, a full screen or a window. The key
     // itself goes to nobody. Unset: Alt+Enter is a key like any other.
     std::function<void()> toggleFullScreen;
+    // The player asks to close the window (its close button, Alt+F4): true when the game asks back and the window stays.
+    std::function<bool()> closeAsked;
   };
 
   ~Window();

@@ -6123,7 +6123,22 @@ bool GameSession::RunDueBeats(bool catchingUp) {
           MaxSimRate();
         }
       } else {
-        continue;  // the replay is over: the game stands where it ended
+        // The replay is over. The original's player makes the order that ends the game itself when its file has no more
+        // (0x53d63d: EndGame, then one more beat), and the interface says "Replay over." (READ 2026-12-24; ours only
+        // stood still). A moment later here: the kept moments are compared with the last beat of the file first.
+        if (!catchingUp && !sim_->endGame) {
+          if (replayOverAt_ == sim_->tick()) replayEndAsked_ = true;
+          replayOverAt_ = sim_->tick();
+        }
+        due_ = std::min(due_, 0.0);
+        // (another army looked through, or all of them, as "Replay over." asks for: the simulation takes it at the end
+        // of a beat, and here none comes any more)
+        if (!catchingUp && sim_->endGame && sim_->RequestedFocusArmy() != sim_->focusArmy) {
+          sim_->PausedBeat();
+          NoteBeat();
+          DeliverBeatSync();
+        }
+        break;
       }
       NoteBeat();
       DeliverBeatSync();

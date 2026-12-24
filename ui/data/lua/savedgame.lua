@@ -335,20 +335,28 @@ function ScreenShown()
 end
 
 function Collect()
-    local state = {camera = GetCamera('WorldCamera'):SaveSettings(), groups = {}}
-    for name, units in import('/lua/ui/game/selection.lua').selectionSets do
-        local ids = {}
-        for key, value in units do  -- (FAF keeps a group by unit, the plain game as a list)
-            local unit = type(key) == 'number' and value or key
-            if not unit:IsDead() then table.insert(ids, unit:GetEntityId()) end
+    local state = {camera = GetCamera('WorldCamera'):SaveSettings()}
+    -- (each part by itself, 2026-12-24: a mod's own selection.lua or objectives2.lua without one of these cost the save all of them)
+    state.groups = Part("groups", function()
+        local groups = {}
+        for name, units in import('/lua/ui/game/selection.lua').selectionSets do
+            local ids = {}
+            for key, value in units do  -- (FAF keeps a group by unit, the plain game as a list)
+                local unit = type(key) == 'number' and value or key
+                if not unit:IsDead() then table.insert(ids, unit:GetEntityId()) end
+            end
+            if ids[1] then groups[name] = ids end
         end
-        if ids[1] then state.groups[name] = ids end
-    end
+        return groups
+    end) or {}
     state.movie = rawget(_G, 'moho64ui_keptMovie')
-    state.objectives = {}
-    for tag, objective in import('/lua/ui/game/objectives2.lua').GetCurrentObjectiveTable() do
-        state.objectives[tag] = {StartTime = objective.StartTime, EndTime = objective.EndTime}
-    end
+    state.objectives = Part("objectives", function()
+        local objectives = {}
+        for tag, objective in import('/lua/ui/game/objectives2.lua').GetCurrentObjectiveTable() do
+            objectives[tag] = {StartTime = objective.StartTime, EndTime = objective.EndTime}
+        end
+        return objectives
+    end) or {}
     local timer = rawget(_G, 'moho64ui_keptTimer')
     if timer then
         local left = timer.left - (GameTick() - timer.at) / 10

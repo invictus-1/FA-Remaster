@@ -18,6 +18,7 @@
 #include "core/hostfs.h"
 #include "core/log.h"
 #include "maui/control.h"
+#include "maui/host_call.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
 #include "user/user_state.h"
@@ -618,7 +619,7 @@ void CallPanel(lua_State* L, const char* function, const std::string& argument) 
     LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
   } else if (lua_istable(L, -1)) {
     lua_pushstring(L, function);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     lua_pushstring(L, argument.c_str());
     if (lua_isfunction(L, -2) && lua_pcall(L, 1, 0, top + 1) != 0)
       LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");

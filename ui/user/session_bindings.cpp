@@ -16,6 +16,7 @@
 
 #include "core/log.h"
 #include "draw/draw.h"
+#include "maui/host_call.h"
 #include "script/script_handle.h"
 #include "script/script_state.h"
 #include "sim/replay.h"
@@ -274,10 +275,10 @@ std::string GameColor(lua_State* L, const char* list, int index) {
   lua_pushstring(L, "/lua/GameColors.lua");
   if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "GameColors");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_istable(L, -1)) {
       lua_pushstring(L, list);
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       if (lua_istable(L, -1)) lua_rawgeti(L, -1, index);  // (else the entry itself is the colour: CivilianArmyColor)
       if (lua_isstring(L, -1)) out = lua_tostring(L, -1);
     }
@@ -801,7 +802,7 @@ void DeliverChat(lua_State* L) {
     lua_pushstring(L, "/lua/ui/game/gamemain.lua");
     if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
       lua_pushstring(L, "ReceiveChat");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       if (lua_isfunction(L, -1)) {
         lua_pushstring(L, name.c_str());
         lua_rawgeti(L, list, i);
@@ -824,7 +825,7 @@ void CallModule(lua_State* L, const char* module, const char* fn, int nargs) {
   lua_pushstring(L, module);
   if (lua_pcall(L, 1, 1, traceback) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, fn);
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_isfunction(L, -1)) {
       for (int i = 1; i <= nargs; ++i) lua_pushvalue(L, base + i);
       if (lua_pcall(L, nargs, 0, traceback) != 0)
@@ -899,7 +900,7 @@ void UserState::CallProvider(const char* fn, int nargs) {
   lua_insert(L, base + 1);
   PushObject(L, provider.get());
   lua_pushstring(L, fn);
-  lua_gettable(L, -2);
+  GetHostTable(L, -2);
   if (lua_isfunction(L, -1)) {
     lua_insert(L, base + 2);  // function, then the arguments, with self to go before them
     lua_insert(L, base + 3);
@@ -997,6 +998,12 @@ void UserState::DeliverSync(const std::string& blob) {
   if (lua_isfunction(L, -1) && lua_pcall(L, 0, 0, top + 1) != 0)
     LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
   lua_settop(L, top + 1);
+  // The first sync that says the game is over, once: uimain.NoteGameOver() (CWldSession::DoBeat 0x895478..0x895491, READ
+  // 2026-12-24; not here before): the whole map is seen (its SetFocusArmy(-1)) and "Game over." or "Replay over." shown.
+  if (endGameCopy && !gameOverNoted && gameInterface) {
+    gameOverNoted = true;
+    CallUiMain("NoteGameOver");
+  }
   // The selection after the sync (CWldSession::DoBeat: OnSync() at 0x8950a3, CheckForNecessaryUIRefresh at 0x89570a):
   // its dead units leave it, and a unit's request to make its panels again reaches the script (user_units.cpp).
   CheckForNecessaryUIRefresh(L);
@@ -1008,7 +1015,7 @@ void UserState::DeliverSync(const std::string& blob) {
     lua_pushstring(L, "/lua/ui/game/gamemain.lua");
     if (lua_pcall(L, 1, 1, top + 1) == 0 && lua_istable(L, -1)) {
       lua_pushstring(L, "OnBeat");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       if (lua_isfunction(L, -1) && lua_pcall(L, 0, 0, top + 1) != 0)
         LogScriptError(lua_isstring(L, -1) ? lua_tostring(L, -1) : "(error object is not a string)");
     }
@@ -1100,10 +1107,10 @@ void IconColorsForWorld(lua_State* L, std::vector<uint32_t>* out) {
   lua_pushstring(L, "/lua/GameColors.lua");
   if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
     lua_pushstring(L, "GameColors");
-    lua_gettable(L, -2);
+    GetHostTable(L, -2);
     if (lua_istable(L, -1)) {
       lua_pushstring(L, "TeamColorMode");
-      lua_gettable(L, -2);
+      GetHostTable(L, -2);
       if (lua_istable(L, -1)) {
         const char* keys[4] = {"Self", "Ally", "Enemy", "Neutral"};
         for (int k = 0; k < 4; ++k) {
