@@ -42,7 +42,12 @@ ForkThread(function()
         ConExecuteSave("CreateUnit uel0201 0 " .. x .. " " .. y)
     end
     WaitSeconds(2)
-    UISelectionByCategory("LAND * MOBILE - COMMAND", false, false, false, false)
+    UISelectionByCategory("ALLUNITS", false, false, false, false)
+    local tanks = {}
+    for _, u in GetSelectedUnits() or {} do
+        if u:GetBlueprint().BlueprintId == "uel0201" then table.insert(tanks, u) end
+    end
+    SelectUnits(tanks)
     WaitSeconds(0.3)
     local units = GetSelectedUnits() or {}
     check("eight tanks selected", table.getn(units), 8)
