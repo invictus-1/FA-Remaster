@@ -2484,6 +2484,10 @@ void WorldPicture::SetLightPrototype(int which) {  // [lightproto]
 }
 
 int WorldPicture::CardKind() const { return impl_->device ? impl_->device->CardKind() : 0; }  // [cardkind]
+int WorldPicture::CardConcern(std::string* taken, std::string* passed) const {  // [cardpick]
+  taken->clear(), passed->clear();
+  return impl_->device ? impl_->device->CardConcern(taken, passed) : 0;
+}
 bool WorldPicture::RayTracingSupported() const { return impl_->device && impl_->device->RayTracing(); }
 
 // [req102] SINCE 2026-12-18 (SuggestedByMemory) the thresholds are the late game's NEED without what is made ahead, against the room with a tenth

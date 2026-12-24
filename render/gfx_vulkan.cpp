@@ -715,6 +715,10 @@ class VulkanDevice final : public Device {
            : props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 3 : 0;
 #endif
   }
+  int CardConcern(std::string* taken, std::string* passed) override {  // [cardpick]
+    *taken = adapterName_, *passed = passedCard_;
+    return concern_;
+  }
   uint64_t CardMemory() override {  // [gtx1080] (the largest heap of the card's own)
     if (cardMemory_ > 0) return cardMemory_;
     VkPhysicalDeviceMemoryProperties m;
@@ -856,6 +860,13 @@ class VulkanDevice final : public Device {
   void* window_ = nullptr;
   int width_ = 0, height_ = 0;
   bool vsync_ = true;
+  static const char* KindName(VkPhysicalDeviceType type) {
+    return type == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? "a card of its own" : type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? "graphics in the processor"
+           : type == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? "a virtual card" : type == VK_PHYSICAL_DEVICE_TYPE_CPU ? "the processor itself (software)" : "another kind";
+  }
+  std::vector<std::string> cardsSeen_;  // [cardpick] each card the system names, and why it was taken or not
+  std::string passedCard_;              // [cardpick] a card of its own that could not be taken
+  int concern_ = 0;                     // [cardpick] CardConcern
   std::string adapterName_, shaderCache_;
   // [hitches] The driver's pipelines kept from run to run (pipelines-vulkan.bin beside the compiled shaders): measured on an
   // RTX 4090 (2026-10-20), a large pipeline took 2.5 to 3.5 s the first time a new build of the program made it (the
@@ -1564,39 +1575,88 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   vkEnumeratePhysicalDevices(instance_, &count, nullptr);
   std::vector<VkPhysicalDevice> cards(count);
   vkEnumeratePhysicalDevices(instance_, &count, cards.data());
+  // [cardpick] The best kind first: a card of its own, graphics in the processor, a virtual one, whatever else, the processor itself
+  // (software: llvmpipe, which Mesa lists beside the real ones). Every one seen is named in the log, with why it was not taken: a
+  // player whose card's driver is missing plays on another one without knowing (issue 15).
   int bestScore = -1;
   const char* const builtin = getenv("MOHO64_DEBUG_BUILTIN");  // ([cardkind] for tests, 1: the one in the processor)
-  const VkPhysicalDeviceType wanted = builtin && *builtin == '1' ? VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU : VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+  const char* const noCard = getenv("MOHO64_DEBUG_NOCARD");    // (for tests, 1: as if a card of its own could not show here; 2: nor one in the processor)
+  const bool wantBuiltin = builtin && *builtin == '1';
+  const int hidden = noCard && *noCard ? atoi(noCard) : 0;
+  auto rank = [&](VkPhysicalDeviceType type) {
+    switch (type) {
+      case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 4;
+      case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return wantBuiltin ? 5 : 3;
+      case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: return 2;
+      case VK_PHYSICAL_DEVICE_TYPE_CPU: return 0;
+      default: return 1;
+    }
+  };
+  int taken = -1;
+  bool nvk = false;
+  std::vector<std::string> seen, why;
   for (VkPhysicalDevice card : cards) {
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(card, &p);
+    VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    if (p.apiVersion >= VK_API_VERSION_1_2 && vkGetPhysicalDeviceProperties2) {
+      VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+      p2.pNext = &driver;
+      vkGetPhysicalDeviceProperties2(card, &p2);
+    }
+    char line[900];
+    snprintf(line, sizeof line, "%s (%s; driver %s %s; Vulkan %u.%u.%u)", p.deviceName, KindName(p.deviceType), driver.driverName[0] ? driver.driverName : "not named",
+             driver.driverInfo, VK_API_VERSION_MAJOR(p.apiVersion), VK_API_VERSION_MINOR(p.apiVersion), VK_API_VERSION_PATCH(p.apiVersion));
+    seen.push_back(line);
+    why.push_back("");
     if (p.apiVersion < VK_API_VERSION_1_3 &&
         (p.apiVersion < VK_API_VERSION_1_2 || !deviceOffers(card, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) ||
-         !deviceOffers(card, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)))
+         !deviceOffers(card, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME))) {
+      why.back() = "its driver is too old (Vulkan 1.3 is needed, or 1.2 with dynamic rendering and the second synchronization)";
+      if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && passedCard_.empty()) passedCard_ = p.deviceName;
       continue;
+    }
     uint32_t families = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(card, &families, nullptr);
     std::vector<VkQueueFamilyProperties> fam(families);
     vkGetPhysicalDeviceQueueFamilyProperties(card, &families, fam.data());
-    for (uint32_t i = 0; i < families; ++i) {
+    bool shows = false;
+    const bool hide = (hidden >= 1 && p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) || (hidden >= 2 && p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
+    for (uint32_t i = 0; i < families && !hide; ++i) {
       VkBool32 present = VK_FALSE;
       vkGetPhysicalDeviceSurfaceSupportKHR(card, i, surface_, &present);
       if (!(fam[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !present) continue;
-      const int score = p.deviceType == wanted ? 2 : 1;
+      shows = true;
+      const int score = rank(p.deviceType);
       if (score > bestScore) {
         bestScore = score;
         physical_ = card;
         queueFamily_ = i;
         props_ = p;
         adapterName_ = p.deviceName;
+        taken = static_cast<int>(seen.size()) - 1;
+        nvk = driver.driverID == VK_DRIVER_ID_MESA_NVK;
       }
       break;
     }
+    if (!shows) {
+      why.back() = "it cannot show a picture in this window (another card runs the screen, and its driver does not pass pictures on)";
+      if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && passedCard_.empty()) passedCard_ = p.deviceName;
+    }
   }
+  cardsSeen_.clear();
+  for (size_t i = 0; i < seen.size(); ++i)
+    cardsSeen_.push_back("Vulkan card " + std::to_string(i + 1) + " of " + std::to_string(seen.size()) + ": " + seen[i] + ": " +
+                         (static_cast<int>(i) == taken ? "TAKEN" : !why[i].empty() ? "not taken, " + why[i] : "not taken, a better one is there"));
+  static bool told = false;  // (once a run, and before anything else can go wrong: the picture's device may be made several times)
+  if (!told || !physical_)
+    for (const std::string& line : cardsSeen_) printf("render: %s\n", line.c_str());
+  told = true;
   if (!physical_) {
-    if (error) *error = "Vulkan: no card with Vulkan 1.3 (or 1.2 with dynamic rendering) that can draw into this window";
+    if (error) *error = cards.empty() ? "Vulkan: no graphics card with a Vulkan driver was found" : "Vulkan: no card with Vulkan 1.3 (or 1.2 with dynamic rendering) that can draw into this window";
     return false;
   }
+  concern_ = props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 1 : props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && !passedCard_.empty() ? 2 : nvk ? 3 : 0;
   VkPhysicalDeviceMemoryProperties memoryProps;
   vkGetPhysicalDeviceMemoryProperties(physical_, &memoryProps);
 
@@ -2408,8 +2468,7 @@ std::vector<std::string> VulkanDevice::Report() {
   snprintf(buf, sizeof buf, "backend: Vulkan, the card's API %s (the program asks for 1.3%s); shaders by DXC (SPIR-V)", version(props_.apiVersion).c_str(),
            props_.apiVersion >= VK_API_VERSION_1_3 ? "" : "; 1.2 with dynamic rendering and the second synchronization as extensions");
   out.push_back(buf);
-  const char* kind = props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? "a card of its own" : props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
-                     ? "graphics in the processor" : props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? "the processor itself (software)" : "another kind";
+  const char* kind = KindName(props_.deviceType);
   const uint32_t vendor = props_.vendorID;
   const char* maker = vendor == 0x10de ? "NVIDIA" : vendor == 0x1002 ? "AMD" : vendor == 0x8086 ? "Intel" : vendor == 0x106b ? "Apple" : vendor == 0x13b5 ? "ARM"
                       : vendor == 0x5143 ? "Qualcomm" : "another maker";

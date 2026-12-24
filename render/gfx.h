@@ -679,6 +679,13 @@ class Device {
   // [cardkind] What this device runs on: 0 not known (the Mac: always), 1 a card of its own, 2 graphics built into the processor (its
   // memory is the computer's: CardMemory is then all of it that the system lets it use), 3 the processor itself (software).
   virtual int CardKind() { return 0; }
+  // [cardpick] Whether the player should hear what the picture runs on: 0 no; 1 the processor itself draws it (no driver for any card);
+  // 2 the graphics in the processor draw it although there is a card of its own, `passed`, whose driver cannot (too old, or it cannot
+  // show in this window); 3 (Linux) an NVIDIA card on the open NVK driver. `taken`: the name of what draws.
+  virtual int CardConcern(std::string* taken, std::string* passed) {
+    *taken = AdapterName(), passed->clear();
+    return CardKind() == 3 ? 1 : 0;
+  }
   // [vram] The same WITHOUT a device, bytes: the dedicated memory of the adapter a Direct3D 12 device of this program
   // would be made on (the first of the system's high-performance order that is hardware and can do Direct3D 12: what
   // D3D12Device::Init picks), asked of DXGI (and, with little memory of its own, of a device made for a moment). For a host that shows the card's size before any picture exists.
