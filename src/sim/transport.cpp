@@ -788,14 +788,15 @@ std::vector<Unit*> TransportDetachAll(Sim& sim, TransportObj& T, bool destroySom
   std::vector<Unit*> out, storedUnits;
   uint32_t ref = EntityRef(T.owner);
   for (Unit* u : sim.units()) {
-    if (u->destroyQueued || u->parentId != ref || u->dead) continue;
-    if (std::find(T.stored.begin(), T.stored.end(), EntityRef(u)) != T.stored.end()) {
-      storedUnits.push_back(u);
-      continue;
-    }
-    // (0x5e74c4..0x5e7501: vt+0x14, the committed position, as TransportDetachUnit)
+    // (only the dead are passed over, 0x5e7499: cargo a script has just given to Destroy() still takes its draw)
+    if (u->parentId != ref || u->dead) continue;
+    // (0x5e74c4..0x5e7501: vt+0x14, the committed position, as TransportDetachUnit; stored aircraft too, asked before
+    // 0x5e7516 tells them apart)
     if (!destroySome && T.owner->layer == "Air" && !FootprintFitsAt(sim, u, CommittedUnitPos(sim, u))) continue;
-    out.push_back(u);
+    if (std::find(T.stored.begin(), T.stored.end(), EntityRef(u)) != T.stored.end())
+      storedUnits.push_back(u);
+    else
+      out.push_back(u);
   }
   lua_State* L = sim.L();
   for (Unit* u : out) {
