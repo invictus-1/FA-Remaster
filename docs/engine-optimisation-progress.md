@@ -24,7 +24,8 @@ hunted one by one, only where they risk nothing; the time goes to the large piec
 | Who | What | Result |
 |---|---|---|
 | renderer | Intel's built-in graphics (Vulkan): long passes cut, a new pass between the pieces (12-23) | kept: 200 tanks cost the same with and without the cut, and the lost device is gone |
-| renderer | Depth laid first from 4 pixels instead of 32 (12-23, on a UHD 630) | kept for Intel's built-in chips only: 900 tanks 1246 to usually about 750 ms; 16, 8 and 2 tried in single runs that jump. Not measured on ordinary cards: 32 there |
+| renderer | Depth laid first from 4 pixels instead of 32 | on every card since 12-24 (24b250c5; first only on a UHD 630: 900 tanks 1246 to about 750 ms). RTX 4090, 1440p, 32 / 4: 16,000 units 14.24 / 11.16 ms of the card, a wood 6.47 / 6.25, a small battle the same |
+| renderer | Units' wear, dirt and wheels on several cores (12-24, c05a9a3b) | landed: 16,000 units, 12,042 drawn, 1440p, four pairs: processor a frame 18.34 -> 15.24 ms, of it listing the units 8.47 -> 6.14; 12.8 million results both ways, none different |
 | renderer | Large instanced draws split into small ones for such chips (12-23) | dropped: the chip lets nothing in between draws, only between passes |
 | visuals | Rebuilt far levels of 25 wrecks (12-22) | heavier than the wreck's own level 1, which is used instead |
 | visuals | Colour corrections of 207 far levels (12-22) | 19 of 178 filmed came nearer, not visible in the game |
