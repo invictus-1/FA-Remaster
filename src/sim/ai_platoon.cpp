@@ -1444,7 +1444,7 @@ int l_UseTeleporter(lua_State* L) {
   return 1;
 }
 // IsCommandsActive 0x731f80 ({commands}): some command of the list still exists (GetCUnitCommandOpt 0x6f8d80):
-// in ours, a command no unit holds any more is done (IsCommandDone). i = 1 .. GetCount (0x73202a, read again each
+// CommandIsThere (one no unit holds any more is there until the beat's Sync). i = 1 .. GetCount (0x73202a, read again each
 // pass; nothing here changes the list), the first live command answers true; a value that is no command (a nil hole
 // included) is the Opt getter's Lua error.
 int l_IsCommandsActive(lua_State* L) {
@@ -1463,9 +1463,7 @@ int l_IsCommandsActive(lua_State* L) {
         if (lua_isnumber(L, -1)) {
           isCommand = true;
           const uint32_t id = static_cast<uint32_t>(lua_tonumber(L, -1));
-          auto it = sim.commandsById.find(id);
-          if (it != sim.commandsById.end())
-            if (auto c = it->second.lock()) active = !c->units.empty();
+          active = CommandIsThere(sim, id);
         }
         lua_pop(L, 1);
       }

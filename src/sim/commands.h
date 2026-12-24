@@ -227,6 +227,13 @@ void RecheckUpgradeChain(Sim& sim, Unit* u);
 // What IssueClearCommands (0x6f1950) does to one unit: ClearCommandQueue 0x6ee2d0 and its attacker's Stop
 // 0x5d56f0 (also CSquad::Stop 0x724820, for CPlatoon:Stop).
 void IssueClearCommandsTo(Sim& sim, Unit* u, bool stopAttacker = true);
+// Whether the command a script's handle names is still there: held by a unit, or let go in this beat and deleted at its Sync
+// (Sim::commandsEmptied; 0x6e8dc0). What IsCommandDone 0x6f1820 and CPlatoon:IsCommandsActive 0x731f80 ask (0x6f8d80: the
+// handle's object, null once the command is deleted).
+bool CommandIsThere(Sim& sim, uint32_t serial);
+// The units of `c` in the order their head tasks were made: the listeners' link order, in which a command's event goes round
+// (0x6e94cf..0x6e954b); then by unit id.
+std::vector<Unit*> HoldersByTask(const UnitCommand& c);
 // ProcessUnitCommand's tests for an order that goes neither through Issue nor the stream: dead or being built, its place
 // outside the map or the no-rush circle, what its type asks of the unit (Guard's own case too; any other type with a case
 // outside RefusesByType is the caller's), a full queue (0x6f13bf: only without `clear`), an enhancement (only with it).

@@ -946,7 +946,7 @@ void EndPatrol(Sim& sim, Unit* u, BuildTask& t) {
 // end, as the move task's navigator listener 0x618bb0 does (NavEventWakesCommandThread). The move task's own command
 // listener 0x618c40 and the patrol's 0x61c3e0 only re-goal and re-link nothing (read). The command tells its
 // listeners from the oldest linked on (0x6e94cf starts at the list head's +4; a link as in the move task's ctor,
-// 0x6182f6..0x618315, puts a new listener at the head's +0); ours goes by unit id (the same order here).
+// 0x6182f6..0x618315, puts a new listener at the head's +0); ours goes by the tasks' numbers (HoldersByTask).
 // Seen (probe mp1_3150): MP1 beat 3149, army 7's player drags its engineers' AggressiveMove waypoint; at 3150
 // 0x70003d and 0x70004f (reclaiming, awake) run first, then 0x700027, 0x700042 and 0x70004a, whose reclaim walks the
 // event ended, in that order; at 3156 their patrol legs take the free spots by PrepareMove in that thread order.
@@ -959,8 +959,7 @@ void EndPatrol(Sim& sim, Unit* u, BuildTask& t) {
 // 5382 the original's reclaim task has no target (+0x44 null, +0x4c set, state 0, not started), ends there and the
 // patrol walks to (737, 270) (SetGoal from NewMoveTask 0x6190cb); ours left formation commands out and reclaimed on.
 void RetargetAttackTasks(Sim& sim, UnitCommand& c) {
-  std::vector<Unit*> holders(c.units.begin(), c.units.end());
-  std::sort(holders.begin(), holders.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
+  const std::vector<Unit*> holders = HoldersByTask(c);
   for (Unit* u : holders) {
     if (!IsAlive(u) || u->commands.empty() || u->commands.front().get() != &c) continue;
     if (u->headState != kRunning || !u->task) continue;
@@ -971,8 +970,7 @@ void RetargetAttackTasks(Sim& sim, UnitCommand& c) {
 void RetargetPatrolTasks(Sim& sim, UnitCommand& c) {
   // (whatever the command's type is now: a patrol task under way keeps its listener when the type is changed,
   // HeadTaskType; read, not seen)
-  std::vector<Unit*> holders(c.units.begin(), c.units.end());
-  std::sort(holders.begin(), holders.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
+  const std::vector<Unit*> holders = HoldersByTask(c);
   std::vector<Unit*> walkers;  // reclaim children whose walk is under way
   for (Unit* u : holders) {
     if (!IsAlive(u) || u->commands.empty() || u->commands.front().get() != &c) continue;
@@ -1030,14 +1028,13 @@ void RetargetPatrolTasks(Sim& sim, UnitCommand& c) {
 }
 
 // The mobile build tasks listening to a command whose target was set (CUnitCommand::SetTarget 0x6e8820 -> 0x6e94a0):
-// CUnitMobileBuildTask::OnEvent 0x5f80c0 for each unit that runs it on this command (the queue's head), in unit id
-// order (inferred, as for the patrol's listeners); a thread asleep on the task's walk is re-linked at the end. The
+// CUnitMobileBuildTask::OnEvent 0x5f80c0 for each unit that runs it on this command (the queue's head), in the
+// order the tasks were made (HoldersByTask); a thread asleep on the task's walk is re-linked at the end. The
 // walk's own listener (CUnitMoveTask::OnEvent 0x618c40, linked after the build task's) hands its navigator the
 // command's position first; the woken thread then ends the walk (TickMobileBuild state 0).
 void RetargetMobileBuildTasks(Sim& sim, UnitCommand& c) {
   if (c.type != CommandType::BuildMobile) return;
-  std::vector<Unit*> holders(c.units.begin(), c.units.end());
-  std::sort(holders.begin(), holders.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
+  const std::vector<Unit*> holders = HoldersByTask(c);
   std::vector<Unit*> walkers;
   for (Unit* u : holders) {
     if (!IsAlive(u) || u->commands.empty() || u->commands.front().get() != &c) continue;
@@ -1071,9 +1068,7 @@ void RetargetMobileBuildTasks(Sim& sim, UnitCommand& c) {
 // thread woken; the holders in the order their tasks were made (the listeners' link order: ctor 0x6040aa, the event's walk 0x6e94cf).
 void RetargetCaptureTasks(Sim& sim, UnitCommand& c) {
   if (c.type != CommandType::Capture) return;
-  std::vector<Unit*> holders(c.units.begin(), c.units.end());
-  auto seqOf = [](const Unit* u) -> uint64_t { return u->task ? u->task->linkSeq : 0; };
-  std::sort(holders.begin(), holders.end(), [&](const Unit* a, const Unit* b) { return seqOf(a) != seqOf(b) ? seqOf(a) < seqOf(b) : a->id < b->id; });
+  const std::vector<Unit*> holders = HoldersByTask(c);
   for (Unit* u : holders) {
     if (!IsAlive(u) || u->commands.empty() || u->commands.front().get() != &c) continue;
     if (u->headState != kRunning || !u->task || u->task->type != CommandType::Capture) continue;
@@ -1225,6 +1220,7 @@ void StartHead(Sim& sim, Unit* u) {
     // order ("not carried out ... immobile").)
     if (IsPatrolType(c.type) && u->motion.bp && u->motion.bp->mobile()) {
       u->task = StartPatrolTask(sim, u, c);
+      if (u->task && !u->task->linkSeq) u->task->linkSeq = ++sim.walkSeqNext;  // (its listener: HoldersByTask)
       u->headState = kRunning;
       return;
     }
@@ -1273,6 +1269,7 @@ void StartHead(Sim& sim, Unit* u) {
     }
     if (BuildTask* bt = StartBuildTask(sim, u, c)) {
       u->task = bt;
+      if (!bt->linkSeq) bt->linkSeq = ++sim.walkSeqNext;  // (its listener: HoldersByTask)
       u->headState = kRunning;
       return;
     }
@@ -2053,6 +2050,20 @@ std::shared_ptr<UnitCommand> Issue(lua_State* L, const std::vector<Unit*>& units
   return c;
 }
 }  // namespace
+
+bool CommandIsThere(Sim& sim, uint32_t serial) {
+  const auto it = sim.commandsById.find(serial);
+  if (it == sim.commandsById.end()) return false;
+  const std::shared_ptr<UnitCommand> c = it->second.lock();
+  return c && (!c->units.empty() || std::find(sim.commandsEmptied.begin(), sim.commandsEmptied.end(), c) != sim.commandsEmptied.end());
+}
+
+std::vector<Unit*> HoldersByTask(const UnitCommand& c) {
+  std::vector<Unit*> holders(c.units.begin(), c.units.end());
+  auto seqOf = [](const Unit* u) -> uint64_t { return u->task ? u->task->linkSeq : 0; };
+  std::sort(holders.begin(), holders.end(), [&](const Unit* a, const Unit* b) { return seqOf(a) != seqOf(b) ? seqOf(a) < seqOf(b) : a->id < b->id; });
+  return holders;
+}
 
 bool RefusesScriptOrder(Sim& sim, Unit* u, CommandType type, const Vec3* at, const Entity* target, bool clear) {
   if (u->dead || RefusesOrderWhileBuilt(sim, u)) return true;
@@ -3168,12 +3179,7 @@ int l_IsCommandDone(lua_State* L) {
   lua_rawget(L, 1);
   uint32_t id = static_cast<uint32_t>(lua_tonumber(L, -1));
   lua_pop(L, 1);
-  auto& byId = S(L)->commandsById;
-  auto it = byId.find(id);
-  bool done = true;
-  if (it != byId.end())
-    if (auto c = it->second.lock()) done = c->units.empty();
-  lua_pushboolean(L, done);
+  lua_pushboolean(L, !CommandIsThere(*S(L), id));
   return 1;
 }
 
