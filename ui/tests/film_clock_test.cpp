@@ -19,7 +19,7 @@ struct Counts {
 
 // A film of 60 pictures a second on a screen of `hz`, each frame's time wavering by `waver` ms (normal), for `frames` frames; the
 // choice of the picture as FilmPlayer::Advance makes it (pictures always ready). `capped`: no more than 60 frames a second, each at
-// the screen's next refresh, as the menu draws under the film.
+// the screen's next refresh: harder than the menu under the film, whose frames begin on a steady beat of 60.
 static Counts Play(double hz, double waver, bool follow, int frames = 20000, int hitchEvery = 0, bool capped = false) {
   const long long step = 166667;
   std::mt19937 rng(7);

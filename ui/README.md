@@ -223,7 +223,8 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   one chosen (`SlowPreset`; `tests/builtin_low.lua`). Where a small screen has no room for every row, the lines of
   detail go first.
 - A game whose interface does not come up (SetupUI or StartGameUI fails: an interface mod with a mistake in it is enough)
-  goes back to the main menu with a notice, as one whose load fails (`app/main.cpp`; `tests/broken_mod.lua`).
+  goes back to the main menu with a notice, as one whose load fails (`app/main.cpp`; `tests/broken_mod.lua`). A mistake that shows only while the screen's
+  panels are made (CreateGameInterface) is in the log alone: what did come up stays, as before.
 - The menu film's clock (`draw/film_clock.h`, `tests/film_clock_test.cpp`): where frames come as quick as the film's
   pictures (60 a second: a 60 Hz screen, and quicker ones by the menu's own cap) it is drawn toward the middle between two pictures, so that a frame's time wavering by a millisecond or two neither repeats
   a picture nor passes one over. Any other pace keeps the plain clock.

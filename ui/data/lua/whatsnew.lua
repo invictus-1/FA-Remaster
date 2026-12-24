@@ -17,7 +17,7 @@ Entries = {
         "The film behind the main menu runs more evenly.",
         "Options: on graphics built into the processor, a line now says that a Remastered Preset above Low can become very slow there.",
         "Without FAF, the lobby shows a help text for each of FA Remastered's game options.",
-        "Fixed: a game whose screen could not be made, because of a mistake in a mod, stayed empty with no way out. Now the main menu comes back and says so.",
+        "Fixed: when a mistake in a mod kept a game's screen from starting at all, it stayed empty with no way out. Now the main menu comes back and says so.",
     } },
     { date = "2026-12-22", lines = {
         "FA Remastered now plays without FAF too: the Steam game alone is enough. The installer asks which you want. M28AI, the Remastered AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",

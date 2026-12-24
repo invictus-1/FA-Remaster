@@ -800,7 +800,7 @@ std::string FetchBytes(Http& http, const std::wstring& src, const std::wstring& 
             if (++restarts > 2) { fatal = q.name + ": the server's size is not the list's"; break; }
             Log("part %s: the server answered 416 to bytes=%llu-: from zero", q.name.c_str(), (unsigned long long)have);
             truncate();
-            have = 0;
+            have = most = 0;  // (at most twice)
             continue;
         }
         if (have >= q.bytes) break;

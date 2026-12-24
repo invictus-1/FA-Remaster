@@ -1984,4 +1984,4 @@ en: The graphics of this PC are built into its processor: with a Remastered Pres
 tr: Die Grafikeinheit dieses PCs ist in den Prozessor eingebaut: Mit einer Remastered-Voreinstellung über „Niedrig“ kann das Bild sehr langsam werden.
 
 en: its screen could not be made; a mod with a mistake in it can be the cause
-tr: ihr Bildschirm konnte nicht erstellt werden; ein Mod mit einem Fehler kann die Ursache sein
+tr: sein Bildschirm konnte nicht erstellt werden; ein Mod mit einem Fehler kann die Ursache sein

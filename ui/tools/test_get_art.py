@@ -251,6 +251,13 @@ def test_net(src, want):
     asked = [i for n, i in Slow.asked if n.endswith(".001")]
     check(code == 0 and tree(top).get("units/LONG/a.dds") == sha(long) and len(asked) >= 8 and asked == sorted(asked), f"a line that breaks {len(asked) - 1} times, "
           "2.5 MB each: the part is whole", text)
+    # (the same with a part from an earlier run that is longer than this list's: emptied, and it goes on to the end as well)
+    Slow.asked, top = [], program()
+    os.makedirs(os.path.join(top, "packs", "download"))
+    with open(os.path.join(top, "packs", "download", "long.fapack.001.partial"), "wb") as f:
+        f.truncate(os.path.getsize(os.path.join(Slow.folder, "long.fapack.001")) + 1)
+    code, text = run(top, "--from", at, "--yes")
+    check(code == 0 and tree(top).get("units/LONG/a.dds") == sha(long), "the same over a leftover that is longer than the part", text)
     # (one that brings next to nothing each time: given up after the sixth attempt, as before)
     Slow.cut, Slow.asked, top = 100_000, [], program()
     code, text = run(top, "--from", at, "--yes")

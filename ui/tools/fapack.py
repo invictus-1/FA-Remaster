@@ -570,6 +570,7 @@ def fetch_bytes(src, partial, size, name, prog):
     while True:
         if os.path.isfile(partial) and os.path.getsize(partial) > size:
             open(partial, "wb").close()  # (longer than the part: our own download, wrong; from zero)
+            most = 0
         try:
             if fetch_once(src, partial, size, name, prog) == "done":
                 return
@@ -577,6 +578,7 @@ def fetch_bytes(src, partial, size, name, prog):
             if restarts > 2:
                 raise FetchError(EXIT_PART, f"{name}: the server's size is not the list's ({restarts} tries)")
             open(partial, "wb").close()
+            most = 0
         except Broken as e:
             have = os.path.getsize(partial) if os.path.isfile(partial) else 0
             if have >= most + (1 << 20):

@@ -312,7 +312,7 @@ struct Panels::Impl {
   static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) { return one->Message(hwnd, msg, wp, lp); }
 
   LRESULT Message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_CLOSE && rocking && !rockKept && !closing) {  // (a rock not kept is nowhere but here; what else is not saved is asked for after it)
+    if (msg == WM_CLOSE && RockUnkept() && !closing) {  // (a rock not kept is nowhere but here; what else is not saved is asked for after it)
       ask = kAskRock;
       return 0;
     }
@@ -1517,6 +1517,9 @@ struct Panels::Impl {
   bool rockKept = false;
   maptool::RockValues rock;
   std::optional<maptool::RockValues> rockLeft;   // not kept when the panel was left: the next one begins with it
+  std::string rockPlain;                         // the rock as it was opened or kept last: another one is the player's own work
+  static std::string RockText(const maptool::RockValues& r) { return r.kind + RockValuesText(r); }
+  bool RockUnkept() const { return rocking ? !rockKept && RockText(rock) != rockPlain : rockLeft && RockText(*rockLeft) != rockPlain; }
   std::string rockFacts, rockSeen;               // the kind the view was set for, and how far off it needs to be
   float rockNeeds = 0;
   std::vector<std::string> rockMaterials, rockSet;  // rockSet: what was kept of this one
@@ -1573,6 +1576,7 @@ struct Panels::Impl {
       if (rockKept) rockSet = {name};
       std::snprintf(rockName, sizeof rockName, "%s", name.c_str());
       TakeRock(v);
+      if (!name.empty() || !rockLeft) rockPlain = RockText(rock);
       if (name.empty()) rockLeft.reset();
     }, [this, name] {
       rockOpening = false;
@@ -1624,6 +1628,7 @@ struct Panels::Impl {
     Run("rock_save", "{\"name\":" + maptool::Quoted(name) + "}", [this, name](const JsonValue&) {
       rockKept = true;
       rockSet = {name};
+      rockPlain = RockText(rock);
       Say("Kept. It is in Place under Yours, for every map.");
     });
   }
@@ -7171,11 +7176,16 @@ struct Panels::Impl {
       Title("Close without keeping the rock?", "It is lost if you do.");
       ImGui::PopTextWrapPos();
       Gap(20);
-      if (Button("Back to it", {.primary = true, .width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing;
+      if (Button("Back to it", {.primary = true, .width = 104})) {
+        ask = kAskNothing;
+        if (!rocking && !map.empty()) ToRocks();
+      }
+      if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing;
       ImGui::SameLine(0, S(8));
       if (Button("Close", {.width = 104})) {
         ask = kAskNothing;
-        CloseRock();
+        if (rocking) CloseRock();
+        rockLeft.reset();
         PostMessageW(window, WM_CLOSE, 0, 0);
       }
       return EndPanel();
@@ -7560,6 +7570,7 @@ struct Panels::Impl {
       layer = 0;
       paint = -1;
       pickMaterial = propsAsked = false;
+      if (rocking && !rockKept) rockLeft = rock;  // (as when its panel is left)
       rocking = false;  // (the tool put it away)
       if (page == kPageSound) sound->Leave();
       page = kPageMap;
