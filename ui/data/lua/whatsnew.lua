@@ -8,6 +8,12 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-24", lines = {
+        "Fixed: without FAF, a computer player in a skirmish had the first player's colour. Now it has the colour its lobby shows. Reported by SimonSchick, thank you!",
+        "Fixed: without FAF, the cheats' window that creates units closed without making one. Reported by SimonSchick too.",
+        "Fixed: while the no-rush time runs, a waypoint could be dragged outside your circle. This fix is SimonSchick's own.",
+        "Fixed: neutral civilians' buildings had the first player's colour. Now they have their own, as in the original.",
+    } },
     { date = "2026-12-23", lines = {
         "The open sea looks alive: gusts of wind run over it, smooth streaks lie between them, and light comes through the wave crests. The earlier sea: Options > Remastered > Open Sea, Off.",
         "An installed FA Remastered now starts from a launcher of its own: Play, updates (it looks for them, and downloads only when you say so), the parts you want, a check that mends damaged files, and a way back to the version before.",
