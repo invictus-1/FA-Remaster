@@ -526,11 +526,13 @@ void CommandStream::Apply(Sim& sim, int type, const std::string& payload) {
       if (!c || !OkayCommand(sim, *c)) break;
       if (type == 14) {  // CUnitCommand::IncreaseCount 0x6f1650
         if (delta > 0 && c->type == CommandType::BuildFactory) {
-          c->count += delta;
+          c->count = static_cast<int32_t>(static_cast<uint32_t>(c->count) + static_cast<uint32_t>(delta));  // (wraps, as `add` does)
           c->maxCount = std::max(c->maxCount, c->count);
         }
       } else {  // DecreaseCount 0x6f16a0
-        c->count = delta < 0 ? 0 : std::max(0, c->count - delta);
+        // (0x6f16e1 `sub`, `jns`: the sign is asked of the wrapped result)
+        const int32_t left = static_cast<int32_t>(static_cast<uint32_t>(c->count) - static_cast<uint32_t>(delta));
+        c->count = delta < 0 || left < 0 ? 0 : left;
         if (c->count == 0) {
           std::vector<Unit*> holders(c->units.begin(), c->units.end());
           std::sort(holders.begin(), holders.end(), [](Unit* x, Unit* y) { return x->id < y->id; });
@@ -593,10 +595,10 @@ void CommandStream::Apply(Sim& sim, int type, const std::string& payload) {
       auto c = StreamCommand(sim, id);
       if (!c || !OkayCommand(sim, *c)) break;
       c->cells = cells;
-      c->targetId = 0;
-      c->targetPoint = -1;
-      c->pos = p;
-      c->hasPos = true;
+      StreamTarget at;  // (a new CAiTarget of the place, SetTarget 0x6e8820: 0x7498ff..0x749929)
+      at.type = 2;
+      at.pos = p;
+      SetCommandTargetFromStream(sim, *c, at);
       break;
     }
     case 19: {  // RemoveCommandFromQueue 0x749970

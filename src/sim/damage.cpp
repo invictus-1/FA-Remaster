@@ -390,6 +390,7 @@ void KillUnit(Sim& sim, lua_State* L, Unit* u, Entity* instigator, const std::st
       return;
   }
   u->unitStates.Insert(US("NoCost"));
+  if (!(u->motion.bp && u->motion.bp->mobile())) LookForStructureRebuilder(sim, u);  // (0x6a81ed..0x6a8230)
   static const bool dbg = getenv("MOHO64_DEBUG_COMBAT") != nullptr;
   if (dbg)
     Logf(LogLevel::Debug, "moho64: tick %u kill %08x %s (army %d) by %08x %s (army %d) type '%s'", sim.tick(), u->id,

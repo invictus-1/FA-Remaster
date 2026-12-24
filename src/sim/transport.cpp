@@ -1744,8 +1744,11 @@ int TickCall(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d, const BuildT
         PushObject(L, T);
         lua_pushnumber(L, r ? r->transportBone : -1);
         sim.CallMethod(L, u, "OnStartTransportBeamUp", 2);
-        if (u->commands.empty() || u->task != owner) return kTaskRunning;  // the script cleared the queue
+        // (0x60001b..0x60002e: the state is set whatever the script did. FAF's OnStartTransportBeamUp clears its unit's
+        // orders when the bone is taken: the unit then keeps Teleporting until its next beam-up. Seen in the original,
+        // case1224: "Teleporting" with no order, and through the next moves; ours had cleared it.)
         SetState(u, US("Teleporting"), true);
+        if (u->commands.empty() || u->task != owner) return kTaskRunning;  // the script cleared the queue
         t.state = 3;
         return kTaskRunning;
       }

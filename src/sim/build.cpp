@@ -2437,6 +2437,38 @@ Vec3 EnsureAnchor(Sim& sim, Unit* U, GuardData& g) {
   return g.anchor;
 }
 
+// An order for an entity that was gone when it was given or moved: no place (GetTargetPosGun 0x5e2ba3 answers NaN).
+bool TargetGone(const UnitCommand& c) { return !c.targetId && c.issueTargetType == 1; }
+
+// ResolveRebuilderGuardQueueAnchorPosition 0x611f30: a REBUILDER that guards a place keeps station by the nearest of the
+// places its queued Guards name (its anchor, moved to a free spot and reserved, as an engineer's by its unit).
+Vec3 RebuilderAnchor(Sim& sim, Unit* U, GuardData& g) {
+  if (!IsZero(g.anchor)) return g.anchor;
+  Vec3 at{};
+  float best = std::numeric_limits<float>::infinity();
+  for (const auto& c : U->commands) {
+    if (!c || c->type != CommandType::Guard) continue;
+    Vec3 p;
+    if (TargetGone(*c) || !CommandPosGunValid(sim, *c, &p)) continue;  // (NaN: never nearer)
+    const float dx = p.x - U->position.x, dz = p.z - U->position.z;
+    const float d = std::sqrt(dz * dz + dx * dx);
+    if (best > d) {
+      best = d;
+      at = p;
+    }
+  }
+  if (IsZero(at)) return g.anchor;
+  g.anchor = at;
+  const float none[4] = {0, 0, 0, 0};
+  PrepareMoveFor(sim, U, &g.anchor, none);
+  const NamedFootprint& fp = Fp(U);
+  const int x0 = static_cast<int>(std::nearbyint(g.anchor.x - fp.sizeX * 0.5f));
+  const int z0 = static_cast<int>(std::nearbyint(g.anchor.z - fp.sizeZ * 0.5f));
+  const int r[4] = {x0, z0, x0 + fp.sizeX, z0 + fp.sizeZ};
+  GroundReserveRect(sim, U, r);
+  return g.anchor;
+}
+
 // ResolveGuardReferencePosition 0x612220. The guard formation (G+0x520) is not carried out: a land
 // guard uses G's position instead of its formation slot.
 Vec3 ReferencePos(Sim& sim, Unit* U, GuardData& g) {
@@ -2445,6 +2477,8 @@ Vec3 ReferencePos(Sim& sim, Unit* U, GuardData& g) {
     if (Cat(sim, U, "ENGINEER")) return EnsureAnchor(sim, U, g);
     if (G->guardForm) return Cat(sim, U, "AIR") ? G->position : U->formSlot;  // land: the formation slot
     if (Mobile(G)) return U->position;  // (no formation yet)
+  } else if (U->bpData && U->bpData->hasBuilder && Cat(sim, U, "REBUILDER")) {  // (0x612351..0x6123bd)
+    return RebuilderAnchor(sim, U, g);
   }
   if (auto c = g.cmd.lock()) {
     // CUnitCommand::GetPosition 0x6e8a30 (called at 0x612428): a command of more than one unit with a formation
@@ -2633,9 +2667,50 @@ BuildTask* FactoryWork(Sim& sim, Unit* U, GuardData& g, Unit* G) {
   return nullptr;
 }
 
+// CAiBuilderImpl::GetNextRebuildStructure 0x59f740 and, for the one taken, RemoveRebuildStructure 0x59f6c0: of the
+// structures to build again whose place is free (OCCUPY_FootprintFits 0x7209e0 with caps -1) the nearest to U (3D; ties:
+// the lower cell key).
+const BlueprintInfo* NextRebuild(Sim& sim, Unit* U, Vec3* site) {
+  const TerrainMap* map = sim.map();
+  if (!map || U->rebuild.empty()) return nullptr;
+  auto best = U->rebuild.end();
+  float bestD2 = std::numeric_limits<float>::infinity();
+  for (auto it = U->rebuild.begin(); it != U->rebuild.end(); ++it) {
+    const NamedFootprint& fp = Footprint(*it->second);
+    const int cx = it->first / 10000, cz = it->first % 10000;
+    Vec3 p{cx + fp.sizeX * 0.5f, 0.0f, cz + fp.sizeZ * 0.5f};
+    p.y = map->TerrainHeight(p.x, p.z);
+    if (!(fp.caps & kLayerSeabed) && map->hasWater && map->waterElevation > p.y) p.y = map->waterElevation;
+    const float dx = p.x - U->position.x, dy = p.y - U->position.y, dz = p.z - U->position.z;
+    const float d2 = dz * dz + dy * dy + dx * dx;
+    if (!(bestD2 > d2)) continue;
+    if (!sim.navigation().FootprintFits(sim.navigation().CellCaps(fp, cx, cz, true), fp, cx, cz)) continue;
+    best = it;
+    bestD2 = d2;
+    *site = p;
+  }
+  if (best == U->rebuild.end()) return nullptr;
+  const BlueprintInfo* bp = best->second;
+  U->rebuild.erase(best);
+  return bp;
+}
+
+// HasGuardCommandAtUnitPosition 0x612fb0: does one of U's queued Guards name u's place? (The order's own point, cmd+0xa4 /
+// +0xac: (0, 0, 0) for a Guard of a unit. The interface gives a REBUILDER the structure's place, 0x82029e.)
+bool GuardsPlaceOf(const Unit* U, const Unit* u) {
+  for (const auto& c : U->commands) {
+    if (!c || c->type != CommandType::Guard) continue;
+    const Vec3 at = c->targetId || TargetGone(*c) ? Vec3{} : c->pos;
+    const float dx = at.x - u->position.x, dz = at.z - u->position.z;
+    if (1e-6f > dz * dz + dx * dx) return true;
+  }
+  return false;
+}
+
 // TryResolveGuardBuildBlueprint 0x612bb0: the structure the root of G's guard chain is building
 const BlueprintInfo* GuardBuildBp(Sim& sim, Unit* U, GuardData& g, Vec3* site) {
-  if (!U->bpData || !U->bpData->hasBuilder || Cat(sim, U, "REBUILDER")) return nullptr;  // (rebuild lists: not yet)
+  if (!U->bpData || !U->bpData->hasBuilder) return nullptr;
+  if (Cat(sim, U, "REBUILDER")) return NextRebuild(sim, U, site);
   Unit* R = FindUnit(sim, g.G);
   if (!R) return nullptr;
   std::set<Unit*> visited;
@@ -2731,9 +2806,11 @@ Unit* AssistCandidate(Sim& sim, Unit* U, GuardData& g) {
     if (!sim.IsWithin(u->position.x, u->position.z, 1.0f, Sim::UseWholeMap(U->army))) continue;
     if (Moved(u) || u->layer == "Air") continue;
     Unit* cand = nullptr;
-    if (rebuilder) continue;  // (rebuilders: guard-command positions, not carried out)
-    if (u->army != U->army && !combat::IsAlly(u->army, U->army)) continue;
+    if (rebuilder ? !GuardsPlaceOf(U, u) : u->army != U->army && !combat::IsAlly(u->army, U->army)) continue;
     if (u->beingBuilt || u->health < u->maxHealth) cand = u;
+    if (!cand && rebuilder && Cat(sim, u, "SHIELD"))
+      if (Entity* s = u->focusId ? sim.FindEntity(u->focusId) : nullptr)
+        if (s->health < s->maxHealth) cand = u;
     if (!cand) {
       Entity* f = u->focusId ? sim.FindEntity(u->focusId) : nullptr;
       if (f && f->kind == Entity::Kind::Unit) cand = static_cast<Unit*>(f);
@@ -2927,11 +3004,13 @@ int TickRepair(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         if (!w) return kTaskFailed;
         w->unitStates.Insert(US("NoReclaim"));
         SetFocus(sim, L, u, w, t);
+        // (0x5f9bc3..0x5f9bd6: set whatever OnStartBuild did. A script that clears the orders there leaves the unit
+        // Repairing with no order. Seen in the original, case1224; ours had returned before it.)
+        u->unitStates.Insert(US("Repairing"));
         if (t.ended) {  // (as a joined structure; 0x5f9be8 answers 0)
           u->headAgain = true;
           return kTaskRunning;
         }
-        u->unitStates.Insert(US("Repairing"));
         t.state = 4;
         continue;
       }
@@ -3669,6 +3748,15 @@ void GuardRepairChildrenCommandEvent(Sim& sim, UnitCommand& c, Unit* self) {
       }
       continue;
     }
+    if (ch.type == CommandType::Attack && ch.adata) {
+      // A guard's attack child (SetEnemy 0x61390f) links the same listener into the Guard order (ctor 0x5f2ab7..0x5f2b1e:
+      // the unit's first command, whoever made the task). 0x5f4000: the order's target, the guarded unit, becomes the
+      // attack's (AttackTaskCommandEvent), so a helper in a fight lets go of its enemy when its assist order is moved, or
+      // handed to what an upgrade made.
+      AttackTaskCommandEvent(sim, h, ch, c, true);
+      gt->gdata->childFrom = 0;  // (0x5f410c: woken)
+      continue;
+    }
     if (ch.type != CommandType::Repair) continue;
     const bool asleep = TaskThreadAsleepOnMove(h, &ch);  // (asked before the event changes the child)
     RepairTaskCommandEvent(sim, h, ch, c);
@@ -3887,6 +3975,7 @@ int TickGuard(Sim& sim, lua_State* L, Unit* U, BuildTask& t) {
           }
           GuardAbort(U);
           child = MakeAttackTaskOn(sim, U, e, eBlip, ePast, eFake);
+          if (child) child->linkSeq = ++sim.walkSeqNext;  // (its ctor links its listener into the head command's list, 0x5f2aee)
           t.state = 2;
           break;
         }
@@ -3964,6 +4053,7 @@ void EndGuard(Sim& sim, Unit* U, BuildTask& t) {
   U->unitStates.Erase(US("GuardBusy"));
   U->unitStates.Erase(US("Guarding"));
   SetGuardedUnit(sim, U, nullptr);
+  U->rebuild.clear();  // (ClearRebuildStructure 0x59f710)
   if (!IsZero(g.anchor)) GroundFreeRect(sim, U);
   if (!Alive(U)) return;
   if (g.childMove) U->unitStates.Erase(US("Moving"));
@@ -4616,6 +4706,26 @@ bool RemoveFactoryCommand(Unit* f, UnitCommand& c) {
     return true;
   }
   return false;
+}
+// Unit::LookForStructureRebuilder 0x6a7e00, from Unit::Kill (0x6a8230) for a unit that does not move: each REBUILDER of
+// its army with a queued Guard that names its blueprint (cmd+0x60) and its place (nearer than 0.001) is to build it again.
+void LookForStructureRebuilder(Sim& sim, Unit* dead) {
+  if (!dead->army || !dead->blueprint) return;
+  for (Unit* U : dead->army->units) {
+    if (!Alive(U) || U->beingBuilt || !U->bpData || !U->bpData->hasBuilder || !Cat(sim, U, "REBUILDER")) continue;
+    for (const auto& c : U->commands) {
+      if (!c || c->type != CommandType::Guard || c->blueprintId.empty() || sim.blueprints().Find(c->blueprintId) != dead->blueprint) continue;
+      Vec3 p;
+      if (TargetGone(*c) || !CommandPosGunValid(sim, *c, &p)) continue;
+      const float dx = p.x - dead->position.x, dz = p.z - dead->position.z;
+      if (!(0.001f > std::sqrt(dz * dz + dx * dx))) continue;
+      const NamedFootprint& fp = Footprint(*dead->blueprint);
+      const int cx = static_cast<int16_t>(std::nearbyint(dead->position.x - fp.sizeX * 0.5f));
+      const int cz = static_cast<int16_t>(std::nearbyint(dead->position.z - fp.sizeZ * 0.5f));
+      if (cx >= 0 && cz >= 0) U->rebuild[cx * 10000 + cz] = dead->blueprint;  // (outside the map: never free)
+      break;
+    }
+  }
 }
 // UNIT_IssueFactoryCommand's test before the queue is cleared (0x6f151d..0x6f1596): while the no-rush time runs
 // (army+0x1cc) a factory does not take a rally order whose point is farther than the no-rush radius (+0x1d0) from the
@@ -5960,7 +6070,8 @@ void RegisterSiloBindings(lua_State* L) {
 bool SiloCommand(Sim& sim, Unit* u, const UnitCommand& c) {
   if (c.type != CommandType::BuildSiloTactical && c.type != CommandType::BuildSiloNuke) return false;
   int kind = c.type == CommandType::BuildSiloNuke ? 1 : 0;
-  for (int i = 0; i < std::max(1, c.count); ++i) SiloAddBuild(sim, u, kind);
+  for (int i = 0; i < std::max(1, c.count); ++i)
+    if (!SiloAddBuild(sim, u, kind)) break;  // (full, or no such silo: it stays so; a damaged order's count is 2^31)
   return true;
 }
 

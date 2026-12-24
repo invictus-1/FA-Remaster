@@ -169,6 +169,7 @@ void SiloTick(Sim& sim, Unit* u);
 bool HasSiloBuilder(Sim& sim, const Unit* u);
 void SiloStopBuild(Sim& sim, Unit* u);                         // 0x5cf130 (the Stop order, Unit:StopSiloBuild)
 void SetUnitPaused(Sim& sim, Unit* u, bool on);                // Unit::SetPaused 0x6a73f0: only with the cap for it
+void LookForStructureRebuilder(Sim& sim, Unit* dead);  // Unit::Kill's 0x6a8230: a structure died; a REBUILDER that guards its place builds it again
 bool OutsideNoRush(const Sim& sim, const Unit* u, const Vec3& at);  // a place the no-rush rule refuses (0x6f151d, 0x6efd09)
 int TickCapture(Sim& sim, lua_State* L, Unit* u, BuildTask& t);
 void EndCapture(Sim& sim, lua_State* L, Unit* u, BuildTask& t);

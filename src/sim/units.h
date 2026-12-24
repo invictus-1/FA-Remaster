@@ -100,7 +100,7 @@ struct UnitBpData {
   bool flattenSkirt = false;
   float capCost = 1;
   float initialRallyX = 0, initialRallyZ = 0;
-  bool hasBuilder = false;          // it can build (non-empty BuildableCategory)
+  bool hasBuilder = false;          // it can build (non-empty BuildableCategory, or category REBUILDER)
 };
 const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp);
 // CArmyImpl::GetArmyUnitCostTotal 0x6fdd60: the General.CapCost of the army's units, summed at each call in the order of
@@ -319,6 +319,9 @@ class Unit : public Entity {
   // Building (sim/build.cpp)
   uint32_t focusId = 0;            // GetFocusUnit: what it builds, repairs, reclaims, ...
   uint32_t guardedId = 0;               // unit+0x4e0 (SetGuardedUnit only)
+  // A REBUILDER's builder: the structures to build again (CAiBuilderImpl+0x18, a map by cell x * 10000 + cell z;
+  // Add 0x59f690, Remove 0x59f6c0, Clear 0x59f710, GetNext 0x59f740).
+  std::map<int32_t, const BlueprintInfo*> rebuild;
   // unit+0x4d8 (SetTargetBlipEntity 0x6a7680, from UnitWeapon::SetTarget only): what the weapon that takes its target aims
   // at, a unit its army has a blip of (0: none). Only shown (UnitStateView::weaponTarget): nothing in the simulation reads it.
   uint32_t weaponTargetId = 0;

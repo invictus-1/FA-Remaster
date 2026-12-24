@@ -8,8 +8,13 @@ MOHO64_LOAD=<file>; the program's base must be fixed, see part 3). A trial behin
 | 4v4 pro replay (4v4_3) | tick 6000 (49 MB, 0.3 s) | 10,800 | 1 and 4 | identical on all 4,801 ticks |
 | replay 42, nine M28 armies | tick 19,000 (307 MB, 3.3 s, 2.2 s of it the collection) | 20,400 | 16 | identical on all 1,401 ticks |
 
-The saving run itself plays on as the run without a save does. Only the Lua object counts differ, from the collection
-before the save (MOHO64_SAVE_GC=0 leaves it out). The first form of the file was 291 MB and 4.9 GB.
+The first form of the file was 291 MB and 4.9 GB.
+
+Corrected 2026-12-24: these runs collected the scripts' garbage before the save, and that is not always without effect.
+Of the 54 skirmish maps played with FAF and M28 (31 done so far), SCMP_008, saved at 2673, went another way at beat 3646,
+in the saving run too: weak tables lose their dead entries at the collection, beats earlier than in the game not saved.
+Without the collection it is identical (4,001 beats; loaded in a new process 1,328). Since then a save keeps the garbage
+(MOHO64_SAVE_GC=1 collects, for comparing); that file is 39 MB instead of 30. The size on replay 42: not measured yet.
 
 The calls for a host are in src/sim/saved_game.h (2026-12-07), with a key per install. Tested as a host plays a game
 (MOHO64_SIMHEAP=2: played, saved, ended and loaded in one process, every list taken, the sync point's copies on):
@@ -134,8 +139,7 @@ A save made on another PC is refused with a plain message.
 
 ## Open questions
 
-- A full Lua collection before the save makes the file far smaller. Scripts can see a collection through weak tables:
-  measure whether it changes a game. If it does, the garbage is saved too.
+- (answered 2026-12-24, above: a full Lua collection before the save does change a game, so the garbage is saved too)
 - The speed of our allocator against mimalloc's on the Lua heap: locality after a sweep is the risk (a free list per
   page, as mimalloc has, not one per size).
 - A save file holds the game's loaded scripts and player names: it must never go into a problem report unasked.

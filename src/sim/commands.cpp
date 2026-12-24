@@ -229,6 +229,8 @@ bool NextIsMove(const Unit* u) { return u->commands.size() > 1 && MoveLike(u->co
 // Attack, Patrol and FormPatrol at 0x598f47 are not here: only BuildFactory and Upgrade orders come this way.)
 bool OrderTakenWithoutTask(Unit* u) {
   std::shared_ptr<UnitCommand> head = u->commands.front();
+  // (each round asks the same question again, the factory's of its script; a damaged replay's count of 2^31 stood still)
+  head->count = std::min(head->count, 1000);
   if (head->count > 1) {
     --head->count;
     return true;
@@ -687,8 +689,8 @@ bool AtPatrolGoal(Sim& sim, Unit* u, const PatrolData& p) {
 //   (blueprint ReclaimEnergyMax bp+0x1a8 / ReclaimMassMax bp+0x1a4 > 0); and not one this patrol already sent the
 //   unit to reclaim (the set +0xc8, 0x61c540); weight 1.
 // Each must stand within the playable rect with a margin of 1 (STIMap::IsWithin 0x62ca60, 0x61bfd3; U's army's
-// whole-map flag, vt+0xb8) and, while the no-rush timer (army+0x1cc) runs, within its circle (not modelled: no replay
-// has no-rush). The least weight x 3D distance squared from U wins (strictly less, from +inf 0x10b19a4).
+// whole-map flag, vt+0xb8) and, while the no-rush timer (army+0x1cc) runs, within its circle (OutsideNoRush).
+// The least weight x 3D distance squared from U wins (strictly less, from +inf 0x10b19a4).
 // Seen: Skirmish 1268, engineer 0x700007 on AggressiveMove reclaims a prop 1 cell away first (its navigator idle
 // until the reclaim child moves it at 1274); ours walked off toward the goal.
 Entity* PatrolReclaimTarget(Sim& sim, Unit* u, PatrolData& p) {
@@ -754,6 +756,7 @@ Entity* PatrolReclaimTarget(Sim& sim, Unit* u, PatrolData& p) {
     }
     const Vec3& q = e->position;
     if (!sim.map() || !sim.IsWithin(q.x, q.z, 1.0f, wholeMap)) continue;  // IsWithin(1, the army's flag)
+    if (OutsideNoRush(sim, u, q)) continue;
     const float dx = u->position.x - q.x, dy = u->position.y - q.y, dz = u->position.z - q.z;
     const float d = (dx * dx + dy * dy + dz * dz) * w;
     if (bestD > d) {

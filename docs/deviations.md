@@ -467,6 +467,33 @@ field, written by the host at the launch. Since 2026-12-20 new games carry it un
 a replay and a saved game of a game made with it carry the field. `MOHO64_FAST_PATHS=0 / 1` overrides it for a test.
 A formation move is not changed by it: there the units wait for their places in the formation, not for paths.
 
+### 18. A place that 256 circles of one army cover is seen (2026-12-24)
+
+The original keeps an army's sight, radar, sonar, omni and counter-intel as grids of counts, one byte a cell
+(CIntelGrid::Raster 0x507540: `add byte ptr`, 0x50761d); a unit adds 1 to the cells in its circle and a cell above or
+below 0 is covered. With exactly 256 circles over it (512, 768, ...) the byte is 0 again: the army sees nothing there,
+in the middle of its own crowd, and enemies in that ring go out of its sight. That takes a crowd of 256 units with
+about the same radius, which a late game has.
+
+- **What we do:** the counts are 16 bits wide in every game; with the fixes a cell is covered when any bit is set, without
+  them when the low byte is, which is the original's answer to the bit (`Grid::seen`, `src/sim/intel.cpp`).
+- **Tested:** N generators of an army on one spot, an enemy's 6 units beside them: seen now with N = 1, 255, 257, 300,
+  513 and not with 256 and 512 before; seen with all of them after, on 1 and 4 threads the same game.
+
+### 19. Income that is not a number (2026-12-24)
+
+A script that divides 0 by 0 in a unit's production gives its army an income that is not a number. The original adds it to
+the stores, which stay so for the rest of the game, and the overflow passes it to the allies.
+
+- **What we do:** with the fixes that resource's income of that beat is lost instead (ProcessArmyEconomy,
+  `src/sim/economy.cpp`). Without them (replays, FAF games) as the original.
+
+### 20. A shape larger than the map (2026-12-24)
+
+A collision shape of some hundred thousand units, which only a faulty script gives, is entered in every cell of the
+collision grid over and over, billions of times: the game stands still. With the fixes it is entered over two maps' width
+at most (`EntityGrid::SetCapped`), which still covers the whole map.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)

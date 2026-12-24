@@ -3,6 +3,7 @@
 #include "core/sim_heap.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <map>
 
@@ -97,6 +98,12 @@ void ProcessArmyEconomy(Sim& sim, Army& army) {
     float* acc = n < 2 ? single : dual;
     for (int i = 0; i < 2; ++i) acc[i] += rem[i];
   }
+  // (a script's NaN, one unit's production of 0 / 0, would stay in the stores for the rest of the game and go on to the
+  // allies with the overflow, as in the original, and minus infinity makes the requests' grants NaN; with the engine's
+  // fixes that beat's income is lost instead)
+  if (sim.fixes)
+    for (int i = 0; i < 2; ++i)
+      if (!(e.income[i] >= -FLT_MAX && e.incomeTrend[i] >= -FLT_MAX)) e.income[i] = e.incomeTrend[i] = 0;
   float income[2] = {e.income[kEnergy], e.income[kMass]};
   float available[2];
   for (int i = 0; i < 2; ++i) available[i] = e.stored[i] + income[i];
@@ -109,6 +116,7 @@ void ProcessArmyEconomy(Sim& sim, Army& army) {
       f = available[i] / total[i];
       limiting = i;
     }
+  if (sim.fixes && !(f >= -1e15f)) f = -1e15f;  // (a script's huge negative income: minus infinity times 0 is NaN)
   float remain[2];
   for (int i = 0; i < 2; ++i) {
     float d = available[i] - dual[i] * f;
@@ -374,6 +382,11 @@ const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp) {
   }
   for (uint64_t w : d.buildable)
     if (w) d.hasBuilder = true;
+  // (Unit's ctor 0x6a600f..0x6a607c: a builder for a BuildableCategory or for the category REBUILDER)
+  if (!d.hasBuilder && bp.entityIndex >= 0)
+    if (auto c = sim->blueprints().Categories().find("REBUILDER"); c != sim->blueprints().Categories().end())
+      for (int i : c->second)
+        if (i == bp.entityIndex) d.hasBuilder = true;
   lua_settop(L, t);
   PushField(L, t, "General");
   d.capCost = GetNum(L, lua_gettop(L), "CapCost", 1);

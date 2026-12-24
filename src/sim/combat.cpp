@@ -1831,6 +1831,8 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
     // jbe: strict, and a NaN distance is left out); ours kept one at exactly R.
     if (!(R * R > Dist2XZ(t->position, p))) return;
     if (a < 0 || a >= kReconArmies || !HasBlip(t, a)) return;
+    // (while the army's no-rush time runs, none outside its circle: army+0x1cc .. +0x1d8, after the alliance test)
+    if (OutsideNoRush(sim, u, t->position)) return;
     u->blipCache.push_back(t);
   });
   // (by id only where it is the final order, no grid, or where the check below compares; the grid order below does
@@ -1845,6 +1847,7 @@ const std::vector<Unit*>& BlipsInRange(Sim& sim, Unit* u, int period) {
       if (Relation(u->army, t->army) == 2) return;
       if (!(R * R > Dist2XZ(t->position, p))) return;
       if (a < 0 || a >= kReconArmies || !HasBlip(t, a)) return;
+      if (OutsideNoRush(sim, u, t->position)) return;
       old.push_back(t);
     });
     std::sort(old.begin(), old.end(), [](const Unit* x, const Unit* y) { return x->id < y->id; });
@@ -4764,8 +4767,8 @@ int AttackStep(Sim& sim, Unit* u, BuildTask& t, const AiTarget& target) {
 // own listener (0x61c3e0) was linked first and is told first. Seen: 4v4_setons_2 (FAF 3839) 6318, army 0's player
 // drags the formation AggressiveMove 0x45 (43 units); 0x50 and 0xa7, whose attack children were made at 6317 (their
 // first tick due 6323) and who still drove on to their old goals, brake from 6319 in the original (the woken child's
-// state 5: AbortMove) and stand from 6328 with a new child (Attacking); ours drove on. (The guard's child attack
-// tasks are not handled here.)
+// state 5: AbortMove) and stand from 6328 with a new child (Attacking); ours drove on. (A guard's child attack
+// tasks: GuardRepairChildrenCommandEvent.)
 void AttackTaskCommandEvent(Sim& sim, Unit* u, BuildTask& t, const UnitCommand& c, bool asChild) {
   {
     if (!t.adata || t.child != asChild) return;
