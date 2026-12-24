@@ -23,6 +23,8 @@ hunted one by one, only where they risk nothing; the time goes to the large piec
 
 | Who | What | Result |
 |---|---|---|
+| renderer | Visibility buffer (12-24, by the numbers, not built) | dropped before the release: at 4K all models take 1.7 of 17 ms in the test battle; in SETONS_R's densest wood, with the lighter trees (6.9 -> 2.6 million triangles), 4.4 to 7 of 15 to 18 ms (busy PC), at most about 10 % to win for a rewrite of every material's shader |
+| renderer | One shadow ray a lamp instead of four (12-24) | no gain |
 | renderer | Intel's built-in graphics (Vulkan): long passes cut, a new pass between the pieces (12-23) | kept: 200 tanks cost the same with and without the cut, and the lost device is gone |
 | renderer | Depth laid first from 4 pixels instead of 32 | on every card since 12-24 (24b250c5; first only on a UHD 630: 900 tanks 1246 to about 750 ms). RTX 4090, 1440p, 32 / 4: 16,000 units 14.24 / 11.16 ms of the card, a wood 6.47 / 6.25, a small battle the same |
 | renderer | Units' wear, dirt and wheels on several cores (12-24, c05a9a3b) | landed: 16,000 units, 12,042 drawn, 1440p, four pairs: processor a frame 18.34 -> 15.24 ms, of it listing the units 8.47 -> 6.14; 12.8 million results both ways, none different |
