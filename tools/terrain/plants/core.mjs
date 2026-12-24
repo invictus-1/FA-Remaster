@@ -153,9 +153,16 @@ function choose(groups, count) {   // the `count` groups that stand best for all
 // ---- the atlas. Rows from the top: bark (its length along the picture, once round the trunk across it), twigs, boughs, whole trees
 const S = order.size ?? 2048, A = { rgb: new Float32Array(S * S * 3), a: new Float32Array(S * S), n: new Float32Array(S * S * 2).fill(0.5), rough: new Float32Array(S * S).fill(0.85), ao: new Float32Array(S * S).fill(1), thru: new Float32Array(S * S), S }
 const GAP = Math.round(S / 256)
+// the colour a part shall show (linear): the order's; without one the generator's own, less strong and darker, since the game's sun is brighter than the light those were made for. (With tone / barkTone the generator's own is kept, times that)
+const colours = {}
+function wanted(part, own, keep, dim, most) {
+  let c = null; if (order[part]) c = order[part].map((x) => lin[x]); else if (!order[part === 'bark' ? 'barkTone' : 'tone']) { const l = 0.2126 * own[0] + 0.7152 * own[1] + 0.0722 * own[2]; c = own.map((x) => mix(l, x, keep) * Math.min(dim, most / Math.max(l, 1e-6))) }
+  if (c && !order[part] && part === 'leaf') c[2] = Math.min(c[2], 0.26 * Math.max(c[0], c[1]))   // (the sky gives leaves their blue)
+  const bytes = (v) => v.map((x) => Math.round(255 * srgb(x))); colours[part] = bytes(c ?? own); say(part, 'the generator\'s', bytes(own).join(' '), 'here', colours[part].join(' ')); return c
+}
 function bark(T, h, all) {
   const { tex, rough, nrm, ao } = T.wood; let c = [0, 0, 0], n = 0; for (let i = 0; i < T.wood.C.length; i += 3) { c = add(c, at3(T.wood.C, i / 3)); n++ } c = mul(c, 1 / n)
-  if (order.bark) { const m = [0, 0, 0]; for (let i = 0; i < tex.w * tex.h; i++) for (let j = 0; j < 3; j++) m[j] += lin[tex.data[4 * i + j]] / tex.w / tex.h; for (const Q of all) Q.wood.tone = Q.barkTone = m.map((x, j) => lin[order.bark[j]] / Math.max(x * c[j], 1e-6)) }
+  { const m = [0, 0, 0]; for (let i = 0; i < tex.w * tex.h; i++) for (let j = 0; j < 3; j++) m[j] += lin[tex.data[4 * i + j]] / tex.w / tex.h; const own = m.map((x, j) => x * c[j]), want = wanted('bark', own, 0.5, 0.65, 0.3); if (want) for (const Q of all) Q.wood.tone = Q.barkTone = want.map((x, j) => x / Math.max(own[j], 1e-6)) }
   const box = (M, x, y, j, kx, ky) => { let s = 0; const m = 4; for (let b = 0; b < m; b++) for (let a = 0; a < m; a++) s += M.data[4 * (Math.floor(((y + (b + 0.5) / m) * ky) % M.h) * M.w + Math.floor(((x + (a + 0.5) / m) * kx) % M.w)) + j]; return s / m / m / 255 }
   const rep = Math.round(S / h)
   for (let y = 0; y < h; y++) for (let x = 0; x < S; x++) {
@@ -339,7 +346,7 @@ const ready = (T, n, two = false) => (two ? split(T, Math.ceil(n / 2)).flatMap((
 // pictures: eight twigs at the first level's size, four boughs at the third's, the whole trees
 const n0 = Math.round(targets[0] * 0.36), n2 = Math.max(12, Math.round(targets[2] * 0.42)), protos = []
 const lay = (list, X, Y, w, level) => list.forEach((g, i) => { g.level = level; const l = []; for (const j of g.show) l.push(...T0.L[j].tri); g.uv = picture([{ ...T0.wood, list: woodOf(T0, g, Math.max(thin, T0.B[0]?.wide * 0.25 || 0)) }, { ...T0.leaf, C: T0.even, list: l, tone: null }], g, X + i * w, Y, w, w, tone, 2, seenLeaf); regions.push(g.uv); protos.push(g) })
-const seenLeaf = [0, 0, 0]; { let n = 0; for (const [yaw, pitch] of views) { const v = look1(T0, [{ ...T0.wood, tone: null }, { ...T0.leaf, tone: null }], yaw, pitch, 200); for (let i = 0; i < v.Z.length; i++) if (v.Z[i] > -1e8 && v.D[8 * i + 6]) { n++; for (let j = 0; j < 3; j++) seenLeaf[j] += v.D[8 * i + j] } } for (let j = 0; j < 3; j++) { seenLeaf[j] /= Math.max(n, 1); if (order.leaf) tone[j] = lin[order.leaf[j]] / Math.max(seenLeaf[j], 1e-6) } }
+const seenLeaf = [0, 0, 0]; { let n = 0; for (const [yaw, pitch] of views) { const v = look1(T0, [{ ...T0.wood, tone: null }, { ...T0.leaf, tone: null }], yaw, pitch, 200); for (let i = 0; i < v.Z.length; i++) if (v.Z[i] > -1e8 && v.D[8 * i + 6]) { n++; for (let j = 0; j < 3; j++) seenLeaf[j] += v.D[8 * i + j] } } for (let j = 0; j < 3; j++) { seenLeaf[j] /= Math.max(n, 1) } const want = wanted('leaf', seenLeaf, 0.75, 0.6, 0.085); if (want) for (let j = 0; j < 3; j++) tone[j] = want[j] / Math.max(seenLeaf[j], 1e-6) }
 for (const T of trees) T.leaf.tone = tone
 const q = S / 4, twigs = choose(ready(T0, n0), 8), boughs = choose(ready(T0, n2), 4)
 lay(twigs.slice(0, 4), 0, barkH, q, 1); lay(twigs.slice(4), 0, barkH + q, q, 1); lay(boughs, 0, barkH + 2 * q, q, 2)
@@ -347,7 +354,7 @@ const fw = S / 8; let slot = 0
 for (const T of trees.slice(0, 4)) { T.far = []; for (const v of trees.length > 2 ? [0, 1] : [0, 1, 2]) { const above = v === 2, r = v === 1 ? [0, 0, -1] : [1, 0, 0], u = above ? [0, 0, -1] : [0, 1, 0], n = cross(r, u), g = above ? { c: [0, T.mid[1], 0], x0: -T.reach, x1: T.reach, y0: -T.reach, y1: T.reach } : { c: [0, 0, 0], x0: -T.reach, x1: T.reach, y0: 0, y1: T.tall }; Object.assign(g, { r, u, n, w: g.x1 - g.x0, h: g.y1 - g.y0 }); const uv = picture([{ ...T.wood, tone: null }, { ...T.leaf, tone: null }], g, slot++ * fw, barkH + 3 * q, fw, fw, tone, 3); regions.push(uv); T.far.push({ g, uv, above }) } }
 say('atlas: bark,', twigs.length, 'twigs,', boughs.length, 'boughs,', slot, 'whole trees'); spread(); const mips = chain(), look = { tex: mips[0], mips, cut: 127, ours: true }; say('atlas ready')
 const fits = (groups) => { for (const g of groups) { let e = 1e9; for (const p of protos) { const [d, f] = unlike(g, p); if (d < e) { e = d; g.proto = p; g.mirror = f } } } return groups }
-const report = { name: order.name, species: order.species, seeds, height: tall, folder: VP, atlas: S, variants: [] }, letters = 'abcdefgh', nameOf = (i) => (order.own ? (i ? `${order.name}_${letters[i]}` : order.name) : `${order.name}_${letters[i]}`), GF = order.own ? '' : 'groups/'   // (own: Takumi's folder for props of one's own, a folder a set, its first plant called as the folder)
+const report = { name: order.name, species: order.species, seeds, height: tall, folder: VP, atlas: S, colours, variants: [] }, letters = 'abcdefgh', nameOf = (i) => (order.own ? (i ? `${order.name}_${letters[i]}` : order.name) : `${order.name}_${letters[i]}`), GF = order.own ? '' : 'groups/'   // (own: Takumi's folder for props of one's own, a folder a set, its first plant called as the folder)
 // the pictures as light as the full tree looks from where one plays (flat pictures catch the sun otherwise than a round crown), so that no level is lighter or darker than the next
 function lighten(uvs, k) { for (const q of mips) for (const uv of uvs) { const x0 = Math.floor(uv.u0 * q.w), x1 = Math.ceil(uv.u1 * q.w); if (x1 - x0 < 2) continue; for (let y = Math.floor(uv.v0 * q.h); y < Math.ceil(uv.v1 * q.h); y++) for (let x = x0; x < x1; x++) { const o = y * q.w + x; for (let j = 0; j < 3; j++) q.data[4 * o + j] = Math.round(255 * srgb(q.q.rgb[3 * o + j] *= k)) } } }
 for (const T of trees.slice(0, 4)) for (let i = 0; i < 2; i++) { const m = mesh(); whole(T, T.far, m); lighten(T.far.map((p) => p.uv), clamp(1 / compare(T, [{ ...typed(m), ...look }], 24, 6)[2], 0.5, 1.6)) }

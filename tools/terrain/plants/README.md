@@ -35,7 +35,7 @@ not counted.
 | `slim` | the full tree made narrower, 0.6 to 1 | `1` |
 | `metres` | how tall the real one is (bushes: 1 to 3), which sets how large its leaves are | `12` |
 | `levels`, `px` | triangles of each level, and how many pixels high the plant is when it is used | `[850, 250, 64, 6]`, `[160, 64, 32, 16]` |
-| `leaf`, `bark` | the colour the leaves and the bark show, `[70, 84, 38]` of 255 | the generator's |
+| `leaf`, `bark` | the colour the leaves and the bark show, `[70, 84, 38]` of 255 | the generator's, calmer and darker for the game's sun |
 | `groups` | `[{name, count, radius, apart, seed}]`: many trees as one model, a bone each, so that each sways and stands on its own ground | none |
 | | with `places` `[[x, z, height], ...]` in place of count and radius: a tree on each of these spots | |
 | `sink` | how far the trunk goes into the ground, world units (for slopes) | `0` |
