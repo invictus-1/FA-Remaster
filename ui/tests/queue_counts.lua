@@ -28,9 +28,10 @@ ForkThread(function()
     end
     for i = 0, 3 do spawn("ueb1303", 30 + i * 4, 50) spawn("ueb1301", 30 + i * 10, 62) end
     spawn("ueb0101", 14, 34)
+    spawn("ueb0101", 34, 34)
     for i = 0, 7 do spawn("uel0301", 12 + i * 4, 20) end
     WaitSeconds(3)
-    local f = all("ueb0101")[1]
+    local f, other = all("ueb0101")[1], all("ueb0101")[2]
     local function queue()
         local s = ""
         for _, q in SetCurrentFactoryForQueueDisplay(f) or {} do s = s .. q.id .. "x" .. q.count .. " " end
@@ -71,6 +72,14 @@ ForkThread(function()
     DecreaseBuildCountInQueue(4, 2)
     WaitSeconds(0.5)
     check("more, more and less in one moment", queue(), "uel0106x1 ueb0201x1 uel0201x1 uel0202x3 ")
+    -- (the other factory, without repeat: a raised count behind its upgrade)
+    SelectUnits({other})
+    WaitSeconds(0.3)
+    IssueBlueprintCommand("UNITCOMMAND_Upgrade", "ueb0201", 1)
+    IssueBlueprintCommand("UNITCOMMAND_BuildFactory", "uel0101", 1)
+    WaitSeconds(0.5)
+    SetCurrentFactoryForQueueDisplay(other)
+    check("the other factory: a scout's count raised behind the upgrade", sent(function() IncreaseBuildCountInQueue(2, 5) end), "0 orders, 1 more, 0 less")
     f:ProcessInfo("SetRepeatQueue", "true")
     WaitSeconds(0.5)
     ClearCurrentFactoryForQueueDisplay()
@@ -83,15 +92,17 @@ ForkThread(function()
     moho64ui_MouseButton("Right", false, x, y)
     WaitSeconds(0.3)
     SetGameSpeed(10)
-    local waited, tanks, light = 0, 0, 0
-    while waited < 400 and (tanks < 7 or light < 2) do
+    local waited, tanks, light, scouts = 0, 0, 0, 0
+    while waited < 500 and (tanks < 7 or light < 2 or scouts < 6 or waited < 60) do
         WaitSeconds(2)
         waited = waited + 2
         tanks, light = math.max(tanks, table.getn(all("uel0202"))), math.max(light, table.getn(all("uel0201")))
+        scouts = math.max(scouts, table.getn(all("uel0101")))
     end
     LOG("TEST note tick " .. GameTick() .. ": " .. tanks .. " T2 tanks, " .. light .. " T1 tanks")
     check("with repeat the three single orders came round again (seven T2 tanks or more)", tanks >= 7, true)
     check("and the T1 tank too", light >= 2, true)
+    check("the six scouts of the raised count came, no more and no fewer", scouts, 6)
     LOG("TEST done: " .. failed .. " failed")
     ConExecute("exit")
 end)
