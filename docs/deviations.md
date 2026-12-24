@@ -592,6 +592,20 @@ stay as dead bodies for the rest of the match; the sonar ships and the satellite
 - The UEF pods (UEA0001, UEA0003), given away by a script (a mission's), or made by themselves, then killed.
 - The Novax satellite (XEA0002), given away by a script or left behind by a captured station, then killed.
 
+A second round the same day read the original's unit, weapon, shield and computer players' scripts for faults of its own.
+Each of these was shown in a scene without the mend and with it:
+
+- A factory that is lost took the last unit it had finished with it, minutes later and wherever it was (`FactoryUnit`).
+- Stuns with a radius held the allies' units too (`GetEnemyUnitsInSphere`).
+- The UEF commander's two drones: one's death took the other with it.
+- A broken shield given to another army while it charged up stayed off for good. One switched off by its player stays off.
+- Upgrades that did not take back what they gave when they were removed: the Seraphim commander's blast (its radius grew
+  again instead), the UEF support commander's high explosive ordnance (the same), the Cybran support commander's focus
+  convertor (the damage stayed). The Cybran commanders' cloak left the stealth under it on, and free.
+- An unfinished Loyalist stunned the units round it when it was shot.
+- Computer players: a land platoon asked for transports by the ground at the map's edge instead of at its goal (on a map with
+  water along that edge it never asked), and an engineer in no platoon with no way to its place ended with an error.
+
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
 
