@@ -91,9 +91,9 @@ ForkThread(function()
     IncreaseBuildCountInQueue(4, 2)
     WaitSeconds(0.5)
     check("two more", queue(two), "ueb0201x1 uel0202x2 ueb0301x1 uel0303x5 ")
-    local orders = 0
-    for _, c in two:GetCommandQueue() do if c.type == "BuildFactory" then orders = orders + 1 end end
-    check("the orders behind them: two tanks and three bots by themselves", orders, 5)
+    IncreaseBuildCountInQueue(2, 2)  -- (in the middle: before the second upgrade)
+    WaitSeconds(0.5)
+    check("two more tanks in their place", queue(two), "ueb0201x1 uel0202x4 ueb0301x1 uel0303x5 ")
     -- one click for two factories: each builds them all
     SelectUnits({three, four})
     WaitSeconds(0.5)
@@ -118,7 +118,7 @@ ForkThread(function()
 
     SetGameSpeed(10)
     local waited, tanks, bots, t2, bots1, shown = 0, 0, 0, 0, 0, ""
-    while waited < 600 and (tanks < 15 or bots < 5 or bots1 < 8) do
+    while waited < 600 and (tanks < 15 or bots < 5 or bots1 < 8 or t2 < 4) do
         WaitSeconds(2)
         waited = waited + 2
         tanks, t2 = math.max(tanks, table.getn(all("uel0201"))), math.max(t2, table.getn(all("uel0202")))
@@ -128,7 +128,7 @@ ForkThread(function()
         if s ~= shown then LOG("TEST note tick " .. GameTick() .. ": " .. s) shown = s end
     end
     check("the 15 T1 tanks came", tanks, 15)
-    check("the 2 T2 tanks", t2, 2)
+    check("the 4 T2 tanks", t2, 4)
     check("and the 5 T3 bots", bots, 5)
     check("5 and 3 T1 bots from the two factories of one click", bots1, 8)
     check("the factory is a T3 factory now", table.getn(all("ueb0301")), 1)

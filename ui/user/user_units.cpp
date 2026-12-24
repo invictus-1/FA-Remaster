@@ -3981,6 +3981,24 @@ int ChangeBuildCount(lua_State* L, bool more) {
     // (the entry's last order that is a factory's, 0x8368c8: the simulation adds to no other, 0x6f1650)
     for (size_t i = stack.orders.size(); i-- > 0 && count > 0;) {
       if (stack.orders[i].type != static_cast<int>(CommandType::BuildFactory)) continue;
+      // Ours, an old fault of the original mended (2026-12-24): behind an upgrade a raised count was lost. The finished
+      // upgrade takes the queue's orders over, and the old factory, which cannot build the later stage's units, strikes
+      // each order off in its last beat: one taken off a count they share for every one of them. So there the player's
+      // more are orders of one each, behind that order (as IssueBlueprintCommand's are).
+      UnitStateView s;
+      if (!StateOf(L, it->second.get(), &s)) return 0;
+      const uint32_t last = stack.orders[i].id;
+      auto here = std::find_if(s.queue.begin(), s.queue.end(), [&](const CommandView& c) { return c.id == last; });
+      const bool behindUpgrade = std::any_of(s.queue.begin(), here, [](const CommandView& c) { return c.type == static_cast<int>(CommandType::Upgrade); });
+      const uint32_t next = here != s.queue.end() && here + 1 != s.queue.end() ? (here + 1)->id : 0xffffffffu;
+      if (behindUpgrade && here != s.queue.end() && (next == 0xffffffffu || !(next & 0x80000000u))) {  // (0x8...: no player's order, none goes before it)
+        StreamIssueData d;
+        d.type = static_cast<int>(CommandType::BuildFactory);
+        d.blueprint = stack.blueprint;
+        d.insertBefore = static_cast<int32_t>(next);
+        for (int n = 0; n < count; ++n) IssueToUnits(L, {it->second->view.id}, d, false);
+        break;
+      }
       Writer(L).IncreaseCommandCount(stack.orders[i].id, count);
       store.countChanges.push_back({stack.orders[i].id, count, firstSync});
       break;
