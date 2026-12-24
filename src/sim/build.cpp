@@ -772,9 +772,8 @@ Unit* ExistingAtSite(Sim& sim, const Unit* builder, const BlueprintInfo& bp, con
   return found;
 }
 
-bool UnderUnitCap(const Army* a, const UnitBpData& d) {
-  return !a || a->ignoreUnitCap || a->unitCost + d.capCost <= a->unitCap;
-}
+// The ended task's last answer is 10: the dispatcher's thread sleeps nine beats (Unit::headSleepUntil).
+void SleepAfterEnd(Sim& sim, Unit* u) { u->headSleepUntil = sim.tick() + 9; }
 
 // Unit::CanStartBuilding 0x62d780 (read; its one caller is CFactoryBuildTask::Execute state 0, 0x5fa821, with the
 // blueprint's +0x4e8 / +0x4ec, BuildCostEnergy / BuildCostMass): the army's economy (army vt+0x24 = army+0x1f4, the
@@ -1663,10 +1662,10 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         t.waitUntil = sim.tick() + 9;
         return kTaskRunning;
       }
-      const UnitBpData& d = GetUnitBpData(L, *t.bp);
-      if (!UnderUnitCap(u->army, d)) {
-        if (++t.tries > 10) return kTaskFailed;
-        t.waitUntil = sim.tick() + 10;
+      // (0x5f7ccc: no unit from Sim::CreateUnit, the unit cap: 10 as well, for as long as it takes; +tries is not counted)
+      if (RefusedByUnitCap(sim, L, u->army, *t.bp)) {
+        if (t.ended) SleepAfterEnd(sim, u);  // (its callback cleared the orders)
+        t.waitUntil = sim.tick() + 9;
         return kTaskRunning;
       }
       float h = dmath::Atan2(u->position.x - t.site.x, u->position.z - t.site.z);  // (structures face the builder? kept level)
@@ -1771,10 +1770,6 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       // factories 0x65, 0x38 and 0xb are building; its energy is stored 0 with income 0 from 15762: the original's
       // factories start nothing until the game ends (15869); ours made 0x6, 0xe and 0x10 at 15769.
       if (!CanStartBuilding(u, d)) return wait(1);
-      if (!UnderUnitCap(u->army, d)) {
-        if (++t.tries > 10) return kTaskFailed;
-        return wait(1);
-      }
       if (u->paused) return wait(10);
       int fr[4];
       if (FactorySiteBlocked(sim, L, u, fr)) {  // 0x62da50 false: SIM_TryToBuild(army, rect, 1) 0x5fa8ba, return 50
@@ -1790,15 +1785,21 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       // naval factory 0x50001c at (458, 17.5, 851) stands at y 15 in the original until the build bone takes it at
       // the beat's end; ours at 17.5. (Ours keeps the height of a flyer as before; its layer request is not taken.)
       const bool flyer = GetMotionBlueprint(L, *t.bp, sim.blueprints()).canFly;
+      if (RefusedByUnitCap(sim, L, u->army, *t.bp)) {  // (0x5fa93d: the order stays, for as long as it takes)
+        if (t.ended) SleepAfterEnd(sim, u);
+        return wait(10);
+      }
       Unit* nu = sim.CreateUnit(L, *t.bp, u->army, u->position, Quat{}, false, u, flyer, 0, true);
       if (!nu || !Alive(nu)) return wait(10);
       nu->fireState = u->fireState;
       SetFocus(sim, L, u, nu, t);
       u->unitStates.Insert(US("Building"));
       // OnStartBuild cleared the unit's orders (FAF's Novax centre does, with a satellite out already): the task is over, no work
-      // step. (Ours is ready for the next order in the next beat; the original in the ninth, 0x5fa977 -> 0x5fa989 answers 10,
-      // unless the orders are cleared once more before that. Not copied.)
-      if (t.ended) return kTaskRunning;
+      // step, and the next order comes in the ninth beat (0x5fa977 -> 0x5fa989 answers 10).
+      if (t.ended) {
+        SleepAfterEnd(sim, u);
+        return kTaskRunning;
+      }
       t.state = 1;
       [[fallthrough]];
     }
@@ -1817,6 +1818,7 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         // while it waits, unlike the finish block's 0x5fa9da. Seen: MP3 2660, army 0's factory 0x1 whose engineer
         // was killed half built: the original's factory is Building throughout, ours dropped it for ten beats.)
         StopBuild(sim, L, u, t, false);
+        if (t.ended) SleepAfterEnd(sim, u);
         t.state = 0;
         return wait(10);
       }
@@ -1879,7 +1881,10 @@ int TickUpgrade(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       nu->unitStates.Insert(US("BeingUpgraded"));
       if (!u->upgradeFinished) u->upgradedToId = nu->id;  // (SetUpgradedTo, 0x5f8a7c: only shown, ui request 98)
       SetFocus(sim, L, u, nu, t);
-      if (t.ended) return kTaskRunning;  // (as the factory's, and as there the original waits longer: 0x5f8b37 answers 10)
+      if (t.ended) {  // (as the factory's: 0x5f8b37 answers 10)
+        SleepAfterEnd(sim, u);
+        return kTaskRunning;
+      }
       t.state = 1;
       // CUnitUpgradeTask::TaskTick 0x5f8890 goes on to its next state in the same call (0x5f8afd -> 0x5f8b01):
       // the first work step is in the beat the unit is made. (Seen: a mex upgrade in the Upgrades replay, the new
@@ -1887,13 +1892,15 @@ int TickUpgrade(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       [[fallthrough]];
     }
     case 1: {
-      Unit* target = FindUnit(sim, t.targetId);
-      if (!target) {  // CUnitUpgradeTask state 2 (0x5f8b2a): fail, then start over after 10 ticks
+      // CBuildTaskHelper::IsGood as in the factory's: a unit whose Destroy is only queued is still good
+      Unit* target = FindUnitAny(sim, t.targetId);
+      if (!target || target->dead) {  // CUnitUpgradeTask state 2 (0x5f8b2a): fail, then 10: over again in the ninth beat
         StopBuild(sim, L, u, t, false);
+        if (t.ended) SleepAfterEnd(sim, u);
         t.targetId = 0;
         t.state = 0;
         t.upgradeMoveDone = false;  // (0x5f8b30: state 0 again, its step included)
-        t.waitUntil = sim.tick() + 10;
+        t.waitUntil = sim.tick() + 9;
         return kTaskRunning;
       }
       if (!UpdateWorkProgress(sim, L, u, t)) return kTaskRunning;

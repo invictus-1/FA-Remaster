@@ -103,7 +103,6 @@ class Army {
   };
   std::vector<std::shared_ptr<StatTrigger>> statTriggers;
   float unitCap = 1000;
-  float unitCost = 0;  // sum of the live units' General.CapCost (GetArmyUnitCostTotal)
   bool ignoreUnitCap = false;
   // SetIgnorePlayableRect (CArmyImpl+0x178, SSTIArmyVariableData+0xf8, 0 from its ctor 0x6fd475): the army's units
   // move, build, path and see on the whole map instead of the playable rect (Sim::UseWholeMap).

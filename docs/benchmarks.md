@@ -836,8 +836,8 @@ at its end:
 - the instrument above, the unit and projectile counts (`MOHO64_STATS`), and the fingerprint and recording for the
   same-results check.
 
-Ours `CreateUnitHPR` does not check the unit cap (read in `src/sim/entities.cpp`). Spawned armies are not held back
-by the cap; whether the original's is, is not read.
+Since 2026-12-23 `CreateUnitHPR` and `CreateUnit` raise an error at the unit cap, as the original's do (`Sim::CreateUnit`
+0x7489e0). A scenario that spawns more than the cap raises it first (`SetArmyUnitCap`, or the session's UnitCap option).
 
 **What B3 to B6 need in common:**
 

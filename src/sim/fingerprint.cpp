@@ -188,7 +188,7 @@ void HashArmyEconomy(Hash& h, const Army& a) {
   }
   h.U32(static_cast<uint32_t>(e.requests.size()));
   h.F(a.unitCap);
-  h.F(a.unitCost);
+  h.F(ArmyUnitCost(a));
   h.B(a.outOfGame);
   h.U32(a.serial);
   h.U32(static_cast<uint32_t>(a.units.size()));
@@ -223,7 +223,7 @@ void HashArmy(Hash& h, const Army& a) {
     }
   }
   h.F(a.unitCap);
-  h.F(a.unitCost);
+  h.F(ArmyUnitCost(a));
   h.B(a.outOfGame);
   h.B(a.ignoreUnitCap);
   h.U32(a.serial);
@@ -569,7 +569,7 @@ void Fingerprint::WriteDetail(const Sim& sim, uint32_t beat, const std::string& 
                  a->index, Fs({e.stored[0], e.stored[1]}).c_str(), Fs({e.incomeStat[0], e.incomeStat[1]}).c_str(),
                  Fs({e.requested[0], e.requested[1]}).c_str(), Fs({e.usage[0], e.usage[1]}).c_str(),
                  static_cast<long long>(e.maxStorage[0]), static_cast<long long>(e.maxStorage[1]), a->units.size(),
-                 a->unitCap, a->unitCost, a->outOfGame ? " out" : "");
+                 a->unitCap, ArmyUnitCost(*a), a->outOfGame ? " out" : "");
     for (const auto& [name, v] : a->stats) std::fprintf(f, "armystat %d %s %.9g\n", a->index, name.c_str(), v);
     for (const Platoon* p : a->platoons) {
       std::string ids;

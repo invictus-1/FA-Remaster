@@ -182,6 +182,11 @@ Army* CheckArmy(lua_State* L, int idx) {
 
 // ---- globals -------------------------------------------------------------------------------
 
+// The script's unit makers at the unit cap: an error, as the original's (0x6cfaa6 -> 0x6cfab5, 0x6cff9a -> 0x6cffb4)
+void RefuseAtUnitCap(lua_State* L, Army* a, const BlueprintInfo& bp, const char* fn) {
+  if (RefusedByUnitCap(*S(L), L, a, bp)) luaL_error(L, "%s(%s) failed", fn, bp.id.c_str());
+}
+
 int PushNew(lua_State* L, ScriptObject* o) {
   PushObject(L, o);
   return 1;
@@ -203,6 +208,7 @@ int l_CreateUnit(lua_State* L) {
   }
   bool layer = lua_gettop(L) >= 10 && !lua_isnil(L, 10);  // an explicit layer keeps the given y (0x585ab0 +0x25)
   uint8_t want = layer && lua_isstring(L, 10) ? LayerBit(lua_tostring(L, 10)) : 0;
+  RefuseAtUnitCap(L, a, *bp, "CreateUnit");
   return PushNew(L, S(L)->CreateUnit(L, *bp, a, p, q, true, nullptr, layer, want));
 }
 
@@ -214,6 +220,7 @@ int l_CreateUnitHPR(lua_State* L) {
          static_cast<float>(luaL_checknumber(L, 5))};
   Quat q = HprQuat(static_cast<float>(luaL_optnumber(L, 7, 0)), static_cast<float>(luaL_optnumber(L, 6, 0)),
                    static_cast<float>(luaL_optnumber(L, 8, 0)));  // radians (yaw = arg 7)
+  RefuseAtUnitCap(L, a, *bp, "CreateUnitHPR");
   return PushNew(L, S(L)->CreateUnit(L, *bp, a, p, q, true));
 }
 
@@ -1836,6 +1843,19 @@ uint8_t StartingLayer(Sim& sim, const BlueprintInfo& bp, const TerrainMap* map, 
 }
 }  // namespace
 
+float ArmyUnitCost(const Army& a) {
+  float sum = 0;
+  for (const Unit* u : a.units)
+    if (!u->unitStates.Has(US("NoCost"))) sum += u->capCost;
+  return sum;
+}
+
+bool RefusedByUnitCap(Sim& sim, lua_State* L, Army* army, const BlueprintInfo& bp) {
+  if (!army || army->ignoreUnitCap || ArmyUnitCost(*army) + GetUnitBpData(L, bp).capCost <= army->unitCap) return false;
+  if (army->brain) sim.CallMethod(L, army->brain, "OnUnitCapLimitReached", 0);
+  return true;
+}
+
 Unit* Sim::CreateUnit(lua_State* L, const BlueprintInfo& bp, Army* army, Vec3 pos, Quat q, bool complete,
                       Unit* builder, bool keepY, uint8_t wantLayer, bool ownHeading) {
   prof::SectionTimer secAll(prof::kSecCreateUnit);  // (MOHO64_PROFILE_HITCH only: the parts' times, core/profile.h)
@@ -1963,7 +1983,6 @@ Unit* Sim::CreateUnit(lua_State* L, const BlueprintInfo& bp, Army* army, Vec3 po
   PushPath(L, bpIdx, "General", "CapCost");
   if (lua_isnumber(L, -1)) u->capCost = static_cast<float>(lua_tonumber(L, -1));
   lua_pop(L, 1);
-  if (army) army->unitCost += u->capCost;
 
   // Script object: an instance of the blueprint's class (UnitFactory __call).
   sec.To(prof::kSecCuScript);  // (to the end: the lists, the occupancy and the callbacks too)
@@ -1977,7 +1996,6 @@ Unit* Sim::CreateUnit(lua_State* L, const BlueprintInfo& bp, Army* army, Vec3 po
     // (a mod's broken class: the unit goes again, out of all that holds it by now)
     GridRemove(*this, u);
     ReleaseEntityIntel(*this, u);
-    if (army) army->unitCost -= u->capCost;
     ReleaseId(u->id);
     return nullptr;
   }

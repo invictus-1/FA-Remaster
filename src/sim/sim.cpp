@@ -710,7 +710,7 @@ int l_GetArmyUnitCap(lua_State* L) {
 int l_GetArmyUnitCostTotal(lua_State* L) {  // the army's units counted against the cap (General.CapCost)
   Army* a = S(L)->GetArmy(L, 1);
   if (!a) return luaL_error(L, "Invalid army");
-  lua_pushnumber(L, a->unitCost);
+  lua_pushnumber(L, ArmyUnitCost(*a));
   return 1;
 }
 int l_SetArmyUnitCap(lua_State* L) {
@@ -2301,7 +2301,6 @@ void Sim::ProcessDestroyQueue() {
       UnitEconomyRelease(*this, u);
       RemoveUnitFromLists(u);
     }
-    if (e->kind == Entity::Kind::Unit && e->army) e->army->unitCost -= static_cast<Unit*>(e)->capCost;
     // the squads' EntitySets drop a purged unit (sim/ai_platoon.cpp)
     if (e->kind == Entity::Kind::Unit) PlatoonsForgetUnit(*this, static_cast<Unit*>(e));
     done.push_back(e);

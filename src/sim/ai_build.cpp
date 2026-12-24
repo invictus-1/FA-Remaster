@@ -1121,6 +1121,7 @@ int l_CreateResourceBuildingNearest(lua_State* L) {
       const bool seabed = bp->hasFootprint && (bp->footprint.caps & 2);
       if (!seabed && m->hasWater && m->waterElevation > y) y = m->waterElevation;
     }
+    if (RefusedByUnitCap(sim, L, b->army, *bp)) continue;  // (0x58a375 -> 0x58a377: on to the next spot)
     Unit* u = sim.CreateUnit(L, *bp, b->army, Vec3{s.x, y, s.z}, Quat{0, 0, 0, 1}, true, nullptr, true, 1);
     if (u) {
       PushObject(L, u);
@@ -1196,7 +1197,8 @@ int l_CreateUnitNearSpot(lua_State* L) {
     return 1;
   }
   const Vec3 s = SnapStructurePosition(sim, *bp, Vec3{x, 0, z});
-  Unit* u = sim.CreateUnit(L, *bp, army, Vec3{s.x, 0, s.z}, Quat{0, 0, 0, 1}, true);
+  Unit* u = RefusedByUnitCap(sim, L, army, *bp) ? nullptr  // (0x589d2c: nil)
+                                                : sim.CreateUnit(L, *bp, army, Vec3{s.x, 0, s.z}, Quat{0, 0, 0, 1}, true);
   if (u) PushObject(L, u);
   else lua_pushnil(L);
   return 1;
