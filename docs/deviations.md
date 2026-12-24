@@ -596,6 +596,9 @@ A second round the same day read the original's unit, weapon, shield and compute
 Each of these was shown in a scene without the mend and with it:
 
 - A factory that is lost took the last unit it had finished with it, minutes later and wherever it was (`FactoryUnit`).
+- A Colossus, Megalith or Ythotha that was hardly begun went up with the blast of a finished one (7,500 / 7,500 / 10,000; the Ythotha
+  left its lightning storm too). Only a finished one does, as with the other experimentals.
+- The three fighter-bombers without fuel flew on at full speed once their bomb found or lost a target; now at a quarter, as all aircraft.
 - An extractor whose upgrade was taken back lost what the storages beside it add, for good (with four: 3 mass a second, then 2).
 - Stuns with a radius held the allies' units too (`GetEnemyUnitsInSphere`).
 - The UEF commander's two drones: one's death took the other with it.
