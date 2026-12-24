@@ -10,7 +10,7 @@ do
     local finished = M2ExperimentalFinishBuild
     function M2ExperimentalFinishBuild(unit)
         ScenarioFramework.CreateUnitDestroyedTrigger(function()
-            ScenarioInfo.NumBombersDestroyed = ScenarioInfo.NumBombersDestroyed - 1
+            if not ScenarioInfo.M2Ending then NumBombers = NumBombers - 1 end     -- (the film of the attack shows as many)
         end, unit)
         return finished(unit)
     end

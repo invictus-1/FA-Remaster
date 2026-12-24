@@ -30,7 +30,7 @@ do
         if ScenarioInfo.BombersReleased then return end
         damaged()
         ForkThread(function()
-            WaitSeconds(12)
+            WaitSeconds(15)     -- (as many aircraft as it can hold are out by then)
             local chain, czar = 'M3_QAI_AirBase_Attack_1_Chain', ScenarioInfo.M3Czar
             if not czar:IsDead() then
                 IssueClearCommands({czar})

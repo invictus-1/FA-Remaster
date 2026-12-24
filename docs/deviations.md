@@ -627,15 +627,15 @@ Missions (their own scripts under `/maps`, hooked the same way). What is heard a
   that were never heard; and one of Fletcher's that stood there twice is his other one the second time.
 
 What makes a mission a little harder, or fairer, than it came out (each a slip in its script, mended as the script says it was
-meant; always on, for the campaign is not a hard one):
+meant, the Czar as the one of X1CA_002 does it; always on, for the campaign is not a hard one):
 
 - X1CA_003: the bombers meant for the Princess are counted once each. One whose builder was killed counted twice: with one
   builder killed the attack came after four bombers instead of five, with three or more killed it never came. One shot down
   after it was finished counted twice as well. On Hard a small Seraphim base sends its siege bots (their name had a letter wrong).
-- X1CA_005: the second wave of siege bots comes to a player with more than 40, 15 or 8 factories (easy, normal, hard), not
-  always. QAI's Czar and the aircraft it lets out attack after its first hit; the Czar stayed where it was.
-- X1CA_006: the Order's cruisers come for more than 60, 40 or 20 aircraft and its destroyers for more than 8, 5 or 3 ships, not
-  for more than 2, 5 or 10 of either; and its answer to battleships goes at the battleships, not at the experimentals again.
+- X1CA_005: the second wave of siege bots comes to a player with more than 40, 15 or 8 T2 and T3 factories (easy, normal, hard),
+  not every time the first one comes (20, 10 or 5). QAI's Czar and the aircraft it lets out attack after its first hit; the Czar stayed where it was.
+- X1CA_006: the Order's cruisers come to a player with ships and more than 60, 40 or 20 aircraft, its destroyers for more than 8, 5
+  or 3 ships (T2 and T3), not for more than 2, 5 or 10 of either: fewer cruisers than before, more destroyers on Hard; and its answer to battleships goes at the battleships, not at the experimentals again.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
