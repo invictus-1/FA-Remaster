@@ -38,6 +38,7 @@
 #include "user/bindings.h"
 #include "user/events.h"
 #include "user/keymap.h"
+#include "user/replay_timeline.h"
 #include "user/user_state.h"
 
 namespace moho::ui {

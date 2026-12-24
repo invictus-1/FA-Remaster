@@ -19,6 +19,7 @@
 #include "core/log.h"
 #include "core/sim_heap.h"
 #include "maui/control.h"
+#include "maui/world_source.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
 #include "user/events.h"
