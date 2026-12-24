@@ -579,6 +579,23 @@ have defines it) and never detaches it: the unit keeps the state Attached for go
 a commander, 60 beats and more). Ours takes the state off, and the unit falls and goes on (AttachedUnitsTick).
 Neither OnParentDestroyed nor OnAttachedDestroyed is called by us.
 
+### Transports ordered together with land units (AssistMove)
+
+The order the interface gives when transports and land units selected together are told to unload at a place (one command
+for all, type 37; no recorded game we have holds one). The transports fetch the units that get there sooner by air and
+come back for more; the others walk. What differs from the original (transport.cpp, TickAssistWalk):
+- A unit whose pickup comes to nothing (its transport shot down on the way) walks on, and can be fetched again, alone and
+  where it stands, three times at most. In the original its order ends and it stands where it was.
+- A unit whose way ends more than 20 from its place (an island, a plateau) waits while a transport of the order can take
+  it. In the original its order ends there, and only units fetched while they still walked get across.
+- A unit linked to a transport that gets another order before the pickup begins walks on. In the original it stands, its
+  orders held up, until that transport loads again.
+- Where the order holds no transport or no land unit any more when a unit comes to it (queued with Shift, the transports
+  shot down meanwhile), the unit goes to the place as with a Move. The original drops the order.
+- A transport whose ordinary load was called off while it held (HoldingPattern stays on) takes units aboard under this
+  order; in the original none of them gets in until the load gives up.
+- After a drag a transport that was fetching goes to the new place at the end, not to the first one.
+
 ## Without FAF: faults of the game's own scripts, mended
 
 `data/fixes/plain/hook`, joined only where the player's files are the plain ones (`Sim::fixes`; `MOHO64_FIXES=0` plays
