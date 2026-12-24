@@ -1,7 +1,7 @@
 -- The next formation: the left button pressed while the right one holds an order (READ 2026-12-24: CUIWorldView::
 -- HandleEvent 0x870cbc -> CFormation::LuaFinalize 0x838a80). The order goes as one held (FormMove) with the next of the
--- formations /lua/formations.lua has for the selection, and so does every later order until the next switch. What the
--- simulation laid out is told by its own copy of that script (SimLua), through the beat's Sync.
+-- formations /lua/formations.lua has for the selection, and so does every later order until the next switch. The
+-- number is read from the order as it is sent to the simulation (moho64ui_SentMessages).
 -- A launched game with cheats (session_ai_cheats.lua), with FAF and with --files plain; --frames 9000.
 local failed = 0
 local function check(what, got, want)
@@ -21,18 +21,30 @@ local function made(bp)
     SelectUnits(nil)
     return found
 end
+local function byte(s, at) return string.byte(s, at) or 0 end
+local function u32(s, at) return byte(s, at) + byte(s, at + 1) * 256 + byte(s, at + 2) * 65536 + byte(s, at + 3) * 16777216 end
+-- the formation's number in each order sent since the last look (the stream's IssueCommand: the units, id, coordinated
+-- with, type, before which, two targets, then the formation; ffffffff: none)
+local function sentForms()
+    local out = {}
+    for _, m in moho64ui_SentMessages() do
+        if m.type == 12 then
+            local at = 1 + 4 + 4 * u32(m.payload, 1) + 4 + 4 + 1 + 4
+            for i = 1, 2 do
+                local kind = byte(m.payload, at)
+                at = at + 1 + (kind == 1 and 4 or kind == 2 and 12 or 0)
+            end
+            table.insert(out, tostring(u32(m.payload, at)))
+        end
+    end
+    return table.concat(out, " ")
+end
 local function names(list)
     local t = {}
     for _, n in list do table.insert(t, tostring(n)) end
     return table.concat(t, " ")
 end
 
-local laid = {}  -- (the formations the simulation laid out since the last look)
-local onSync = OnSync
-OnSync = function()
-    for _, n in Sync.TestForms or {} do table.insert(laid, n) end
-    return onSync()
-end
 local issued = {}
 local commandmode = import("/lua/ui/game/commandmode.lua")
 local onIssued = commandmode.OnCommandIssued
@@ -51,8 +63,7 @@ ForkThread(function()
         local s = view:Project({p[1] + sx * dx, p[2], p[3] + sz * dz})
         return math.floor(s.x + view.Left()), math.floor(s.y + view.Top())
     end
-    ConExecuteSave([[SimLua "local f = import('/lua/formations.lua') for _, n in {'AttackFormation', 'GrowthFormation'} do local old, name = f[n], n f[n] = function(units) Sync.TestForms = Sync.TestForms or {} table.insert(Sync.TestForms, name) return old(units) end end"]])
-    GetCamera("WorldCamera"):SnapTo({p[1] + sx * 20, p[2], p[3] + sz * 16}, nil, 110)
+    GetCamera("WorldCamera"):SnapTo({p[1] + sx * 24, p[2], p[3] + sz * 22}, nil, 160)
     WaitSeconds(0.5)
     local function make(bp, dx, dz)
         local x, y = screen(dx, dz)
@@ -66,7 +77,8 @@ ForkThread(function()
 
     -- a right click at a place, with `lefts` presses of the left button while it is down
     local function order(dx, dz, lefts, hold)
-        laid, issued = {}, {}
+        issued = {}
+        sentForms()
         local x, y = screen(dx, dz)
         moho64ui_MouseMove(x, y)
         WaitSeconds(0.1)
@@ -78,7 +90,7 @@ ForkThread(function()
         if hold then WaitSeconds(hold) end
         moho64ui_MouseButton("Right", false, x, y)
         WaitSeconds(1.5)
-        return names(issued), names(laid)
+        return names(issued), sentForms()
     end
     local function both(what, wantOrder, wantForm, dx, dz, lefts, hold)
         local o, f = order(dx, dz, lefts, hold)
@@ -87,17 +99,17 @@ ForkThread(function()
     end
 
     SelectUnits(tanks)
-    both("a click", "Move", "AttackFormation", 20, 20, 0)
-    both("a click held", "FormMove", "AttackFormation", 24, 16, 0, 0.8)
-    both("the left button while the right is down", "FormMove", "GrowthFormation", 28, 20, 1)
+    both("a click", "Move", "0", 34, 20, 0)
+    both("a click held", "FormMove", "0", 36, 26, 0, 0.8)
+    both("the left button while the right is down", "FormMove", "1", 34, 32, 1)
     check("the selection is untouched", table.getn(GetSelectedUnits() or {}), 6)
-    both("the next click keeps it", "Move", "GrowthFormation", 20, 14, 0)
-    both("twice comes back to the same", "FormMove", "GrowthFormation", 26, 22, 2)
+    both("the next click keeps it", "Move", "1", 40, 22, 0)
+    both("twice comes back to the same", "FormMove", "1", 38, 30, 2)
     SelectUnits(planes)
-    both("planes have it too", "Move", "GrowthFormation", 20, 20, 0)
-    both("once more: the first again", "FormMove", "AttackFormation", 28, 14, 1)
+    both("planes have it too", "Move", "1", 18, 36, 0)
+    both("once more: the first again", "FormMove", "0", 24, 40, 1)
     SelectUnits(tanks)
-    both("and it stays for the tanks", "Move", "AttackFormation", 24, 20, 0)
+    both("and it stays for the tanks", "Move", "0", 42, 26, 0)
     -- a left press alone is a selection as ever
     local x, y = screen(38, 30)
     moho64ui_MouseMove(x, y)
