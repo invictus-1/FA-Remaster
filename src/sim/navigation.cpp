@@ -448,6 +448,12 @@ void Navigation::ForgetStructure(uint32_t entity) {
                     structures_.end());
 }
 
+void Navigation::ReleaseCells(int x0, int z0, int x1, int z1, uint8_t fpCaps) {
+  const uint8_t occ = OccLayersOf(fpCaps);
+  if (!map_ || occ_.empty() || !occ) return;  // (nothing is held)
+  SetCells(x0, z0, x1, z1, occ, false);
+}
+
 const uint8_t* Navigation::OccRow(int z, bool water) const {
   const std::vector<uint8_t>& g = water ? occWater_ : occ_;
   return g.empty() || !map_ ? nullptr : g.data() + static_cast<size_t>(z) * map_->width();

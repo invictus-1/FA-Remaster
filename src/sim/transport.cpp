@@ -38,6 +38,7 @@ using namespace vm;
 namespace combat {
 Vec3 TargetPos(Sim& sim, const AiTarget& t, bool centre);
 bool IsAlly(const Army* a, const Army* b);
+int CallMethodBool(Sim& sim, lua_State* L, ScriptObject* obj, const char* method, int nargs);
 bool TerrainSegmentHit(const TerrainMap* map, Vec3 p0, Vec3 p1, float* dist, Vec3* hit);
 bool WaterPlaneSegmentHit(Vec3 p0, Vec3 p1, float water, float* dist, Vec3* hit);
 }
@@ -675,6 +676,7 @@ void NotifyDetachedMotion(Sim& sim, Unit* child, bool skipBallistic) {
   // the call's end lets it fall (CUnitCallTransport dtor, k < 10), it lands at once and still rolls at 0.048, so it
   // brakes on over 16462-16463 (+0.0042, then -0.0008); ours had zeroed the vector and it stood still.
   m.atRest = false;  // (motion+0x78 = 2 or 0: 0x6b968e / 0x6b96ba)
+  m.faceDir = {};    // (the SetTarget's zero direction, motion+0x20: a facing a task had asked for is forgotten)
   // the motion's facing: the unit's current heading
   Vec3 f = Forward(child->orientation);
   float l = std::sqrt(f.x * f.x + f.z * f.z);
@@ -786,33 +788,48 @@ std::vector<Unit*> TransportDetachAll(Sim& sim, TransportObj& T, bool destroySom
   std::vector<Unit*> out, storedUnits;
   uint32_t ref = EntityRef(T.owner);
   for (Unit* u : sim.units()) {
-    if (u->destroyQueued || u->parentId != ref || u->dead) continue;
-    if (std::find(T.stored.begin(), T.stored.end(), EntityRef(u)) != T.stored.end()) {
-      storedUnits.push_back(u);
-      continue;
-    }
-    // (0x5e74c4..0x5e7501: vt+0x14, the committed position, as TransportDetachUnit)
+    // (only the dead are passed over, 0x5e7499: cargo a script has just given to Destroy() still takes its draw)
+    if (u->parentId != ref || u->dead) continue;
+    // (0x5e74c4..0x5e7501: vt+0x14, the committed position, as TransportDetachUnit; stored aircraft too, asked before
+    // 0x5e7516 tells them apart)
     if (!destroySome && T.owner->layer == "Air" && !FootprintFitsAt(sim, u, CommittedUnitPos(sim, u))) continue;
-    out.push_back(u);
+    if (std::find(T.stored.begin(), T.stored.end(), EntityRef(u)) != T.stored.end())
+      storedUnits.push_back(u);
+    else
+      out.push_back(u);
   }
   lua_State* L = sim.L();
-  // every stored unit: DestroyedOnTransport, then destroyed (no kill, no wreck)
-  for (Unit* u : storedUnits) {
-    sim.CallMethod(L, u, "DestroyedOnTransport", 0);
-    if (!u->destroyQueued) sim.QueueDestroy(u);
-  }
   for (Unit* u : out) {
     if (!destroySome) {
       TransportDetach(sim, T, u);
       continue;
     }
     double r = static_cast<double>(sim.NextUInt32()) * 2.3283064365386963e-10;
+    // 0x5e7608..0x5e770a: killed when its script lets it (CheckCanBeKilled); a commander that may not be killed but may
+    // be damaged (CheckCanTakeDamage) takes OnDamage(transport, 10000, false, "Damage") and stays where it hangs;
+    // anything else is let go
+    auto asks = [&](const char* method) {
+      PushObject(L, u);
+      return combat::CallMethodBool(sim, L, u, method, 1) == 1;
+    };
     if (r >= 0.99) {
       TransportDetach(sim, T, u);
+    } else if (asks("CheckCanBeKilled")) {
+      KillUnit(sim, L, u, T.owner, "Damage", 0.0f);
+    } else if (BpInCategory(sim, u->blueprint, "COMMAND") && asks("CheckCanTakeDamage")) {
+      PushObject(L, T.owner);
+      lua_pushnumber(L, 10000);
+      lua_pushboolean(L, 0);
+      lua_pushstring(L, "Damage");
+      sim.CallMethod(L, u, "OnDamage", 4);
     } else {
-      KillUnit(sim, L, u, T.owner, "Damage", 0.0f);  // (Kill asks CheckCanBeKilled)
-      if (!u->dead) TransportDetach(sim, T, u);
+      TransportDetach(sim, T, u);
     }
+  }
+  // then every stored unit (0x5e7732..0x5e7767): DestroyedOnTransport, then destroyed (no kill, no wreck)
+  for (Unit* u : storedUnits) {
+    sim.CallMethod(L, u, "DestroyedOnTransport", 0);
+    if (!u->destroyQueued) sim.QueueDestroy(u);
   }
   return out;
 }
@@ -1734,6 +1751,7 @@ int TickCall(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d, const BuildT
           continue;
         }
         if (u->motion.hasGoal) MotionStop(u);
+        u->motion.faceDir = {};  // (0x5fff85: SetFacing with the zero vector)
         // (the velocity is NOT cleared: a unit that was still rolling coasts on under the beam, its last steps
         // added to the beam's position each beat; seen in the original at the pickup of the Transports replay)
         SetState(u, US("Moving"), false);  // (the walk's move task has ended)
