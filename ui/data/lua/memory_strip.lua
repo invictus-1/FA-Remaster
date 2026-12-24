@@ -333,7 +333,7 @@ function Attach(dialog, tabNow, setNow)
             count = count + table.getn(wraps[i])
         end
         -- (more rows than fit under the dialog: the `spare` lines go, the last first, so that a warning, the recommendation and
-        -- its button stay on the screen)
+        -- its button stay on the screen; on 768 lines the dialog leaves room for the warning alone)
         local room = panel:GetRootFrame().Bottom() - texts[1].Top() - LayoutHelpers.ScaleNumber(16) - (withUse and use.Height() + LayoutHelpers.ScaleNumber(8) or 0)
         local fit = math.min(kRows, math.floor(room / (texts[1].Height() + LayoutHelpers.ScaleNumber(2))))
         for i = table.getn(lines), 1, -1 do

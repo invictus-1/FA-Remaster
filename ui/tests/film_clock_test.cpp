@@ -1,5 +1,6 @@
 // The menu film's clock (ui/draw/film_clock.h) with made-up frames: how many pictures are shown and passed over.
 //   zig c++ -std=c++20 -I ui ui/tests/film_clock_test.cpp -o film_clock_test && ./film_clock_test
+#include <cmath>
 #include <cstdio>
 #include <random>
 
@@ -17,8 +18,9 @@ struct Counts {
 };
 
 // A film of 60 pictures a second on a screen of `hz`, each frame's time wavering by `waver` ms (normal), for `frames` frames; the
-// choice of the picture as FilmPlayer::Advance makes it (pictures always ready).
-static Counts Play(double hz, double waver, bool follow, int frames = 20000, int hitchEvery = 0) {
+// choice of the picture as FilmPlayer::Advance makes it (pictures always ready). `capped`: no more than 60 frames a second, each at
+// the screen's next refresh, as the menu draws under the film.
+static Counts Play(double hz, double waver, bool follow, int frames = 20000, int hitchEvery = 0, bool capped = false) {
   const long long step = 166667;
   std::mt19937 rng(7);
   std::normal_distribution<double> noise(0, waver);
@@ -29,7 +31,8 @@ static Counts Play(double hz, double waver, bool follow, int frames = 20000, int
   for (int i = 0; i < frames; ++i) {
     // (a frame that ends late is followed by one that much shorter: the screen's own beat stays)
     const double l = noise(rng);
-    double ms = 1000 / hz + l - late;
+    const auto refresh = [&](int n) { return std::ceil(n * hz / 60 - 1e-6) * 1000 / hz; };
+    double ms = (capped ? refresh(i + 1) - refresh(i) : 1000 / hz) + l - late;
     late = l;
     if (hitchEvery && i % hitchEvery == 0) ms += 50;
     const long long dt = static_cast<long long>(ms * 1e4);
@@ -60,10 +63,16 @@ int main() {
   const Counts hitch = Play(60, 1.5, true, 20000, 600);
   Check(hitch.passed <= 34 * 4, "a hitch of 50 ms every ten seconds: only its own pictures", hitch.passed);
   Check(hitch.speed > 0.995 && hitch.speed < 1.005, "the film's speed stays", hitch.speed);
+  for (double hz : {75.0, 120.0, 144.0, 240.0}) {
+    const Counts plain = Play(hz, 1, false, 20000, 0, true), with = Play(hz, 1, true, 20000, 0, true);
+    char what[80];
+    std::snprintf(what, sizeof(what), "%.0f Hz, 60 frames a second: a quarter of %d at the most", hz, plain.passed);
+    Check(with.passed < plain.passed / 4 && with.speed > 0.99 && with.speed < 1.01, what, with.passed);
+  }
   for (double hz : {30.0, 50.0, 75.0, 120.0, 144.0, 240.0}) {
     const Counts plain = Play(hz, 1, false), with = Play(hz, 1, true);
     char what[80];
-    std::snprintf(what, sizeof(what), "%.0f Hz: exactly as before", hz);
+    std::snprintf(what, sizeof(what), "%.0f frames a second: exactly as before", hz);
     Check(plain.shown == with.shown && plain.passed == with.passed && plain.speed == with.speed, what, with.speed);
   }
   std::printf("%d failed\n", failed);

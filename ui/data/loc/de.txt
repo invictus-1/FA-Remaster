@@ -1982,3 +1982,6 @@ tr: Windböen, glatte Streifen und Licht, das durch die Wellenkämme scheint, au
 
 en: The graphics of this PC are built into its processor: with a Remastered Preset above Low the picture can become very slow.
 tr: Die Grafikeinheit dieses PCs ist in den Prozessor eingebaut: Mit einer Remastered-Voreinstellung über „Niedrig“ kann das Bild sehr langsam werden.
+
+en: its screen could not be made; a mod with a mistake in it can be the cause
+tr: ihr Bildschirm konnte nicht erstellt werden; ein Mod mit einem Fehler kann die Ursache sein

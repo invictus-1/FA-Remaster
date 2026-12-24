@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""make_package.py - the download for Linux players: one folder, packed as fa-remastered-linux-<commit>.tar.gz.
+"""make_package.py - the download for Linux players: one folder, packed as fa-remastered-linux-<commit>.tar.gz
+(-without-films.tar.gz when made without --films).
 
     python3 packaging/linux/make_package.py --build <folder of moho64ui> --out <new or empty folder>
             [--shaders <folder>] [--films <folder>] [--sdl <libSDL3.so.0>] [--dxc <libdxcompiler.so>] [--no-tar]
@@ -61,7 +62,7 @@ def left_out(a):
     """The last thing said: what a package for players must have and this one has not."""
     if a.films:
         return
-    for line in ("*" * 100, "WARNING: MADE WITHOUT --films: NOT A PACKAGE FOR PLAYERS (its name says so too).",
+    for line in ("*" * 100, "WARNING: MADE WITHOUT --films: NOT A PACKAGE FOR PLAYERS (the archive's name says so too).",
                  "The main menu has no picture of its own then: on a card of its own the program draws a live flight behind it,",
                  "which was a slide show on a weak one (222 ms a picture on a GTX 1050 Ti).",
                  "Make it again with --films <the menu film's folder>.", "*" * 100):

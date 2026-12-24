@@ -1,10 +1,11 @@
 #pragma once
-// The menu film's clock on a screen about as quick as the film (60 pictures a second on a 60 Hz screen). The clock takes each
+// The menu film's clock where frames come about as quick as the film's pictures: 60 a second, on a 60 Hz screen and, as the menu
+// draws no more than 60 frames a second under the film (GameSession::MenuFramePeriod), on quicker ones too. The clock takes each
 // frame's own time, and those times waver by a millisecond or two; with the clock close to the moment a picture falls due, one
 // frame then has no new picture and the next has two, and one of them is never seen (measured 2026-12-23: 20 to 70 of 300 in
 // five seconds, as uneven steps in a slow flight). Follow draws the clock toward the middle between two pictures, by an
 // eighth of the way a frame, so a wavering frame still falls on its own picture. At most a sixteenth of a picture a frame, and
-// only while the frames' mean time is within a twentieth of the film's step; every other screen keeps the plain clock.
+// only while the frames' mean time is within a twentieth of the film's step; any other pace keeps the plain clock.
 #include <algorithm>
 
 namespace moho::ui {

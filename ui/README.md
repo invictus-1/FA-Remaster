@@ -222,9 +222,11 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   second line says that a Remastered Preset above Low can become very slow, unless the card's measured speed carries the
   one chosen (`SlowPreset`; `tests/builtin_low.lua`). Where a small screen has no room for every row, the lines of
   detail go first.
-- The menu film's clock (`draw/film_clock.h`, `tests/film_clock_test.cpp`): on a screen about as quick as the film it is
-  drawn toward the middle between two pictures, so that a frame's time wavering by a millisecond or two neither repeats
-  a picture nor passes one over. Every other screen keeps the plain clock.
+- A game whose interface does not come up (SetupUI or StartGameUI fails: an interface mod with a mistake in it is enough)
+  goes back to the main menu with a notice, as one whose load fails (`app/main.cpp`; `tests/broken_mod.lua`).
+- The menu film's clock (`draw/film_clock.h`, `tests/film_clock_test.cpp`): where frames come as quick as the film's
+  pictures (60 a second: a 60 Hz screen, and quicker ones by the menu's own cap) it is drawn toward the middle between two pictures, so that a frame's time wavering by a millisecond or two neither repeats
+  a picture nor passes one over. Any other pace keeps the plain clock.
 - Wreck Poses (ours as an option, 2026-11-17; the renderer's `SetWreckPoses`, the engine's batch 173): a wreck keeps
   the pose its unit died in, as in the original (on, the default), or lies at rest (off); the Remastered tab's Units
   & Readability, `remaster_wreck_poses` (`docs/ui-options-layout.md` 8).

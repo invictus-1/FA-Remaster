@@ -737,10 +737,10 @@ std::string FetchBytes(Http& http, const std::wstring& src, const std::wstring& 
         }
         return !prog.cancel.load();
     };
+    uint64_t most = have;  // (the longest the part has been)
     while (have < q.bytes) {
         if (prog.cancel) { cancelled = true; break; }
         bool restart = false, broken = false;
-        const uint64_t have_before = have;
         if (!IsUrl(src)) {
             // A list read from disk: its parts are files beside it.
             HANDLE in = CreateFileW(src.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
@@ -804,8 +804,10 @@ std::string FetchBytes(Http& http, const std::wstring& src, const std::wstring& 
             continue;
         }
         if (have >= q.bytes) break;
-        // An attempt that brought a megabyte or more was a working line: the count of attempts starts again.
-        if (have >= have_before + (1u << 20)) {
+        // The part a megabyte or more longer than it ever was: a working line, the count of attempts starts again. (A
+        // server without Range begins at zero each time: longer than at the last break alone would never end.)
+        if (have >= most + (1u << 20)) {
+            most = have;
             tries = 0;
             wait = RetryWait();
         }

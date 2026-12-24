@@ -138,7 +138,8 @@ def run(top, *args, answer=None, env=None):
 class Slow(http.server.BaseHTTPRequestHandler):
     """Files of a folder, with Range, slowly when asked to; what was asked for is kept."""
     folder, wait, asked = "", 0.0, []
-    cut = 0  # (the line breaks after so many bytes of an answer; 0: never)
+    cut = 0  # (the line breaks after so many bytes of an answer; 0: never; a list: in turn)
+    ranges = True  # (False: a server that sends the whole part whatever is asked for)
 
     def do_GET(self):
         p = os.path.join(self.folder, os.path.basename(self.path))
@@ -152,7 +153,7 @@ class Slow(http.server.BaseHTTPRequestHandler):
             return
         with open(p, "rb") as f:
             b = f.read()
-        at = int((self.headers.get("Range") or "bytes=0-")[6:].split("-")[0])
+        at = int((self.headers.get("Range") or "bytes=0-")[6:].split("-")[0]) if Slow.ranges else 0
         Slow.asked.append((os.path.basename(p), at))
         self.send_response(206 if at else 200)
         if at:
@@ -160,7 +161,8 @@ class Slow(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(b) - at))
         self.end_headers()
         try:
-            end = min(len(b), at + Slow.cut) if Slow.cut and not p.endswith("packs.json") else len(b)
+            cut = Slow.cut[len(Slow.asked) % len(Slow.cut)] if isinstance(Slow.cut, list) else Slow.cut
+            end = min(len(b), at + cut) if cut and not p.endswith("packs.json") else len(b)
             for i in range(at, end, 1 << 18):
                 self.wfile.write(b[i:min(i + (1 << 18), end)])
                 self.wfile.flush()
@@ -254,8 +256,13 @@ def test_net(src, want):
     code, text = run(top, "--from", at, "--yes")
     check(code == 3 and "gave up after 6 attempts" in text and len([1 for n, _ in Slow.asked if n.endswith(".001")]) == 6 and "units/LONG/a.dds" not in tree(top),
           "a line that brings next to nothing: given up after six attempts", text)
-    Slow.cut, Slow.folder = 0, folder
-    if LINUX:  # (a signal to a child's group is Linux's way; parts of 11 MB, as the client writes down 4 MB at a time)
+    # (no Range, and the line breaks sooner and later in turn: it begins at zero each time and never gets further)
+    Slow.cut, Slow.ranges, Slow.asked, top = [2_000_000, 5_000_000], False, [], program()
+    code, text = run(top, "--from", at, "--yes")
+    asked = len([1 for n, _ in Slow.asked if n.endswith(".001")])
+    check(code == 3 and "gave up after 6 attempts" in text and asked <= 14, f"a server without Range on a line that breaks: given up ({asked} attempts)", text)
+    Slow.cut, Slow.folder, Slow.ranges = 0, folder, True
+    if LINUX:  # (a signal to a child's group is Linux's way; parts of 11 MB, so that a signal falls inside one)
         big = os.urandom(24_000_000)
         Slow.folder, want = os.path.join(T, "big"), {"units/BIG/a.dds": big}
         publish(Slow.folder, {"big": (pack("big", want), {})}, part=11_000_000)

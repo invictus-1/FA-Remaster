@@ -1982,3 +1982,6 @@ tr: 开阔水面上的阵风、平滑水带和透过浪尖的光；从高处看�
 
 en: The graphics of this PC are built into its processor: with a Remastered Preset above Low the picture can become very slow.
 tr: 此电脑的显卡集成在处理器中：重制版预设高于“低”时，画面可能会变得非常慢。
+
+en: its screen could not be made; a mod with a mistake in it can be the cause
+tr: 无法创建游戏界面；可能是某个有错误的模组造成的

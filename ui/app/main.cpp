@@ -1282,13 +1282,23 @@ int main(int argc, char** argv) {
     ui::SetupSecondaryAdapterSettings(front->L());
     // A live window the command line left free: the player's choice (a profile that never chose
     // has the main screen's own mode, the list's default: a full screen there).
+    // The screen a kept window's middle is on; the main screen without one (where a new window opens).
+    auto keptScreen = [&display]() {
+      if (!display.placeKept || !display.placeKnown) return 0;
+      const int mx = display.placeX + display.windowedWidth / 2, my = display.placeY + display.windowedHeight / 2;
+      for (size_t i = 0; i < display.screens.size(); ++i) {
+        const ui::DisplayScreen& s = display.screens[i];
+        if (mx >= s.x && mx < s.x + s.width && my >= s.y && my < s.y + s.height) return static_cast<int>(i);
+      }
+      return 0;
+    };
     if (windowed && !modeGiven) {
       ui::ExecuteConsoleCommand(front->L(), "SC_PrimaryAdapter " + primary);
       fullScreen = display.request != ui::DisplayMode::kWindowed;
       // (ours, Chris 2026-11-13: the window opens where and as large as the player's last one, never under 1024x768)
       display.placeKept = true;
       ui::ReadWindowPlace(front->L());
-      const ui::DisplayScreen& on = display.screens[static_cast<size_t>(fullScreen ? display.screen : 0)];
+      const ui::DisplayScreen& on = display.screens[static_cast<size_t>(fullScreen ? display.screen : keptScreen())];
       if (fullScreen) {
         width = on.width, height = on.height;
       } else {
@@ -1312,20 +1322,7 @@ int main(int argc, char** argv) {
     // (our full screens are borderless windows, not the original's exclusive full-screen heads). A windowed primary's
     // screen is the one its kept place's middle is on (Windows.Main.x / y / width / height, read above when this run
     // keeps its place), else the main screen (where a new window opens).
-    int primaryScreen = display.screen;
-    if (primaryWindowed) {
-      primaryScreen = 0;
-      if (display.placeKept && display.placeKnown) {
-        const int mx = display.placeX + display.windowedWidth / 2, my = display.placeY + display.windowedHeight / 2;
-        for (size_t i = 0; i < display.screens.size(); ++i) {
-          const ui::DisplayScreen& s = display.screens[i];
-          if (mx >= s.x && mx < s.x + s.width && my >= s.y && my < s.y + s.height) {
-            primaryScreen = static_cast<int>(i);
-            break;
-          }
-        }
-      }
-    }
+    const int primaryScreen = primaryWindowed ? keptScreen() : display.screen;
     // Without a window no second window opens: one head unless MOHO64UI_HEADS=2 (tests: MOHO64UI_HEAD1_SIZE=WxH, else
     // head 0's size). The test window (--second-window / MOHO64UI_SECOND_WINDOW=WxH): head 1 a framed window of that
     // size on the primary's screen, whatever the option and the primary.
@@ -1458,6 +1455,7 @@ int main(int argc, char** argv) {
       backdrop = std::make_unique<ui::Backdrop>(&vfs, backdropMode());
       backdrop->SetShaderCache(shaderCache);
       cfg.backdrop = backdrop.get();
+      if (front) front->SetBackdrop(backdrop.get());  // (it stays when the new one does not come up)
       session.menuBackdrop = backdrop.get();
       beginBackdrop();  // (the game's picture is gone: the samples may follow the option again)
     }
@@ -1503,7 +1501,6 @@ int main(int argc, char** argv) {
   std::unique_ptr<ui::UserState> starting;  // between the two: the game's state, its screen not made yet
   bool startingUp = false;
   bool aheadDue = false;  // (the beats behind the loading screen still to be begun once the first is through)
-  bool startUp = false;  // (the game's state came up so far: its boot, SetupUI, StartGameUI)
   std::function<void()> finishGameInterface;
   // A session's state made and booted (the loading thread's work, or this thread's when it did not do it): its rules,
   // the category functions in front of the engine's, then /lua/SessionInit.lua.
@@ -1687,19 +1684,27 @@ int main(int argc, char** argv) {
       lap("(start: the game's state made here, its rules, SessionInit.lua)");
     }
     starting = std::move(prepared.state);
-    startUp = prepared.up;
+    bool startUp = prepared.up;  // (the game's state came up so far: its boot, SetupUI, StartGameUI)
     prepared = Prepared{};
     startUp = startUp && starting->StartMainScript();
     lap("(start: SetupUI)");
     startUp = startUp && starting->StartGame();
     lap("(start: StartGameUI)");
+    if (!startUp) {  // (an interface mod with a mistake in it is enough: back to the menu, as when the load fails. The beats would run on
+                     // with nobody to take their syncs, behind a screen with nothing on it. The original: not looked at)
+      Logf(LogLevel::Error, "moho64ui: the in-game interface did not come up; back to the front end");
+      ui::AddMenuNotice("The game could not start: %s.", {"its screen could not be made; a mod with a mistake in it can be the cause"});
+      starting.reset();  // (before the session's end: its categories are the session's)
+      if (!sessionIn.empty() || !commandLineMap.empty()) ok = false;  // (the run's own game: its exit code says so)
+      session.End();
+      freshFrontEnd();
+      return;
+    }
     // The setup's own sync first (the original's beat 0: before the game's screen; the campaign's
     // Sync.CampaignMode is in it, which the screen's making reads), then beat 1.
-    if (startUp) {
-      const std::vector<std::string> setup = session.TakeSetupSync();
-      Logf(LogLevel::Debug, "moho64ui: the setup's sync: %zu table(s), before the game's screen", setup.size());
-      for (const std::string& sync : setup) starting->DeliverSync(sync);
-    }
+    const std::vector<std::string> setup = session.TakeSetupSync();
+    Logf(LogLevel::Debug, "moho64ui: the setup's sync: %zu table(s), before the game's screen", setup.size());
+    for (const std::string& sync : setup) starting->DeliverSync(sync);
     static const bool oneFrame = std::getenv("MOHO64UI_START_ONE_FRAME") != nullptr;
     // (not when they ran in the load: the session's tick is theirs already, AheadRanTo)
     const bool ahead = aheadWanted() && !session.AheadRanTo();
@@ -1735,41 +1740,38 @@ int main(int argc, char** argv) {
     if (!session.Rewinding()) front->EndLoadingScreen();  // (a jump back held put up none)
     lap("(start: the loading screen gone)");
     game = std::move(starting);
-    const bool up = startUp;
-    Logf(up ? LogLevel::Info : LogLevel::Error, "moho64ui: the in-game interface %s", up ? "is up" : "did not come up");
+    Logf(LogLevel::Info, "moho64ui: the in-game interface is up");
     shown = game.get();
-    if (up) {
-      // The simulation is already there when the interface's state comes up, so loading ends at
-      // once: the game's screen is made (CreateGameInterface) BEFORE beat 1's sync reaches its
-      // scripts, as in the original (DoInitializing 0x88c3f0 runs the setup's "beat 0" at
-      // 0x88c507, then StopLoadingDialog and CreateGameInterface; beat 1 and on come after). An
-      // operation's opening cinematic comes in beat 1's sync (Sync.NISMode 'on': gamemain.NISMode
-      // asks the main world view, which CreateGameInterface makes). The setup's own sync went
-      // to the scripts above, before the screen (TakeSetupSync).
-      // (the first beats ran behind the loading screen: the tick the screen comes at, for gamemain's StartupSequence,
-      // ui/data/hook/lua/ui/game/gamemain.lua)
-      if (session.AheadRanTo()) game->RunString("moho64ui_aheadTick = " + std::to_string(session.AheadRanTo()), "=host");
-      if (session.loadedGame()) game->RunString("moho64ui_loadedGame = true", "=host");
-      game->GameLoaded();
-      lap("(start: CreateGameInterface)");
-      game->DropPrecompiledScripts();
-      for (const std::string& sync : session.TakePendingSync()) game->DeliverSync(sync);
-      if (const std::string state = session.TakeSavedState(); !state.empty()) ui::RestoreSavedInterface(game->L(), state);
-      lap("(start: the first beat's sync)");
-      // (the start's times: how long from the launch call to the game's screen, and how much of it came after the load)
-      if (!session.Rewinding())
-        Logf(LogLevel::Info, "moho64ui: the game's screen comes %.2f s after the launch call: the load %.2f s, then %.2f s more (at tick %u)",
-             session.LaunchToLoadEnd() + session.SinceLoadEnd(), session.LaunchToLoadEnd(), session.SinceLoadEnd(), session.tick());
-      if (!gameLuaFile.empty()) {  // a Lua file of your own, run in the game's state (tests, looking around)
-        if (auto code = hostfs::ReadFile(gameLuaFile)) game->RunString(*code, "@" + gameLuaFile);
-        else Logf(LogLevel::Error, "cannot read %s", gameLuaFile.c_str());
-      }
-      // A network game: READY to the others now that the screen is up (the original's DoInitializing ends so,
-      // 0x88c664); its beats wait for theirs. (After the test's Lua file, so that a test may stop it first.)
-      session.NetReady();
-      session.onSync = [&game](const std::string& sync) { game->DeliverSync(sync); };
-      session.takeOrders = [&game]() { return ui::TakeOrders(game->L()); };
+    // The simulation is already there when the interface's state comes up, so loading ends at
+    // once: the game's screen is made (CreateGameInterface) BEFORE beat 1's sync reaches its
+    // scripts, as in the original (DoInitializing 0x88c3f0 runs the setup's "beat 0" at
+    // 0x88c507, then StopLoadingDialog and CreateGameInterface; beat 1 and on come after). An
+    // operation's opening cinematic comes in beat 1's sync (Sync.NISMode 'on': gamemain.NISMode
+    // asks the main world view, which CreateGameInterface makes). The setup's own sync went
+    // to the scripts above, before the screen (TakeSetupSync).
+    // (the first beats ran behind the loading screen: the tick the screen comes at, for gamemain's StartupSequence,
+    // ui/data/hook/lua/ui/game/gamemain.lua)
+    if (session.AheadRanTo()) game->RunString("moho64ui_aheadTick = " + std::to_string(session.AheadRanTo()), "=host");
+    if (session.loadedGame()) game->RunString("moho64ui_loadedGame = true", "=host");
+    game->GameLoaded();
+    lap("(start: CreateGameInterface)");
+    game->DropPrecompiledScripts();
+    for (const std::string& sync : session.TakePendingSync()) game->DeliverSync(sync);
+    if (const std::string state = session.TakeSavedState(); !state.empty()) ui::RestoreSavedInterface(game->L(), state);
+    lap("(start: the first beat's sync)");
+    // (the start's times: how long from the launch call to the game's screen, and how much of it came after the load)
+    if (!session.Rewinding())
+      Logf(LogLevel::Info, "moho64ui: the game's screen comes %.2f s after the launch call: the load %.2f s, then %.2f s more (at tick %u)",
+           session.LaunchToLoadEnd() + session.SinceLoadEnd(), session.LaunchToLoadEnd(), session.SinceLoadEnd(), session.tick());
+    if (!gameLuaFile.empty()) {  // a Lua file of your own, run in the game's state (tests, looking around)
+      if (auto code = hostfs::ReadFile(gameLuaFile)) game->RunString(*code, "@" + gameLuaFile);
+      else Logf(LogLevel::Error, "cannot read %s", gameLuaFile.c_str());
     }
+    // A network game: READY to the others now that the screen is up (the original's DoInitializing ends so,
+    // 0x88c664); its beats wait for theirs. (After the test's Lua file, so that a test may stop it first.)
+    session.NetReady();
+    session.onSync = [&game](const std::string& sync) { game->DeliverSync(sync); };
+    session.takeOrders = [&game]() { return ui::TakeOrders(game->L()); };
   };
   // A script has asked to leave the game (ExitGame) or to start it over (RestartSession): done
   // here, between two frames. Leaving: the game's interface and the session go, and a new front

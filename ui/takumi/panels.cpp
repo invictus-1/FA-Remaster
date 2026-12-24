@@ -155,7 +155,7 @@ struct Panels::Impl {
   std::string notice;
   bool noticeBad = false;
   float noticeLeft = 0;
-  enum Ask { kAskNothing, kAskClose, kAskOpen, kAskNew } ask = kAskNothing;
+  enum Ask { kAskNothing, kAskClose, kAskOpen, kAskNew, kAskRock } ask = kAskNothing;
   std::string askMap;
   bool closing = false;
   std::string theirs;  // the last step over the channel
@@ -312,6 +312,10 @@ struct Panels::Impl {
   static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) { return one->Message(hwnd, msg, wp, lp); }
 
   LRESULT Message(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_CLOSE && rocking && !rockKept && !closing) {  // (a rock not kept is nowhere but here; what else is not saved is asked for after it)
+      ask = kAskRock;
+      return 0;
+    }
     if (msg == WM_CLOSE && (commands->Unsaved() || PaintUnsaved() || PartsUnsaved()) && !closing) {
       ask = kAskClose;
       return 0;
@@ -7163,6 +7167,19 @@ struct Panels::Impl {
     ImGui::SetNextWindowFocus();
     BeginPanel("##ask", ImVec2(Window().x / 2, Window().y / 2), 372, 0, 22, ImVec2(0.5f, 0.5f));
     ImGui::PushTextWrapPos(0);
+    if (ask == kAskRock) {  // (keeping it needs a name: its own panel has that)
+      Title("Close without keeping the rock?", "It is lost if you do.");
+      ImGui::PopTextWrapPos();
+      Gap(20);
+      if (Button("Back to it", {.primary = true, .width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing;
+      ImGui::SameLine(0, S(8));
+      if (Button("Close", {.width = 104})) {
+        ask = kAskNothing;
+        CloseRock();
+        PostMessageW(window, WM_CLOSE, 0, 0);
+      }
+      return EndPanel();
+    }
     const bool land = commands->Unsaved(), unit = ask == kAskClose && (PaintUnsaved() || PartsUnsaved());
     std::set<std::string> units;
     for (const std::string& u : painted)
