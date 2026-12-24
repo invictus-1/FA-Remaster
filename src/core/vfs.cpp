@@ -110,12 +110,12 @@ bool Vfs::Mount(const std::string& hostPath, const std::string& mountPoint) {
   return true;
 }
 
-bool Vfs::MountMemoryFile(std::string_view vpath, std::string text) {
+bool Vfs::MountMemoryFile(std::string_view vpath, std::string text, bool quiet) {
   const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
   const std::string p = Normalize(vpath);
   const std::lock_guard<std::shared_mutex> lock(listsMutex_);
   if (files_.count(p)) return false;  // an earlier search path provides it: this one would not be seen
-  Logf(LogLevel::Info, "DISK: AddSearchPath: a file in memory, mounted as '%s'", p.c_str());
+  if (!quiet) Logf(LogLevel::Info, "DISK: AddSearchPath: a file in memory, mounted as '%s'", p.c_str());
   MountPoint m;
   m.mountPoint = p.substr(0, p.rfind('/') + 1);
   m.memory = true;

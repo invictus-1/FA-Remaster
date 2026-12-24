@@ -620,7 +620,7 @@ std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed, S
 
 void MountStockBuilds(const std::vector<StockBuild>& builds, Vfs* vfs) {
   for (const StockBuild& b : builds)
-    if (!vfs->MountMemoryFile(b.path, b.text)) Logf(LogLevel::Info, "moho64ui: %s is there as a file: that one is used", b.path.c_str());
+    if (!vfs->MountMemoryFile(b.path, b.text, true)) Logf(LogLevel::Info, "moho64ui: %s is there as a file: that one is used", b.path.c_str());
 }
 
 }  // namespace moho::ui
