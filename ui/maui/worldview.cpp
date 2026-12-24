@@ -1387,6 +1387,11 @@ class WorldView : public Control {
     std::copy(UserState::From(L)->playableRect, UserState::From(L)->playableRect + 4, scene.playableRect);
     if (Camera* jumped = GetCameraObject(L, cameraName)) scene.cameraCut = jumped->cut, jumped->cut = false;
     lap("(the picture's scene: meshes)");
+    // The held order's formation, each unit's place in it, once the button has been held half a second (READ 2026-12-24:
+    // RenderMeshPreviews 0x8599d0; the formation begins with any order the right press keeps, 0x870f7c..0x870fed).
+    if (WorldView* held = dynamic_cast<WorldView*>(user->ui().engineDragger);
+        held && held->rightHeld_ && held->rightOrder_ != "Invalid" && held->RightHeldLong(L))
+      HeldFormationForWorld(L, held->rightAt_, held->rightTurned_ ? held->rightHeading_ : NAN, held->rightShift_, &scene.ghosts);
     handedGhosts_ = scene.ghosts, handedFrame_ = user->frame();  // (for tests: moho64ui_HandedGhosts)
     source->SetScene(scene);
     lap("(the picture's scene: SetScene)");
@@ -3372,7 +3377,7 @@ int l_BuildGhostsForTests(lua_State* L) {
 }
 // moho64ui_HandedGhosts(): not an engine function of the original. The host's own for tests: every building ghost the
 // main view handed to the picture with its scene as last made (WorldScene::ghosts: the cursor's and the ordered sites'),
-// {{blueprint =, x =, y =, z =, free =, placing =}, ...}; and second the frame that scene was made in.
+// {{blueprint =, x =, y =, z =, free =, placing =, formation = (a held formation's: the unit's id)}, ...}; and second the frame that scene was made in.
 int l_HandedGhostsForTests(lua_State* L) {
   WorldView* v = MainView(UserState::From(L)->ui().GetFrame(0));
   lua_newtable(L);
@@ -3398,6 +3403,11 @@ int l_HandedGhostsForTests(lua_State* L) {
     lua_pushstring(L, "placing");
     lua_pushboolean(L, g.placing);
     lua_rawset(L, -3);
+    if (g.formation) {
+      lua_pushstring(L, "formation");
+      lua_pushstring(L, std::to_string(g.unit).c_str());
+      lua_rawset(L, -3);
+    }
     lua_rawseti(L, -2, ++n);
   }
   lua_pushnumber(L, v->handedFrame_);

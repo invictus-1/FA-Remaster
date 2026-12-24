@@ -592,6 +592,10 @@ bool IssueFormationOrder(lua_State* L, const std::string& order, float x, float 
 // The left button pressed while the right one holds such an order: the next of the formations the selection has
 // (CFormation::LuaFinalize 0x838a80), for this order and every later one. false: it has no other.
 bool NextFormation(lua_State* L);
+// The places the selection's units would take in the formation a right button's order is held with (user_units.cpp):
+// `at` its place, `heading` its facing (NAN: from where the units are, with `after` from where their orders end,
+// towards it). Worked out anew when any of these, the selection or its formation changes. Added to *out.
+void HeldFormationForWorld(lua_State* L, const float at[3], float heading, bool after, std::vector<WorldGhost>* out);
 // The same with a unit as the target ("Attack", "Guard", "Repair", "Reclaim", "Capture", "Move":
 // the unit's entity id); and what a right click orders by the unit under the cursor (0xffffffff:
 // none): "RULEUCC_Move", "RULEUCC_Attack", ..., empty for nothing. `coordWith` (an Attack): the order it is

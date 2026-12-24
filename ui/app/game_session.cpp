@@ -625,6 +625,7 @@ struct GameSession::Picture : WorldSource {
     static const std::vector<WorldRangeGroup> kNoRanges;
     std::vector<render::WorldPicture::BuildPreview> previews;
     for (const WorldGhost& g : cineShows ? kNoGhosts : scene.ghosts) {
+      if (g.formation) continue;  // (a held formation's places: the picture has no look for them yet)
       render::WorldPicture::BuildPreview p;
       p.blueprint = g.blueprint;
       p.position[0] = g.position[0], p.position[1] = g.position[1], p.position[2] = g.position[2];
