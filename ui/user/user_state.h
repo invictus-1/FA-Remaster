@@ -385,6 +385,7 @@ class UserState {
 
   lua_State* L() const;
   UiManager& ui() { return *ui_; }
+  void SetBackdrop(BackdropSource* backdrop) { config_.backdrop = backdrop; }  // (made anew: freshFrontEnd, main.cpp)
   const Config& config() const { return config_; }
   // The head's size, also before the main script makes the root frames (the display mode the
   // player's option chose at the start).

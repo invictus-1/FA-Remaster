@@ -21,6 +21,8 @@
 #include <thread>
 #include <vector>
 
+#include "draw/film_clock.h"
+
 namespace moho::ui {
 
 class FilmPlayer {
@@ -98,7 +100,7 @@ class FilmPlayer {
   Frame shown_;
   bool shownIsStill_ = false, stillTaken_ = false, started_ = false, waiting_ = false;
   std::atomic<bool> done_{false};  // (its thread has ended: the destructor's join does not wait)
-  long long clock_ = 0;  // (100 ns)
+  FilmClock clock_;
 };
 
 }  // namespace moho::ui

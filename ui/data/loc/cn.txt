@@ -1979,3 +1979,9 @@ tr: 开阔海面
 
 en: Gusts of wind, smooth streaks and light through the wave crests on open water; it shows most from high up. Only with Weather Effects on. A change shows from the next map.
 tr: 开阔水面上的阵风、平滑水带和透过浪尖的光；从高处看最明显。仅在“天气特效”开启时生效。更改后从下一张地图开始显示。
+
+en: The graphics of this PC are built into its processor: with a Remastered Preset above Low the picture can become very slow.
+tr: 此电脑的显卡集成在处理器中：重制版预设高于“低”时，画面可能会变得非常慢。
+
+en: its screen could not be made; a mod with a mistake in it can be the cause
+tr: 无法创建游戏界面；可能是某个有错误的模组造成的

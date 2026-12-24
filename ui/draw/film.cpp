@@ -142,11 +142,11 @@ bool FilmPlayer::Advance(double seconds) {
     // passed over: the film slows; counted once a wait)
     if (started_) {
       const long long limit = shown_.time + step;
-      if (clock_ + dt >= limit) {
+      if (clock_.now + dt >= limit) {
         if (!waiting_) ++numbers_.slowed, waiting_ = true;
-        clock_ = std::max(clock_, limit);
+        clock_.now = std::max(clock_.now, limit);
       } else {
-        clock_ += dt;
+        clock_.now += dt;
       }
     }
     return false;
@@ -155,16 +155,19 @@ bool FilmPlayer::Advance(double seconds) {
   waiting_ = false;
   if (!started_) {  // (the film's clock begins with its first picture; a still never shown is let go of)
     started_ = true;
-    clock_ = ready_.front().time;
+    clock_.now = ready_.front().time;
     if (!stillTaken_) stillFrame_ = Frame{};
   } else if (waited) {
-    clock_ = std::max(clock_, ready_.front().time);  // (after a wait: the next picture now, none of a burst passed over)
+    clock_.now = std::max(clock_.now, ready_.front().time);  // (after a wait: the next picture now, none of a burst passed over)
   } else {
-    clock_ += dt;
+    clock_.now += dt;
   }
   // The newest picture due by the clock; the earlier ones due go back unshown.
-  if (ready_.front().time > clock_ && !shownIsStill_ && !shown_.pixels.empty()) return false;
-  while (ready_.size() >= 2 && ready_[1].time <= clock_) {
+  if (ready_.front().time > clock_.now && !shownIsStill_ && !shown_.pixels.empty()) {
+    clock_.Follow(shown_.time, step, dt);
+    return false;
+  }
+  while (ready_.size() >= 2 && ready_[1].time <= clock_.now) {
     free_.push_back(std::move(ready_.front()));
     ready_.pop_front();
     ++numbers_.skipped;
@@ -174,6 +177,7 @@ bool FilmPlayer::Advance(double seconds) {
   ready_.pop_front();
   shownIsStill_ = false;
   ++numbers_.shown;
+  clock_.Follow(shown_.time, step, dt);
   g.unlock();
   wake_.notify_all();
   return true;
