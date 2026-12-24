@@ -95,12 +95,11 @@ float Wrap(float a) {
 // ---- the formation script ------------------------------------------------------------------------
 
 // 0x62ee40: 1 Air (every unit flies), 2 Combo, 0 Surface
+int FormationType(bool air, bool other) { return !air ? 0 : other ? 2 : 1; }
 int FormationType(const std::vector<Unit*>& units) {
   bool air = false, other = false;
   for (Unit* u : units) (IsAirUnit(u) ? air : other) = true;
-  if (air && !other) return 1;
-  if (air && other) return 2;
-  return 0;
+  return FormationType(air, other);
 }
 const char* kTypeTables[] = {"SurfaceFormations", "AirFormations", "ComboFormations"};
 
@@ -116,11 +115,11 @@ int PushModule(lua_State* L) {
 }
 
 // GetScriptName 0x575bd0
-std::string ScriptName(lua_State* L, int index, const std::vector<Unit*>& units) {
+std::string ScriptName(lua_State* L, int index, int type) {
   int top = lua_gettop(L);
   std::string out;
   if (int m = PushModule(L)) {
-    lua_pushstring(L, kTypeTables[FormationType(units)]);
+    lua_pushstring(L, kTypeTables[type]);
     GetTableProtected(L, m);
     if (lua_istable(L, -1)) {
       int t = lua_gettop(L);
@@ -142,8 +141,9 @@ struct ScriptSlot {
 // FORMATION_RunScript 0x576690: <name>(units, 0-based); entries {x, z, filter, order, rotate}. The result is walked
 // with LuaTableIterator (0x457a40 / Next 0x457ba0: lua_next order, every key); a value that is no table or whose
 // GetCount (0x576944) is not 5 is left out with "Error in the formation slot! Either not a table or num params != 5."
-bool RunScript(lua_State* L, const std::string& name, const std::vector<Unit*>& units, std::vector<ScriptSlot>* out,
-               bool* rotate) {
+// push(i) puts the i-th unit's object on the stack.
+template <class Push>
+bool RunScript(lua_State* L, const std::string& name, size_t units, Push push, std::vector<ScriptSlot>* out, bool* rotate) {
   int top = lua_gettop(L);
   int m = PushModule(L);
   if (!m) return false;
@@ -155,12 +155,12 @@ bool RunScript(lua_State* L, const std::string& name, const std::vector<Unit*>& 
     return false;
   }
   lua_newtable(L);
-  for (size_t i = 0; i < units.size(); ++i) {
-    PushObject(L, units[i]);
+  for (size_t i = 0; i < units; ++i) {
+    push(i);
     lua_rawseti(L, -2, static_cast<int>(i));
   }
   // table.getn gives the unit count (FAF's scripts loop 0 .. getn-1): the size is set, not a field
-  luaL_setn(L, lua_gettop(L), static_cast<int>(units.size()));
+  luaL_setn(L, lua_gettop(L), static_cast<int>(units));
   lua_pushcfunction(L, ScriptTraceback);
   lua_insert(L, -3);
   if (lua_pcall(L, 1, 1, -3) != 0) {
@@ -203,24 +203,29 @@ bool RunScript(lua_State* L, const std::string& name, const std::vector<Unit*>& 
 
 // ---- rebuild and slot assignment (0x568ca0, 0x567300; spec 4.0, 8) -------------------------------
 
-void AssignGroup(Formation& F, const std::vector<Unit*>& units, int k) {
-  Sim& sim = *F.sim;
-  lua_State* L = sim.L();
-  std::vector<ScriptSlot> slots;
-  bool rotate = false;
-  if (!RunScript(L, F.script, units, &slots, &rotate) || slots.empty()) return;
-  FormGroup G;
+// A unit as the layout sees it.
+struct LayUnit {
+  Vec3 at;
+  const BlueprintInfo* bp;
+};
+
+// Which unit takes which of the script's slots, and where the slots lie round the formation's centre. No simulation in
+// it: the interface's preview (FormationPlaces) asks the same. place(i, offX, offZ, row, cats) for each unit placed, in
+// the slots' order; returns the units left without a slot.
+template <class Place>
+std::vector<size_t> LaySlots(const Formation& F, const std::vector<ScriptSlot>& slots, bool rotate,
+                             const std::vector<LayUnit>& units, FormGroup& G, Place place) {
   // unit side (8.2): the sums in single precision, times 1 / count (0x567480..0x5674fd; no units: FLT_MAX)
   float sx = 0, sz = 0;
-  for (Unit* u : units) {
-    sx = CommittedPos(sim, u).x + sx;
-    sz = CommittedPos(sim, u).z + sz;
+  for (const LayUnit& u : units) {
+    sx = u.at.x + sx;
+    sz = u.at.z + sz;
   }
   const float invU = 1.0f / static_cast<float>(units.size());
   G.cx = invU * sx;
   G.cz = sz * invU;
   // (the units not placed yet, in the list's order: their points, and which of the blueprints each is of)
-  std::vector<Unit*> U;
+  std::vector<size_t> U;
   std::vector<float> ux, uz;
   std::vector<int> kind;
   std::vector<const BlueprintInfo*> kinds;
@@ -228,16 +233,15 @@ void AssignGroup(Formation& F, const std::vector<Unit*>& units, int k) {
   ux.reserve(units.size());
   uz.reserve(units.size());
   kind.reserve(units.size());
-  for (Unit* u : units) {
-    const Vec3& p = CommittedPos(sim, u);
-    Vec3 rel{p.x - G.cx, 0, p.z - G.cz};
+  for (const LayUnit& u : units) {
+    Vec3 rel{u.at.x - G.cx, 0, u.at.z - G.cz};
     if (rotate && !AssignZero(F)) rel = RotW(F.aw, F.ax, F.ay, F.az, rel);
-    U.push_back(u);
+    U.push_back(U.size());
     ux.push_back(G.cx + rel.x);
     uz.push_back(G.cz + rel.z);
     size_t b = 0;
-    while (b < kinds.size() && kinds[b] != u->blueprint) ++b;
-    if (b == kinds.size()) kinds.push_back(u->blueprint);
+    while (b < kinds.size() && kinds[b] != u.bp) ++b;
+    if (b == kinds.size()) kinds.push_back(u.bp);
     kind.push_back(static_cast<int>(b));
   }
   // slot side (8.3)
@@ -276,8 +280,6 @@ void AssignGroup(Formation& F, const std::vector<Unit*>& units, int k) {
   // goals at 4425 are (302, 278) for 0x100071 and (282, 264) for 0x100073), and each drove to the other's cell.
   slotsort::Sort(S, [](const SRec& a, const SRec& b) { return a.key > b.key; });
   // 8.5: matching
-  int order = 1;
-  G.speed = kInfF;
   // The slot's unit is the first of the nearest, sqrt(dx * dx + dz * dz) in single precision, among those its category
   // holds. Looked for over plain arrays, eight at a time, by the squares; two squares can have one root, so the first
   // whose root is the smallest one's is taken. A unit the category does not hold has an infinite distance (add).
@@ -320,19 +322,7 @@ void AssignGroup(Formation& F, const std::vector<Unit*>& units, int k) {
     size_t best = 0;
     // (a square above four times the least has another root)
     while (!(sq[best] <= least || (sq[best] <= 4 * least && sq[best] < kInfF && std::sqrt(sq[best]) == root))) ++best;
-    Unit* u = U[best];
-    FormNode node;
-    node.ref = EntityRef(u);
-    node.order = order++;
-    node.offX = s.ox;
-    node.offZ = s.oz;
-    node.row = s.row;
-    node.cats = s.cats;
-    G.nodes[u->id] = node;
-    G.byOrder.push_back({u->id, node.ref});
-    // 3.1: group speed
-    float v = TopSpeed(sim, u) * 0.85f;
-    if (v <= G.speed) G.speed = v;
+    place(U[best], s.ox, s.oz, s.row, s.cats);
     const auto at = static_cast<std::ptrdiff_t>(best);
     U.erase(U.begin() + at);
     ux.erase(ux.begin() + at);
@@ -340,9 +330,41 @@ void AssignGroup(Formation& F, const std::vector<Unit*>& units, int k) {
     kind.erase(kind.begin() + at);
     add.erase(add.begin() + at);
   }
-  for (const Unit* u : U)
+  return U;
+}
+
+void AssignGroup(Formation& F, const std::vector<Unit*>& units, int k) {
+  Sim& sim = *F.sim;
+  lua_State* L = sim.L();
+  std::vector<ScriptSlot> slots;
+  bool rotate = false;
+  if (!RunScript(L, F.script, units.size(), [&](size_t i) { PushObject(L, units[i]); }, &slots, &rotate) || slots.empty())
+    return;
+  FormGroup G;
+  std::vector<LayUnit> lay;
+  lay.reserve(units.size());
+  for (const Unit* u : units) lay.push_back({CommittedPos(sim, u), u->blueprint});
+  int order = 1;
+  G.speed = kInfF;
+  const std::vector<size_t> left =
+      LaySlots(F, slots, rotate, lay, G, [&](size_t i, float offX, float offZ, float row, const uint64_t* cats) {
+        Unit* u = units[i];
+        FormNode node;
+        node.ref = EntityRef(u);
+        node.order = order++;
+        node.offX = offX;
+        node.offZ = offZ;
+        node.row = row;
+        node.cats = cats;
+        G.nodes[u->id] = node;
+        G.byOrder.push_back({u->id, node.ref});
+        // 3.1: group speed
+        float v = TopSpeed(sim, u) * 0.85f;
+        if (v <= G.speed) G.speed = v;
+      });
+  for (size_t i : left)
     Logf(LogLevel::Warning, "Failed to assaign unit %u a slot in the formation %s (units=%zu, formation slots=%zu)",
-         u->id, F.script.c_str(), units.size(), slots.size());
+         units[i]->id, F.script.c_str(), units.size(), slots.size());
   G.speedSet = true;
   F.groups[k].push_back(std::move(G));
 }
@@ -357,6 +379,20 @@ bool BoxesOverlap(const FormGroup& a, const FormGroup& b) {
   if (b.cz - b.extZ > a.extZ + a.cz) return false;
   if (a.cz - a.extZ > b.extZ + b.cz) return false;
   return true;
+}
+
+// The assignment's turn (F+0x2e4): from the units' own mean facing (the sum of their forward vectors) to the
+// formation's, when that is less than 108 degrees.
+void AssignmentTurn(Formation& F, double fx, double fz) {
+  F.aw = F.ax = F.ay = F.az = 0;
+  if (QuatZero(F)) return;
+  float hF = dmath::Atan2(2 * (F.qz * F.qx + F.qw * F.qy), 1 - 2 * (F.qx * F.qx + F.qy * F.qy));
+  float hU = dmath::Atan2(static_cast<float>(fx), static_cast<float>(fz));
+  float d = Wrap(hF - hU);
+  if (std::fabs(d) < 1.8849558f) {
+    F.aw = dmath::Cos(d * 0.5f);
+    F.ay = dmath::Sin(d * 0.5f);
+  }
 }
 
 void Rebuild(Formation& F) {
@@ -381,16 +417,7 @@ void Rebuild(Formation& F) {
     fz += f.z;
     F.largest = std::max(F.largest, FormFootprint(u));
   }
-  F.aw = F.ax = F.ay = F.az = 0;
-  if (!QuatZero(F)) {
-    float hF = dmath::Atan2(2 * (F.qz * F.qx + F.qw * F.qy), 1 - 2 * (F.qx * F.qx + F.qy * F.qy));
-    float hU = dmath::Atan2(static_cast<float>(fx), static_cast<float>(fz));
-    float d = Wrap(hF - hU);
-    if (std::fabs(d) < 1.8849558f) {
-      F.aw = dmath::Cos(d * 0.5f);
-      F.ay = dmath::Sin(d * 0.5f);
-    }
-  }
+  AssignmentTurn(F, fx, fz);
   for (int k = 0; k < 2; ++k) {
     std::vector<Unit*> list;
     for (Unit* u : valid)
@@ -1144,6 +1171,47 @@ int FormationScriptIndex(lua_State* L, const std::string& name, const std::vecto
   return idx;
 }
 
+// CFormation::Finalize 0x8382a0 and RenderMeshPreviews 0x8599d0: the interface makes a formation instance of its own, with
+// its own Lua state (session+0x10), and draws each unit at vt+0x18's place (0x859afa). There that is the slot as it
+// lies: the search for a free spot (0x59aa20) begins with "is it a unit of the simulation" (vt+0, 0x59aa3b) and ends for
+// the interface's units.
+bool FormationPlaces(lua_State* L, const std::vector<FormationUnit>& units, const std::function<void(lua_State*, uint32_t)>& push,
+                     int index, float x, float z, const Quat& facing, float scale, std::vector<FormationPlace>* out) {
+  out->clear();
+  if (units.empty() || index < 0) return false;
+  Formation F;  // (no simulation: only what the layout reads)
+  F.cx = x, F.cz = z;
+  F.qw = facing.w, F.qx = facing.x, F.qy = facing.y, F.qz = facing.z;
+  F.scale = scale;
+  double fx = 0, fz = 0;
+  bool air = false, other = false;
+  for (const FormationUnit& u : units) {
+    (u.air ? air : other) = true;
+    const Vec3 f = vm::Forward(u.facing);
+    fx += f.x;
+    fz += f.z;
+    F.largest = std::max(F.largest, u.air ? (u.footprintX + u.footprintZ) / 2 : std::max(u.footprintX, u.footprintZ));
+  }
+  AssignmentTurn(F, fx, fz);
+  F.script = ScriptName(L, index, FormationType(air, other));
+  if (F.script.empty()) return false;
+  for (int k = 0; k < 2; ++k) {
+    std::vector<uint32_t> ids;
+    std::vector<LayUnit> lay;
+    for (const FormationUnit& u : units)
+      if (u.air == (k == 1)) ids.push_back(u.id), lay.push_back({u.at, u.blueprint});
+    std::vector<ScriptSlot> slots;
+    bool rotate = false;
+    if (ids.empty() || !RunScript(L, F.script, ids.size(), [&](size_t i) { push(L, ids[i]); }, &slots, &rotate) || slots.empty())
+      continue;
+    FormGroup G;
+    LaySlots(F, slots, rotate, lay, G, [&](size_t i, float offX, float offZ, float, const uint64_t*) {
+      out->push_back({ids[i], F.cx + offX, F.cz + offZ});
+    });
+  }
+  return true;
+}
+
 void FormReservations::Add(float x, float z, int size, int layer) {
   list_.push_back({x, z, size, layer});
   most_ = std::max(most_, size);
@@ -1192,7 +1260,7 @@ void GenerateFormation(Sim& sim, UnitCommand& c, Unit* u) {
   }
   std::vector<Unit*> units(c.units.begin(), c.units.end());
   std::sort(units.begin(), units.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
-  std::string name = ScriptName(sim.L(), c.formIndex, units);
+  std::string name = ScriptName(sim.L(), c.formIndex, FormationType(units));
   if (name.empty()) return;
   // CUnitCommand::GenerateFormation 0x6e88d0 centres a new formation on GetTargetPosGun(cmd+0x11c) with the centre
   // flag clear (bl = 0, 0x6e897f): for an entity target its target POINT (Unit::GetTargetPoint 0x6ab340: the bone of
