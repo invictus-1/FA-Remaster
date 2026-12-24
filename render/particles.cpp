@@ -878,7 +878,7 @@ const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std:
     bp->status = name.rfind("/effects/emitters/light_", 0) == 0;  // [statuslights] (the game's signal lamps)
     bp->hoverExhaust = has("/cybran_hover_01_emit");  // [hoverglow] (the Cybran gunships' hover exhaust)
     bp->groundDust = (has("/emitters/tt_") || has("/emitters/tti_") || has("/emitters/dust_cloud_")) && !has("water");  // [dustnight]
-    bp->harbourFoam = has("/water_idle_ripples_");  // [harbourfoam]
+    bp->harbourFoam = (has("/water_idle_ripples_") || has("/tt_water02_seaidle")) && !has("gunship");  // [harbourfoam] (not the rings under a hovering gunship)
   }
   const std::string file = own ? FactionEffectFile(path, faction) : moho::Vfs::Normalize(EffectFile(*vfs_, path, remastered));
   bp->ours = file.starts_with(kRemasteredEffects);

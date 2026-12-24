@@ -118,7 +118,7 @@ struct EmitterBlueprint {
   // the water's): Particles::dustNight.
   bool groundDust = false;
   // [harbourfoam] Whether it is the foam that stands round what lies still on the water (water_idle_ripples_*: the terrain
-  // types' SeaIdle01 and 02, the shipyards' above all): Particles::harbourFoam.
+  // types' SeaIdle01 and 02: ships and hover tanks at rest, torpedo launchers, the shipyards' above all): Particles::harbourFoam.
   bool harbourFoam = false;
   bool aeonPool = false;  // [aeonbuild] one of the newer build look's drops over the pool (aeonPoolLeft)
   int sortOrder = 0;
