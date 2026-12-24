@@ -301,6 +301,11 @@ def picture_recipes(folder, entries, inner):
             problems.append(f"{arc}: begins with a picture of the game's own, and stock_pictures.json does not say how to make it")
         elif rel not in made:
             kept.append((src, arc))
+    there = {(inner(arc) or "").lower() for _, arc in kept}
+    for name, recipe in made.items():  # (pictures of our own that go into others: they must be in the pack)
+        for ours in {v for step in recipe.get("steps", []) for v in step if isinstance(v, str) and v.lower().endswith(".dds")}:
+            if ours.lower() not in there:
+                problems.append(f"{name}: is made with our {ours}, which is not in the pack")
     return kept, made, problems
 
 

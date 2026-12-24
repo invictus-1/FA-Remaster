@@ -83,20 +83,60 @@ bool Keep(const std::string& file, const std::string& bytes) {
   return false;
 }
 
-// The picture's file, from the game's. False with `why`.
-bool Draw(const std::string& own, const JsonValue& recipe, uint32_t seed, std::string* out, std::string* why) {
+// A picture's file read; `sizes`: how bright each of its sizes is, for the smaller sizes of ours.
+bool Read(const std::string& file, cards::Picture* p, cards::Sizes* sizes, std::string* why) {
   render::DdsImage image;
   std::vector<uint8_t> pixels;
-  if (!render::ParseDds(own, &image, why)) return false;
-  if (image.width < 4 || image.height < 1 || image.width > 4096 || image.height > 4096 || !render::DecodeRgba(image, 0, &pixels))
-    return *why = "the game's picture is of a kind that is not read here", false;
-  const cards::Picture game = cards::FromBytes(pixels.data(), image.width, image.height);
+  if (!render::ParseDds(file, &image, why)) return false;
+  if (image.width < 1 || image.height < 1 || image.width > 4096 || image.height > 4096 || !render::DecodeRgba(image, 0, &pixels))
+    return *why = "the picture is of a kind that is not read here", false;
+  *p = cards::FromBytes(pixels.data(), image.width, image.height);
+  if (!sizes) return true;
+  sizes->gameWidth = image.width, sizes->gameSide = std::max(image.width, image.height);
+  sizes->light = {cards::Light(*p)};
+  for (int left = image.mips - 1, side = sizes->gameSide / 2; left > 0 && side > 0; --left, side /= 2) {
+    const int before = image.width * 4096 + image.height;
+    render::SkipLargeMips(&image, side);
+    if (image.width * 4096 + image.height == before || !render::DecodeRgba(image, 0, &pixels)) break;
+    sizes->light.push_back(cards::Light(cards::FromBytes(pixels.data(), image.width, image.height)));
+  }
+  return true;
+}
+
+// The pictures of ours that a recipe's steps name ("maker/scan_colour.dds"), below /remastered.
+void Named(const JsonValue& recipe, std::set<std::string>* names) {
+  for (const JsonValue& step : recipe["steps"].items)
+    for (const JsonValue& v : step.items)
+      if (v.kind == JsonValue::String && v.text.size() > 4 && v.text.compare(v.text.size() - 4, 4, ".dds") == 0) names->insert(v.text);
+}
+
+// The marks on the ground take ~300 MB each while they are drawn: no more than three threads draw them.
+constexpr unsigned kLargeAtOnce = 3;
+bool Large(const JsonValue& recipe) {
+  for (const JsonValue& step : recipe["steps"].items)
+    if (!step.items.empty() && step.items[0].StringOr("").rfind("scorch", 0) == 0) return true;
+  return false;
+}
+
+// The picture's file, from the game's. False with `why`.
+bool Draw(const Vfs& vfs, const std::string& own, const JsonValue& recipe, uint32_t seed, std::string* out, std::string* why) {
+  cards::Sizes sizes;
+  cards::Picture game;
+  if (!Read(own, &game, &sizes, why)) return false;
+  std::map<std::string, cards::Picture> ours;
+  std::set<std::string> names;
+  Named(recipe, &names);
+  for (const std::string& name : names) {
+    const auto file = vfs.ReadFile("/remastered/" + name);
+    if (!file || !Read(*file, &ours[name], nullptr, why)) return *why = "our " + name + " cannot be read", false;
+  }
   cards::Picture p = game;
   const JsonValue& steps = recipe["steps"];
   if (steps.kind != JsonValue::Array || steps.items.empty()) return *why = "its recipe has no steps", false;
   for (const JsonValue& step : steps.items) {
     const std::string what = step.items.empty() ? std::string() : step.items[0].StringOr("");
     const auto number = [&](size_t n, double fallback) { return static_cast<float>(step.items.size() > n ? step.items[n].NumberOr(fallback) : fallback); };
+    const auto text = [&](size_t n) { return step.items.size() > n ? step.items[n].StringOr("") : std::string(); };
     const int side = std::clamp(static_cast<int>(number(1, 256)), 4, 2048);
     if (what == "enlarge") {
       const int most = std::max(p.w, p.h), times = most <= 64 ? 4 : most <= 256 ? 2 : 1;
@@ -117,15 +157,62 @@ bool Draw(const std::string& own, const JsonValue& recipe, uint32_t seed, std::s
       cards::Motion m;
       m.swirl = number(1, 0), m.wander = number(2, 0), m.detail = number(3, 0), m.run = number(4, 0.42), m.jagged = number(5, 0) != 0;
       p = cards::Flow(p, m, seed);
-    } else if (what == "light") {
-      const float f = number(1, 1);
-      for (size_t i = 0; i < p.v.size(); ++i)
-        if (i % 4 != 3) p.v[i] = std::clamp(p.v[i] * f, 0.0f, 1.0f);
+    } else if (what == "size" || what == "times") {
+      const int times = std::clamp(static_cast<int>(number(1, 2)), 1, 4);
+      const int w = what == "size" ? side : p.w * times, h = what == "size" ? std::clamp(static_cast<int>(number(2, 256)), 4, 2048) : p.h * times;
+      if (w > 2048 || h > 2048) return *why = "the game's picture is larger than this recipe expects", false;
+      p = cards::Resized(p, w, h, text(3) == "cubic");
+    } else if (what == "blur") {
+      cards::Soften(&p, std::clamp(number(1, 1), 0.2f, 32.0f));
+    } else if (what == "sharpen") {
+      cards::Sharpen(&p, std::clamp(number(1, 1), 0.2f, 32.0f), number(2, 0), number(3, 0));
+    } else if (what == "matchcolour") {
+      cards::MatchColour(&p, game);
+    } else if (what == "strands") {
+      cards::Strands s;
+      s.gain = number(1, 0), s.strength = number(2, 0.18), s.from = number(3, 0.04), s.over = std::max(1e-3f, number(4, 0.25)), s.alphaBelow = number(5, 0);
+      s.angle[0] = number(6, 0), s.angle[1] = number(7, 0), s.halves = step.items.size() > 7;
+      cards::Strand(&p, s, seed);
+    } else if (what == "flowlines") {
+      cards::Strands s;
+      s.gain = number(1, 0), s.strength = number(2, 0.18), s.from = number(3, 0.04), s.over = std::max(1e-3f, number(4, 0.25)), s.alphaBelow = number(5, 0);
+      s.reach = std::clamp(static_cast<int>(number(6, 24)), 1, 64), s.blur = std::clamp(number(7, 8), 0.2f, 64.0f);
+      cards::Strand(&p, s, seed);
+    } else if (what == "tint" || what == "hue") {
+      cards::Hue c;
+      c.tint = what == "tint", c.hue = number(1, 0), c.sat = number(2, 0), c.satGain = number(3, 1), c.valueGain = number(4, 1);
+      if (c.tint) c.tintShare = number(5, 0);
+      else c.from = number(5, 0), c.keep = number(6, 0), c.limit = number(7, 0), c.satExtra = number(8, 1);
+      cards::Recolour(&p, c);
+    } else if (what == "contrail") {
+      p = cards::Contrail(p, side);
+    } else if (what == "beam" && p.w <= 512 && p.h <= 512) {
+      p = cards::Beam(p, seed);
+    } else if (what == "trail" && p.w <= 256 && p.h <= 512 && p.h >= 8) {
+      p = cards::Trail(p, seed);
+    } else if (what == "alpha") {
+      for (size_t i = 3; i < p.v.size(); i += 4) p.v[i] = std::clamp(p.v[i] * number(1, 1), 0.0f, 1.0f);
+    } else if (what == "merge") {
+      const auto with = ours.find(text(1));
+      if (!cards::Merge(&p, with == ours.end() ? nullptr : &with->second, {text(2), text(3), text(4), text(5)})) return *why = "its two pictures do not fit each other", false;
+    } else if (what == "relief" && ours.count(text(2)) && ours.count(text(3)) && ours[text(2)].v.size() == p.v.size() && ours[text(3)].v.size() == p.v.size()) {
+      cards::Relief(&p, game, ours[text(2)], ours[text(3)], number(1, 0));
+    } else if ((what == "scorch" || what == "scorchrelief") && ours.count(text(1)) && ours.count(text(2))) {
+      cards::Scorch s;
+      s.down = static_cast<int>(number(3, 0)), s.right = static_cast<int>(number(4, 0)), s.bowl = number(5, 0) != 0, s.relative = number(6, 0) != 0;
+      s.normals = what == "scorchrelief";
+      p = cards::ScorchMark(p, ours[text(1)], ours[text(2)], s, seed);
     } else {
       return *why = "its recipe has a step \"" + what + "\" that this program does not know, or that does not fit the game's picture", false;
     }
   }
-  if (cards::ToDds(p, recipe["format"].StringOr("rgba8"), static_cast<int>(recipe["mips"].NumberOr(1)), seed, out)) return true;
+  const JsonValue& rule = recipe["sizes"];  // (none: plain means)
+  const std::string how = rule.items.empty() ? std::string() : rule.items[0].StringOr("");
+  sizes.kind = how == "weighed" ? cards::Sizes::Weighed : how == "held" ? cards::Sizes::Held : how == "game" ? cards::Sizes::Game : cards::Sizes::Mean;
+  if (rule.items.size() > 1) sizes.factor = static_cast<float>(rule.items[1].NumberOr(1));
+  if (rule.items.size() > 2) sizes.cells = std::clamp(static_cast<int>(rule.items[2].NumberOr(1)), 1, 16);
+  if (rule.items.size() > 3 && rule.items[3].StringOr("") == "alone") sizes.light.clear();
+  if (cards::ToDds(p, recipe["format"].StringOr("rgba8"), static_cast<int>(recipe["mips"].NumberOr(1)), seed, out, sizes)) return true;
   return *why = "its recipe names a format that this program does not write", false;
 }
 
@@ -148,24 +235,30 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
   struct Job {
     std::string name, why;
     const JsonValue* recipe = nullptr;
+    bool large = false;
     std::string mark;
     enum { Todo, Made, Kept, There, Without, Failed } how = Failed;
   };
   std::vector<Job> jobs;
   for (const auto& [name, recipe] : list["pictures"].members) {
     Job j;
-    j.name = Vfs::Normalize("/" + name).substr(1), j.recipe = &recipe;
+    j.name = Vfs::Normalize("/" + name).substr(1), j.recipe = &recipe, j.large = Large(recipe);
     jobs.push_back(std::move(j));
   }
   std::atomic<int> done{0};
   // Runs `one` for every job of `which` on up to `most` threads, this thread telling the progress meanwhile.
   const auto together = [&](const std::vector<size_t>& which, unsigned most, bool tell, const auto& one) {
-    std::atomic<size_t> next{0};
+    std::vector<size_t> large, rest;
+    for (const size_t i : which) (jobs[i].large ? large : rest).push_back(i);
+    std::atomic<size_t> nextLarge{0}, nextRest{0};
     std::atomic<int> busy{0};
     done = 0;
-    const auto work = [&] {
-      for (size_t n; (n = next++) < which.size(); ++done) {
-        Job& j = jobs[which[n]];
+    const auto work = [&](bool takesLarge) {  // (the few that take large ones take them first, then help with the rest)
+      for (size_t n;; ++done) {
+        if (takesLarge && (n = nextLarge++) < large.size()) n = large[n];
+        else if ((n = nextRest++) < rest.size()) n = rest[n];
+        else break;
+        Job& j = jobs[n];
         try {
           one(j);
         } catch (const std::exception& e) {  // (memory, a disk that is gone: that picture is not made, the start goes on)
@@ -174,16 +267,17 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
       }
     };
     std::vector<std::thread> threads;
-    for (unsigned t = std::min<unsigned>(most, std::max(1u, std::thread::hardware_concurrency())); t > 0; --t) {
+    const unsigned count = std::min<unsigned>(most, std::max(1u, std::thread::hardware_concurrency()));
+    for (unsigned t = 0; t < count; ++t) {
       ++busy;
       try {
-        threads.emplace_back([&] { work(), --busy; });
+        threads.emplace_back([&, t] { work(t < kLargeAtOnce), --busy; });
       } catch (const std::exception&) {  // (no more threads to be had: the ones there do it)
         --busy;
         break;
       }
     }
-    if (threads.empty()) work();
+    if (threads.empty()) work(true);
     while (busy > 0) {
       if (tell && progress) progress(done, static_cast<int>(which.size()));
       std::this_thread::sleep_for(std::chrono::milliseconds(tell ? 30 : 1));
@@ -191,6 +285,16 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
     for (std::thread& t : threads) t.join();
   };
 
+  // (the pictures of ours that go into others: read once for the key, by this thread)
+  std::map<std::string, uint64_t> makers;
+  {
+    std::set<std::string> names;
+    for (const Job& j : jobs) Named(*j.recipe, &names);
+    for (const std::string& name : names) {
+      const auto file = vfs.ReadFile("/remastered/" + name);
+      makers[name] = file ? Hash(kMaker, file->data(), file->size()) : 0;
+    }
+  }
   std::vector<size_t> all(jobs.size()), todo;
   for (size_t i = 0; i < all.size(); ++i) all[i] = i;
   together(all, 8, false, [&](Job& j) {
@@ -206,7 +310,11 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
     } else {
       std::string recipe;
       Write(*j.recipe, &recipe);
-      j.mark = MarkOf(Hash(Hash(kMaker * 0x9E3779B97F4A7C15ull, recipe.data(), recipe.size()), own->data(), own->size()));
+      uint64_t key = Hash(Hash(kMaker * 0x9E3779B97F4A7C15ull, recipe.data(), recipe.size()), own->data(), own->size());
+      std::set<std::string> names;
+      Named(*j.recipe, &names);
+      for (const std::string& name : names) key = key * 31 + makers.at(name);
+      j.mark = MarkOf(key);
       j.how = HasMark(folder + "/" + j.name, j.mark) ? Job::Kept : Job::Todo;
     }
   });
@@ -235,7 +343,7 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
       for (const char c : fs::path(from).stem().string()) seed += static_cast<uint8_t>(c);
       seed = static_cast<uint32_t>((*j.recipe)["seed"].NumberOr(seed));
       j.how = Job::Failed;
-      if (!own || !Draw(*own, *j.recipe, seed, &file, &j.why)) return;
+      if (!own || !Draw(vfs, *own, *j.recipe, seed, &file, &j.why)) return;
       file.replace(kMarkAt, j.mark.size(), j.mark);
       if (Keep(to, file)) j.how = Job::Made;
       else j.why = "it could not be written to " + hostfs::DisplayPath(to) + " (is the disk full?)";

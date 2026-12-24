@@ -5,11 +5,18 @@
 // give away, so a pack leaves it out and brings /remastered/stock_pictures.json, which says how each is made:
 //   {"pictures": {"textures/particles/aeonrm/glow_01.dds": {"from": "/textures/particles/glow_01.dds", "format": "rgba8",
 //                 "mips": 9, "steps": [["radial", 256], ["match"]]}}}
-// The steps (effect_cards.h): ["enlarge", wrap 0 or 1] twice or four times by its size; ["detail", strength]; ["match"] as bright
-// as the game's; ["radial", side]; ["column", side]; ["ramp"]; ["smaller", most]; ["flow", swirl, wander, detail, run, jagged];
-// ["light", factor] the colours times that.
-// "faf": true: only for a game with FAF. "seed": a number for the noise (without it: from the picture's name).
-// They are made at the first start, on several threads (650 of them: about 13 s on 8), and kept in the player's folder. Each file
+// The steps (effect_cards.h), each with its numbers:
+//   ["enlarge", 1 = it repeats] twice or four times by its size; ["detail", strength]; ["match"] as bright as the game's;
+//   ["radial", side]; ["column", side]; ["ramp"]; ["smaller", most]; ["flow", swirl, wander, detail, run, 1 = lightning];
+//   ["size", w, h, "cubic" or none]; ["times", 2]; ["blur", s]; ["sharpen", s, share, least]; ["matchcolour"]; ["alpha", factor];
+//   ["strands", gain, strength, from, over, alpha below, angle, the right half's]; ["flowlines", the same five, reach, blur];
+//   ["tint", hue, sat, sat gain, value gain, share]; ["hue", the same four, from, keep, limit, sat extra];
+//   ["contrail", side]; ["beam"]; ["trail"]; ["merge", ours or "", r, g, b, a]; ["relief", gain, ours, ours for the alpha];
+//   ["scorch" or "scorchrelief", our ground, our height, down, right, 1 = a bowl, 1 = by its densest point].
+// "Ours" are pictures of our own that lie below /remastered/maker. "sizes": ["weighed"], ["held", share] or ["game", factor, cells]:
+// how the smaller sizes keep their light (cards::Sizes).
+// "faf": true: only for a game with FAF. "seed": a number for the noise (without it: from the name of the game's).
+// They are made at the first start, on several threads (777 of them: about 28 s on 8), and kept in the player's folder. Each file
 // holds, in its header's spare bytes, what it was made from: made anew only when the game's picture, the recipe or the maker changed.
 #pragma once
 #include <functional>

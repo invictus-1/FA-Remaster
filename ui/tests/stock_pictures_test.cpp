@@ -1,0 +1,165 @@
+// stock_pictures_test.cpp - the effects' pictures made on the player's PC (ui/app/stock_pictures.cpp, effect_cards.cpp), on small
+// pictures of our own making: every step, what is kept and made anew, and that damaged files and wrong recipes only cost their
+// own picture. (ours)
+//   stock_pictures_test <an empty folder to work in>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+
+#include "app/effect_cards.h"
+#include "app/stock_pictures.h"
+#include "core/vfs.h"
+#include "render/dds.h"
+
+using namespace moho;
+namespace cards = moho::ui::cards;
+namespace fs = std::filesystem;
+
+static int g_bad = 0;
+static void Check(const std::string& what, bool ok) {
+  std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+  g_bad += !ok;
+}
+
+static cards::Picture Blob(int w, int h) {  // a soft light with a hard bar across
+  cards::Picture p(w, h);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      const float dx = (x + 0.5f) / w - 0.5f, dy = (y + 0.5f) / h - 0.5f, f = std::max(0.0f, 1 - 4 * (dx * dx + dy * dy));
+      float* q = p.At(x, y);
+      q[0] = f, q[1] = f * 0.6f, q[2] = y % 8 < 2 ? 0.9f * f : 0.2f, q[3] = f;
+    }
+  return p;
+}
+static std::string Dds(const cards::Picture& p, const char* format, int mips) {
+  std::string out;
+  cards::ToDds(p, format, mips, 1, &out);
+  return out;
+}
+static std::string Slurp(const fs::path& f) {
+  std::ifstream in(f, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+static bool Decodes(const fs::path& f, int w, int h, int mips, double* light = nullptr) {
+  const std::string b = Slurp(f);
+  render::DdsImage im;
+  std::string why;
+  std::vector<uint8_t> px;
+  if (!render::ParseDds(b, &im, &why) || im.width != w || im.height != h || im.mips != mips) return false;
+  if (light) *light = -1;  // (BC7 and BC5 are not unpacked here)
+  if (im.format == render::gfx::Format::BC7 || im.format == render::gfx::Format::BC5) return true;
+  if (!render::DecodeRgba(im, 0, &px)) return false;
+  if (light) *light = cards::Light(cards::FromBytes(px.data(), w, h));
+  return true;
+}
+
+int main(int argc, char** argv) {
+  if (argc < 2) return 2;
+  const std::string work = argv[1];
+  const cards::Picture blob = Blob(64, 64);
+  const double bright = cards::Light(blob);
+  const std::string own = Dds(blob, "rgba8", 7);
+  struct Step { const char *name, *steps, *format; int w, h, mips; bool sameLight; };
+  static const Step kSteps[] = {
+      {"enlarge", R"([["enlarge",0],["detail",0.16],["match"]])", "bc7", 256, 256, 9, true},
+      {"flow", R"([["enlarge",0],["smaller",256],["flow",0.1,0.045,0.55,0.42,0]])", "bc7", 1024, 1024, 11, false},
+      {"radial", R"([["radial",256],["match"]])", "rgba8", 256, 256, 9, true},
+      {"redraw", R"([["times",2],["blur",0.9],["sharpen",2.2,0.9,0],["strands",0.4,0.18,0.04,0.25,0,20,-30],["matchcolour"]])", "bc3", 128, 128, 8, true},
+      {"flowlines", R"([["size",256,256],["blur",1.2],["flowlines",0.5,0.18,0.04,0.25,0.5,24,8],["matchcolour"]])", "bc3", 256, 256, 9, true},
+      {"tint", R"([["tint",0.43,0.65,0.85,0.8,0.3]])", "bc3", 64, 64, 7, false},
+      {"hue", R"([["hue",0.43,0.65,0.85,0.8,0.61,0.4,0.03,1]])", "bc3", 64, 64, 7, false},
+      {"contrail", R"([["contrail",128]])", "bc3", 128, 128, 8, false},
+      {"beam", R"([["beam"]])", "bc3", 128, 128, 8, false},
+      {"trail", R"([["trail"]])", "bc7", 256, 256, 9, true},
+      {"alpha", R"([["alpha",0.5]])", "rgba8", 64, 64, 7, false},
+      {"merge", R"([["merge","maker/field.dds","own.r","max","curve","game.a"]])", "bc3", 64, 64, 7, false},
+      {"relief", R"([["relief",0.22,"maker/field.dds","maker/field.dds"]])", "bc3", 64, 64, 7, false},
+      {"scorch", R"([["scorch","maker/field.dds","maker/field.dds",13,288,1,0]])", "bc7srgb", 2048, 2048, 12, false},
+      {"scorchrelief", R"([["scorchrelief","maker/field.dds","maker/field.dds",13,288,1,0]])", "bc5", 2048, 2048, 12, false},
+  };
+  const auto listOf = [&](const std::string& more, const char* held = "0.7") {
+    std::string s = "{\"pictures\":{";
+    for (const Step& k : kSteps)
+      s += std::string("\"textures/") + k.name + ".dds\":{\"from\":\"/game/own.dds\",\"format\":\"" + k.format + "\",\"mips\":" + std::to_string(k.mips) + ",\"sizes\":[\"held\"," + held + "],\"steps\":" + k.steps + "},";
+    return s + more + "\"textures/only_faf.dds\":{\"from\":\"/game/own.dds\",\"faf\":true,\"format\":\"rgba8\",\"mips\":1,\"steps\":[[\"ramp\"]]}}}";
+  };
+  constexpr int kAll = static_cast<int>(std::size(kSteps));
+  const auto game = [&](Vfs* v, const std::string& list) {
+    v->MountMemoryFile("/game/own.dds", own);
+    v->MountMemoryFile("/remastered/maker/field.dds", Dds(blob, "rgba8", 1));
+    v->MountMemoryFile("/remastered/stock_pictures.json", list);
+  };
+  int told = 0;
+  const auto progress = [&](int, int) { ++told; };
+
+  {  // every step, and the second start
+    Vfs v;
+    game(&v, listOf(""));
+    const auto a = ui::MakeStockPictures(v, work + "/a", false, progress);
+    Check("every step makes its picture, FAF's own is left out without FAF", a.made == kAll && a.without == 1 && a.failed == 0 && told > 0);
+    for (const Step& k : kSteps) {
+      double light = 0;
+      const bool ok = Decodes(fs::path(work) / "a/plain/textures" / (std::string(k.name) + ".dds"), k.w, k.h, k.mips, &light);
+      Check(std::string(k.name) + ": its size and number of sizes", ok);
+      if (ok && k.sameLight && light >= 0) Check(std::string(k.name) + ": as bright as the game's (" + std::to_string(light / bright) + ")", light > bright * 0.93 && light < bright * 1.07);
+    }
+    const auto b = ui::MakeStockPictures(v, work + "/a", false, nullptr);
+    Check("the second start keeps them all", b.made == 0 && b.kept == kAll && b.failed == 0);
+    const auto c = ui::MakeStockPictures(v, work + "/a", true, nullptr);
+    std::error_code ec;
+    Check("with FAF: the same ones linked, FAF's own made", c.made == kAll + 1 && fs::hard_link_count(fs::path(work) / "a/faf/textures/beam.dds", ec) == 2);
+    const std::string first = Slurp(fs::path(work) / "a/plain/textures/flow.dds");
+    ui::MakeStockPictures(v, work + "/b", false, nullptr);
+    Check("made again elsewhere: the same bytes", !first.empty() && first == Slurp(fs::path(work) / "b/plain/textures/flow.dds"));
+  }
+  {  // another recipe, a picture no recipe names any more, one of the player's own beside them, one cut short
+    Vfs v;
+    game(&v, listOf("", "0.8"));
+    const auto a = ui::MakeStockPictures(v, work + "/b", false, nullptr);
+    Check("a changed recipe is made anew", a.made == kAll && a.kept == 0);
+    fs::copy_file(fs::path(work) / "b/plain/textures/beam.dds", fs::path(work) / "b/plain/textures/old.dds");
+    std::ofstream(fs::path(work) / "b/plain/textures/mine.dds", std::ios::binary) << "DDS mine";
+    fs::resize_file(fs::path(work) / "b/plain/textures/tint.dds", 40);
+    const auto b = ui::MakeStockPictures(v, work + "/b", false, nullptr);
+    Check("one cut short is made again, the rest kept", b.made == 1 && b.kept == kAll - 1);
+    Check("an old one of ours goes, a file that is not ours stays", !fs::exists(fs::path(work) / "b/plain/textures/old.dds") && fs::exists(fs::path(work) / "b/plain/textures/mine.dds"));
+  }
+  {  // recipes and files that are wrong: only their own picture is missing
+    Vfs v;
+    const auto bad = [](const char* name, const char* from, const char* steps) { return std::string("\"textures/") + name + ".dds\":{\"from\":\"" + from + "\",\"format\":\"bc7\",\"mips\":3,\"steps\":" + steps + "},"; };
+    game(&v, listOf(bad("bad1", "/game/own.dds", R"([["paint"]])") + bad("bad2", "/game/cut.dds", R"([["match"]])") + bad("bad3", "/game/text.dds", R"([["match"]])") +
+                    bad("bad4", "/game/own.dds", "[]") + bad("bad5", "/game/own.dds", R"([["merge","maker/none.dds","own.r","own.g","own.b","own.a"]])") +
+                    bad("bad6", "/game/own.dds", R"([["merge","","own.r","own.g","own.b","own.a"]])") + bad("bad7", "/game/own.dds", R"([["times",4],["times",4],["times",4]])") +
+                    bad("bad8", "/game/own.dds", R"([["scorch"]])") + bad("bad9", "/game/own.dds", R"([[],3,"x"])") +
+                    bad("none", "/game/not_there.dds", R"([["match"]])") + bad("../../out", "/game/own.dds", R"([["match"]])")));
+    v.MountMemoryFile("/game/cut.dds", own.substr(0, own.size() / 3));
+    v.MountMemoryFile("/game/text.dds", "this is no picture");
+    const auto a = ui::MakeStockPictures(v, work + "/c/d", false, nullptr);
+    std::printf("     made %d, without %d, failed %d\n", a.made, a.without, a.failed);
+    Check("nine wrong ones and nothing else fail; one the game does not have is left out", a.failed == 9 && a.without == 2 && a.made >= kAll);
+    bool outside = false;
+    for (const auto& e : fs::recursive_directory_iterator(fs::path(work) / "c"))
+      if (e.is_regular_file() && e.path().generic_string().find("/c/d/plain/") == std::string::npos) outside = true;
+    Check("a name with .. does not leave the folder", !outside && !fs::exists(fs::path(work) / "out.dds"));
+    Vfs broken;
+    game(&broken, "{ \"pictures\": ");
+    const auto b = ui::MakeStockPictures(broken, work + "/e", false, nullptr);
+    Check("a list cut short: one failure, nothing made", b.failed == 1 && b.made == 0);
+    Vfs none;
+    const auto c = ui::MakeStockPictures(none, work + "/e", false, nullptr);
+    Check("no list: nothing happens", c.failed == 0 && c.made == 0 && c.folder.empty());
+  }
+  {  // a folder that cannot be written (a file stands in its way)
+    Vfs v;
+    game(&v, listOf(""));
+    std::ofstream(fs::path(work) / "wall") << "x";
+    const auto a = ui::MakeStockPictures(v, work + "/wall", false, nullptr);
+    Check("nowhere to write: all fail, the start goes on", a.made == 0 && a.failed == kAll);
+  }
+  std::printf("stock_pictures_test: %d failed\n", g_bad);
+  return g_bad != 0;
+}

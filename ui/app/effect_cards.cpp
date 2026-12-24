@@ -485,6 +485,441 @@ Picture Smaller(const Picture& a, int most) {
   return out;
 }
 
+namespace {
+
+double Cubic(double x, double a) {
+  x = std::fabs(x);
+  if (x < 1) return ((a + 2) * x - (a + 3)) * x * x + 1;
+  return x < 2 ? (((x - 5) * x + 8) * x - 4) * a : 0;
+}
+double Lanczos(double x) {
+  if (x <= -3 || x >= 3) return 0;
+  if (x == 0) return 1;
+  const double p = x * 3.14159265358979323846;
+  return std::sin(p) / p * std::sin(p / 3) / (p / 3);
+}
+
+// One line's weights: for each of `to` places the first of the `from` pixels it takes, and their shares.
+struct Taps {
+  std::vector<int> first;
+  std::vector<std::vector<float>> share;
+};
+Taps TapsFor(int from, int to, bool cubic) {
+  Taps t;
+  const double scale = static_cast<double>(from) / to, wide = std::max(1.0, scale), support = (cubic ? 2.0 : 3.0) * wide;
+  for (int i = 0; i < to; ++i) {
+    const double middle = (i + 0.5) * scale;
+    const int a = std::max(0, static_cast<int>(middle - support + 0.5)), b = std::min(from, static_cast<int>(middle + support + 0.5));
+    std::vector<float> w;
+    double sum = 0;
+    for (int x = a; x < b; ++x) {
+      const double at = (x - middle + 0.5) / wide, v = cubic ? Cubic(at, -0.5) : Lanczos(at);
+      w.push_back(static_cast<float>(v)), sum += v;
+    }
+    for (float& v : w) v = static_cast<float>(v / sum);
+    t.first.push_back(a), t.share.push_back(std::move(w));
+  }
+  return t;
+}
+
+float Lum(const float* q) { return std::max({q[0], q[1], q[2]}) * q[3]; }
+float Glow(float d, float s) { return std::exp(-(d / s) * (d / s)); }
+
+// Between the numbers of a line that stand at 0, 1, 2 ...
+float LineAt(const std::vector<float>& v, float x) {
+  x = std::clamp(x, 0.0f, static_cast<float>(v.size() - 1));
+  const size_t i = std::min(static_cast<size_t>(x), v.size() - 1), j = std::min(i + 1, v.size() - 1);
+  return v[i] + (v[j] - v[i]) * (x - static_cast<float>(i));
+}
+
+float Swell(int i, int n, const float (&q)[3][3]) {  // three slow waves along a length that repeats
+  float sum = 0;
+  for (const auto& w : q) sum += w[0] * std::sin(w[1] * (static_cast<float>(i) + 0.5f) / static_cast<float>(n) * 2 * kPi + w[2]);
+  return sum;
+}
+
+// Our own noise in six sizes for the marks on the ground, 0 to 1, repeating.
+Plane Rough(int n, uint32_t seed, int octaves, int first) {
+  Chance chance(seed);
+  Plane out(static_cast<size_t>(n) * n);
+  float strength = 1, all = 0;
+  std::vector<float> wide;
+  for (int o = 0; o < octaves; ++o, strength *= 0.55f) {
+    const int g = first << o;
+    std::vector<float> grid(static_cast<size_t>(g) * g);
+    for (float& x : grid) x = chance.Even();
+    std::vector<int> at(static_cast<size_t>(n));
+    std::vector<std::array<float, 4>> w(static_cast<size_t>(n));
+    for (int i = 0; i < n; ++i) {
+      const double x = (i + n / 2 + 0.5) * g / n - 0.5, whole = std::floor(x);
+      at[static_cast<size_t>(i)] = static_cast<int>(whole);
+      for (int k = 0; k < 4; ++k) w[static_cast<size_t>(i)][static_cast<size_t>(k)] = static_cast<float>(Cubic(x - whole - (k - 1), -0.75));
+    }
+    wide.assign(static_cast<size_t>(g) * n, 0);
+    for (int y = 0; y < g; ++y)
+      for (int x = 0; x < n; ++x)
+        for (int k = 0; k < 4; ++k)
+          wide[static_cast<size_t>(y) * n + x] += w[static_cast<size_t>(x)][static_cast<size_t>(k)] * grid[static_cast<size_t>(y) * g + Beyond(at[static_cast<size_t>(x)] + k - 1, g, Edge::Wrap)];
+    for (int y = 0; y < n; ++y)
+      for (int k = 0; k < 4; ++k) {
+        const float f = strength * w[static_cast<size_t>(y)][static_cast<size_t>(k)];
+        const float* from = &wide[static_cast<size_t>(Beyond(at[static_cast<size_t>(y)] + k - 1, g, Edge::Wrap)) * n];
+        float* to = &out[static_cast<size_t>(y) * n];
+        for (int x = 0; x < n; ++x) to[x] += f * from[x];
+      }
+    all += strength;
+  }
+  for (float& x : out) x /= all;
+  return out;
+}
+
+float Fine(const float* q) { return (std::round(q[0] * 255) * 256 + std::round(q[1] * 255)) / 65535; }  // (sixteen bits in red and green)
+
+}  // namespace
+
+Picture Resized(const Picture& a, int w, int h, bool cubic) {
+  if (a.w == w && a.h == h) return a;
+  Picture m = a;
+  Multiplied(&m);
+  Picture wide(w, a.h);
+  const Taps across = TapsFor(a.w, w, cubic), down = TapsFor(a.h, h, cubic);
+  for (int y = 0; y < a.h; ++y)
+    for (int x = 0; x < w; ++x) {
+      float* to = wide.At(x, y);
+      const auto& s = across.share[static_cast<size_t>(x)];
+      for (size_t k = 0; k < s.size(); ++k) {
+        const float* from = m.At(across.first[static_cast<size_t>(x)] + static_cast<int>(k), y);
+        for (int c = 0; c < 4; ++c) to[c] += s[k] * from[c];
+      }
+      for (int c = 0; c < 4; ++c) to[c] = Clamp01(to[c]);
+    }
+  Picture out(w, h);
+  for (int y = 0; y < h; ++y) {
+    const auto& s = down.share[static_cast<size_t>(y)];
+    for (size_t k = 0; k < s.size(); ++k) {
+      const float* from = wide.At(0, down.first[static_cast<size_t>(y)] + static_cast<int>(k));
+      float* to = out.At(0, y);
+      for (int i = 0; i < w * 4; ++i) to[i] += s[k] * from[i];
+    }
+    for (int x = 0; x < w; ++x) {
+      float* q = out.At(x, y);
+      for (int c = 0; c < 4; ++c) q[c] = Clamp01(q[c]);
+      if (q[3] > 0.5f / 255)
+        for (int c = 0; c < 3; ++c) q[c] = Clamp01(q[c] / q[3]);
+    }
+  }
+  return out;
+}
+
+void Soften(Picture* p, float sigma) {
+  for (int c = 0; c < 4; ++c) {
+    Plane q = Channel(*p, c);
+    Blur(&q, p->w, p->h, sigma, Edge::Nearest);
+    SetChannel(p, c, q);
+  }
+}
+
+void Sharpen(Picture* p, float sigma, float share, float least) {
+  Picture soft = *p;
+  Soften(&soft, sigma);
+  for (size_t i = 0; i < p->v.size(); ++i) {
+    const float d = p->v[i] - soft.v[i];
+    if (std::fabs(d) * 255 > least) p->v[i] = Clamp01(p->v[i] + d * share);
+  }
+}
+
+void MatchColour(Picture* p, const Picture& like) {
+  const float f = static_cast<float>(Light(like) / std::max(Light(*p), 1e-6));
+  for (size_t i = 0; i < p->v.size(); ++i)
+    if (i % 4 != 3) p->v[i] = Clamp01(p->v[i] * f);
+}
+
+void Strand(Picture* p, const Strands& s, uint32_t seed) {
+  const int w = p->w, h = p->h;
+  Plane f(static_cast<size_t>(w) * h);
+  if (s.reach > 0) {
+    Plane light(f.size());
+    for (size_t i = 0; i < f.size(); ++i) light[i] = Lum(&p->v[i * 4]) * 255;
+    Blur(&light, w, h, s.blur, Edge::Nearest);
+    Plane gy, gx, noise(f.size());
+    Slope(light, w, h, &gy, &gx);
+    Chance chance(seed);
+    for (float& x : noise) x = chance.Even();
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x) {
+        const size_t i = static_cast<size_t>(y) * w + x;
+        const float m = std::sqrt(gx[i] * gx[i] + gy[i] * gy[i]) + 1e-6f, tx = -gy[i] / m, ty = gx[i] / m;
+        for (int k = -s.reach; k <= s.reach; ++k) {
+          const int sx = std::clamp(static_cast<int>(std::lround(static_cast<float>(x) + static_cast<float>(k) * tx)), 0, w - 1);
+          const int sy = std::clamp(static_cast<int>(std::lround(static_cast<float>(y) + static_cast<float>(k) * ty)), 0, h - 1);
+          f[i] += noise[static_cast<size_t>(sy) * w + sx];
+        }
+      }
+  } else {
+    const int big = std::max(w, h) * 2, rows = big / 20, columns = big / 2;
+    for (int half = 0; half < (s.halves ? 2 : 1); ++half) {
+      Chance chance(seed + static_cast<uint32_t>(half));
+      Plane grid(static_cast<size_t>(rows) * columns);
+      for (float& x : grid) x = chance.Even();
+      const float a = s.angle[half] * kPi / 180, c = std::cos(a), n = std::sin(a);
+      for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+          if (s.halves && (2 * x >= w) != (half == 1)) continue;
+          const float dx = static_cast<float>(x - w / 2) + 0.5f, dy = static_cast<float>(y - h / 2) + 0.5f, b = static_cast<float>(big) / 2;
+          const float u = (b + c * dx - n * dy) * static_cast<float>(columns) / static_cast<float>(big) - 0.5f;
+          const float v = (b + n * dx + c * dy) * static_cast<float>(rows) / static_cast<float>(big) - 0.5f;
+          const int u0 = static_cast<int>(std::floor(u)), v0 = static_cast<int>(std::floor(v));
+          float sum = 0;
+          for (int j = -1; j < 3; ++j)
+            for (int i = -1; i < 3; ++i)
+              sum += static_cast<float>(Cubic(u - static_cast<float>(u0 + i), -0.5) * Cubic(v - static_cast<float>(v0 + j), -0.5)) *
+                     grid[static_cast<size_t>(std::clamp(v0 + j, 0, rows - 1)) * columns + static_cast<size_t>(std::clamp(u0 + i, 0, columns - 1))];
+          f[static_cast<size_t>(y) * w + x] = sum;
+        }
+    }
+  }
+  // (each half's own mean and spread where two angles meet)
+  for (int half = 0; half < (s.halves ? 2 : 1); ++half) {
+    double sum = 0, sq = 0, n = 0;
+    const auto mine = [&](size_t i) { return !s.halves || (2 * static_cast<int>(i % static_cast<size_t>(w)) >= w) == (half == 1); };
+    for (size_t i = 0; i < f.size(); ++i)
+      if (mine(i)) sum += f[i], sq += static_cast<double>(f[i]) * f[i], ++n;
+    const double mean = sum / n, spread = std::sqrt(std::max(1e-12, sq / n - mean * mean));
+    for (size_t i = 0; i < f.size(); ++i)
+      if (mine(i)) f[i] = Clamp01(0.5f + s.strength * static_cast<float>((f[i] - mean) / spread));
+  }
+  double alpha = 0;
+  for (size_t i = 0; i < f.size(); ++i) {
+    float* q = &p->v[i * 4];
+    f[i] = 1 + s.gain * (f[i] - 0.5f) * Clamp01((Lum(q) - s.from) / s.over);
+    for (int c = 0; c < 3; ++c) q[c] = Clamp01(q[c] * f[i]);
+    alpha += q[3];
+  }
+  if (alpha / static_cast<double>(f.size()) < s.alphaBelow)
+    for (size_t i = 0; i < f.size(); ++i) p->v[i * 4 + 3] = Clamp01(p->v[i * 4 + 3] * f[i]);
+}
+
+void Recolour(Picture* p, const Hue& c) {
+  for (size_t i = 0; i < p->v.size(); i += 4) {
+    float* q = &p->v[i];
+    const float v = std::max({q[0], q[1], q[2]}), d = v - std::min({q[0], q[1], q[2]}), s = v > 0 ? d / v : 0;
+    float h = 0;
+    if (d > 0) h = q[0] == v ? (q[1] - q[2]) / d : q[1] == v ? 2 + (q[2] - q[0]) / d : 4 + (q[0] - q[1]) / d;
+    h /= 6, h -= std::floor(h);
+    float h2 = c.hue, s2 = std::max(s * c.satGain, c.tintShare * c.sat);
+    if (!c.tint) {
+      float away = h - c.from + 0.5f;
+      away -= std::floor(away) + 0.5f;
+      if (s > 0.05f) h2 += std::clamp(c.keep * away, -c.limit, c.limit), h2 -= std::floor(h2);
+      s2 = std::min(1.0f, s * c.satExtra * c.satGain);
+    }
+    const float bright = v * (1 - (1 - c.valueGain) * std::min(1.0f, s2 / std::max(c.sat, 1e-6f)));
+    const float x = h2 * 6, part = x - std::floor(x), low = bright * (1 - s2), down = bright * (1 - s2 * part), up = bright * (1 - s2 * (1 - part));
+    const float to[6][3] = {{bright, up, low}, {down, bright, low}, {low, bright, up}, {low, down, bright}, {up, low, bright}, {bright, low, down}};
+    std::copy_n(to[static_cast<int>(std::floor(x)) % 6], 3, q);
+  }
+}
+
+Picture Contrail(const Picture& a, int side) {
+  static const float kWaves[3][3] = {{0.5f, 1, 0.7f}, {0.3f, 2, 2.1f}, {0.2f, 3, 4.0f}};
+  Picture out(side, side);
+  for (int c = 0; c < 4; ++c) {
+    std::vector<float> mean(static_cast<size_t>(a.w));
+    for (int y = 0; y < a.h; ++y)
+      for (int x = 0; x < a.w; ++x) mean[static_cast<size_t>(x)] += a.At(x, y)[c] / static_cast<float>(a.h);
+    Plane line(static_cast<size_t>(side));
+    for (int x = 0; x < side; ++x) line[static_cast<size_t>(x)] = LineAt(mean, (static_cast<float>(x) + 0.5f) / static_cast<float>(side) * static_cast<float>(a.w) - 0.5f);
+    Blur(&line, side, 1, 1.2f, Edge::Reflect, true, false);
+    for (int y = 0; y < side; ++y)
+      for (int x = 0; x < side; ++x) out.At(x, y)[c] = Clamp01(line[static_cast<size_t>(x)] * (c == 3 ? 1 + 0.08f * Swell(y, side, kWaves) : 1));
+  }
+  MatchColour(&out, a);
+  return out;
+}
+
+Picture Beam(const Picture& a, uint32_t seed) {
+  static const float kWaves[3][3] = {{0.5f, 1, 0.4f}, {0.3f, 2, 1.9f}, {0.2f, 3, 3.3f}};
+  Picture three(a.w, a.h * 3);
+  for (int y = 0; y < three.h; ++y) std::copy_n(a.At(0, y % a.h), a.w * 4, three.At(0, y));
+  Picture p = Resized(three, a.w * 2, a.h * 6, false);
+  Soften(&p, 1.5f);
+  Sharpen(&p, 3.0f, 0.45f, 2);
+  Picture out(a.w * 2, a.h * 2);
+  std::copy_n(p.At(0, out.h), out.v.size(), out.v.begin());
+  Chance chance(seed);
+  std::vector<float> threads(static_cast<size_t>(out.w / 2));
+  for (float& x : threads) x = chance.Even();
+  for (int y = 0; y < out.h; ++y)
+    for (int x = 0; x < out.w; ++x) {
+      float* q = out.At(x, y);
+      const float t = LineAt(threads, static_cast<float>(x) * static_cast<float>(threads.size() - 1) / static_cast<float>(out.w - 1));
+      const float f = 1 + 0.4f * (Clamp01(t + 0.15f * Swell(y, out.h, kWaves)) - 0.5f) * Clamp01((Lum(q) - 0.04f) / 0.25f);
+      for (int c = 0; c < 3; ++c) q[c] = Clamp01(q[c] * f);
+    }
+  MatchColour(&out, a);
+  return out;
+}
+
+Picture Trail(const Picture& a, uint32_t seed) {
+  const int w = a.w * 4, half = a.h / 2, rows = a.h * 2;
+  Picture out(w, rows * 2);
+  Chance chance(seed);
+  const auto between = [&chance](float lo, float hi) { return lo + (hi - lo) * chance.Even(); };
+  const float u = static_cast<float>(w) / 64;
+  for (int k = 0; k < 2; ++k) {
+    // where the light's middle is in each row, how strong it is, and its colour
+    std::vector<float> middle(static_cast<size_t>(half), -1.0f), strong(static_cast<size_t>(half));
+    double colour[3] = {}, all = 0;
+    for (int y = 0; y < half; ++y) {
+      double sum = 0, at = 0;
+      for (int x = 0; x < a.w; ++x) {
+        const float *q = a.At(x, y + k * half), l = Lum(q);
+        sum += l, at += static_cast<double>(l) * x;
+        for (int c = 0; c < 3; ++c) colour[c] += static_cast<double>(q[c]) * l;
+      }
+      strong[static_cast<size_t>(y)] = static_cast<float>(sum), all += sum;
+      if (sum > 0) middle[static_cast<size_t>(y)] = static_cast<float>(at / sum);
+    }
+    const float most = std::max(1e-6f, *std::max_element(strong.begin(), strong.end()));
+    std::vector<float> xs, ys;
+    for (int y = 0; y < half; ++y)
+      if (strong[static_cast<size_t>(y)] > 0.06f * most) xs.push_back(static_cast<float>(y)), ys.push_back(middle[static_cast<size_t>(y)]);
+    for (int y = 0; y < half; ++y) middle[static_cast<size_t>(y)] = xs.empty() ? static_cast<float>(a.w) / 2 : Between(xs, ys, static_cast<float>(y)), strong[static_cast<size_t>(y)] /= most;
+    Blur(&middle, half, 1, 1.2f, Edge::Nearest, true, false);
+    Blur(&strong, half, 1, 1.5f, Edge::Nearest, true, false);
+    const double top = std::max({colour[0], colour[1], colour[2], 1e-9});
+    const float phase = between(0, 6.28f);
+    std::vector<float> bead(static_cast<size_t>(rows)), wide(static_cast<size_t>(rows));
+    for (int i = 0; i < 5; ++i) {
+      const float p = (static_cast<float>(i) + between(0.2f, 0.8f)) / 5, bright = between(0.5f, 1.1f);
+      for (int y = 0; y < rows; ++y) {
+        const float d = ((static_cast<float>(y) + 0.5f) / static_cast<float>(rows) - p) * static_cast<float>(rows) / u;
+        bead[static_cast<size_t>(y)] += (d < 0 ? std::exp(d / 9) : Glow(d, 4.5f)) * bright;
+      }
+    }
+    for (float& x : wide) x = std::sqrt(-2 * std::log(1 - chance.Even())) * std::cos(2 * kPi * chance.Even());
+    const float slow = static_cast<float>(rows) / 18;
+    Blur(&wide, rows, 1, slow, Edge::Reflect, true, false);
+    for (int y = 0; y < rows; ++y) {
+      const float t = (static_cast<float>(y) + 0.5f) / static_cast<float>(rows), q = t * static_cast<float>(half) - 0.5f;
+      const float cx = LineAt(middle, q) * 4, f = 2 * kPi * 3 * t + phase, near = 0.5f + 0.5f * std::cos(f), b = bead[static_cast<size_t>(y)];
+      const float e = std::pow(std::max(0.0f, LineAt(strong, q)), 0.6f) * Clamp01(std::min(t, 1 - t) / 0.03f);
+      const float w0 = std::clamp(u * (1.05f + 0.55f * wide[static_cast<size_t>(y)] * std::sqrt(slow)), u * 0.6f, u * 2.2f);
+      const float x2 = cx + std::sin(f) * u * 4.2f, x3 = cx - std::sin(f * 0.66f + 1) * u * 7;
+      for (int x = 0; x < w; ++x) {
+        const float at = static_cast<float>(x) + 0.5f, rim = Clamp01(std::min(at, static_cast<float>(w) - at) / (static_cast<float>(w) * 0.06f));
+        const float thread = Glow(at - cx, w0) * (0.62f + 0.6f * b) * e, second = Glow(at - x2, u * (0.45f + 0.45f * near)) * (0.22f + 0.62f * near) * e * (0.7f + 0.6f * b);
+        const float rest = Glow(at - x3, u * 0.42f) * 0.30f * e + Glow(at - cx, u * 5.5f) * (0.13f + 0.16f * b) * e;
+        float* to = out.At(x, y + k * rows);
+        for (int c = 0; c < 3; ++c) {
+          const float col = static_cast<float>(colour[c] / top);
+          to[c] = (1 - std::exp(-1.25f * (thread * (col * 0.35f + 0.65f) + second * (col * 0.6f + 0.4f) + rest * col))) * rim;
+        }
+        to[3] = 1;
+      }
+    }
+  }
+  Match(&out, a);
+  return out;
+}
+
+bool Merge(Picture* game, const Picture* own, const std::string (&channels)[4]) {
+  if (own && (own->w != game->w || own->h != game->h)) return false;
+  int from[4];
+  for (int c = 0; c < 4; ++c) {
+    const std::string& s = channels[c];
+    static const std::string kAll = "rgba";
+    const size_t n = s.empty() ? std::string::npos : kAll.find(s.back());
+    if (s == "max") from[c] = 8;
+    else if (s == "curve") from[c] = 9;
+    else if (s.rfind("own.", 0) == 0 && n != std::string::npos) from[c] = static_cast<int>(n) + 4;
+    else if (s.rfind("game.", 0) == 0 && n != std::string::npos) from[c] = static_cast<int>(n);
+    else return false;
+    if (!own && from[c] >= 4 && from[c] <= 8) return false;
+  }
+  for (size_t i = 0; i < game->v.size(); i += 4) {
+    float* q = &game->v[i];
+    const float g[4] = {q[0], q[1], q[2], q[3]};
+    const float* o = own ? &own->v[i] : nullptr;
+    for (int c = 0; c < 4; ++c)
+      q[c] = from[c] < 4 ? g[from[c]] : from[c] < 8 ? o[from[c] - 4] : from[c] == 8 ? std::max(o[0], g[0]) : std::pow(Clamp01((g[1] - 0.15f) * 1.6f), 1.4f);
+  }
+  return true;
+}
+
+void Relief(Picture* p, const Picture& like, const Picture& colour, const Picture& alpha, float gain) {
+  const auto spread = [](const Picture& q, int c, double* mean) {
+    double sum = 0, sq = 0;
+    for (size_t i = static_cast<size_t>(c); i < q.v.size(); i += 4) sum += q.v[i], sq += static_cast<double>(q.v[i]) * q.v[i];
+    const double n = static_cast<double>(q.v.size() / 4);
+    *mean = sum / n;
+    return std::sqrt(std::max(0.0, sq / n - *mean * *mean));
+  };
+  for (int c = 0; c < 4; ++c) {
+    const Picture& relief = c == 3 ? alpha : colour;
+    for (size_t i = 0; i < p->v.size(); i += 4) p->v[i + static_cast<size_t>(c)] *= 1 + gain * (Fine(&relief.v[i]) - 0.5f);
+    double m0, m1;
+    const double s0 = spread(*p, c, &m0), s1 = spread(like, c, &m1);
+    for (size_t i = static_cast<size_t>(c); i < p->v.size(); i += 4) p->v[i] = Clamp01(static_cast<float>((p->v[i] - m0) / std::max(s0, 1e-6) * s1 + m1));
+  }
+}
+
+Picture ScorchMark(const Picture& a, const Picture& ground, const Picture& height, const Scorch& s, uint32_t seed) {
+  constexpr int n = 2048;
+  const Picture big = Resized(a, n, n, false);
+  const Plane a0 = Blurred(Channel(big, 3), n, n, 1.5f), nz = Rough(n, seed, 6, 16);
+  const auto scan = [&](const Picture& p, int x, int y) { return p.At(((x - s.right) & (n - 1)) % p.w, ((y - s.down) & (n - 1)) % p.h); };
+  const auto lin = [](float x) { return std::pow(Clamp01(x), 2.2f); };
+  double most = 0, sum = 0, cy = 0, cx = 0, weight = 0, bright = 0, brights = 0;
+  for (int y = 0; y < n; ++y)
+    for (int x = 0; x < n; ++x) {
+      const size_t i = static_cast<size_t>(y) * n + x;
+      const double w = a0[i] + 1e-6;
+      most = std::max<double>(most, a0[i]), sum += a0[i], cy += w * y, cx += w * x, weight += w;
+      const float* q = &big.v[i * 4];
+      if (a0[i] > 0.3f) bright += 0.3 * q[0] + 0.59 * q[1] + 0.11 * q[2], ++brights;
+    }
+  cy /= weight, cx /= weight;
+  const float densest = s.relative ? static_cast<float>(std::max(most, 1e-3)) : 1, mean = brights > 0 ? static_cast<float>(std::max(bright / brights, 1e-3)) : 1;
+  const bool bowl = s.bowl || sum / (static_cast<double>(n) * n) > 0.12;
+  Picture out(n, n);
+  Plane h(s.normals ? a0.size() : 0), alpha(a0.size());
+  for (int y = 0; y < n; ++y)
+    for (int x = 0; x < n; ++x) {
+      const size_t i = static_cast<size_t>(y) * n + x;
+      const float sh = Fine(scan(height, x, y)), edge = 4 * a0[i] * (1 - a0[i]);  // (ragged where the game's alpha is mid-way)
+      alpha[i] = Clamp01((Clamp01(a0[i] + (nz[i] - 0.5f) * 0.9f * edge + (sh - 0.5f) * 0.25f * edge) - 0.04f) / 0.96f);
+      if (s.normals) {
+        const float r = std::hypot(static_cast<float>(y - cy), static_cast<float>(x - cx)) / (n * 0.5f), in = Clamp01(1 - r / 0.45f);
+        h[i] = sh * 0.6f + (bowl ? 2 * (-in * in + Glow(r - 0.48f, 0.07f) * 0.35f * (0.6f + 0.8f * nz[i])) : 0);
+        continue;
+      }
+      const float an = a0[i] / densest, core = Clamp01((an - 0.35f) / 0.55f), *q = &big.v[i * 4], *soil = scan(ground, x, y);
+      const float streak = std::clamp((0.3f * q[0] + 0.59f * q[1] + 0.11f * q[2]) / mean, 0.5f, 1.6f);
+      const float ash = Clamp01((sh - 0.66f) * 4) * (0.25f + 0.5f * core) * 0.40f, rim = Clamp01(1 - std::fabs(an - 0.25f) / 0.22f) * (1 - core);
+      static const float kAsh[3] = {0.30f, 0.29f, 0.27f}, kRim[3] = {0.22f, 0.13f, 0.07f};
+      float* to = &out.v[i * 4];
+      for (int c = 0; c < 3; ++c) {
+        float v = lin(soil[c]) * (0.17f - 0.13f * core) * (0.70f + 0.30f * streak);
+        v = v * (1 - ash) + lin(kAsh[c]) * ash * 0.6f;
+        v = v * (1 - 0.35f * rim) + lin(kRim[c]) * 0.35f * rim;
+        to[c] = std::pow(Clamp01(v), 1 / 2.2f);
+      }
+      to[3] = alpha[i];
+    }
+  if (!s.normals) return out;
+  Blur(&h, n, n, 1.2f, Edge::Reflect);
+  for (size_t i = 0; i < h.size(); ++i) h[i] *= alpha[i];
+  Plane gy, gx;
+  Slope(h, n, n, &gy, &gx);
+  for (size_t i = 0; i < h.size(); ++i) {
+    const float x = -gx[i] * 60, y = gy[i] * 60, f = 0.5f / std::sqrt(x * x + y * y + 1);
+    float* to = &out.v[i * 4];
+    to[0] = x * f + 0.5f, to[1] = y * f + 0.5f, to[2] = f + 0.5f, to[3] = 1;
+  }
+  return out;
+}
+
 // ---- the file ----
 
 namespace {
@@ -611,17 +1046,29 @@ void Bc7(const float (*px)[4], std::string* out) {
   b.To(out);
 }
 
-// BC3: the alpha's eight steps between two ends, then the colours' four.
+// One channel's eight steps between two ends.
+void Eight(const float (*px)[4], int channel, Block* b) {
+  float least = 255, most = 0;
+  for (int i = 0; i < 16; ++i) least = std::min(least, px[i][channel]), most = std::max(most, px[i][channel]);
+  const int a0 = static_cast<int>(std::lround(most)), a1 = static_cast<int>(std::lround(least));
+  b->Put(static_cast<uint32_t>(a0), 8), b->Put(static_cast<uint32_t>(a1), 8);
+  for (int i = 0; i < 16; ++i) {
+    const int s = a0 > a1 ? std::clamp(static_cast<int>(std::lround((static_cast<float>(a0) - px[i][channel]) * 7 / static_cast<float>(a0 - a1))), 0, 7) : 0;
+    b->Put(static_cast<uint32_t>(s == 0 ? 0 : s == 7 ? 1 : s + 1), 3);  // (0 the first end, 1 the other, 2 to 7 between)
+  }
+}
+
+// BC5: red and green, each eight steps.
+void Bc5(const float (*px)[4], std::string* out) {
+  Block b;
+  Eight(px, 0, &b), Eight(px, 1, &b);
+  b.To(out);
+}
+
+// BC3: the alpha's eight steps, then the colours' four.
 void Bc3(const float (*px)[4], std::string* out) {
   Block b;
-  float least = 255, most = 0;
-  for (int i = 0; i < 16; ++i) least = std::min(least, px[i][3]), most = std::max(most, px[i][3]);
-  const int a0 = static_cast<int>(std::lround(most)), a1 = static_cast<int>(std::lround(least));
-  b.Put(static_cast<uint32_t>(a0), 8), b.Put(static_cast<uint32_t>(a1), 8);
-  for (int i = 0; i < 16; ++i) {
-    const int s = a0 > a1 ? std::clamp(static_cast<int>(std::lround((static_cast<float>(a0) - px[i][3]) * 7 / static_cast<float>(a0 - a1))), 0, 7) : 0;
-    b.Put(static_cast<uint32_t>(s == 0 ? 0 : s == 7 ? 1 : s + 1), 3);  // (0 the first end, 1 the other, 2 to 7 between)
-  }
+  Eight(px, 3, &b);
   float lo[4], hi[4];
   Ends(px, 3, lo, hi);
   const auto pack = [](const float* c) {
@@ -662,9 +1109,9 @@ void Bc3(const float (*px)[4], std::string* out) {
 
 }  // namespace
 
-bool ToDds(const Picture& p, const std::string& format, int mips, uint32_t seed, std::string* out) {
-  const bool plain = format == "rgba8", bc3 = format == "bc3", bc7 = format == "bc7" || format == "bc7srgb";
-  if ((!plain && !bc3 && !bc7) || p.w < 1 || p.h < 1 || p.v.size() != static_cast<size_t>(p.w) * p.h * 4) return false;
+bool ToDds(const Picture& p, const std::string& format, int mips, uint32_t seed, std::string* out, const Sizes& sizes) {
+  const bool plain = format == "rgba8", bc3 = format == "bc3", bc5 = format == "bc5", srgb = format == "bc7srgb", bc7 = format == "bc7" || srgb;
+  if ((!plain && !bc3 && !bc5 && !bc7) || p.w < 1 || p.h < 1 || p.v.size() != static_cast<size_t>(p.w) * p.h * 4) return false;
   int levels = 1;
   while (levels < mips && (std::max(p.w, p.h) >> levels) > 0) ++levels;
   out->assign("DDS ");
@@ -678,11 +1125,18 @@ bool ToDds(const Picture& p, const std::string& format, int mips, uint32_t seed,
   for (uint32_t x : {32u, 0xFFu, 0xFF00u, 0xFF0000u, 0xFF000000u}) Put32(out, plain ? x : 0);
   Put32(out, 0x1000u | (levels > 1 ? 0x400008u : 0u));
   for (int i = 0; i < 4; ++i) Put32(out, 0);
-  if (bc7)
-    for (uint32_t x : {format == "bc7" ? 98u : 99u, 3u, 0u, 1u, 0u}) Put32(out, x);
+  if (bc7 || bc5)
+    for (uint32_t x : {bc5 ? 83u : srgb ? 99u : 98u, 3u, 0u, 1u, 0u}) Put32(out, x);
 
   Chance chance(seed);
-  Picture level = p;
+  // (`level` is halved again and again, its colours times the alpha where the sizes ask for it; `shown` is what goes into the file)
+  const bool weighed = sizes.kind != Sizes::Mean;
+  Picture level = p, shown;
+  if (weighed) Multiplied(&level);
+  const double base = Light(p);
+  float least = 1;
+  for (size_t i = 3; i < p.v.size(); i += 4) least = std::min(least, p.v[i]);
+  const auto game = [&](int k) { return sizes.light.empty() ? 0.0 : sizes.light[static_cast<size_t>(std::clamp(k, 0, static_cast<int>(sizes.light.size()) - 1))]; };
   for (int n = 0; n < levels; ++n) {
     if (n) {  // half the size: the mean of two by two, or of two where one side is 1 already
       Picture half(std::max(1, level.w / 2), std::max(1, level.h / 2));
@@ -693,11 +1147,34 @@ bool ToDds(const Picture& p, const std::string& format, int mips, uint32_t seed,
             half.At(x, y)[c] = (level.At(x0, y0)[c] + level.At(x1, y0)[c] + level.At(x0, y1)[c] + level.At(x1, y1)[c]) / 4;
           }
       level = std::move(half);
+      shown = level;
+      if (weighed)
+        for (size_t i = 0; i < shown.v.size(); i += 4)
+          for (size_t c = 0; c < 3; ++c) shown.v[i + c] = shown.v[i + 3] > 1e-4f ? Clamp01(shown.v[i + c] / shown.v[i + 3]) : 0;
+      double want = -1, low = 0, high = 0;
+      if (sizes.kind == Sizes::Held) {
+        const int width = std::max(1, p.w >> n);
+        double own = 0;  // (the game's size of the same width; a wider one: its largest; none: nothing)
+        for (size_t k = 0; k < sizes.light.size(); ++k)
+          if (std::max(1, sizes.gameWidth >> k) == width) own = std::max(own, sizes.light[k]);
+        if (width > sizes.gameWidth) own = game(0);
+        want = std::max(sizes.factor * base, std::min(base, own)), low = 0.3, high = 2;
+      } else if (sizes.kind == Sizes::Game && !sizes.light.empty()) {
+        const double shift = std::log2(static_cast<double>(std::max(p.w, p.h)) / sizes.cells / std::max(1, sizes.gameSide));
+        want = game(static_cast<int>(std::lround(n - shift))) * base / std::max(game(0), 1e-6) * sizes.factor, low = 0.6, high = 2.5;
+      }
+      for (int round = 0; want >= 0 && round < (sizes.kind == Sizes::Held ? 4 : 1); ++round) {
+        const float f = static_cast<float>(std::clamp(want / std::max(Light(shown), 1e-6), low, high));
+        for (size_t i = 0; i < shown.v.size(); ++i)
+          if ((i % 4 != 3) == (least > 0.97f)) shown.v[i] = Clamp01(shown.v[i] * f);
+      }
+    } else {
+      shown = p;
     }
-    Bytes b{level.w, level.h, std::vector<uint8_t>(level.v.size())};
+    Bytes b{shown.w, shown.h, std::vector<uint8_t>(shown.v.size())};
     for (size_t i = 0; i < b.v.size(); ++i) {  // (a grain of half a step, so that a slow fade shows no bands)
       const float grain = n ? 0 : (chance.Even() + chance.Even() - 1) * 0.5f;
-      b.v[i] = static_cast<uint8_t>(std::clamp(std::lround(level.v[i] * 255 + grain), 0l, 255l));
+      b.v[i] = static_cast<uint8_t>(std::clamp(std::lround(shown.v[i] * 255 + grain), 0l, 255l));
     }
     if (plain) {
       out->append(reinterpret_cast<const char*>(b.v.data()), b.v.size());
@@ -710,7 +1187,7 @@ bool ToDds(const Picture& p, const std::string& format, int mips, uint32_t seed,
           const uint8_t* from = &b.v[(static_cast<size_t>(std::min(by * 4 + i / 4, b.h - 1)) * b.w + std::min(bx * 4 + i % 4, b.w - 1)) * 4];
           for (int c = 0; c < 4; ++c) px[i][c] = from[c];
         }
-        bc7 ? Bc7(px, out) : Bc3(px, out);
+        bc7 ? Bc7(px, out) : bc5 ? Bc5(px, out) : Bc3(px, out);
       }
   }
   return true;

@@ -376,7 +376,7 @@ def test_world():
         if n == 6 and code == 0:
             check({f["path"].split("/")[1] for f in listing(one)[1]["files"]} == {"ZEB9501"}, "FAF's units: the one MODS.json names, alone")
     check(all(p == (0, 0) for p in planted), f"what was planted in work_mods stands in none of the eight packs: {planted}")
-    code, text = pkg("pack", "--kind", "units-mods", "--from", mods, "--out", os.path.join(out, "mods.fapack"), "--made", MADE)
+    code, _ = pkg("pack", "--kind", "units-mods", "--from", mods, "--out", os.path.join(out, "mods.fapack"), "--made", MADE)
     check(code != 0, "a mod marked NEVER: no pack of it")
     in_maps = sorted(p for p in paths if p.startswith("units/_maps/"))
     check(in_maps == ["units/_maps/TESTMAP/LICENCES.json", "units/_maps/TESTMAP/env/props/rock_lod0.scm",
@@ -1284,6 +1284,9 @@ def test_game_text(top):
     listed = {f["path"].split("/moho64/")[-1] for f in listing(out)[1]["files"]} if code == 0 else set()
     check(code == 0 and "textures/particles/glow.dds" not in listed and {"stock_pictures.json", "textures/particles/spark.dds"} <= listed,
           f"with its recipe it is left out and the recipe goes along: {sorted(listed)}")
+    put(ours_too, b'{"pictures": {"textures/particles/glow.dds": {"from": "/textures/particles/glow.dds", "steps": [["merge", "maker/own.dds", "own.r"]]}}}')
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
+    check(code != 0 and "maker/own.dds" in text, "refused: a recipe that needs a picture of ours which is not there")
     os.remove(os.path.join(work, "_effects", "FROM_GAME.txt"))
     code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
     check(code != 0 and "FROM_GAME.txt" in text, "refused: no list of the game's pictures at all")
