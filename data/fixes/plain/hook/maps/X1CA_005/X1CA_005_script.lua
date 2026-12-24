@@ -9,8 +9,15 @@ do
 
     function M3S1Reminder1()
         if ScenarioInfo.M3S1.Active then
-            ScenarioFramework.Dialogue(OpStrings.X05_M03_300)
+            -- (she is the speaker: silent once she is dead)
+            ScenarioFramework.Dialogue(OpStrings.X05_M03_300, nil, nil, ScenarioInfo.Amalia)
             ScenarioFramework.CreateTimerTrigger(M3S1Reminder2, 350)
+        end
+    end
+
+    function M3S1Reminder2()
+        if ScenarioInfo.M3S1.Active then
+            ScenarioFramework.Dialogue(OpStrings.X05_M03_310, nil, nil, ScenarioInfo.Amalia)
         end
     end
 end
