@@ -3258,9 +3258,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   std::vector<const Ghost*> shown;
   for (const Ghost& g : ghosts) {
     bool twin = false;
-    for (const Ghost* o : shown)
-      twin = twin || (o->blueprint == g.blueprint && std::fabs(o->position.x - g.position.x) < 0.05f &&
+    for (const Ghost* o : shown) {
+      if (g.formation) break;  // [formlook] (hundreds, each one's own place)
+      twin = twin || (!o->formation && o->blueprint == g.blueprint && std::fabs(o->position.x - g.position.x) < 0.05f &&
                       std::fabs(o->position.z - g.position.z) < 0.05f && std::fabs(o->heading - g.heading) < 0.01f);
+    }
     if (!twin) shown.push_back(&g);
   }
   if (!shown.empty()) {  // [remkinds] (several kinds about to be placed for the first time, as with a template: together)
@@ -3276,8 +3278,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const Quat turn{0, std::sin(g.heading * 0.5f), 0, std::cos(g.heading * 0.5f)};
     // ([ghostfaint] a ghost over its finished building - a builder still has it queued, as the original shows it - drawn a
     // hair larger, so that its surfaces never lie at the building's own depth and flicker against it)
-    meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &g.tint);
-    if (ghostLook == 1) meshes.SeeThroughGhost();  // [glitches]
+    // ([formlook] the original look's ground is lighter, and its shader lays white over it at 0.2 where ours starts at 0.12: as strong)
+    const Vec3 tint = g.formation && look == Look::Original ? g.tint * 2.0f : g.tint;
+    meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &tint);
+    if (ghostLook == 1 || g.formation) meshes.SeeThroughGhost(true);  // [glitches]
   }
   for (const Figure& f : figures) {  // [maptool]
     if (f.hidden) continue;  // [deathtest]
@@ -5074,6 +5078,14 @@ void World::TellBuilds(const Frame& frame) {
 void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   TellBuilds(frame);
   auto colorOf = [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; };
+  // [formlook] the places of a held formation from far up: each unit's own symbol, half see-through, under the units' own (listed
+  // first)
+  if ((!sidePicture || extraView) && !camera.cinematic)
+    for (const Ghost& g : ghosts) {
+      if (!g.formation || g.unit == 0xffffffffu || OutsidePlayable(g.position.x, g.position.z)) continue;
+      const uint32_t army = (g.unit >> 20) & 0xff;
+      icons.Add(icons.ForBlueprint(models.UnitBlueprintPath(g.blueprint)), g.position, IconColor(army, colorOf(army)), false, false, false, 0.5f);
+    }
   TakeDueCombat(static_cast<double>(frame.tick) + frame.blend);  // (hits, impacts, health whose beat is shown now: combat_)
   PushShips(frame);  // [shipmotion]
   // [fogglow] who died and whether the army saw them (its own side's always; another's seen now or at some time)
@@ -7198,7 +7210,9 @@ void World::Render() {
     lights.Bind();
     meshes.cloakBehind = post.Behind();
   }
+  meshes.ghostTurn = 1;  // [formlook] (the ghosts after the effects, below)
   meshes.Draw(view, environment_, false, true);
+  meshes.ghostTurn = 0;
   meshes.cloakBehind = {};
   if (!placed.empty() || placedDraw.AnyTaken())  // [pings] (and the CommandFeedback models taken: placed.h)
     placedDraw.Draw(view, placed, lights.night, PlacedMeshes::DepthPull(camera.zNear, placing.distance));
@@ -7305,6 +7319,12 @@ void World::Render() {
     if (!samples || post.CopyBehind()) glow.After(view, camera, samples ? post.Behind() : post.Color(), post.Depth());
     post.ContinueScene();
     lights.Bind();
+  }
+  if (!ghosts.empty()) {  // [formlook] the interface's ghosts, over the smoke and the fire as the original's
+    Stage("ghosts");
+    meshes.ghostTurn = 2;
+    meshes.Draw(view, environment_, false, true, 2);  // (2: no scenery to test again)
+    meshes.ghostTurn = 0;
   }
   Stage("rain, snow");
   // (cinecam) what falls is drawn in a box round what the game's camera looks at, as large as that is far off; a

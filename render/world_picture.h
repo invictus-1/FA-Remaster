@@ -592,6 +592,10 @@ class WorldPicture {
   // [cardkind] After Open (of any picture, the menu's too): what the device this picture runs on is: 0 not known (no device yet; always on
   // the Mac), 1 a card of its own, 2 graphics built into the processor, 3 the processor itself (software).
   int CardKind() const;
+  // [cardpick] After Open (of any picture, the menu's too): whether the player should be told once what draws the picture (gfx.h,
+  // Device::CardConcern): 0 no, 1 the processor itself, 2 the graphics in the processor instead of the card `passed`, 3 an NVIDIA card
+  // on the open driver.
+  int CardConcern(std::string* taken, std::string* passed) const;
   // [gtx1080] After Open (of any picture, the menu's too): the settings this card is suggested for a first start, by ray
   // tracing, the memory the system grants the program (its budget now, no more than the card's own; [req102]) and the window's size: `preset` the interface's remastered looks' level
   // (remaster_preset: 0 Off, 1 Low, 2 Medium, 3 High, 4 Ultra), `textureLevel` the game's Texture Detail (texture_level: 0
@@ -767,6 +771,10 @@ class WorldPicture {
     float heading = 0;      // radians about the upright axis
     bool free = true;
     bool placing = false;   // [ghost] the one under the cursor being placed (drawn brighter than the sites ordered)
+    // [formlook] A unit's place in the formation an order is held with, no building: its model pale and see-through, and from far
+    // up its strategic icon there, half see-through, in its own icon's colour. `unit`: whose place it is (its id; for the colour).
+    bool formation = false;
+    uint32_t unit = 0xffffffffu;
   };
   void SetBuildPreviews(const std::vector<BuildPreview>& previews);
   // Pictures laid on the ground (the game's UserDecal: the ring of a weapon's splash while the player
