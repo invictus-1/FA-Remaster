@@ -2334,6 +2334,28 @@ void RegisterKeyMapBindings(lua_State* L) {
     else lua_pushnumber(S, kind);
     return 1;
   });
+  // moho64ui_CardConcern() -> kind, taken, passed: what the player should hear of what draws the picture (LookSettings::
+  // cardConcern), nil when nothing or while no picture has opened.
+  // (tests: MOHO64UI_CARD_CONCERN="<kind>|<taken>|<passed>" says so in its place)
+  lua_register(L, "moho64ui_CardConcern", [](lua_State* S) -> int {
+    static const std::string imitated = [] {
+      const char* v = std::getenv("MOHO64UI_CARD_CONCERN");
+      return std::string(v ? v : "");
+    }();
+    int kind = Looks().cardConcern;
+    std::string taken = Looks().cardTaken, passed = Looks().cardPassed;
+    if (!imitated.empty()) {
+      const size_t a = imitated.find('|'), b = a == std::string::npos ? a : imitated.find('|', a + 1);
+      kind = std::atoi(imitated.c_str());
+      taken = a == std::string::npos ? "" : imitated.substr(a + 1, b == std::string::npos ? b : b - a - 1);
+      passed = b == std::string::npos ? "" : imitated.substr(b + 1);
+    }
+    if (kind <= 0) return 0;
+    lua_pushnumber(S, kind);
+    lua_pushstring(S, taken.c_str());
+    lua_pushstring(S, passed.c_str());
+    return 3;
+  });
   // moho64ui_HasDirect3D12() -> true on Windows, false elsewhere (the Remastered tab's Graphics API: Vulkan alone there).
   lua_register(L, "moho64ui_HasDirect3D12", [](lua_State* S) -> int {
     lua_pushboolean(S, HasDirect3D12());

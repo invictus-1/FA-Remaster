@@ -90,6 +90,13 @@ int CardKindOf(const P& picture) {
   if constexpr (requires { picture.CardKind(); }) return static_cast<int>(picture.CardKind());
   else return 0;
 }
+// What the player should hear of the card (Looks().cardConcern; WorldPicture::CardConcern), and the kind of device.
+template <class P>
+void AskCardOf(const P& picture) {
+  LookSettings& looks = Looks();
+  looks.cardKind = CardKindOf(picture);  // (a first start on built-in graphics begins at Low)
+  if constexpr (requires(std::string* s) { picture.CardConcern(s, s); }) looks.cardConcern = picture.CardConcern(&looks.cardTaken, &looks.cardPassed);
+}
 // The water's four looks of 2026-12-16, each with the picture of before as Off (the renderer's requests 98 and [clearwater]):
 // all the pieces of one, or none. Switched in a running game, Clear Water makes its pipelines anew in one frame, Clear Streams
 // four (a map with streams only), Ship Waves three the first time it is on, Ship Motion none.
@@ -625,12 +632,12 @@ struct GameSession::Picture : WorldSource {
     static const std::vector<WorldRangeGroup> kNoRanges;
     std::vector<render::WorldPicture::BuildPreview> previews;
     for (const WorldGhost& g : cineShows ? kNoGhosts : scene.ghosts) {
-      if (g.formation) continue;  // (a held formation's places: the picture has no look for them yet)
       render::WorldPicture::BuildPreview p;
       p.blueprint = g.blueprint;
       p.position[0] = g.position[0], p.position[1] = g.position[1], p.position[2] = g.position[2];
       p.heading = g.heading;
       p.free = g.free;
+      p.formation = g.formation, p.unit = g.unit;  // (a unit's place in a held formation, in its own icon's colour)
       p.placing = g.placing;  // (the cursor's ghost, brighter than the ordered sites: ui request 41)
       previews.push_back(p);
     }
@@ -4303,7 +4310,7 @@ bool GameSession::EnsureWindowPicture(bool remake) {
     Logf(LogLevel::Warning, "moho64ui: the renderer's second window did not open (%s): head 1's interface is shown by the plain copy, its world black",
          made->picture.SecondWindowError().c_str());
   Looks().rayTracingSupported = made->picture.RayTracingSupported() ? 1 : 0;  // (the Remastered tab's Ray Tracing)
-  Looks().cardKind = CardKindOf(made->picture);  // (a first start on built-in graphics begins at Low)
+  AskCardOf(made->picture);
   windowPicture_ = std::move(made);
   Logf(LogLevel::Info, "moho64ui: the window's picture (no map yet) opened in %.2f s",
        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
@@ -5939,7 +5946,7 @@ void GameSession::OpenPicture() {
   std::string error;
   if (pic->picture.Open(vfs_, map_, &error)) {
     Looks().rayTracingSupported = pic->picture.RayTracingSupported() ? 1 : 0;  // (the Remastered tab's Ray Tracing)
-    Looks().cardKind = CardKindOf(pic->picture);
+    AskCardOf(pic->picture);
     DressGamePicture(*pic);
     picture_ = std::move(pic);
     Logf(LogLevel::Info, "moho64ui: session: the world's picture is open, %.2f s", secs(t3, std::chrono::steady_clock::now()));

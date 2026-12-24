@@ -293,6 +293,8 @@ function CreateUI(...)
                     pcall(RemasterShowNotices, group)
                 end
                 pcall(RemasterShowShaderWork, group)
+                -- (what draws the picture, when it is not the player's card: /moho64ui/lua/cardnotice.lua; before the recommendation)
+                pcall(function() import("/moho64ui/lua/cardnotice.lua").Try() end)
                 -- (the first start's recommendation, once per profile: /moho64ui/lua/firstadvice.lua)
                 pcall(function() import("/moho64ui/lua/firstadvice.lua").Try() end)
             end

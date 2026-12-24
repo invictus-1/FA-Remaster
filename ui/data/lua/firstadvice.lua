@@ -342,6 +342,23 @@ end
 -- check done). Of the game's own parts (its Popup, its text, its buttons), as the report's box.
 -- [builtin] Without a `want` (a profile started at Low, nothing else to recommend) the box only says so: one button, OK.
 function Show(want, lines, speedKnown)
+    return Box({
+        title = "Recommended settings for this PC", lines = lines,
+        white = table.getn(lines) == 4 and 3 or table.getn(lines) == 3 and 2 or 1,  -- (the recommendation itself)
+        yes = want and "Use recommended" or "<LOC _Ok>", no = want and "Keep my settings" or false,
+        answer = function(used)
+            used = used and want and true or false
+            if used then Use(want) end
+            MarkAsked(used and 2 or 1, not used and speedKnown)  -- (kept, by the card's speed: the first match does not ask either)
+            State.state = used and 'used' or 'kept'
+            LOG("FA Remastered: the first start's recommendation: " .. (used and "used" or "kept as it was"))
+        end,
+    })
+end
+
+-- A box of ours on the main menu, one at a time (cardnotice.lua's too): title, lines (sentences, wrapped here; number `white`
+-- in white), one button or two (yes, no). answer(true) once for yes and Enter, answer(false, true) for no, answer(false) for Escape and a click beside it.
+function Box(spec)
     if Controls.box and not IsDestroyed(Controls.box) then return Controls.box end
     local Popup = import("/lua/ui/controls/popups/popup.lua").Popup
     local Group = import("/lua/maui/group.lua").Group
@@ -352,9 +369,9 @@ function Show(want, lines, speedKnown)
     local probe = UIUtil.CreateText(content, "", 14, UIUtil.bodyFont)
     probe:Hide()
     local width = 600
-    local rows = { { text = "Recommended settings for this PC", size = 18, colour = UIUtil.fontColor }, { text = "", size = 6 } }
-    for i, line in lines do
-        local colour = i == (table.getn(lines) == 4 and 3 or table.getn(lines) == 3 and 2 or 1) and 'FFFFFFFF' or 'FFA0A8B0'  -- (the recommendation itself in white)
+    local rows = { { text = spec.title, size = 18, colour = UIUtil.fontColor }, { text = "", size = 6 } }
+    for i, line in spec.lines do
+        local colour = i == spec.white and 'FFFFFFFF' or 'FFA0A8B0'
         for _, part in WrapText(line, LayoutHelpers.ScaleNumber(width), function(t) return probe:GetStringAdvance(t) end) do
             table.insert(rows, { text = part, size = 14, colour = colour })
         end
@@ -372,10 +389,10 @@ function Show(want, lines, speedKnown)
         top = top + row.size + 6
         table.insert(texts, t)
     end
-    local use = UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', want and "Use recommended" or "<LOC _Ok>")
-    local keep = want and UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', "Keep my settings") or false
+    local use = UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', spec.yes)
+    local keep = spec.no and UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', spec.no) or false
     LayoutHelpers.AtBottomIn(use, content, 10)
-    LayoutHelpers.AtHorizontalCenterIn(use, content, want and -150 or 0)
+    LayoutHelpers.AtHorizontalCenterIn(use, content, keep and -150 or 0)
     if keep then
         LayoutHelpers.AtBottomIn(keep, content, 10)
         LayoutHelpers.AtHorizontalCenterIn(keep, content, 150)
@@ -383,14 +400,10 @@ function Show(want, lines, speedKnown)
     local box = Popup(parent, content)
     box.texts, box.content, box.use, box.keep = texts, content, use, keep
     local answered, escaped = false, false
-    local function Answer(used)
+    local function Answer(used, no)
         if answered then return end
         answered = true
-        used = used and want and true or false
-        if used then Use(want) end
-        MarkAsked(used and 2 or 1, not used and speedKnown)  -- (kept, by the card's speed: the first match does not ask either)
-        State.state = used and 'used' or 'kept'
-        LOG("FA Remastered: the first start's recommendation: " .. (used and "used" or "kept as it was"))
+        spec.answer(used, no)
         if not IsDestroyed(box) then box:Close() end
     end
     -- (the game's popup takes its escape handler off the stack twice when Escape closes it by that handler: once here)
@@ -410,7 +423,7 @@ function Show(want, lines, speedKnown)
         Answer(false)  -- (a click beside it: kept)
     end
     use.OnClick = function() Answer(true) end
-    if keep then keep.OnClick = function() Answer(false) end end
+    if keep then keep.OnClick = function() Answer(false, true) end end
     UIUtil.MakeInputModal(box, function() Answer(true) end, function() Answer(false) end)
     Controls.box = box
     return box
