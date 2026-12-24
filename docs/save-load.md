@@ -78,6 +78,14 @@ that point into it. Beside it every writable variable of the compiled objects wa
 Left on the list, read and harmless: old bytes behind short texts and in the padding of values. The audit has seen one
 game at one tick: it runs again on replay 42, a campaign mission and in the interface's program before saving is offered.
 
+### Second pass (2026-12-24: MP3 at 5000, MP2 at 9000, Seton's 3839 at 3000)
+
+Nothing to mend. The scripts hold the three standard files only (renewed by lua_gpg_refiles). What the lists mark OURS was
+read one by one: ends of short texts behind their own last byte (blueprint ids; icon paths; in the Sim itself at +1320 the
+rest of an older text behind sessionMods, which is two bytes long without mods), and pairs of small numbers that look like an
+address when the process's heap happens to lie near 0x320_00000000. A text of unprintable bytes or an empty one is not
+known to the list as a text: read its first byte (twice the length) before chasing such a word.
+
 ## What it has to do
 
 - Play N beats, save, load in a new process, play on: the same game as one never saved, by the fingerprint
