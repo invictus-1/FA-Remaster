@@ -2966,7 +2966,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();
   meshes.aeonBuild = build.aeonBuild = meshes.remasteredBuild && aeonBuild;  // [aeonbuild]
-  meshes.seraBuild = build.seraBuild = meshes.remasteredBuild && seraBuild;  // [serabuild]
+  meshes.seraBuild = build.seraBuild = effects.seraBuild = meshes.remasteredBuild && seraBuild;  // [serabuild]
   build.aeonGold = build.aeonBuild && meshes.aeonTint > 0.5f;
   if (aeonSitesTold_) aeonSites_.swap(aeonSitesNew_), aeonSitesNew_.clear(), aeonSitesTold_ = false;
   aeonFlashes_.clear();

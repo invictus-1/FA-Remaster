@@ -198,7 +198,8 @@ enum class Topology : uint8_t { Triangles, Lines };
 enum class Cull : uint8_t { None, Back, Front };
 // Additive: what is there + what is drawn x its alpha. Multiply: what is there x what is drawn.
 // InverseModulate: what is there x (1 - what is drawn), a darkening (smoke that dims what is behind it).
-enum class Blend : uint8_t { Opaque, Alpha, Premultiplied, Additive, Multiply, InverseModulate };
+// Sum: what is there + what is drawn, its colour and its alpha each as they are.
+enum class Blend : uint8_t { Opaque, Alpha, Premultiplied, Additive, Multiply, InverseModulate, Sum };
 
 struct PipelineDesc {
   const char* name = "";         // for error messages
