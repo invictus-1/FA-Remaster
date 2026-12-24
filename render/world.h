@@ -1381,7 +1381,8 @@ class World {
   // looks (NewLook) have both on.
   bool aeonBuild = false;
   // [serabuild] (Chris, 2026-12-23) with it, the Seraphim's newer build look (build_effects.h; meshes.seraReach, seraTurn), for the
-  // units that have build files (<ID>_build.dds, <ID>_lod0_build.bin). Off until Chris has seen it.
+  // units that have build files (<ID>_build.dds, <ID>_lod0_build.bin). Off here; WorldPicture's looks
+  // (NewLook) have it on (Chris saw its film, 2026-12-24).
   bool seraBuild = false;
   // What is under construction this frame, for the Aeon's pools (AddFrame tells its own; the effects' stand, which draws its
   // units itself, tells them here).

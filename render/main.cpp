@@ -3024,7 +3024,6 @@ int main(int argc, char** argv) {
   std::unique_ptr<Window> pictureWindow;  // --picture-window (before the picture, whose device draws into it and goes first)
   WorldPicture picture;
   picture.SetParticlesKept(opt.particlesKept);  // [keepdefault]
-  if (opt.seraBuild) picture.SetNewLook(WorldPicture::NewLook::kSeraBuild, 1);  // [serabuild]
   if (!opt.newLooks) {  // [newlooks]
     using Look = WorldPicture::NewLook;
     picture.SetNewLook(Look::kDeepClouds, opt.cloudsDeep ? (opt.cloudsDeepLook == "shrink=4" ? 2 : 1) : 0);
@@ -3033,6 +3032,7 @@ int main(int argc, char** argv) {
     picture.SetNewLook(Look::kBounceSky, opt.bounceSky);
     picture.SetNewLook(Look::kSlopeRelief, opt.slopeRelief);
     picture.SetNewLook(Look::kAeonBuild, !opt.aeonBuild ? 0 : opt.aeonBuildLook.find("tint=1") != std::string::npos ? 2 : 1);
+    picture.SetNewLook(Look::kSeraBuild, opt.seraBuild);  // [serabuild]
     picture.SetNewLook(Look::kAeonDomes, opt.domeFlow > 0 || opt.domeRings > 0);
     picture.SetNewLook(Look::kDeepSea, opt.deepSea);
     picture.SetNewLook(Look::kRoundSmoke, opt.cardRound);
