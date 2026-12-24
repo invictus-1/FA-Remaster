@@ -614,7 +614,7 @@ Each of these was shown in a scene without the mend and with it:
 - Computer players: a land platoon asked for transports by the ground at the map's edge instead of at its goal (on a map with
   water along that edge it never asked), and an engineer in no platoon with no way to its place ended with an error.
 
-Missions (their own scripts under `/maps`, hooked the same way), nothing meant to make them easier or harder:
+Missions (their own scripts under `/maps`, hooked the same way). What is heard and shown:
 
 - X1CA_002: a second ping while the Czar flies made it stop and unload where it was; it goes on to the new place now. The
   reminder of the attack ping and the two of the first mission's second objective are heard (the latter asked for the first
@@ -625,6 +625,17 @@ Missions (their own scripts under `/maps`, hooked the same way), nothing meant t
 - X1CA_006: headquarters say that the control centre was lost, or has changed hands. Thel-Uuthow's lines about his victims wait
   for his victims, not for those of Fletcher, who is dead by then; two lines of Vendetta's in his mouth are two of his own
   that were never heard; and one of Fletcher's that stood there twice is his other one the second time.
+
+What makes a mission a little harder, or fairer, than it came out (each a slip in its script, mended as the script says it was
+meant; always on, for the campaign is not a hard one):
+
+- X1CA_003: the bombers meant for the Princess are counted once each. One whose builder was killed counted twice: with one
+  builder killed the attack came after four bombers instead of five, with three or more killed it never came. One shot down
+  after it was finished counted twice as well. On Hard a small Seraphim base sends its siege bots (their name had a letter wrong).
+- X1CA_005: the second wave of siege bots comes to a player with more than 40, 15 or 8 factories (easy, normal, hard), not
+  always. QAI's Czar and the aircraft it lets out attack after its first hit; the Czar stayed where it was.
+- X1CA_006: the Order's cruisers come for more than 60, 40 or 20 aircraft and its destroyers for more than 8, 5 or 3 ships, not
+  for more than 2, 5 or 10 of either; and its answer to battleships goes at the battleships, not at the experimentals again.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
