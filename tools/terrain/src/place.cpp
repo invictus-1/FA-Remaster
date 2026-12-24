@@ -82,11 +82,15 @@ bool Elsewhere(const fs::path& p) {  // a link or a junction: what lies behind i
   return fs::is_symlink(p);
 #endif
 }
+bool Links(const fs::path& folder) {  // (nothing is deleted through one)
+  if (Elsewhere(folder)) return true;
+  for (auto& e : fs::recursive_directory_iterator(folder)) if (Elsewhere(e.path())) return true;
+  return false;
+}
 // A map exactly as this tool wrote it: every file as its list says, none more, none less, no links. Only such a one is ever deleted.
 bool AsWritten(const fs::path& folder) {
   try {
-    if (Elsewhere(folder)) return false;
-    for (auto& e : fs::recursive_directory_iterator(folder)) if (Elsewhere(e.path())) return false;
+    if (Links(folder)) return false;
     const Listed l = Read(folder);
     return l.there && l.files == Files(folder);
   } catch (const std::exception&) { return false; }  // (a file that cannot be read)
@@ -156,6 +160,7 @@ std::string BeginMap(const std::string& out, const std::string& name) {
   }
   if (const fs::path left = Making(out) / name; fs::exists(left)) {  // what a run left that was stopped: a whole map (it has its list) is kept, a half one is not
     if (Read(left).there) { if (const std::string why = Move(left, Free(out, "faulty", name)); !why.empty()) throw std::runtime_error("a map of an earlier run cannot be moved: " + why + "; it lies in " + left.generic_string()); }
+    else if (Links(left)) { if (const std::string why = Move(left, Free(out, "changed", name)); !why.empty()) throw std::runtime_error("a half made map with links in it cannot be moved: " + why + "; it lies in " + left.generic_string()); }
     else fs::remove_all(left);
   }
   return Making(out).generic_string();

@@ -12,7 +12,7 @@ OUT = os.path.abspath(OUT)
 ENGINE = ["sim/scmap_file", "sim/new_map", "sim/map_overlay", "sim/map_check", "sim/terrain", "sim/navigation",
           "core/hostfs", "core/pack",
           "core/log", "core/profile", "core/workers", "core/placement", "core/build_stamp", "core/crash"]  # (what the first eight name)
-LUA = [f for f in sorted(glob.glob(os.path.join(FA, "third_party", "lua", "*.c"))) if not f.endswith("lib.c") or f.endswith(("lbaselib.c", "lauxlib.c"))]  # (its core: core/profile names it; nothing here runs Lua)
+LUA = [f for f in sorted(glob.glob(os.path.join(FA, "third_party", "lua", "*.c"))) if not f.endswith("lib.c") or f.endswith(("lbaselib.c", "lauxlib.c", "liolib.c"))]  # (its core, which core/profile names, and what that names; nothing here runs Lua)
 OURS = ["mapio", "mapio_test"]
 COMMON = ["-target", "x86_64-windows-gnu", "-O2", "-mcpu=x86_64_v2", "-ffp-contract=off", "-fno-fast-math"]
 FLAGS = ["-std=c++20", "-I", os.path.join(FA, "src"), "-I", os.path.join(FA, "third_party", "lua"), "-I", HERE]  # (Lua: its headers only)

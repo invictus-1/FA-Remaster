@@ -36,8 +36,8 @@ not counted.
 | `metres` | how tall the real one is (bushes: 1 to 3), which sets how large its leaves are | `12` |
 | `levels`, `px` | triangles of each level, and how many pixels high the plant is when it is used | `[850, 250, 64, 6]`, `[160, 64, 32, 16]` |
 | `leaf`, `bark` | the colour the leaves and the bark show, `[70, 84, 38]` of 255 | the generator's, calmer and darker for the game's sun |
-| `groups` | `[{name, count, radius, apart, seed}]`: many trees as one model, a bone each, so that each sways and stands on its own ground | none |
-| | with `places` `[[x, z, height], ...]` in place of count and radius: a tree on each of these spots | |
+| `groups` | `[{name, count, radius, apart, seed}]`: many trees (256 at most) as one model, a bone each, so that each sways and stands on its own ground | none |
+| | with `places` `[[x, z, height], ...]` in place of count and radius: a tree on each of these spots (another `seed` puts the plants on them in another order, so that groups on the same spots differ) | |
 | `sink` | how far the trunk goes into the ground, world units (for slopes) | `0` |
 | `own` | `true`: laid out as a prop of one's own for Takumi (flat, the first plant named as the folder, file names in the blueprints without a folder, so that the set can be copied into a map) | a map's `env/trees` layout |
 | `curve` | `false`: no loss curve | made |
@@ -48,4 +48,11 @@ not counted.
 
 `<plant>_lod0..3.scm`, `<plant>_prop.bp`, `<name>_albedo / _normal / _spec / _ao.dds`, `LICENSE_TreeGen_Studio.txt`, `<name>_<x>_sheet.png` (full tree and levels, large and at their size), `<name>_atlas.png`, and
 `<name>.json`: per plant and level `triangles, wood, cards, px, loss, cover, light`; `curve` = the loss at the first level's size for a quarter to four times its triangles; the groups. The last line it says is `PLANT READY <report>`.
-When something fails it ends with another code than 0 and the last line is the reason. The blueprints are written last, so a run that fails leaves no plant that lacks its models.
+When something fails it ends with another code than 0 and the last line is the reason. The order is looked over before anything is grown: a word
+nobody knows, a number out of its limits or a name used twice is refused.
+
+A set is made in `<out>/.making_<process>` and changes places with the older set of its name when it is whole: the older one's files (the report lists them in `files`) go to `<out>/.before_<name>`, the new ones come in, blueprints and
+report last, then the older ones are deleted. A run that fails puts the older set back; after one that was killed in that moment the next run of that name does. One run a set at a time (a second one is refused); sets of different names
+may be made in one folder at the same time. A file that is there and not of this set is never written over: the run says which one and ends. The generator's licence stands once beside all sets of a folder and is left where it is.
+
+`py proof_odd.py GENERATOR_SRC TEXCONV` tries some 60 odd orders, runs that fail, are killed at many moments, come two at once, or find a file open in another program or somebody else's, and looks over what they leave.
