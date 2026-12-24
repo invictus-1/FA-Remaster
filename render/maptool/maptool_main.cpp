@@ -422,7 +422,7 @@ int main(int argc, char** argv) {
         break;
       }
       if (error.empty()) {  // (the map is opening)
-        picture.DrawToWindow(commands.camera, width, height, tick);
+        picture.StepLoad();
         Sleep(5);
       } else {
         std::fprintf(stderr, "moho64map: %s\n", error.c_str());
@@ -430,6 +430,7 @@ int main(int argc, char** argv) {
       }
       continue;
     }
+    if (closeAway) closeAway = false, PostMessageW(handle, WM_CLOSE, 0, 0);  // (it came back while the question stood: asked as ever)
     if (!commands.MapName().empty()) {
       if (steering.Take(*window, events, front ? seconds : 0, picture, &commands.camera)) run("view_whole", "{}");
       commands.Settle();

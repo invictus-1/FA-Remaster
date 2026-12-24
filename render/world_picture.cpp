@@ -972,6 +972,14 @@ bool WorldPicture::ShaderCompilerReady(std::string* message) { return gfx::Shade
 void WorldPicture::SetLogSink(void (*sink)(int level, const char* line)) { render::SetLogSink(sink); }  // [logsink]
 
 bool WorldPicture::DeviceLost() const { return impl_->Lost(); }
+void WorldPicture::StepLoad() {
+  Impl& m = *impl_;
+  if (!m.device || m.Lost() || m.world) return;
+  m.ServiceLoads(20);
+  const float black[4] = {0, 0, 0, 1};
+  m.device->BeginFrame(black);
+  m.device->EndFrame(nullptr, false);
+}
 std::string WorldPicture::DeviceLostReason() const { return impl_->device ? impl_->device->LostReason() : impl_->recovery.why; }
 bool WorldPicture::LoseDeviceForTest() {
   Impl& m = *impl_;
@@ -1327,7 +1335,8 @@ bool WorldPicture::RecoverDevice(std::string* error) {
   }
 
   // 5. the map that was being opened behind, begun again
-  if (ok && behind.on && !m.device->Lost()) {
+  if (ok && behind.on && m.device->Lost()) return lostAgain();  // (it would be forgotten, and whoever opened it wait for ever)
+  if (ok && behind.on) {
     if (BeginMap(behind.path, behind.before)) {
       n.loadBegunAgain = true;
       m.load->cameraGiven = behind.cameraGiven;

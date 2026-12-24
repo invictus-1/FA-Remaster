@@ -1899,6 +1899,16 @@ struct MapCommands::Away {
 
 bool MapCommands::Recover(std::string* why) {
   StopPlay();
+  // (another map being opened behind: until it is shown, what is here belongs to the one before)
+  struct Shown {
+    Ground *a, *b;
+    bool on;
+    void Turn() {
+      if (on) std::swap(*a, *b);
+    }
+    Shown(Ground* now, Ground* was, bool o) : a(now), b(was), on(o) { Turn(); }
+    ~Shown() { Turn(); }
+  } shownOnes(&ground_, &before_, there_ && begun_ && opening_ && !again_);
   // (what stands there is kept beyond this try: one that fails leaves no world to take it from at the next)
   if (HaveMap() && picture_->world()) {
     // (the map's own heights on it as it goes: ours are laid on again below, and what stands on the ground goes up with them)
@@ -1919,7 +1929,8 @@ bool MapCommands::Recover(std::string* why) {
     if (!reopening_) {
       picture_->CancelMap();
       if (begun_ && opening_) {  // (a command was opening another, or this one with other materials)
-        ground_ = before_;
+        if (!shownOnes.on) ground_ = before_;
+        shownOnes.on = false;
         ServeOwn();
         again_ = opening_ = begun_ = false;
         Failed("the graphics card was lost while the map opened");
@@ -6040,6 +6051,7 @@ bool MapCommands::GoOn(double tick) {
       ground_ = before_;
       ServeOwn();  // [ownmap]
       again_ = false;
+      if (there_ && picture_->world()) ShowHeights(true);  // (the device may have been lost and made again meanwhile)
       Failed("the map did not open: " + why);
       return true;
     }
