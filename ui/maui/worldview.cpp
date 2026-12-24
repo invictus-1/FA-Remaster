@@ -4044,6 +4044,16 @@ bool MouseWorldPlace(lua_State* L, float out[3]) {
   return true;
 }
 
+bool ScreenWorldPlace(lua_State* L, float sx, float sy, float out[3]) {
+  WorldView* v = MainView(UserState::From(L)->ui().GetFrame(0));
+  Rect r;
+  if (!v) return false;
+  v->GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
+  if (sx < r.x0 || sx >= r.x1 || sy < r.y0 || sy >= r.y1) return false;
+  v->Unproject(L, sx, sy, out);
+  return true;
+}
+
 bool MainPathPreviewView(lua_State* L, PathPreviewView* out) {
   WorldView* v = MainView(UserState::From(L)->ui().GetFrame(0));
   if (!v) return false;

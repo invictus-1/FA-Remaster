@@ -266,7 +266,7 @@ std::string GameColor(lua_State* L, const char* list, int index) {
     if (lua_istable(L, -1)) {
       lua_pushstring(L, list);
       lua_gettable(L, -2);
-      if (lua_istable(L, -1)) lua_rawgeti(L, -1, index);
+      if (lua_istable(L, -1)) lua_rawgeti(L, -1, index);  // (else the entry itself is the colour: CivilianArmyColor)
       if (lua_isstring(L, -1)) out = lua_tostring(L, -1);
     }
   }
@@ -321,11 +321,18 @@ void ArmyColorsGiven(lua_State* L, const ArmyView& a, std::string* color, std::s
     *color = *icon = buf;
     return;
   }
-  if (a.playerColor > 0) *color = GameColor(L, "PlayerColors", a.playerColor);
-  if (a.armyColor > 0) *icon = GameColor(L, "ArmyColors", a.armyColor);
+  // (READ 2026-12-24, the army's ctor 0x6fe9b9 .. 0x6fea4d: a civilian army both from GameColors.CivilianArmyColor,
+  // whatever its options say; another its PlayerColor from the list PlayerColors, which the units, their icons and
+  // `color` show, and its ArmyColor from ArmyColors, which only `iconColor` gives. The stock lobby leaves ArmyColor at 1
+  // for a computer player. A list's entry may be a colour's name, "DarkGreen"; the scripts get digits, "%08x" 0x4b2e60.)
+  if (a.civilian) *color = GameColor(L, "CivilianArmyColor", 0);
+  if (!a.civilian && a.playerColor > 0) *color = GameColor(L, "PlayerColors", a.playerColor);
+  if (!a.civilian && a.armyColor > 0) *icon = GameColor(L, "ArmyColors", a.armyColor);
   if (color->empty()) *color = *icon;
   if (icon->empty()) *icon = *color;
   if (color->empty()) *color = *icon = "ff808080";
+  *color = ColorText(ParseColor(*color));
+  *icon = ColorText(ParseColor(*icon));
 }
 // An army's two colours as the player sees them: as given, or both Colour Vision's for it while that is on.
 void ArmyColors(lua_State* L, const ArmyView& a, std::string* color, std::string* icon) {
@@ -338,7 +345,7 @@ void ArmyColors(lua_State* L, const ArmyView& a, std::string* color, std::string
 
 // civilian, color, iconColor, showScore, outOfGame, authorizedCommandSources}}}. Field names as the
 // game's scripts read them; an army's colours are the lobby's choices looked up in the game's colour
-// lists. (Inferred: which list `color` and which `iconColor` takes.)
+// lists (which takes which: ArmyColorsGiven).
 int l_GetArmiesTable(lua_State* L) {
   UserState* user = UserState::From(L);
   const bool copied = user->economyCopied;  // (the beat's copies, once there are: no waiting for a beat)

@@ -2804,6 +2804,39 @@ void TeleportSelectedUnits(lua_State* L) {
   }
 }
 
+// The console's CreateUnit <unit id> [army] [x y] (FA exe 0x832c50, READ 2026-12-24): what the game's own create unit
+// window (createunit.lua without FAF) asks for each unit. Without a session the engine's "no session" line; without an
+// id nothing. x y are a place of the SCREEN in whole pixels (atol): the world under it in the camera "WorldCamera"
+// (0x7aad00, its slot 0x1c); without them the place under the mouse (+0x4b4). `army` counts from 0: one that is not
+// there prints "Invalid army index"; left out, the focus army (none: nothing). An id that is no unit's: nothing but an
+// error's sound (UI_Menu_Error_01; not played here). The site is snapped for the blueprint's footprint (0x50b260; here
+// BuildSite's), then the stream's CreateUnit with heading 0 (the sim driver's slot 0x50); the simulation makes it only
+// with cheats on (0x748aae).
+// INFERRED: a place outside the main world view (the other screen's, too) counts as none given: the mouse's.
+// Not as the original: it keeps the last x y (0x10a6494) and takes the mouse's place when the same come again
+// (0x835c80), so that of several units asked for at once only the first came where the window was opened. All do here.
+void CreateUnitCommand(lua_State* L, const std::vector<std::string>& words) {
+  UserState* user = UserState::From(L);
+  if (!user->gameInterface) return ConsoleNoSession(L);
+  if (!user->HasSim() || words.size() < 2) return;
+  float at[3] = {0, 0, 0};
+  const bool placed = words.size() >= 5 && ScreenWorldPlace(L, static_cast<float>(std::atol(words[3].c_str())), static_cast<float>(std::atol(words[4].c_str())), at);
+  if (!placed && !MouseWorldPlace(L, at)) return;
+  int army = FocusArmyNow(L);
+  if (words.size() >= 3) {
+    army = static_cast<int>(std::atol(words[2].c_str()));
+    const int armies = static_cast<int>(user->economyCopied ? user->armiesCopy.size() : ArmyViews(*TheSim(L)).size());
+    if (army < 0 || army >= armies) return ConsolePrintf(L, "Invalid army index (%d) -- must be less than %d", army, armies);
+  }
+  if (army < 0) return;
+  float site[3];
+  bool free = true;
+  if (!user->BuildSite(words[1], at, site, &free)) return;
+  std::string id = words[1];
+  std::transform(id.begin(), id.end(), id.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  Writer(L).CreateUnit(army, id, site[0], site[2], 0.0f);
+}
+
 // The console's KillSelectedUnits and DestroySelectedUnits (FA exe 0x833c70 / 0x833d60, READ): no session, the
 // engine's "no session" line; else the selection gets the order KillSelf (30) or DestroySelf (31), its queue cleared
 // first, through ISSUE_Command (0x8b05e0) as any order: here IssuePlain, the player's own units (the simulation wants
