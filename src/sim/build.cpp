@@ -3579,8 +3579,7 @@ BuildTask* StartGuardTask(Sim& sim, Unit* u, const UnitCommand& c) {
 // command's listener order; ours goes by unit id (inferred).
 void RefreshGuardTasks(Sim& sim, UnitCommand& c) {
   if (c.type != CommandType::Guard) return;
-  std::vector<Unit*> holders(c.units.begin(), c.units.end());
-  std::sort(holders.begin(), holders.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
+  const std::vector<Unit*> holders = HoldersByTask(c);
   for (Unit* h : holders) {
     if (h->dead || !h->task || h->task->type != CommandType::Guard || !h->task->gdata) continue;
     GuardData& hg = *h->task->gdata;

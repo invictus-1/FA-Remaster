@@ -1463,9 +1463,7 @@ int l_IsCommandsActive(lua_State* L) {
         if (lua_isnumber(L, -1)) {
           isCommand = true;
           const uint32_t id = static_cast<uint32_t>(lua_tonumber(L, -1));
-          auto it = sim.commandsById.find(id);
-          if (it != sim.commandsById.end())
-            if (auto c = it->second.lock()) active = !c->units.empty();
+          active = CommandIsThere(sim, id);
         }
         lua_pop(L, 1);
       }
