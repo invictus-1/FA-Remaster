@@ -157,9 +157,10 @@ struct Panels::Impl {
   std::string notice;
   bool noticeBad = false;
   float noticeLeft = 0;
-  enum Ask { kAskNothing, kAskClose, kAskOpen, kAskNew, kAskRock } ask = kAskNothing;
+  enum Ask { kAskNothing, kAskClose, kAskOpen, kAskNew, kAskRock, kAskTries } ask = kAskNothing;
   std::string askMap;
   bool closing = false;
+  std::string triesGiven;  // the units whose tried lights and effects may go with this close
   std::string theirs;  // the last step over the channel
   int theirsUndo = 0;  // how many steps of undo there were with it
   int stepsSeen = 0;  // and the frame before
@@ -318,6 +319,10 @@ struct Panels::Impl {
     const bool sure = msg == WM_CLOSE && std::exchange(closing, false);
     if (msg == WM_CLOSE && RockUnkept() && !sure) {  // (a rock not kept is nowhere but here; what else is not saved is asked for after it)
       ask = kAskRock;
+      return 0;
+    }
+    if (msg == WM_CLOSE && !sure && !commands->TriesUnsaved().empty() && commands->TriesUnsaved() != triesGiven) {  // (as the rock: what else is not saved is asked for after it)
+      ask = kAskTries;
       return 0;
     }
     if (msg == WM_CLOSE && (commands->Unsaved() || PaintUnsaved() || PartsUnsaved()) && !sure) {
@@ -7195,6 +7200,20 @@ struct Panels::Impl {
       }
       return EndPanel();
     }
+    if (ask == kAskTries) {  // (keeping them is by unit, on its own page: "Keep these lights", "Keep it")
+      const std::string tries = commands->TriesUnsaved();
+      Title("Close without keeping what you tried?", ("Lights or effects tried on " + tries + " are not kept. They are lost if you close.").c_str());
+      ImGui::PopTextWrapPos();
+      Gap(20);
+      if (Button("Back to it", {.primary = true, .width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing;
+      ImGui::SameLine(0, S(8));
+      if (Button("Close", {.width = 104})) {
+        ask = kAskNothing;
+        triesGiven = tries;
+        PostMessageW(window, WM_CLOSE, 0, 0);
+      }
+      return EndPanel();
+    }
     const bool land = commands->Unsaved(), unit = ask == kAskClose && (PaintUnsaved() || PartsUnsaved());
     std::set<std::string> units;
     for (const std::string& u : painted)
@@ -7222,7 +7241,7 @@ struct Panels::Impl {
     ImGui::SameLine(0, S(8));
     if (Button("Don't save", {.width = 104})) ask = kAskNothing, on();
     ImGui::SameLine(0, S(8));
-    if (Button("Cancel", {.width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing;
+    if (Button("Cancel", {.width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing, triesGiven.clear();
     EndPanel();
   }
 
