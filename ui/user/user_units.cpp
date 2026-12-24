@@ -287,7 +287,6 @@ struct UnitStore : UserState::Extra {
   struct HeldForm {
     float at[2] = {0, 0}, heading = 0;
     int index = -1;
-    bool after = false;
     std::vector<uint32_t> ids;
     std::vector<WorldGhost> ghosts;
   } heldForm;
@@ -4322,13 +4321,32 @@ bool BoxNearPoint(lua_State* L, const UserUnit* u, float sx, float sy, float tol
 }
 }  // namespace
 
-// The held formation's places (READ 2026-12-24: CFormation::ChooseFormation 0x8384c0 at the press, Finalize 0x8382a0
-// then, with each turn and with the next formation; RenderMeshPreviews 0x8599d0 draws them). Its facing before the
-// pointer has turned it: from the units' middle (0x838583: with Shift each unit's last order's place, where it has one)
-// to the place. The whole selection says which kind of formation it is (0x8381e0); a place in it have those that live,
-// stand finished, hang on nothing and can move (0x83834f..0x838369). One unit alone makes none.
+// The held formation (READ 2026-12-24: CFormation::ChooseFormation 0x8384c0 at the press, Finalize 0x8382a0 then, with
+// each turn and with the next formation; RenderMeshPreviews 0x8599d0 draws the places).
+// Its facing until the pointer turns it, worked out once, at the press, and sent as it is (+0x48, 0x838713..0x838735):
+// from the units' middle (0x838583; with Shift the place of each one's last order, where it has one: its own queue's, a
+// factory's too, 0x838552) to the place, for an attack to the unit attacked.
+float HeldFormationHeading(lua_State* L, const float at[3], uint32_t attacked, bool after) {
+  UnitStore& store = Store(L);
+  store.heldForm = {};  // (a new press: nothing kept from the one before)
+  float middle[2] = {0, 0}, to[2] = {at[0], at[2]};
+  int n = 0;
+  for (UserUnit* u : store.selection) {
+    if (u->gone) continue;
+    float from[2] = {u->view.position[0], u->view.position[2]};
+    if (UnitStateView st; after && StateOf(L, u, &st) && !st.queue.empty() && st.queue.back().hasPosition)
+      from[0] = st.queue.back().position[0], from[1] = st.queue.back().position[2];
+    middle[0] += from[0], middle[1] += from[1], ++n;
+  }
+  if (!n) return NAN;
+  if (auto it = store.units.find(attacked); attacked != 0xffffffffu && it != store.units.end())
+    to[0] = it->second->view.position[0], to[1] = it->second->view.position[2];
+  return std::atan2(to[0] - middle[0] / static_cast<float>(n), to[1] - middle[1] / static_cast<float>(n));
+}
+// The whole selection says which kind of formation it is (0x8381e0); a place in it have those that live, stand
+// finished, hang on nothing and can move (0x83834f..0x838369). One unit alone stands at the place itself.
 // Each stands at the higher of ground and water, raised by its blueprint's Physics.Elevation and SizeY (0x859b6c).
-void HeldFormationForWorld(lua_State* L, const float at[3], float heading, bool after, std::vector<WorldGhost>* out) {
+void HeldFormationForWorld(lua_State* L, const float at[3], float heading, std::vector<WorldGhost>* out) {
   UserState* user = UserState::From(L);
   UnitStore& store = Store(L);
   UnitStore::HeldForm& kept = store.heldForm;
@@ -4340,21 +4358,18 @@ void HeldFormationForWorld(lua_State* L, const float at[3], float heading, bool 
     units.push_back(u);
     ids.push_back(Stands(u) ? u->view.id : u->view.id | 0x80000000u);
   }
-  const bool same = kept.at[0] == at[0] && kept.at[1] == at[2] && kept.index == store.formIndex && kept.after == after &&
-                    (std::isnan(heading) ? std::isnan(kept.heading) : kept.heading == heading) && kept.ids == ids;
+  if (std::isnan(heading)) return;
+  const bool same = kept.at[0] == at[0] && kept.at[1] == at[2] && kept.index == store.formIndex && kept.heading == heading &&
+                    kept.ids == ids;
   if (!same) {
-    kept.at[0] = at[0], kept.at[1] = at[2], kept.index = store.formIndex, kept.after = after, kept.heading = heading;
+    kept.at[0] = at[0], kept.at[1] = at[2], kept.index = store.formIndex, kept.heading = heading;
     kept.ids = ids;
     kept.ghosts.clear();
     SimBlueprints* bps = SimBlueprints::From(L);
     std::vector<FormationUnit> in;
-    float middle[2] = {0, 0};
+    std::map<std::string, std::pair<int, int>> prints;  // (a kind's footprint asked of the script's blueprint once)
     for (UserUnit* u : units) {
       const UnitView& v = u->view;
-      float from[2] = {v.position[0], v.position[2]};
-      if (UnitStateView st; after && StateOf(L, u, &st) && !st.queue.empty() && st.queue.back().hasPosition)
-        from[0] = st.queue.back().position[0], from[1] = st.queue.back().position[2];
-      middle[0] += from[0], middle[1] += from[1];
       FormationUnit f;
       f.id = v.id;
       f.at.x = v.position[0], f.at.y = v.position[1], f.at.z = v.position[2];
@@ -4362,17 +4377,17 @@ void HeldFormationForWorld(lua_State* L, const float at[3], float heading, bool 
       f.blueprint = BlueprintOf(bps, u);
       f.air = MotionTypeOf(L, v.blueprint) == 2;
       f.stands = Stands(u);
-      FootprintOf(L, v.blueprint, &f.footprintX, &f.footprintZ);
+      auto [print, fresh] = prints.try_emplace(v.blueprint, f.footprintX, f.footprintZ);
+      if (fresh) FootprintOf(L, v.blueprint, &print->second.first, &print->second.second);
+      f.footprintX = print->second.first, f.footprintZ = print->second.second;
       if (f.blueprint) in.push_back(f);
     }
-    if (in.size() < 2) return;
-    const float n = static_cast<float>(units.size());
-    const float turn = std::isnan(heading) ? std::atan2(at[0] - middle[0] / n, at[2] - middle[1] / n) : heading;
     Quat facing;
-    facing.x = 0, facing.y = std::sin(turn * 0.5f), facing.z = 0, facing.w = std::cos(turn * 0.5f);
+    facing.x = 0, facing.y = std::sin(heading * 0.5f), facing.z = 0, facing.w = std::cos(heading * 0.5f);
     std::vector<FormationPlace> places;
     const int top = lua_gettop(L);
-    FormationPlaces(L, in, [](lua_State* l, uint32_t id) {
+    if (in.size() == 1 && in[0].stands) places.push_back({in[0].id, at[0], at[2]});
+    if (in.size() > 1) FormationPlaces(L, in, [](lua_State* l, uint32_t id) {
       auto it = Store(l).units.find(id);
       if (it != Store(l).units.end() && !it->second->gone) PushObject(l, it->second.get());
       else lua_pushnil(l);
@@ -4389,7 +4404,7 @@ void HeldFormationForWorld(lua_State* L, const float at[3], float heading, bool 
       if (user->hasWaterCopy) y = std::max(y, user->waterElevationCopy);
       g.position[0] = p.x, g.position[2] = p.z;
       g.position[1] = y + PhysicsElevation(L, blueprint) + BlueprintNumber(L, blueprint, "SizeY", 0);
-      g.heading = turn;
+      g.heading = heading;
       g.formation = true;
       g.unit = p.id;
       kept.ghosts.push_back(g);

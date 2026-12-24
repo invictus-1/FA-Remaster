@@ -665,8 +665,8 @@ def faction_doubt(folder, faction):
 # maps_<mark>). --maps-unverified packs without the check for the lab only: the
 # pack says "lab_only" and publish refuses it.
 MAPS_LICENCES = "licences.json"
-# Another's licence text beside that record, for what our files were made with (LICENSE_<name>.txt at the top of a map's or
-# a shared scenery's folder): it travels with the files and needs no record of its own.
+# Another's licence text beside that record, for what our files were made with (LICENSE_<name>.txt at the top of a
+# shared scenery's folder, and only there): it travels with the files and needs no record of its own.
 LICENCE_TEXT = re.compile(r"licen[cs]e_[a-z0-9_.-]+\.txt")
 # Forged Alliance's own map folders (the Steam install's maps/, 2026-12-16): a map folder WITHOUT its .scmap ships only
 # as side files for one of these, which the player has.
@@ -839,7 +839,7 @@ def maps_licences(entries, unverified, extra, map_roots=()):
             problems.append(f"{m}/{MAPS_LICENCES.upper()}: unreadable or not {{\"files\": {{...}}}} ({e})")
             continue
         for rel in files:
-            if rel.lower() == MAPS_LICENCES or LICENCE_TEXT.fullmatch(rel.lower()):
+            if rel.lower() == MAPS_LICENCES or (os.path.basename(folder).upper() in SCENERY and LICENCE_TEXT.fullmatch(rel.lower())):
                 continue
             e = listed.get(rel.lower())
             if not isinstance(e, dict):
@@ -943,6 +943,10 @@ def select_files(a):
                 bad = [r for r in files if os.path.splitext(r.lower())[1] not in SCENERY_TYPES and not LICENCE_TEXT.fullmatch(r.lower())]
                 if bad:
                     fail(f"maps/{name}: the shared scenery holds {', '.join(bad[:6])}: only {', '.join(sorted(SCENERY_TYPES))} and LICENSE_<name>.txt at its top, never a map or a script")
+                texts = [r for r in files if LICENCE_TEXT.fullmatch(r.lower())]
+                if not texts:
+                    fail(f"maps/{name}: no LICENSE_<name>.txt at its top: the program's README says the licence of what its plants were made with comes along")
+                say(f"maps/{name}: with the licence text(s) {', '.join(texts)}")
                 entries.extend((os.path.join(folder, r), f"{arc_root}/{name}/{r}") for r in files)
                 extra.setdefault("scenery", []).append(name)
                 say(f"maps/{name}: scenery that maps of ours share ({len(files)} files), not a map")
