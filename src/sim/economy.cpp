@@ -97,6 +97,11 @@ void ProcessArmyEconomy(Sim& sim, Army& army) {
     float* acc = n < 2 ? single : dual;
     for (int i = 0; i < 2; ++i) acc[i] += rem[i];
   }
+  // (a script's NaN, one unit's production of 0 / 0, would stay in the stores for the rest of the game and go on to the
+  // allies with the overflow, as in the original; with the engine's fixes that beat's income is lost instead)
+  if (sim.fixes)
+    for (int i = 0; i < 2; ++i)
+      if (std::isnan(e.income[i]) || std::isnan(e.incomeTrend[i])) e.income[i] = e.incomeTrend[i] = 0;
   float income[2] = {e.income[kEnergy], e.income[kMass]};
   float available[2];
   for (int i = 0; i < 2; ++i) available[i] = e.stored[i] + income[i];

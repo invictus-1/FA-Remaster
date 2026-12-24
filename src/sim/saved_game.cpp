@@ -153,8 +153,11 @@ bool SaveGame(Sim& sim, const std::filesystem::path& file, const std::filesystem
   Key key;
   if (!InstallKey(keyFile, true, &key, why)) return false;
   const simheap::InGame inGame(&sim);
-  // (the scripts' garbage stays out of the file: the cycle under way ends, then a whole one)
-  for (int i = 0; i < 2; ++i) lua_setgcthreshold(sim.L(), 0);
+  // The scripts' garbage goes into the file as it is. A collection here is seen by the scripts: their weak tables lose
+  // entries beats earlier than in the same game not saved, and the game goes another way (SCMP_008 with FAF and M28,
+  // saved at 2673: another beat at 3646; its replay would run apart). MOHO64_SAVE_GC=1 collects, to compare sizes.
+  if (const char* v = getenv("MOHO64_SAVE_GC"); v && *v == '1')
+    for (int i = 0; i < 2; ++i) lua_setgcthreshold(sim.L(), 0);  // (the cycle under way ends, then a whole one)
   sim.BeforeSave();
   std::string* const kept = new std::string(data);
   simheap::SetRoot(kRootData, kept);

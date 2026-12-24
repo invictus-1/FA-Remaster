@@ -1942,8 +1942,8 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
     }
     if (saveAt && inBlock && sim.tick() == static_cast<uint32_t>(std::atoi(saveAt)) && std::strchr(saveAt, ':')) {
       const auto s0 = std::chrono::steady_clock::now();
-      // MOHO64_SAVE_GC=0: the scripts' garbage is saved too
-      if (const char* v = getenv("MOHO64_SAVE_GC"); !v || *v != '0')
+      // MOHO64_SAVE_GC=1: a collection first; the scripts see it (sim/saved_game.cpp SaveGame)
+      if (const char* v = getenv("MOHO64_SAVE_GC"); v && *v == '1')
         for (int i = 0; i < 2; ++i) lua_setgcthreshold(sim.L(), 0);  // (the cycle under way ends, then a whole one)
       const double gcS = std::chrono::duration<double>(std::chrono::steady_clock::now() - s0).count();
       sim.BeforeSave();
