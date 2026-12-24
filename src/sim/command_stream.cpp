@@ -595,10 +595,10 @@ void CommandStream::Apply(Sim& sim, int type, const std::string& payload) {
       auto c = StreamCommand(sim, id);
       if (!c || !OkayCommand(sim, *c)) break;
       c->cells = cells;
-      c->targetId = 0;
-      c->targetPoint = -1;
-      c->pos = p;
-      c->hasPos = true;
+      StreamTarget at;  // (a new CAiTarget of the place, SetTarget 0x6e8820: 0x7498ff..0x749929)
+      at.type = 2;
+      at.pos = p;
+      SetCommandTargetFromStream(sim, *c, at);
       break;
     }
     case 19: {  // RemoveCommandFromQueue 0x749970
