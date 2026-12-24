@@ -10,6 +10,8 @@
 //            crest / face pair of layers 4 and 5 at every level; `water` the height it is measured from (her water-level
 //            band at 5 and up), and at 7 and 8 the basin's wall: round `wall` (x, z), its face toward `strike` (x, z), its
 //            swatch `tile` world units, at 8 its relief times `gain` (else 0.84)
+//   scenery_lod  [scenlod] how many times as far its trees, rocks and plants count as standing for their levels of detail (0.25 to
+//            8; 1: as units), in place of World::sceneryLod's own rule: for a map whose own trees have rough simpler levels
 // Every other key is left for later parts. A key that is missing or not as expected leaves its part off; a file that is
 // not there leaves everything off.
 #pragma once
@@ -52,9 +54,11 @@ struct MapLook {
     unsigned side = 0;
   } ground;
 
+  float sceneryLod = 0;  // [scenlod] "scenery_lod"; 0: none given
+
   // Reads the file's text (json.h). False, with why in `why` and everything off, when it is not JSON.
   bool Read(const std::string& text, std::string* why);
-  bool Any() const { return !streets.empty() || road.level > 0 || !birds.empty() || foam > 0 || ground.level > 0 || ground.side; }
+  bool Any() const { return !streets.empty() || road.level > 0 || !birds.empty() || foam > 0 || ground.level > 0 || ground.side || sceneryLod > 0; }
   // Whether a map decal's texture is one of the streets (its path normalised as the list's).
   bool Street(const std::string& texture) const;
   // A short account of what was read, for the log line.
