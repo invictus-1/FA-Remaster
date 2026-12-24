@@ -604,6 +604,9 @@ Each of these was shown in a scene without the mend and with it:
   convertor (the damage stayed). The Cybran commanders' cloak left the stealth under it on, and free. Switched off when it was
   taken off, the cloak or the stealth stayed off when it was bought again, until its button was pressed.
 - An unfinished Loyalist stunned the units round it when it was shot.
+- The list of places a computer player watches round its buildings took every one of them again at each look (11 seconds) and
+  let none go: 227 entries for 9 places after eight minutes, and one enemy raised 74 alarms at once. Each place is in it once.
+- The Seraphim had no voice for the unit limit (a script error): the game's neutral voice says it.
 - A defeated army's unit cap was meant to go to all who are left, in equal parts (`UpdateUnitCap`), but the sum counted only
   the living: nobody ever got more. Four players at 500: now 666 each after the first, 1000 after the second. The option
   `DoNotShareUnitCap` (the campaign sets it) holds; civilians neither give nor get any. With FAF its own lobby option decides.
