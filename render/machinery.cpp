@@ -273,6 +273,18 @@ std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, cons
     *why = "no bones, lamps, glows or wires";
     return nullptr;
   }
+  if (spec->lamps.empty() && spec->glowParts.empty() && spec->wires.empty() && spec->beltSpeed == 0) {  // [manyunits]
+    float largest = 0;
+    for (const MachinerySpec::Part& part : spec->parts) {
+      // (one on a part the game turns would fall back to its place at rest where it is not posed)
+      if (part.wheelRadius <= 0 || part.bone < 0 || bones[static_cast<size_t>(part.bone)].parent > 0 || !part.emitters.empty() || !part.beams.empty() || part.aim.at >= 0 || part.work.mode != MachinerySpec::Motion::Still || part.idle.mode != MachinerySpec::Motion::Still) {
+        largest = 0;
+        break;
+      }
+      largest = std::max(largest, part.wheelRadius);
+    }
+    spec->wheelsAlone = largest;
+  }
   return spec;
 }
 
@@ -290,10 +302,13 @@ float Machinery::LampScale(uint32_t unit, size_t lamp) const {
   return it == units_.end() || lamp >= it->second.lamps.size() ? 1.0f : it->second.lamps[lamp];
 }
 
-void Machinery::Begin(double clock, bool first, Vec3 eye) {
+void Machinery::Begin(double clock, bool first, Vec3 eye, float fovY, bool second) {
   first_ = first;
+  second_ = second_ || second;
   if (!first) return;
   eye_ = eye;
+  wheelTo_ = second_ ? 1e9f : kWheelTo * std::max(1.0f, std::tan(0.45f) / std::max(std::tan(fovY * 0.5f), 1e-3f));
+  second_ = false;
   // (the units not drawn in the frame before are let go, their emitters stopped)
   for (auto it = units_.begin(); it != units_.end();) {
     if (it->second.seen == clock_) {
@@ -318,7 +333,7 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
   if (factory_flow::on && pose && pose->nowCount == 1 && pose->now[0].bone == 71 && pose->now[0].position[1] == -1906.f) return -1;
   const MachinerySpec& spec = *model.machinery;
   // (far off: not worked out; the unit is let go at the next Begin, its emitters stopped, and comes back at rest when near)
-  if (Length(at - eye_) > kFar) return -1;
+  if (Length(at - eye_) > (spec.wheelsAlone > 0 ? std::min(kFar, wheelTo_ * spec.wheelsAlone * model.scale) : kFar)) return -1;
   UnitState& s = units_[unit.id];
   // (MOHO64_DEBUG_MACHINERY: every factory with machinery works, building or not: its parts looked at alone)
   static const bool always = std::getenv("MOHO64_DEBUG_MACHINERY") != nullptr;

@@ -2055,9 +2055,8 @@ bool MeshRenderer::Init(std::string* error) {
   if (const char* v = std::getenv("MOHO64_CUT_MODELS")) cut = std::atoi(v);  // (to try it, on any card; 0: never)
   cutModels_ = device_->CutKind() ? std::clamp(cut, 0, static_cast<int>(kMaxInstances)) : 0;
   if (cutModels_) printf("render: a pass of models is cut after the work of about %d close ones\n", cutModels_);
-  // [firstdepth] (a pixel's shading is so dear there that hidden ones should not be shaded in small models either. On a UHD 630, 32 / 8 / 4 pixels: 900 tanks
+  // [firstdepth] (prepassPixels_ 4: hidden pixels are not shaded in small models either. On a UHD 630, 32 / 8 / 4 pixels: 900 tanks
   // 1246 / 746 / about 750 ms, 200 tanks 364 / 211 / 233, a wood of 46,839 trees 876 / 554 / 562; the picture is the same)
-  if (device_->CutKind() == 2) prepassPixels_ = 4;
   if (const char* v = std::getenv("MOHO64_PREPASS_PIXELS")) prepassPixels_ = static_cast<float>(std::clamp(std::atoi(v), 1, 10000));  // (to try it)
   batch_.resize(kMaxInstances);
   lastBatch_.resize(kMaxInstances);

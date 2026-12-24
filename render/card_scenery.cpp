@@ -456,7 +456,7 @@ bool CardScenery::MakePipelines() {
     nearSource = kPickShader;
     const std::string from = "pixels >= 32 ?";
     const size_t at = nearSource.find(from);
-    if (at != std::string::npos) nearSource.replace(at, from.size(), "pixels >= " + std::to_string(nearPixels) + " ?");
+    if (at != std::string::npos) nearSource.replace(at, from.size(), "pixels >= ((lod.y & 2) ? 32.0 : " + std::to_string(nearPixels) + ".0) ?");  // (what is blended keeps its order: MeshRenderer::Gather's own limit for it)
     else fprintf(stderr, "render: the scenery's near lists stay from 32 pixels: their line is not in the shader any more\n");
     cd.source = nearSource;
   }
@@ -619,8 +619,9 @@ void CardScenery::Guess(const std::vector<uint32_t>& listed, const Pass& pass, i
         if (lod.sway > 0) out.push_back({model, &lod, mi, true, record});
         continue;
       }
-      if (s.hi >= static_cast<float>(nearPixels)) out.push_back({model, &lod, mi, true, record});
-      if (s.lo < static_cast<float>(nearPixels)) out.push_back({model, &lod, mi, false, record + 8 * 4});
+      const float nearFrom = lod.blend ? 32.0f : static_cast<float>(nearPixels);  // (as the shader's)
+      if (s.hi >= nearFrom) out.push_back({model, &lod, mi, true, record});
+      if (s.lo < nearFrom) out.push_back({model, &lod, mi, false, record + 8 * 4});
     }
   }
 }

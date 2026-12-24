@@ -18,6 +18,7 @@ struct Vec3 {
 };
 struct Vec4 {
   float x = 0, y = 0, z = 0, w = 0;
+  bool operator==(const Vec4&) const = default;
 };
 struct Quat {
   float x = 0, y = 0, z = 0, w = 1;

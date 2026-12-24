@@ -2170,7 +2170,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   camera = cam;
   const Camera& placing = Placing();  // (photomode: a photo's tile places as the whole photo; else the camera itself)
   // [machinery] once a view, before any of its units are posed (a game's in AddFrame, the viewer's placed units, the stand's)
-  machinery.Begin(clock, !extraView && !sidePicture, placing.Eye());
+  machinery.Begin(clock, !extraView && !sidePicture, placing.Eye(), placing.fovY, extraView);
   {  // [decalfade] the decals' fade, measured from the camera the picture is placed by (decals.h, Decals::Lod)
     Vec3 right, up, back;
     placing.Axes(&right, &up, &back);
@@ -4726,6 +4726,8 @@ void World::SmoothProps(double clock) {
 }
 
 void World::WatchWear(const Frame& frame) {
+  wear.DropReady();  // [manyunits]
+  wear.threads = unitThreads;
   wear.scars = unitScars;
   wear.snow = unitSnow;
   wear.dirt = unitDirt;  // [unit dirt]
@@ -5153,6 +5155,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       it = list.empty() ? shieldHits_.erase(it) : std::next(it);
     }
   }
+  wear.DropReady();  // [manyunits] (also where nothing of it is on any more)
   if (unitScars || unitSnow || unitDirt || unitGrime || unitDamage) {  // (battle scars and snow on units: what hit whom this beat; unit_wear.h; [unit dirt]; [grime])
     CpuTimes::Part("units' battle scars, snow and dirt watched");  // ([groundfix] the dirt's too)
     // what the simulation says hit a unit or its shield (REQUESTS 36): the marks where and by what; where it says so,
@@ -5565,7 +5568,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
           r.wearKept = true;
         }
         if (r.hasWear) meshes.Wear(r.wear);
-      } else if (const WearLook* w = WearOf(u.id, model)) {
+      } else if (const WearLook* w = nullptr; wear.Ready(static_cast<size_t>(&u - frame.units.data()), u.id, clock_, &w) ? w != nullptr : (w = WearOf(u.id, model)) != nullptr) {  // ([manyunits] worked out by WatchWear)
         meshes.Wear(*w);
       }
       // (its outline where it is hidden, hidden_outlines.h: only what the player may see of it now - his own, an ally's,
