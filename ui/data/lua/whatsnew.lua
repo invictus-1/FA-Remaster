@@ -14,6 +14,9 @@ Entries = {
         "On a PC whose picture comes from the processor's own graphics, the very first start now begins at the Low preset, which is about four times as fast there. Options > Remastered has more, if your PC can do it.",
         "An order for a very large group is given at once: the click no longer holds the picture up.",
         "A replay or a saved game whose map or mods are not installed, or only in another version, is no longer started into a different game: a message says which one is missing.",
+        "The film behind the main menu runs more evenly on 60 Hz screens.",
+        "Options: on graphics built into the processor, a line now says that a Remastered Preset above Low can become very slow there.",
+        "Without FAF, the lobby shows a help text for each of FA Remastered's game options.",
     } },
     { date = "2026-12-22", lines = {
         "FA Remastered now plays without FAF too: the Steam game alone is enough. The installer asks which you want. M28AI, the Remastered AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",

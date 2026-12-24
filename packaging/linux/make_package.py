@@ -57,6 +57,17 @@ def write_text(path, text):
         f.write(text)
 
 
+def left_out(a):
+    """The last thing said: what a package for players must have and this one has not."""
+    if a.films:
+        return
+    for line in ("*" * 100, "WARNING: MADE WITHOUT --films: NOT A PACKAGE FOR PLAYERS (its name says so too).",
+                 "The main menu has no picture of its own then: on a card of its own the program draws a live flight behind it,",
+                 "which was a slide show on a weak one (222 ms a picture on a GTX 1050 Ti).",
+                 "Make it again with --films <the menu film's folder>.", "*" * 100):
+        p.say(line)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--build", required=True, help="the build's folder: moho64ui, and the two libraries unless named")
@@ -89,7 +100,7 @@ def main():
     out = os.path.abspath(a.out)
     if os.path.isdir(out) and os.listdir(out):
         p.fail(f"{out} is not empty")
-    name = "fa-remastered-linux-" + commit
+    name = "fa-remastered-linux-" + commit + ("" if a.films else "-without-films")
     stage = os.path.join(out, "fa-remastered")
     os.makedirs(stage)
 
@@ -169,7 +180,7 @@ def main():
         os.chmod(os.path.join(stage, f), 0o755)
     p.say(f"staged {stage}: {n} files, {total / 1e6:.1f} MB")
     if a.no_tar:
-        return
+        return left_out(a)
 
     def entry(info):
         info.uid = info.gid = 0
@@ -180,6 +191,7 @@ def main():
     with open(at, "wb") as raw, gzip.GzipFile("", "wb", 6, raw) as gz, tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
         tar.add(stage, "fa-remastered", filter=entry)
     p.say(f"{at}: {os.path.getsize(at) / 1e6:.1f} MB, sha256 {p.sha256_of(at)}")
+    left_out(a)
 
 
 if __name__ == "__main__":

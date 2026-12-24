@@ -337,6 +337,23 @@ ForkThread(function()
         check("still paused", SessionIsPaused(), true)
         SessionResume()
         Tick(200)
+        -- (the load dialog's Cancel leaves nothing of it over the game: ui/data/hook/lua/ui/dialogs/saveload.lua)
+        local function Controls()
+            local n = 0
+            GetFrame(0):ApplyFunction(function(control)
+                if not IsDestroyed(control) and control.GetName and control:GetName() == "Load Game over the game" then n = n + 1 end
+            end)
+            return n
+        end
+        local ended = false
+        import('/lua/ui/dialogs/saveload.lua').CreateLoadDialog(GetFrame(0), function(cancelled) ended = tostring(cancelled) end, "SaveGame")
+        WaitFrames(2)
+        local cancel, open = false, Controls()
+        GetFrame(0):ApplyFunction(function(control) if control.cancelButton and control.brackets then cancel = control.cancelButton end end)
+        check("the load dialog stands on a cover of its own over the game", open, 1)
+        if cancel then cancel:OnClick() end
+        WaitFrames(2)
+        check("Cancel: the caller is told, the cover is gone", tostring(ended) .. " " .. Controls(), "true 0")
         Dialog("CreateLoadDialog", "Dialog Test")
         WaitSeconds(20)
         check("the running game was left for the saved one", false, true)

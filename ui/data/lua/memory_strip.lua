@@ -19,7 +19,7 @@ State = { panel = false, lines = {}, estimate = false, now = false, advice = {},
 
 local kWidth = 664    -- (the Options dialog's panel is 698 wide at scale 1: the strip a little narrower)
 local kGameSize = "large"  -- (only the Large game is measured: the strip says "a large late game")
-local kRows = 11      -- (the text's rows at most: the lines wrapped to the panel's width)
+local kRows = 13      -- (the text's rows at most: the lines wrapped to the panel's width)
 
 -- The working set's values (the dialog's currentOptionsSet: every option's value as chosen, before Apply) as the
 -- renderer's CardMemoryChoice. The window's size is the screen's now (a change of the display mode in the Video tab
@@ -125,11 +125,47 @@ end
 -- button puts those three into the dialog, as picking them there would; the player still presses Apply or OK.
 local kRecommended = { 'remaster_preset', 'texture_level', 'shadow_quality' }
 
--- nil without a suggestion; else { want = {key = value}, differs, text = "Remastered Preset High, ...", reason }
-function Recommendation(set)
+-- [builtin] The game runs on graphics built into the processor (moho64ui_CardKind 2; 3: on the processor itself).
+local function BuiltIn()
+    local kind = rawget(_G, 'moho64ui_CardKind') and moho64ui_CardKind()
+    return kind == 2 or kind == 3
+end
+
+-- The renderer's suggestion for the dialog's choice, nil without one; its `card_ms_now` for the preset `preset`. [builtin] On
+-- built-in graphics it is Low until the card's speed is known: an earlier start's result is given back first, as the first
+-- start's advice does (/moho64ui/lua/firstadvice.lua). On the processor itself (3) the renderer goes by the memory: Low here.
+local function Suggested(set, preset)
     if not rawget(_G, 'moho64ui_SuggestedPreset') then return nil end
     -- (Texture Streaming as the dialog has it: the renderer's request 102, the need with or without it)
-    local s = moho64ui_SuggestedPreset(nil, Choice(set).textureStreaming)
+    local streaming = Choice(set).textureStreaming
+    local s = moho64ui_SuggestedPreset(preset, streaming)
+    if not s or not BuiltIn() or (s.card_ms or -1) > 0 then return s end
+    local kept = GetPreference(import('/moho64ui/lua/firstadvice.lua').kSpeedKey)
+    if type(kept) == 'string' and kept ~= "" and rawget(_G, 'moho64ui_SetSpeedTest') and moho64ui_SpeedTestText() == "" and moho64ui_SetSpeedTest(kept) then
+        s = moho64ui_SuggestedPreset(preset, streaming) or s
+        if (s.card_ms or -1) > 0 then return s end
+    end
+    s.preset, s.texture_level, s.shadow_quality = math.min(s.preset, 1), math.max(s.texture_level, 1), math.min(s.shadow_quality, 1)
+    return s
+end
+
+-- [builtin] The line for a preset above Low chosen on built-in graphics, nil where there is nothing to say: also for Custom,
+-- and where by its measured speed the card draws the preset at about 60 frames a second (the renderer's "near enough", 16.7 x
+-- 1.15). It only says so; the choice stays the player's.
+function SlowPreset(set)
+    local preset = (set or {}).remaster_preset
+    if not BuiltIn() or type(preset) ~= 'number' or preset < 2 or preset > 4 then return nil end
+    -- (without ray tracing Ultra is High's picture)
+    if preset == 4 and rawget(_G, 'moho64ui_RayTracingSupported') and moho64ui_RayTracingSupported() == false then preset = 3 end
+    local s = Suggested(set, preset)
+    local ms = s and s.card_ms_now or -1
+    if ms > 0 and ms <= 16.7 * 1.15 then return nil end
+    return LOC("The graphics of this PC are built into its processor: with a Remastered Preset above Low the picture can become very slow.")
+end
+
+-- nil without a suggestion; else { want = {key = value}, differs, text = "Remastered Preset High, ...", reason }
+function Recommendation(set)
+    local s = Suggested(set)
     if not s then return nil end
     local want = { remaster_preset = s.preset, texture_level = s.texture_level, shadow_quality = s.shadow_quality }
     local names, differs = {}, false
@@ -197,12 +233,12 @@ function Lines(e, now, advice)
     table.sort(parts, function(a, b) return a.mb > b.mb end)
     local largest = {}
     for i = 1, math.min(4, table.getn(parts)) do table.insert(largest, LOC(parts[i].name) .. " " .. GB(parts[i].mb)) end
-    if table.getn(largest) > 0 then table.insert(lines, { text = string.format(LOC("Largest: %s"), table.concat(largest, ", ")) }) end
+    if table.getn(largest) > 0 then table.insert(lines, { text = string.format(LOC("Largest: %s"), table.concat(largest, ", ")), spare = true }) end
     if ahead > 0 then
-        table.insert(lines, { text = string.format(LOC("Plus up to %s made ahead while there is room (never over the card)."), GB(ahead)), dim = true })
+        table.insert(lines, { text = string.format(LOC("Plus up to %s made ahead while there is room (never over the card)."), GB(ahead)), dim = true, spare = true })
     end
     if table.getn(unmeasured) > 0 then
-        table.insert(lines, { text = string.format(LOC("Not counted yet (not free): %s"), table.concat(unmeasured, ", ")), dim = true })
+        table.insert(lines, { text = string.format(LOC("Not counted yet (not free): %s"), table.concat(unmeasured, ", ")), dim = true, spare = true })
     end
     if over then
         local tips = {}
@@ -291,9 +327,23 @@ function Attach(dialog, tabNow, setNow)
         -- each line wrapped to the panel's width (a long one goes on over two or three rows, never cut off)
         local rows, first = {}, 0  -- (first: how many rows the first line takes, more than one in a language of longer words)
         local width = panel.Width() - LayoutHelpers.ScaleNumber(20)
-        for _, l in lines do
-            local wrapped = import('/lua/maui/text.lua').WrapText(l.text, width, function(t) return texts[1]:GetStringAdvance(t) end)
-            for _, w in wrapped do
+        local wraps, count = {}, 0
+        for i, l in lines do
+            wraps[i] = import('/lua/maui/text.lua').WrapText(l.text, width, function(t) return texts[1]:GetStringAdvance(t) end)
+            count = count + table.getn(wraps[i])
+        end
+        -- (more rows than fit under the dialog: the `spare` lines go, the last first, so that a warning, the recommendation and
+        -- its button stay on the screen)
+        local room = panel:GetRootFrame().Bottom() - texts[1].Top() - LayoutHelpers.ScaleNumber(16) - (withUse and use.Height() + LayoutHelpers.ScaleNumber(8) or 0)
+        local fit = math.min(kRows, math.floor(room / (texts[1].Height() + LayoutHelpers.ScaleNumber(2))))
+        for i = table.getn(lines), 1, -1 do
+            if count > fit and lines[i].spare then
+                count = count - table.getn(wraps[i])
+                wraps[i] = {}
+            end
+        end
+        for i, l in lines do
+            for _, w in wraps[i] do
                 if table.getn(rows) < kRows then table.insert(rows, { text = w, over = l.over, dim = l.dim }) end
             end
             if first == 0 then first = math.max(1, table.getn(rows)) end
@@ -346,6 +396,8 @@ function Attach(dialog, tabNow, setNow)
                 local card = now and now.total or nil
                 local advice = (card and needed > card) and Advice(set, needed) or {}
                 local lines = Lines(e, now, advice)
+                local slow = SlowPreset(set)
+                if slow then table.insert(lines, 2, { text = slow, over = true }) end
                 local rec = Recommendation(set)
                 local offer = rec ~= nil and rec.differs
                 if offer then table.insert(lines, { text = string.format(LOC("Recommended for this card: %s."), rec.text), dim = true }) end

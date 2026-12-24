@@ -116,7 +116,10 @@ table.insert(globalOpts, {
 
 -- Without FAF: the original's lobby knows neither a value given by its key alone nor an option without a setting's
 -- name (`pref`: the player's choice is kept under it, by its place in the list, and its help text is looked for by it).
+-- Nor does it read `help`: it looks in the game's list of help texts, for the option by `pref` and for the value chosen by
+-- 'lob_' .. key .. '_' .. value, and showed "No Description" (with a warning in the log) for each of ours.
 if not DiskGetFileInfo('/lua/version.lua') then
+    local Tooltips = import('/lua/ui/help/tooltips.lua').Tooltips
     for _, option in globalOpts do
         if string.find(option.key, '^Remaster') then
             option.pref = 'Lobby_' .. option.key
@@ -124,7 +127,10 @@ if not DiskGetFileInfo('/lua/version.lua') then
                 if type(value) ~= 'table' then
                     option.values[i] = { text = string.format(LOC(option.value_text), value), help = string.format(LOC(option.value_help), value), key = value }
                 end
+                value = option.values[i]
+                Tooltips['lob_' .. option.key .. '_' .. value.key] = { title = value.text, description = value.help }
             end
+            Tooltips[option.pref] = { title = option.label, description = option.help }
         end
     end
 end

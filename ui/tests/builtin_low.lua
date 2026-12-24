@@ -251,6 +251,84 @@ ForkThread(function()
     moho64ui_Key(27)
     WaitFrames(3)
     check("Escape: Low stays", tostring(up(Advice.Controls.box)) .. " " .. three(saved()), "false 1 1 1")
+
+    -- the Options' strip there (/moho64ui/lua/memory_strip.lua): a preset above Low is said to be slow, unless the measured
+    -- speed carries it (the host made up as the renderer answers: `speed` the milliseconds of each preset, false not known)
+    local strip = import("/moho64ui/lua/memory_strip.lua")
+    local speed, rays = false, true
+    real.moho64ui_RayTracingSupported = moho64ui_RayTracingSupported
+    rawset(_G, 'moho64ui_RayTracingSupported', function() return rays end)
+    rawset(_G, 'moho64ui_SuggestedPreset', function(now)
+        return { preset = s.preset, texture_level = s.texture_level, shadow_quality = s.shadow_quality, reason = "made up", pending = false,
+            card_ms = speed and speed[s.preset] or -1, card_ms_now = speed and now and speed[now] or -1 }
+    end)
+    local function slow(preset) return strip.SlowPreset({ remaster_preset = preset }) and "said" or "-" end
+    local function all() return slow(0) .. " " .. slow(1) .. " " .. slow(2) .. " " .. slow(3) .. " " .. slow(4) .. " " .. slow(5) end
+    s = { preset = 1, texture_level = 1, shadow_quality = 1 }
+    check("the speed not known: Medium, High and Ultra are said to be slow", all(), "- - said said said -")
+    s = { preset = 3, texture_level = 0, shadow_quality = 3 }
+    kind = 3
+    local rec = strip.Recommendation({ remaster_preset = 4, texture_level = 0, shadow_quality = 3 })
+    check("the processor itself, High by its memory: Low is recommended", rec and three(rec.want) .. " " .. tostring(rec.differs), "1 1 1 true")
+    check("and the others said to be slow", all(), "- - said said said -")
+    kind = 2
+    s = { preset = 2, texture_level = 1, shadow_quality = 2 }
+    speed = { 8, 15, 25, 40 }
+    check("measured, good for Medium: only above that", all(), "- - - said said -")
+    check("and Medium recommended", three(strip.Recommendation({}).want), "2 1 2")
+    speed = { 5, 9, 15, 40 }
+    check("good for High: only Ultra", all(), "- - - - said -")
+    rays = false
+    check("without ray tracing Ultra is High's picture: not said", all(), "- - - - - -")
+    rays = true
+    -- (a result kept from an earlier start is given back once, and counts)
+    local kept, given = GetPreference(Advice.kSpeedKey), 0
+    local set = rawget(_G, 'moho64ui_SetSpeedTest')
+    speed = false
+    SetPreference(Advice.kSpeedKey, "made up")
+    rawset(_G, 'moho64ui_SetSpeedTest', function(text) given, speed = given + 1, { 8, 15, 25, 40 } return text == "made up" end)
+    check("a kept result is given back", all() .. " " .. given, "- - - said said - 1")
+    rawset(_G, 'moho64ui_SetSpeedTest', set)
+    SetPreference(Advice.kSpeedKey, kept)
+    speed = false
+    local ask = moho64ui_SuggestedPreset
+    rawset(_G, 'moho64ui_SuggestedPreset', function() return nil end)
+    check("no suggestion at all: still said", slow(4) .. " " .. slow(1), "said -")
+    rawset(_G, 'moho64ui_SuggestedPreset', ask)
+    kind, s = 1, { preset = 3, texture_level = 0, shadow_quality = 3 }
+    check("a card of its own: never", all(), "- - - - - -")
+    check("and the renderer's suggestion as it is", three(strip.Recommendation({}).want), "3 0 3")
+    kind, s = 2, { preset = 1, texture_level = 1, shadow_quality = 1 }
+
+    -- the line in the dialog itself, on the Remastered tab, inside the screen
+    local Dialog = import('/lua/ui/dialogs/options.lua')
+    local O = import('/lua/options/options.lua')
+    local working = logic.GetCurrent()
+    working.remaster_preset = 3
+    logic.SetCurrent(working)
+    Dialog.CreateDialog(GetFrame(0))
+    local dialog
+    for _, b in Dialog.RemasterOptionsTabButtons(GetFrame(0)) do
+        dialog = b:GetParent()
+        if b.tabData == O.options.remaster then b:OnClick() end
+    end
+    WaitFrames(40)
+    local S, line = strip.State, false
+    for i, l in S.lines do if string.find(l, "built into its processor", 1, true) then line = i end end
+    check("High chosen: the strip's second line says it", line, 2)
+    LOG("TEST note the strip: " .. table.concat(S.lines, " / "))
+    if up(S.panel) then
+        LOG("TEST note the dialog " .. dialog.Top() .. " to " .. dialog.Bottom() .. ", the strip " .. S.panel.Top() .. " to " .. S.panel.Bottom() .. ", the screen " .. GetFrame(0).Height())
+        check("the strip ends on the screen", S.panel.Bottom() <= GetFrame(0).Height(), true)
+    end
+    if pic == "strip" then LOG("TEST done: " .. failed .. " failed") return end
+    logic.SetValue('remaster_preset', 1)
+    WaitFrames(40)
+    line = false
+    for i, l in S.lines do if string.find(l, "built into its processor", 1, true) then line = i end end
+    check("Low chosen in the dialog: gone", line, false)
+    if up(dialog) then dialog:Destroy() end
+
     for n, f in real do rawset(_G, n, f) end
     logic.SetCurrent(before)
     LOG("TEST done: " .. failed .. " failed")

@@ -60,6 +60,24 @@ ForkThread(function()
         local open = Button("<LOC map_sel_0000>Game Options")
         check("the lobby is up", open ~= nil, true)
 
+        -- (the plain lobby looks for help texts by these names; without one it shows "No Description" and warns)
+        do
+            local Tooltips = import('/lua/ui/help/tooltips.lua').Tooltips
+            local ours, lacking = 0, ""
+            local function has(name)
+                local t = Tooltips[name]
+                if not (t and t.title and t.title ~= "" and t.description and t.description ~= "") then lacking = lacking .. " " .. name end
+            end
+            for _, option in import('/lua/ui/lobby/lobbyOptions.lua').globalOpts do
+                if string.find(option.key, '^Remaster') then
+                    ours = ours + 1
+                    has(option.pref)
+                    for _, value in option.values do has('lob_' .. option.key .. '_' .. value.key) end
+                end
+            end
+            check("each of our game options and values has its help text", tostring(ours > 5) .. lacking, "true")
+        end
+
         open:OnClick()
         WaitSeconds(0.3)
         local list = List()
