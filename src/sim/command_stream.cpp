@@ -530,7 +530,9 @@ void CommandStream::Apply(Sim& sim, int type, const std::string& payload) {
           c->maxCount = std::max(c->maxCount, c->count);
         }
       } else {  // DecreaseCount 0x6f16a0
-        c->count = delta < 0 ? 0 : static_cast<int>(std::max<int64_t>(0, static_cast<int64_t>(c->count) - delta));
+        // (0x6f16e1 `sub`, `jns`: the sign is asked of the wrapped result)
+        const int32_t left = static_cast<int32_t>(static_cast<uint32_t>(c->count) - static_cast<uint32_t>(delta));
+        c->count = delta < 0 || left < 0 ? 0 : left;
         if (c->count == 0) {
           std::vector<Unit*> holders(c->units.begin(), c->units.end());
           std::sort(holders.begin(), holders.end(), [](Unit* x, Unit* y) { return x->id < y->id; });

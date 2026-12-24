@@ -116,6 +116,7 @@ void ProcessArmyEconomy(Sim& sim, Army& army) {
       f = available[i] / total[i];
       limiting = i;
     }
+  if (sim.fixes && !(f >= -1e15f)) f = -1e15f;  // (a script's huge negative income: minus infinity times 0 is NaN)
   float remain[2];
   for (int i = 0; i < 2; ++i) {
     float d = available[i] - dual[i] * f;

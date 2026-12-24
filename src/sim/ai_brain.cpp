@@ -59,7 +59,7 @@ struct BrainState {
   std::vector<AttackVector> vectors;   // brain+0x5c
   std::vector<uint64_t> vectorCat;     // brain+0x70 (an EntityCategory copy; empty: none set yet)
   int noRushStart = 0;                 // army+0x1cc as the army ctor left it
-  // the no-rush circle's (army+0x1d0 the radius, +0x1d4 / +0x1d8 the offsets in x / z), for the view only
+  // the no-rush circle's (army+0x1d0 the radius, +0x1d4 / +0x1d8 the offsets in x / z): OutsideNoRush and the view
   float noRushRadius = 0, noRushOffX = 0, noRushOffZ = 0;
 };
 }  // namespace
