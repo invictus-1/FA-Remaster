@@ -36,25 +36,29 @@ struct Grid {
   int cs = 4, W = 0, H = 0;
   // The counts by column: cell (x, z) at x * H + z. (Speed only: the raster walks a column's z range, so a column
   // is one run of memory; by rows each step was another cache line. What a cell holds is the same either way.)
-  std::vector<int8_t> c;
+  std::vector<uint16_t> c;
+  // The bits of a count that say "seen": all of them in a game with the engine's fixes, the low byte in the original's
+  // order of things. Its counts are bytes (Raster 0x50761d): where exactly 256 circles of one army overlap (512, ...),
+  // the count is 0 and the army sees nothing there (docs/deviations.md 18).
+  uint16_t seen = 0xFF;
   bool Visible(Vec3 p) const { return At(Cell(p.x), Cell(p.z)); }
   int Cell(float v) const { return static_cast<int>(std::floor(v * (1.0f / static_cast<float>(cs)))); }  // of x or z
   bool At(int x, int z) const {
     if (x < 0 || z < 0 || x >= W || z >= H) return false;
-    return c[static_cast<size_t>(x) * H + z] != 0;
+    return (c[static_cast<size_t>(x) * H + z] & seen) != 0;
   }
   // CIntelGrid::Raster 0x507540 (r in cells; one cell short in +x and +z, as the original)
   void Raster(Vec3 p, int r, int delta) {
     int cx = static_cast<int>(std::floor(p.x * (1.0f / static_cast<float>(cs))));
     int cz = static_cast<int>(std::floor(p.z * (1.0f / static_cast<float>(cs))));
     int x0 = std::max(0, std::min(cx - r, W)), x1 = std::max(0, std::min(cx + r, W));
-    const int8_t d = static_cast<int8_t>(delta);
+    const uint16_t d = static_cast<uint16_t>(delta);
     for (int x = x0; x < x1; ++x) {
       int dx = cx - x;
       int h = static_cast<int>(std::sqrt(static_cast<float>(r * r - dx * dx)));
       int z0 = std::max(0, std::min(cz - h, H)), z1 = std::max(0, std::min(cz + h, H));
-      int8_t* col = c.data() + static_cast<size_t>(x) * H;
-      for (int z = z0; z < z1; ++z) col[z] = static_cast<int8_t>(col[z] + d);
+      uint16_t* col = c.data() + static_cast<size_t>(x) * H;
+      for (int z = z0; z < z1; ++z) col[z] = static_cast<uint16_t>(col[z] + d);
     }
   }
 };
@@ -1043,6 +1047,7 @@ void InitIntelGrids(Sim& sim, lua_State* L) {
       g->W = mw / g->cs;
       g->H = mh / g->cs;
       g->c.assign(static_cast<size_t>(g->W) * g->H, 0);
+      if (sim.fixes) g->seen = 0xFFFF;
       ai.g[i] = std::move(g);
     }
   }
@@ -1294,7 +1299,7 @@ void AdvanceIntelCoordsSerial(IntelState& st, uint32_t tick) {
 // notes each circle move as raster ops (the grid, the place, the radius in its cells, -1 off / +1 on) in its worker
 // slot's list for that grid; a counter field's move is noted for every other army's grid, as Viz paints it.
 // I2, by grid: each grid applies every worker's ops for it, then empties those lists.
-// Exact: CIntelGrid::Raster only adds -1 or +1 to int8 counts (with wrap-around), so a grid's end counts are the
+// Exact: CIntelGrid::Raster only adds -1 or +1 to the counts (with wrap-around), so a grid's end counts are the
 // same in any order of its ops; each grid has one writer in I2; I1 reads no grid (only the grids' sizes), and nothing
 // else runs in the stage. IntelExactUpdate, InitIntel and the Lua bindings keep the serial path.
 void AdvanceIntelCoordsPar(Sim& sim, IntelState& st, uint32_t tick, bool allOnPool) {
@@ -1350,7 +1355,7 @@ void AdvanceIntelCoords(Sim& sim) {
   // verify: the serial result from a copy of the grids and handles, then the pool's from the same start
   const size_t G = st.armies.size() * 8, N = st.sources.size();
   auto gridAt = [&](size_t gi) { return st.armies[gi / 8].g[gi % 8].get(); };
-  std::vector<std::vector<int8_t>> gridsWas(G), gridsSerial(G);
+  std::vector<std::vector<uint16_t>> gridsWas(G), gridsSerial(G);
   std::vector<std::vector<IntelHandle>> handlesWas(N), handlesSerial(N);
   for (size_t gi = 0; gi < G; ++gi)
     if (Grid* g = gridAt(gi)) gridsWas[gi] = g->c;
