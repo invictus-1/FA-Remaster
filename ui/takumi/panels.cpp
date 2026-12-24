@@ -160,7 +160,7 @@ struct Panels::Impl {
   enum Ask { kAskNothing, kAskClose, kAskOpen, kAskNew, kAskRock, kAskTries } ask = kAskNothing;
   std::string askMap;
   bool closing = false;
-  std::string triesGiven;  // the units whose tried lights and effects may go with this close
+  bool triesGiven = false;  // the yes to losing what was tried, for the close it was given for
   std::string theirs;  // the last step over the channel
   int theirsUndo = 0;  // how many steps of undo there were with it
   int stepsSeen = 0;  // and the frame before
@@ -321,7 +321,8 @@ struct Panels::Impl {
       ask = kAskRock;
       return 0;
     }
-    if (msg == WM_CLOSE && !sure && !commands->TriesUnsaved().empty() && commands->TriesUnsaved() != triesGiven) {  // (as the rock: what else is not saved is asked for after it)
+    const bool given = msg == WM_CLOSE && std::exchange(triesGiven, false);  // (the map's question comes after it in the same close: `sure` then)
+    if (msg == WM_CLOSE && !sure && !given && !commands->TriesUnsaved().empty()) {
       ask = kAskTries;
       return 0;
     }
@@ -2208,7 +2209,7 @@ struct Panels::Impl {
   void LightFilesPanel() {
     const bool trial = lights["from"].StringOr("") == "trial";
     Heading("Your trial");
-    if (Button("Keep these lights", {.primary = true, .enabled = !lights["lights"].items.empty(), .width = -1}))
+    if (Button("Keep these lights", {.primary = true, .enabled = !lights["lights"].items.empty() || trial, .width = -1}))  // (every light taken away is a trial too)
       Run("lights_save", "{\"unit\":" + maptool::Quoted(lightsOf) + "}", [this](const JsonValue&) { Say("Kept as a trial. The game's own file is unchanged."); });
     Gap(8);
     if (Button("Open the kept ones", {.width = -1})) ChangeLights("lights_reload", ",\"trial\":true", 0, "Your kept lights are shown.");
@@ -7177,6 +7178,7 @@ struct Panels::Impl {
 
   // Save what is not saved first?
   void Question() {
+    if (ask == kAskTries && commands->TriesUnsaved().empty()) ask = kAskNothing;  // (kept meanwhile, by a chat or a command that waited)
     if (ask == kAskNothing) return;
     ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), Window(), IM_COL32(0, 0, 0, 110));
     ImGui::SetNextWindowFocus();
@@ -7209,7 +7211,7 @@ struct Panels::Impl {
       ImGui::SameLine(0, S(8));
       if (Button("Close", {.width = 104})) {
         ask = kAskNothing;
-        triesGiven = tries;
+        triesGiven = true;
         PostMessageW(window, WM_CLOSE, 0, 0);
       }
       return EndPanel();
@@ -7241,7 +7243,7 @@ struct Panels::Impl {
     ImGui::SameLine(0, S(8));
     if (Button("Don't save", {.width = 104})) ask = kAskNothing, on();
     ImGui::SameLine(0, S(8));
-    if (Button("Cancel", {.width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing, triesGiven.clear();
+    if (Button("Cancel", {.width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing;
     EndPanel();
   }
 
