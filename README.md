@@ -144,6 +144,11 @@ options: [docs/details.md](docs/details.md#run).
 | [Where we differ from the original](docs/deviations.md) | Every fix, and why |
 | [Several cores](docs/multicore.md) and [our own AI](docs/ai-design-goals.md) | Design and progress |
 
+## Contributing
+
+Bug reports and ideas are very welcome! I write the code alongside my AI assistant for this project, so pull
+requests usually won't be merged, but I do read them, and a good idea may make it in with credit to you.
+
 ## Licences
 
 FA Remastered is MIT licensed (see `LICENSE`): use it, change it, build on it. It is an independent reimplementation
