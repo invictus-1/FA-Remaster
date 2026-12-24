@@ -157,9 +157,10 @@ struct Panels::Impl {
   std::string notice;
   bool noticeBad = false;
   float noticeLeft = 0;
-  enum Ask { kAskNothing, kAskClose, kAskOpen, kAskNew, kAskRock } ask = kAskNothing;
+  enum Ask { kAskNothing, kAskClose, kAskOpen, kAskNew, kAskRock, kAskTries } ask = kAskNothing;
   std::string askMap;
   bool closing = false;
+  bool triesGiven = false;  // the yes to losing what was tried, for the close it was given for
   std::string theirs;  // the last step over the channel
   int theirsUndo = 0;  // how many steps of undo there were with it
   int stepsSeen = 0;  // and the frame before
@@ -190,7 +191,7 @@ struct Panels::Impl {
 
   // A value being dragged is one step of undo: each new value takes the last one back first.
   bool dragging = false, dragEnds = false;
-  int dragSteps = 0;        // the steps of undo before it
+  int dragSteps = 0;        // MapCommands::UndoPlace before it
   unsigned dragNumber = 0;  // MapCommands::LastChange after its last value
   std::string dragCommand, dragValues;  // the newest, until the one before is done
   int layer = 0;
@@ -320,6 +321,11 @@ struct Panels::Impl {
       ask = kAskRock;
       return 0;
     }
+    const bool given = msg == WM_CLOSE && std::exchange(triesGiven, false);  // (the map's question comes after it in the same close: `sure` then)
+    if (msg == WM_CLOSE && !sure && !given && !commands->TriesUnsaved().empty()) {
+      ask = kAskTries;
+      return 0;
+    }
     if (msg == WM_CLOSE && (commands->Unsaved() || PaintUnsaved() || PartsUnsaved()) && !sure) {
       ask = kAskClose;
       return 0;
@@ -387,7 +393,7 @@ struct Panels::Impl {
   // rest: what takes long waits until the slider has been still for so many seconds, or is let go.
   void Send(const char* command, const std::string& values, const Slid& s, double rest = 0) {
     if (s.changed) {
-      if (!dragging) dragging = true, dragSteps = commands->UndoSteps(), dragNumber = commands->LastChange().number;
+      if (!dragging) dragging = true, dragSteps = commands->UndoPlace(), dragNumber = commands->LastChange().number;
       dragEnds = false;
       dragCommand = command;
       dragValues = "{" + values + "}";
@@ -402,7 +408,7 @@ struct Panels::Impl {
     if (!dragCommand.empty()) {
       // (only its own last value is taken back: not when something else came between, or when it changed nothing)
       const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light" || dragCommand == "part_thruster" || dragCommand == "part_thruster_section" || dragCommand == "part_flame" || dragCommand == "part_wing" || dragCommand == "lines_wipe" || dragCommand == "lines_generate";
-      if (commands->UndoSteps() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoSteps();
+      if (commands->UndoPlace() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoPlace();
       else if (again) dragValues.insert(1, "\"again\":true,");
       else Run("undo", "{}");
       Run(dragCommand, dragValues, [this, lamp](const JsonValue& v) {
@@ -2111,7 +2117,7 @@ struct Panels::Impl {
   // What the commands answered of the unit's lights.
   void TakeLights(const JsonValue& v) {
     lights = v;
-    lightsUndo = commands->UndoSteps(), lightsRedo = commands->RedoSteps(), lightsNumber = commands->LastChange().number;
+    lightsUndo = commands->UndoPlace(), lightsRedo = commands->RedoSteps(), lightsNumber = commands->LastChange().number;
     if (light > static_cast<int>(lights["lights"].items.size())) light = 0;
   }
   void ChangeLights(const char* command, const std::string& values, int choose = 0, const char* say = nullptr) {
@@ -2203,7 +2209,7 @@ struct Panels::Impl {
   void LightFilesPanel() {
     const bool trial = lights["from"].StringOr("") == "trial";
     Heading("Your trial");
-    if (Button("Keep these lights", {.primary = true, .enabled = !lights["lights"].items.empty(), .width = -1}))
+    if (Button("Keep these lights", {.primary = true, .enabled = !lights["lights"].items.empty() || trial, .width = -1}))  // (every light taken away is a trial too)
       Run("lights_save", "{\"unit\":" + maptool::Quoted(lightsOf) + "}", [this](const JsonValue&) { Say("Kept as a trial. The game's own file is unchanged."); });
     Gap(8);
     if (Button("Open the kept ones", {.width = -1})) ChangeLights("lights_reload", ",\"trial\":true", 0, "Your kept lights are shown.");
@@ -2227,8 +2233,8 @@ struct Panels::Impl {
     const bool fresh = lightsOf != shown;
     if (fresh) lightsOf = shown, light = 0, lights = JsonValue(), addLight = holdLight = false, poseTurn = poseTilt = 0;
     // (an undo, a redo, or a change over the channel: they are asked for again)
-    if (fresh || (!dragging && !commands->Busy() && (lightsUndo != commands->UndoSteps() || lightsRedo != commands->RedoSteps() || lightsNumber != commands->LastChange().number))) {
-      lightsUndo = commands->UndoSteps(), lightsRedo = commands->RedoSteps(), lightsNumber = commands->LastChange().number;
+    if (fresh || (!dragging && !commands->Busy() && (lightsUndo != commands->UndoPlace() || lightsRedo != commands->RedoSteps() || lightsNumber != commands->LastChange().number))) {
+      lightsUndo = commands->UndoPlace(), lightsRedo = commands->RedoSteps(), lightsNumber = commands->LastChange().number;
       Run("lights_get", "{\"unit\":" + maptool::Quoted(shown) + "}", [this](const JsonValue& v) { TakeLights(v); });
       if (fresh) SendBeams();
     }
@@ -7127,12 +7133,12 @@ struct Panels::Impl {
         else if (last.command == "planet_set") theirs = "Claude changed the light";
         else if (last.command.rfind("stand_", 0) == 0) theirs = "Claude placed units or buildings";
         else if (last.command.rfind("point_", 0) == 0) theirs = "Claude changed the markers";
-        else if (commands->UndoSteps() != stepsSeen && (last.command.rfind("paint_", 0) == 0 || last.command.rfind("lines_", 0) == 0)) theirs = "Claude painted on the unit";  // (not one that only shows or saves)
-        else if (commands->UndoSteps() != stepsSeen && last.command.rfind("part_", 0) == 0) theirs = "Claude changed the unit's parts";
-        theirsUndo = commands->UndoSteps();
+        else if (commands->UndoPlace() != stepsSeen && (last.command.rfind("paint_", 0) == 0 || last.command.rfind("lines_", 0) == 0)) theirs = "Claude painted on the unit";  // (not one that only shows or saves)
+        else if (commands->UndoPlace() != stepsSeen && last.command.rfind("part_", 0) == 0) theirs = "Claude changed the unit's parts";
+        theirsUndo = commands->UndoPlace();
       }
     }
-    stepsSeen = commands->UndoSteps();
+    stepsSeen = commands->UndoPlace();
     if (!theirs.empty() && stepsSeen != theirsUndo) theirs.clear();  // (another step since: the plain undo is that one's)
     if (theirs.empty() || map.empty()) return;
     BeginPanel("##theirs", ImVec2(Window().x - S(kEdge), Window().y - S(kEdge)), kSideWidth, 58, 0, ImVec2(1, 1));
@@ -7172,6 +7178,7 @@ struct Panels::Impl {
 
   // Save what is not saved first?
   void Question() {
+    if (ask == kAskTries && commands->TriesUnsaved().empty()) ask = kAskNothing;  // (kept meanwhile, by a chat or a command that waited)
     if (ask == kAskNothing) return;
     ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), Window(), IM_COL32(0, 0, 0, 110));
     ImGui::SetNextWindowFocus();
@@ -7191,6 +7198,20 @@ struct Panels::Impl {
         ask = kAskNothing;
         if (rocking) CloseRock();
         rockLeft.reset();
+        PostMessageW(window, WM_CLOSE, 0, 0);
+      }
+      return EndPanel();
+    }
+    if (ask == kAskTries) {  // (keeping them is by unit, on its own page: "Keep these lights", "Keep it")
+      const std::string tries = commands->TriesUnsaved();
+      Title("Close without keeping what you tried?", ("Lights or effects tried on " + tries + " are not kept. They are lost if you close.").c_str());
+      ImGui::PopTextWrapPos();
+      Gap(20);
+      if (Button("Back to it", {.primary = true, .width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing;
+      ImGui::SameLine(0, S(8));
+      if (Button("Close", {.width = 104})) {
+        ask = kAskNothing;
+        triesGiven = true;
         PostMessageW(window, WM_CLOSE, 0, 0);
       }
       return EndPanel();
@@ -7277,7 +7298,7 @@ struct Panels::Impl {
         if (chosenLast.empty()) return Say("Choose what to place first.");
         const float turn = static_cast<float>(seed = seed * 73 % 997) * 360 / 997;
         heldX = hit.x, heldZ = hit.z, heldTurn = turn;
-        const int steps = commands->UndoSteps();
+        const int steps = commands->UndoPlace();
         Run("prop_place", "{" + Placed() + "}", [this, steps](const JsonValue&) {
           // (turning it sets it down again in the place of this: one step of undo)
           heldDrag = dragging = ImGui::IsMouseDown(0);
