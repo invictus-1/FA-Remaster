@@ -581,6 +581,7 @@ struct BackgroundPipeline {
   std::shared_ptr<PendingPipeline> what;
   Stage stage = Queued;
   bool later = false;             // [firstwater] (asked for by BeginLaterPipelines)
+  bool hurried = false;  // (HurryPipeline: one for later wanted now)
   unsigned long laterThread = 0;  // (Windows: the thread for later ones that makes it)
   PipelineRec made;
   std::string why;
@@ -653,6 +654,7 @@ class VulkanDevice final : public Device {
     if (!rec || !rec->background) return;
     std::lock_guard<std::mutex> lock(backgroundMutex_);
     auto at = std::find(laterQueue_.begin(), laterQueue_.end(), rec->background);
+    rec->background->hurried = true;
     if (at == laterQueue_.end()) return Press(*rec->background);
     laterQueue_.erase(at);
     backgroundQueue_.push_front(rec->background);
@@ -661,7 +663,8 @@ class VulkanDevice final : public Device {
   }
   int BackgroundPipelinesWaiting() override {  // [bgload]
     std::lock_guard<std::mutex> lock(backgroundMutex_);
-    return static_cast<int>(backgroundQueue_.size()) + backgroundMaking_;
+    const auto hurried = std::count_if(laterMaking_.begin(), laterMaking_.end(), [](const auto& job) { return job->hurried; });  // [firstwater]
+    return static_cast<int>(backgroundQueue_.size()) + backgroundMaking_ + static_cast<int>(hurried);
   }
   bool PipelineReady(Pipeline pipeline) override {  // [bgload]
     const PipelineRec* rec = Find(pipeline);
@@ -896,6 +899,7 @@ class VulkanDevice final : public Device {
   std::atomic<bool> pipelineCacheGrew_{false};  // ([snowhitch] also set on the device's own thread)
   void OpenPipelineCache();
   void SavePipelineCache();
+  bool WritePipelineCache();  // (its file; false: not written, to be tried again)
   std::mutex saveMutex_;  // [firstwater]
 
   VkInstance instance_ = VK_NULL_HANDLE;
@@ -4623,15 +4627,20 @@ void VulkanDevice::OpenPipelineCache() {
 void VulkanDevice::SavePipelineCache() {
   if (lost_.load(std::memory_order_acquire)) return;  // [devicelost] (a lost device's cache is not written over the kept file)
   if (!pipelineCache_ || shaderCache_.empty()) return;
-  std::unique_lock<std::mutex> lock(saveMutex_, std::try_to_lock);  // [firstwater] (also from the threads making pipelines for later: written there now, the next time)
-  if (!lock.owns_lock() || !pipelineCacheGrew_.exchange(false)) return;
-  size_t size = 0;
-  if (vkGetPipelineCacheData(device_, pipelineCache_, &size, nullptr) != VK_SUCCESS || !size || size >= (1024u << 20)) return;
-  std::vector<uint8_t> data(size);
-  if (vkGetPipelineCacheData(device_, pipelineCache_, &size, data.data()) != VK_SUCCESS) {  // (grown between the two asks: the next time)
-    pipelineCacheGrew_ = true;
-    return;
+  // [firstwater] Also from the threads making pipelines for later: whoever finds another writing leaves it to that one, which looks
+  // again when it is done.
+  for (int i = 0; i < 3 && pipelineCacheGrew_; ++i) {
+    std::unique_lock<std::mutex> lock(saveMutex_, std::try_to_lock);
+    if (!lock.owns_lock()) return;
+    if (pipelineCacheGrew_.exchange(false) && !WritePipelineCache()) pipelineCacheGrew_ = true;
   }
+}
+
+bool VulkanDevice::WritePipelineCache() {
+  size_t size = 0;
+  if (vkGetPipelineCacheData(device_, pipelineCache_, &size, nullptr) != VK_SUCCESS || !size || size >= (1024u << 20)) return true;
+  std::vector<uint8_t> data(size);
+  if (vkGetPipelineCacheData(device_, pipelineCache_, &size, data.data()) != VK_SUCCESS) return false;  // (grown between the two asks)
   // (written under another name first, then put in its place: a half-written file is never read)
   const std::string path = shaderCache_ + "/pipelines-vulkan.bin";
 #if defined(_WIN32)
@@ -4640,14 +4649,16 @@ void VulkanDevice::SavePipelineCache() {
   const std::string part = path + ".part" + std::to_string(getpid());
 #endif
   FILE* f = fopen(part.c_str(), "wb");
-  if (!f) return;
-  const bool ok = fwrite(data.data(), 1, size, f) == size;
+  if (!f) return false;
+  bool ok = fwrite(data.data(), 1, size, f) == size;
   fclose(f);
 #if defined(_WIN32)
-  if (!ok || !MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) std::remove(part.c_str());
+  ok = ok && MoveFileExA(part.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
 #else
-  if (!ok || std::rename(part.c_str(), path.c_str()) != 0) std::remove(part.c_str());
+  ok = ok && std::rename(part.c_str(), path.c_str()) == 0;
 #endif
+  if (!ok) std::remove(part.c_str());
+  return ok;
 }
 
 // --- the frame ---

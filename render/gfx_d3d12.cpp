@@ -267,6 +267,7 @@ struct BackgroundPipeline {
   Stage stage = Queued;
   PipelineRec made;
   bool later = false;             // [firstwater] (asked for by BeginLaterPipelines)
+  bool hurried = false;  // (HurryPipeline: one for later wanted now)
   unsigned long laterThread = 0;  // (Windows: the thread for later ones that makes it)
   std::string why;  // (NotMade: why; it is made again on the frames' thread, which says so)
 };
@@ -370,6 +371,7 @@ class D3D12Device final : public Device {
     if (!rec || !rec->background) return;
     std::lock_guard<std::mutex> lock(backgroundMutex_);
     auto at = std::find(laterQueue_.begin(), laterQueue_.end(), rec->background);
+    rec->background->hurried = true;
     if (at == laterQueue_.end()) return Press(*rec->background);
     laterQueue_.erase(at);
     backgroundQueue_.push_front(rec->background);
@@ -378,7 +380,8 @@ class D3D12Device final : public Device {
   }
   int BackgroundPipelinesWaiting() override {  // [bgload]
     std::lock_guard<std::mutex> lock(backgroundMutex_);
-    return static_cast<int>(backgroundQueue_.size()) + backgroundMaking_;
+    const auto hurried = std::count_if(laterMaking_.begin(), laterMaking_.end(), [](const auto& job) { return job->hurried; });  // [firstwater]
+    return static_cast<int>(backgroundQueue_.size()) + backgroundMaking_ + static_cast<int>(hurried);
   }
   bool PipelineReady(Pipeline pipeline) override {  // [bgload]
     const PipelineRec* rec = Find(pipeline);
