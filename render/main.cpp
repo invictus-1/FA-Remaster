@@ -3256,6 +3256,7 @@ int main(int argc, char** argv) {
     world.water.mirrorFine = opt.mirrorFine;
     world.water.deepSea = opt.deepSea;  // [deepsea]
     world.water.bedLight = opt.bedLight;  // [bedlight]
+    if (opt.lowShore >= 0) world.water.lowShore = opt.lowShore != 0;  // [lowshore]
     if (opt.clearWater >= 0) world.water.clearWater = opt.clearWater;  // [clearwater]
     if (opt.mirrorGrain >= 0) world.water.mirrorGrain = opt.mirrorGrain;  // [mirrorgrain]
     if (opt.mirrorFoot[0] >= 0) std::copy(opt.mirrorFoot, opt.mirrorFoot + 6, world.water.mirrorFoot);
@@ -3504,7 +3505,6 @@ int main(int argc, char** argv) {
   if (opt.statusLights >= 0) world.particles.statusLights = opt.statusLights;  // [statuslights]
   if (opt.hoverExhaust >= 0) world.particles.hoverExhaust = opt.hoverExhaust;  // [hoverglow]
   if (opt.scathisStealth >= 0) world.scathisVeil = opt.scathisStealth;  // [scathisstealth]
-  if (opt.lowShore >= 0) world.water.lowShore = opt.lowShore != 0;  // [lowshore]
   if (opt.harbourFoam >= 0) world.particles.harbourFoam = opt.harbourFoam;  // [harbourfoam]
   if (opt.dustNight >= 0) world.particles.dustNight = opt.dustNight;  // [dustnight]
   if (opt.volumeNight >= 0) world.volumes.nightPower = opt.volumeNight;  // [volnight]
