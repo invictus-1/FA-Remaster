@@ -46,3 +46,13 @@ do
         self:AssignEngineerTask(unit)
     end
 end
+
+-- A commander in the middle of his upgrades is given no other job by a wait left over from before (ai/aibehaviors.lua, WatchUpgrades, hands
+-- him back when he is through).
+do
+    local old = EngineerManager.AssignEngineerTask
+    EngineerManager.AssignEngineerTask = function(self, unit)
+        if unit.InUpgrades then return end
+        return old(self, unit)
+    end
+end
