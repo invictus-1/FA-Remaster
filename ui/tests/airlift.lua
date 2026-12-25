@@ -89,7 +89,7 @@ local function frame(view, points)
         cx, cz, n = cx + p[1], cz + p[3], n + 1
     end
     cx, cz = cx / n, cz / n
-    for _, zoom in {70, 90, 120, 160, 220} do
+    for _, zoom in {70, 90, 120, 160, 220, 300, 400} do
         GetCamera("WorldCamera"):SnapTo({cx, points[1][2], cz}, nil, zoom)
         WaitSeconds(0.4)
         local inside = true
