@@ -1262,6 +1262,9 @@ void ProcessSplineMovement(Sim& sim, Unit* u) {
       // Stop re-predicts (CheckCollisions, with the spline already gone) when the deleted batch still had
       // unhanded points: idx(+0x240) < points.size (0x5d35ee..0x5d3666)
       const bool unused = m.splineIdx < m.spline.size();
+      // (docs/deviations.md 23, with Sim::fixes: a unit pushed while it stood, whose order came before the push was over,
+      // has its first batch taken away here; "was moving when pushed" is not set, so none was made when the push ended)
+      if (sim.fixes && m.steerValid && Driving(u)) m.wasMoving = true;
       SteeringStop(m);
       MotionStopTarget(u);
       if (unused) CheckCollisions(sim, u);
