@@ -7296,7 +7296,8 @@ struct Panels::Impl {
       ask = kAskNothing;
       std::function<void()> then = [on] { on(true); };
       if (unit) then = [this, on] { SavePaint([this, on] { SaveParts([on] { on(true); }); }); };
-      if (land) Save(then);
+      // (a command under way or waiting may be a change: the save waits behind it)
+      if (land || (commands->Busy() && !map.empty())) Save(then);
       else then();
     }
     ImGui::SameLine(0, S(8));
