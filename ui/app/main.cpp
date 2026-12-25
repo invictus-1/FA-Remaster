@@ -84,6 +84,7 @@
 #include "user/keymap.h"
 #include "user/notices.h"
 #include "user/retest.h"
+#include "user/parts_check.h"
 #include "user/user_state.h"
 
 using namespace moho;
@@ -1014,6 +1015,11 @@ int main(int argc, char** argv) {
   struct PrefetchEnd {  // (the mods' pictures, PrefetchTextures: not past the file system's own life)
     ~PrefetchEnd() { ui::EndTexturePrefetch(); }
   } prefetchEnd;
+  // (an installed copy's own parts, whether their files are still there: for a message on the main menu)
+  struct PartsEnd {
+    ~PartsEnd() { ui::EndPartsCheck(); }
+  } partsEnd;
+  if (installed) ui::StartPartsCheck(hostfs::ProgramFolder().empty() ? "." : hostfs::ProgramFolder());
   JoinedThread paintingsAhead;
   paintingsAhead.thread = std::thread([&vfs] {
     ui::DecodeTexturesAhead(&vfs, vfs.FindFiles("/textures/ui/common/BACKGROUND/faction", "faction-background-paint_*_bmp.dds"));

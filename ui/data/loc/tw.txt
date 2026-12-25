@@ -2050,3 +2050,27 @@ tr: 介面大小
 
 en: How large the menus, panels and texts are. Automatic: larger on screens of 1440 lines and more. The original game drew them equally small on every screen.
 tr: 選單、面板和文字的大小。自動：在 1440 行及以上的螢幕上更大。原版遊戲在任何螢幕上都顯示得同樣小。
+
+en: No remastered maps and units are installed: the game shows the original ones.
+tr: 沒有安裝重製版的地圖和單位：遊戲顯示原版的內容。
+
+en: To add them, close the game, open the FA Remastered Launcher and choose Parts.
+tr: 要加入它們，請關閉遊戲，開啟 FA Remastered Launcher，然後選擇 Parts。
+
+en: To add them, close the game and run get-art.sh in its folder.
+tr: 要加入它們，請關閉遊戲，並在遊戲資料夾中執行 get-art.sh。
+
+en: The remastered parts are not installed
+tr: 重製內容沒有安裝
+
+en: Files are missing from: %s (%d in all). The game runs, but units, maps or effects can look like the original's or be missing.
+tr: 以下內容缺少檔案：%s（共 %d 個）。遊戲可以執行，但單位、地圖或效果可能顯示為原版的樣子，或者不顯示。
+
+en: To put them back, close the game, open the FA Remastered Launcher and choose Help, Check the files.
+tr: 要還原它們，請關閉遊戲，開啟 FA Remastered Launcher，然後選擇 Help > Check the files。
+
+en: To put them back, close the game and run get-art.sh --again in its folder.
+tr: 要還原它們，請關閉遊戲，並在遊戲資料夾中執行 get-art.sh --again。
+
+en: Some remastered files are missing
+tr: 部分重製檔案遺失

@@ -2054,3 +2054,27 @@ tr: Größe der Oberfläche
 
 en: How large the menus, panels and texts are. Automatic: larger on screens of 1440 lines and more. The original game drew them equally small on every screen.
 tr: Wie groß Menüs, Leisten und Texte sind. Automatisch: größer auf Bildschirmen ab 1440 Zeilen. Das ursprüngliche Spiel zeichnete sie auf jedem Bildschirm gleich klein.
+
+en: No remastered maps and units are installed: the game shows the original ones.
+tr: Es sind keine Remastered-Karten und -Einheiten installiert: Das Spiel zeigt die ursprünglichen.
+
+en: To add them, close the game, open the FA Remastered Launcher and choose Parts.
+tr: Um sie hinzuzufügen, beenden Sie das Spiel, öffnen Sie den FA Remastered Launcher und wählen Sie Parts.
+
+en: To add them, close the game and run get-art.sh in its folder.
+tr: Um sie hinzuzufügen, beenden Sie das Spiel und starten Sie get-art.sh in seinem Ordner.
+
+en: The remastered parts are not installed
+tr: Die Remastered-Teile sind nicht installiert
+
+en: Files are missing from: %s (%d in all). The game runs, but units, maps or effects can look like the original's or be missing.
+tr: Es fehlen Dateien von: %s (insgesamt %d). Das Spiel läuft, aber Einheiten, Karten oder Effekte können wie im Original aussehen oder fehlen.
+
+en: To put them back, close the game, open the FA Remastered Launcher and choose Help, Check the files.
+tr: Um sie wiederherzustellen, beenden Sie das Spiel, öffnen Sie den FA Remastered Launcher und wählen Sie Help, Check the files.
+
+en: To put them back, close the game and run get-art.sh --again in its folder.
+tr: Um sie wiederherzustellen, beenden Sie das Spiel und starten Sie get-art.sh --again in seinem Ordner.
+
+en: Some remastered files are missing
+tr: Einige Remastered-Dateien fehlen
