@@ -997,6 +997,8 @@
 //           0: 4000 units at any height, as before);
 //           --surround-edge-band-water <n>: [edgesea] over how many the water's surface dims there (World::
 //           surroundEdgeBandWater, 192: no line across open sea; 0: over the land's band, as before);
+//           --stock-edge-band-water <share>: [stockedge] on a map without a sculpted surround: over which share of its
+//           longer side the sea dims past its edge (World::stockEdgeBandWater, 0: over the soft edge's 60 units);
 //           --surround-far-form <0..1>: [farform] how much of its light and shade the sculpted land far out keeps in
 //           the far distance's tone (World::surroundFarForm, 0.7; 0: none, a flat outline, as before);
 //           --surround-ice-from <share>: [snowsur] beside a sculpted surround the far sea's winter floes (--horizon) begin
@@ -1596,6 +1598,7 @@ struct Options {
   float surroundEdgeBand = -1;          // --surround-edge-band [edgeband] (-1: the world's own)
   float airReach = -1;                  // --air-reach [airreach] (-1: the air's own)
   float surroundEdgeBandWater = -1;     // --surround-edge-band-water [edgesea] (-1: the world's own)
+  float stockEdgeBandWater = -1;        // --stock-edge-band-water [stockedge] (-1: the world's own)
   float surroundFarForm = -1;           // --surround-far-form [farform] (-1: the world's own)
   float surroundIceFrom = -1;           // --surround-ice-from [snowsur] (-1: the world's own)
   bool beyondLand = false;              // --beyond-land (beyondland)
@@ -2552,6 +2555,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--surround-edge-band") o->surroundEdgeBand = static_cast<float>(atof(v));             // [edgeband]
     else if (a == "--air-reach") o->airReach = static_cast<float>(atof(v));  // [airreach]
     else if (a == "--surround-edge-band-water") o->surroundEdgeBandWater = static_cast<float>(atof(v));  // [edgesea]
+    else if (a == "--stock-edge-band-water") o->stockEdgeBandWater = static_cast<float>(atof(v));  // [stockedge]
     else if (a == "--surround-far-form") o->surroundFarForm = static_cast<float>(atof(v));  // [farform]
     else if (a == "--surround-ice-from") o->surroundIceFrom = static_cast<float>(atof(v));               // [snowsur]
     else if (a == "--surround-hand-over") o->surroundHandOver = static_cast<float>(atof(v));             // [edgehand]
@@ -3716,6 +3720,7 @@ int main(int argc, char** argv) {
   world.surroundForestFloor = opt.surroundForestFloor;
   if (opt.surroundEdgeBand >= 0) world.surroundEdgeBand = opt.surroundEdgeBand;  // [edgeband]
   if (opt.surroundEdgeBandWater >= 0) world.surroundEdgeBandWater = opt.surroundEdgeBandWater;  // [edgesea]
+  if (opt.stockEdgeBandWater >= 0) world.stockEdgeBandWater = opt.stockEdgeBandWater;  // [stockedge]
   if (opt.surroundFarForm >= 0) world.surroundFarForm = opt.surroundFarForm;  // [farform]
   if (opt.surroundIceFrom >= 0) world.surroundIceFrom = opt.surroundIceFrom;     // [snowsur]
   if (opt.surroundSceneryLod > 0) world.surroundSceneryLod = opt.surroundSceneryLod;

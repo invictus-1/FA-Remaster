@@ -764,6 +764,11 @@ class World {
   // saw as a line (1.04, from 230 up) - and 0.14 / 0.09 from 230 up (96 / 192). 0: over the land's band, as before
   // (viewer --surround-edge-band-water 0).
   float surroundEdgeBandWater = 192;
+  // [stockedge] The same for maps without a sculpted surround (the map mirrored past its edge): their sea, and its floor, dim
+  // over this share of the map's longer side (0.1875 is SETONS_R's 192 of 1,024) and no less than the soft edge's 60 units;
+  // from all the way up 60 units are a few pixels, and the map stands in open sea as a clear square. 0 (as it is until Chris
+  // has seen it): over the soft edge's 60, as before (viewer --stock-edge-band-water).
+  float stockEdgeBandWater = 0;
   // [farform] How much of its form the sculpted land far out keeps where it goes over into the far distance (view.h's
   // beyondMore.y; lighting.h's BeyondFar): its light and shade stay in the haze's tone, so that a far ridge is a hill
   // in haze, not a flat outline. 0 (the viewer's --surround-far-form 0): none, as before.

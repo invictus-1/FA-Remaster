@@ -1403,6 +1403,10 @@ float4 Ground(VOut i) {
 
 float4 PS(VOut i) : SV_Target {
   float4 c = Ground(i);
+#ifdef BEYOND_BAND
+  // [stockedge] past the map's edge the sea's floor dims over the water's own wide band, as the surround's does ([bedband])
+  if (beyondMore.x > 0 && beyondSea.x > 0.5) bedBand = lerp(beyondLand.y, beyondMore.x, smoothstep(0, 2, beyondSea.y - i.world.y));
+#endif
   return float4(BeyondMap(c.rgb, i.world), c.a);
 }
 )hlsl";
@@ -2091,6 +2095,7 @@ std::string GroundSource(bool astra, const AstraLook* v123, const MapLook::Groun
          "static float2 deepGloss = 0;\n" +  // [mud ruts] (the mud's roughness and share, MudInRuts)
          "#define GROUND_STILL 1\nstatic float groundStill = 0;\n" +  // [puddlesun] (the mud's still water, MudLayer; lighting.h)
          "static float4 deepDent = 0;\n" +   // [dents] (the shell holes', DeepTracksOn)
+         "static float bedBand = 0;\n#define BEYOND_BAND (bedBand > 0 ? bedBand : beyondLand.y)\n" +  // [stockedge] (PS, below)
          kViewShaderBlock + RayShaders() + kLightingShaderBlock + ApplyGroundLook(&ground);  // [m1ground]
   ApplyCinematic(&source, CinematicPart::kGround);  // [cinematic] (nothing when off)
   ApplySetons77(&source, CinematicPart::kGround, astra);  // [setons77] (nothing when off; astra: Terrain::astraMap)
