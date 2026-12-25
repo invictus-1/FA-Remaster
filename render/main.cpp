@@ -1000,7 +1000,7 @@
 //           --surround-edge-band-water <n>: [edgesea] over how many the water's surface dims there (World::
 //           surroundEdgeBandWater, 192: no line across open sea; 0: over the land's band, as before);
 //           --stock-edge-band-water <share>: [stockedge] on a map without a sculpted surround: over which share of its
-//           longer side the sea dims past its edge (World::stockEdgeBandWater, 0: over the soft edge's 60 units);
+//           longer side the sea dims past its edge (World::stockEdgeBandWater, 0.1875; 0: over the soft edge's 60 units);
 //           --surround-far-form <0..1>: [farform] how much of its light and shade the sculpted land far out keeps in
 //           the far distance's tone (World::surroundFarForm, 0.7; 0: none, a flat outline, as before);
 //           --surround-ice-from <share>: [snowsur] beside a sculpted surround the far sea's winter floes (--horizon) begin

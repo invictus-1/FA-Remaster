@@ -276,7 +276,7 @@ std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, cons
   if (spec->lamps.empty() && spec->glowParts.empty() && spec->wires.empty() && spec->beltSpeed == 0) {  // [manyunits]
     float largest = 0;
     for (const MachinerySpec::Part& part : spec->parts) {
-      // (one on a part the game turns would fall back to its place at rest where it is not posed)
+      // (one on a part the game turns would only ride with it, not roll, where it is not posed: [ownbones])
       if (part.wheelRadius <= 0 || part.bone < 0 || bones[static_cast<size_t>(part.bone)].parent > 0 || !part.emitters.empty() || !part.beams.empty() || part.aim.at >= 0 || part.work.mode != MachinerySpec::Motion::Still || part.idle.mode != MachinerySpec::Motion::Still) {
         largest = 0;
         break;

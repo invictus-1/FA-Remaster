@@ -1933,10 +1933,12 @@ bool MeshRenderer::Init(std::string* error) {
     ApplyCinematic(s, CinematicPart::kUnits);  // [cinematic] (nothing when off)
   for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
     ApplySetonsAstraMisc(s, AstraMiscPart::kModels, astraMap);  // [setonsastra] (nothing when off)
-  // [seranight] (a trial, until Chris has seen it: MOHO64_SERA_NIGHT=<power of the night's dimming>, 1 as the game's textures have it)
-  if (const char* night = getenv("MOHO64_SERA_NIGHT"); night && atof(night) > 0) {
+  // [seranight] the power of the night's dimming on a remastered Seraphim unit's glowing lines (1 as the game's textures have
+  // it): 0.77, visuals' choice, on since Chris saw it (2026-12-25). MOHO64_SERA_NIGHT=<another>, 0: undimmed, as before.
+  const char* const askedNight = getenv("MOHO64_SERA_NIGHT");
+  if (const double night = askedNight ? atof(askedNight) : 0.77; night > 0) {
     char define[64];
-    snprintf(define, sizeof define, "#define SERA_OWN_NIGHT %.3f\n", std::clamp(atof(night), 0.05, 8.0));
+    snprintf(define, sizeof define, "#define SERA_OWN_NIGHT %.3f\n", std::clamp(night, 0.05, 8.0));
     for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
       s->insert(0, define);
   }
