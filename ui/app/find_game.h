@@ -74,7 +74,8 @@ struct PlainGame {
 };
 PlainGame FindPlainGame(const std::string& named, const std::string& faf, const std::string& home, const std::vector<std::string>& libraries);
 
-// The Steam libraries on Windows: Steam's folder as the registry names it, its usual one, and their libraryfolders.vdf.
+// The Steam libraries on Windows: Steam's folder as the registry names it, its usual one, and their libraryfolders.vdf, up to
+// and with the first that has the game (no drive behind it is touched).
 std::vector<std::string> WindowsSteamLibraries(const std::vector<std::string>& steams);
 
 // The folders that hold the player's own maps and mods for the plain game (its maps/ and mods/ lie in each): the one in

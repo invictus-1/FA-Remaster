@@ -157,12 +157,16 @@ std::vector<std::string> WindowsSteamLibraries(const std::vector<std::string>& s
     seen.push_back(key);
     if (hostfs::IsDirectory(clean + "/steamapps")) libraries.push_back(clean);
   };
+  // (the first one with the game ends the search: a library further down may be on a drive that sleeps, is unplugged or is
+  // failing, and even asking whether it is there can hold the start up)
+  auto found = [&] { return !libraries.empty() && HasGame(libraries.back() + kGameBelowLibrary); };
   for (const std::string& steam : steams) {
     if (steam.empty()) continue;
-    add(steam);
+    if (add(steam); found()) return libraries;
     for (const char* list : {"/steamapps/libraryfolders.vdf", "/config/libraryfolders.vdf"})
       if (const auto text = hostfs::ReadFile(steam + list))
-        for (const std::string& library : LibrariesIn(*text)) add(library);
+        for (const std::string& library : LibrariesIn(*text))
+          if (add(library); found()) return libraries;
   }
   return libraries;
 }

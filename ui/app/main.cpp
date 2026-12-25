@@ -495,6 +495,9 @@ int main(int argc, char** argv) {
       const bool plain = files == "plain" || (files.empty() && !fafProblem.empty() && !fafNotWhole);
       if (plain) {
 #ifdef _WIN32
+        // (Steam is asked only where nobody names the folder; its libraries hold no maps or mods of the player's here, as
+        // below Proton, so they are not kept)
+        ui::PlainGame game = ui::FindPlainGame(config.game, faf, home, {});
         std::vector<std::string> steams;
         for (const auto& [root, key, name] : {std::tuple(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"),
                                               std::tuple(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Valve\\Steam", L"InstallPath")}) {
@@ -506,11 +509,11 @@ int main(int argc, char** argv) {
           }
         }
         steams.push_back("C:/Program Files (x86)/Steam");
-        steamLibraries = ui::WindowsSteamLibraries(steams);
+        if (game.game.empty() && game.emptied.empty()) game = ui::FindPlainGame("", faf, home, ui::WindowsSteamLibraries(steams));
 #else
         steamLibraries = ui::SteamLibraries(home, dataHome ? dataHome : "");
-#endif
         const ui::PlainGame game = ui::FindPlainGame(config.game, faf, home, steamLibraries);
+#endif
         if (game.game.empty())
           installProblem = (files.empty() && !fafProblem.empty() ? fafProblem + "\n\nWithout FAF: " : std::string()) + (game.emptied.empty() ? "Supreme Commander: Forged Alliance was not found on this PC.\n\nInstall it (on Steam), then start FA Remastered again. "
                                                  : "FA Remastered is set to play the Supreme Commander: Forged Alliance in\n" + game.emptied +
