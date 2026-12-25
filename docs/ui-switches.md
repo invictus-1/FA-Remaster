@@ -68,6 +68,7 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `NET_EJECT_RULE` | test | `original`: the original's rule for a client that stops mid-beat, to show the desync ours avoids | net_game_run.sh |
 | `NOTICE_CAPTURE` | test | the recovery notice's frame, read back from the screen and saved (`<file.png>`) | - |
 | `OVERLAY_LOG` | look | the statistics overlay's lines in the log too (runs without a screen) | tests/dualhead.lua's runs |
+| `POINTS_LOG` | look | each model that is put together with the game's own points as it is read: its time, its size, and whether the first thread waited for it (`app/game_points.cpp`) | measuring scripts |
 | `PAINT_THREADS` | old way | at most n threads paint a big repaint (`1`: the frame's thread alone) | - |
 | `REAL_TIME` | test | a run without a window is paced by the PC's clock, as a window is | suite/netlat_tools, the network runs |
 | `RECORD_FINGERPRINT` | test | a window's game records its fingerprints too (a run without a window always does) | - |

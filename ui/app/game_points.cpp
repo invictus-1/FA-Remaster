@@ -5,11 +5,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <unordered_map>
 
 #include "core/fpenv.h"
@@ -224,7 +227,10 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
 }
 
 void FillPointsIn(Vfs* vfs) {
-  vfs->SetFiller([vfs](const std::string& path, std::string made) -> std::optional<std::string> {
+  // (MOHO64UI_POINTS_LOG=1: each such file with its time, and whether the program's first thread waited for it)
+  static const bool timed = std::getenv("MOHO64UI_POINTS_LOG") != nullptr;
+  vfs->SetFiller([vfs, first = std::this_thread::get_id()](const std::string& path, std::string made) -> std::optional<std::string> {
+    const auto began = std::chrono::steady_clock::now();
     std::string why = "only models of ours are kept so";
     std::optional<std::string> whole;
     try {
@@ -233,6 +239,9 @@ void FillPointsIn(Vfs* vfs) {
     } catch (const std::exception& e) {  // (no memory: the readers' threads have nobody who would catch it)
       why = e.what();
     }
+    if (timed)
+      Logf(LogLevel::Info, "moho64ui: put together: %s, %.1f ms, %.1f MB, %s", path.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count(),
+           whole ? static_cast<double>(whole->size()) / 1048576.0 : 0.0, std::this_thread::get_id() == first ? "on the first thread" : "behind");
     if (!whole) {
       static std::mutex one;
       static std::set<std::string> told;
@@ -258,6 +267,7 @@ std::vector<std::string> UnitsWithoutPoints(const Vfs& vfs, const std::string& r
     for (const char c : name) u.id += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     std::istringstream lines(*text);
     for (std::string line; std::getline(lines, line);) {
+      while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
       std::istringstream parts(line);
       PointsBase b;
       if (!(parts >> b.size >> b.crc) || !std::getline(parts >> std::ws, b.path) || b.path.empty()) {
