@@ -395,6 +395,7 @@ struct ScmAhead {
   std::vector<Vec3> paintSpots;
   std::unique_ptr<gfx::Device::Prepared> vertices, indices;
   size_t bytes = 0;  // (what its prepared buffers hold)
+  bool noBuffers = false;  // [meshstream] (asked: everything but its buffers, which are made when wanted: FineMesh)
 };
 
 namespace {
@@ -548,6 +549,7 @@ bool LoadScm(gfx::Device* device, const std::string& given, const std::vector<Mo
   lod->indexCount = static_cast<uint32_t>(indexCount);
   lod->vertexCount = static_cast<uint32_t>(vertexCount);
   lod->indexBytes = static_cast<uint32_t>(indexBytes);
+  if (ahead && ahead->noBuffers) return true;  // [meshstream]
   if (ahead) {  // [spikes] (made ahead: the buffers prepared, here, off the frames' thread)
     ahead->vertices = device->PrepareBuffer(vb);
     ahead->indices = device->PrepareBuffer(ib);
@@ -592,6 +594,9 @@ std::string ScmKey(const std::string& mesh, const std::vector<ModelBone>& skelet
   key += '|' + std::to_string(first) + std::to_string(shape) + std::to_string(trees) + std::to_string(spots) + '|' + std::to_string(most);
   return key;
 }
+
+// [meshstream] whether a finest level's buffers wait until it is wanted: of a model to the four- or five-level standard
+bool LaterFine(bool may, size_t levels) { return may && (levels == 4 || levels == 5); }
 
 // [serabuild] a mesh's build file: beside it
 std::string PlatesFile(const std::string& mesh) { return mesh.size() > 4 ? mesh.substr(0, mesh.size() - 4) + "_build.bin" : std::string(); }
@@ -1568,6 +1573,119 @@ struct ModelCache::MeshesAhead {
   std::thread thread;
 };
 
+// [meshstream] (models.h) The finest levels asked for, made one after another on a thread of their own.
+struct ModelCache::FineLoader {
+  std::mutex mutex;
+  std::condition_variable wake, made;
+  std::deque<std::shared_ptr<FineMesh>> queue;
+  std::vector<std::pair<std::shared_ptr<FineMesh>, std::unique_ptr<ScmAhead>>> done;
+  int left = 0;  // (asked for and not in `done` yet)
+  bool stop = false;
+  std::thread thread;
+};
+
+bool ModelCache::FineMake(const FineMesh& f, ScmAhead* scm) const {
+  std::optional<std::string> file, plates;
+  {
+    const std::shared_lock<std::shared_mutex> files(FilesLock());  // [landmaker]
+    file = vfs_->ReadFile(f.mesh);
+    if (!f.plates.empty()) plates = vfs_->ReadFile(f.plates);
+  }
+  if (!file) {
+    scm->error = "file not found";
+    return false;
+  }
+  // (as Build and MeshesWork make a remastered unit's finest level: nothing sways, and what does not touch the buffers left out)
+  return LoadScm(device_, *file, f.bones, &scm->lod, nullptr, nullptr, &scm->error, nullptr, nullptr, 0, false, nullptr, scm, nullptr, false, f.mesh,
+                 plates ? &*plates : nullptr);
+}
+
+void ModelCache::FineRun() {
+  FineLoader& l = *fineLoader_;
+  std::unique_lock<std::mutex> lock(l.mutex);
+  for (;;) {
+    l.wake.wait(lock, [&] { return l.stop || !l.queue.empty(); });
+    if (l.stop) return;
+    std::shared_ptr<FineMesh> f = std::move(l.queue.front());
+    l.queue.pop_front();
+    lock.unlock();
+    auto scm = std::make_unique<ScmAhead>();
+    scm->ok = FineMake(*f, scm.get());
+    lock.lock();
+    l.done.emplace_back(std::move(f), std::move(scm));
+    --l.left;
+    l.made.notify_all();
+  }
+}
+
+// (into every model that shares it, the wrecks made of a unit's own model too: Wreck)
+void ModelCache::FineSet(const FineMesh* f, gfx::Buffer vertices, gfx::Buffer indices) {
+  auto set = [&](Model* m) {
+    if (m && !m->lods.empty())
+      if (ModelLod& lod = m->lods[0]; lod.fine.get() == f) lod.vertices = vertices, lod.indices = indices;
+  };
+  for (auto& kept : models_) set(kept.second.get());
+  for (auto& kind : wrecks_)
+    for (auto& kept : kind) set(kept.second.get());
+}
+
+void ModelCache::FineStep(bool settle) {
+  if (fine_.empty()) return;
+  ++fineFrame_;
+  std::vector<std::shared_ptr<FineMesh>> ask;
+  for (size_t i = 0; i < fine_.size();) {
+    FineMesh& f = *fine_[i];
+    if (fine_[i].use_count() == 1) {  // (its models gone: Renew let go of its buffers with them)
+      if (f.there) --fineThere, fineBytes -= std::min(fineBytes, f.bytes);
+      else --fineAway;
+      fine_[i] = std::move(fine_.back());
+      fine_.pop_back();
+      continue;
+    }
+    if (f.wanted.load(std::memory_order_relaxed)) {
+      f.wanted.store(false, std::memory_order_relaxed);
+      if (!f.there && !f.asked && fineFrame_ >= f.again) f.asked = true, ask.push_back(fine_[i]);
+    }
+    ++i;
+  }
+  if (!ask.empty()) {
+    if (!fineLoader_) {
+      fineLoader_ = std::make_unique<FineLoader>();
+      fineLoader_->thread = std::thread([this] { FineRun(); });
+    }
+    std::lock_guard<std::mutex> lock(fineLoader_->mutex);
+    fineLoader_->left += static_cast<int>(ask.size());
+    for (auto& f : ask) fineLoader_->queue.push_back(std::move(f));
+    fineLoader_->wake.notify_all();
+  }
+  if (fineLoader_) {
+    std::vector<std::pair<std::shared_ptr<FineMesh>, std::unique_ptr<ScmAhead>>> done;
+    {
+      std::unique_lock<std::mutex> lock(fineLoader_->mutex);
+      if (settle) fineLoader_->made.wait(lock, [&] { return fineLoader_->left == 0; });
+      done.swap(fineLoader_->done);
+    }
+    for (auto& [f, scm] : done) {
+      f->asked = false;
+      if (f.use_count() == 1) continue;  // (no model of it left, and out of the list)
+      gfx::Buffer vertices, indices;
+      if (scm->ok) vertices = device_->FinishBuffer(std::move(scm->vertices)), indices = device_->FinishBuffer(std::move(scm->indices));
+      if (!vertices || !indices) {  // (the next level goes on being drawn)
+        if (vertices) device_->Destroy(vertices);
+        if (indices) device_->Destroy(indices);
+        f->told = true;
+        f->again = fineFrame_ + 600;  // (tried again after some seconds: the card may have been out of room)
+        if (!f->told) fprintf(stderr, "render: mesh %s: %s\n", f->mesh.c_str(), scm->ok ? "the device refused the mesh" : scm->error.c_str());
+        continue;
+      }
+      f->there = true;
+      f->bytes = scm->bytes;
+      ++fineThere, --fineAway, fineBytes += f->bytes;
+      FineSet(f.get(), vertices, indices);
+    }
+  }
+}
+
 ModelCache::ModelCache(gfx::Device* device, const moho::Vfs* vfs, TextureCache* textures) : device_(device), vfs_(vfs), textures_(textures) {}
 
 // [modelcheck] (models.h)
@@ -1604,6 +1722,15 @@ void ModelCache::WriteForCheck(FILE* out) const {
 }
 
 ModelCache::~ModelCache() {
+  if (fineLoader_) {  // [meshstream]
+    {
+      std::lock_guard<std::mutex> lock(fineLoader_->mutex);
+      fineLoader_->stop = true;
+    }
+    fineLoader_->wake.notify_all();
+    if (fineLoader_->thread.joinable()) fineLoader_->thread.join();
+    fineLoader_.reset();
+  }
   if (!meshesAhead_) return;
   {
     std::lock_guard<std::mutex> lock(meshesAhead_->mutex);
@@ -1806,6 +1933,7 @@ void ModelCache::MeshesWork(const MeshJob& job) {
     const int64_t most = i + 1 == plan.sources.size() ? INT64_MAX : kHitShapeTriangles;
     const bool spots = unit && first;
     auto scm = std::make_unique<ScmAhead>();
+    scm->noBuffers = LaterFine(fineLater && plan.previewed && first && (unit || !job.stem.empty()) && !sways && !bones.empty(), plan.sources.size());  // [meshstream]
     std::optional<std::string> file = s.mesh == plan.skeletonMesh ? skeletonFile : read(s.mesh);
     if (!file) {
       scm->missing = true;
@@ -2569,6 +2697,10 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     // [spikes] made ahead with these very inputs (MakeAhead, on the meshes' thread): its buffers finished here, nothing read
     std::unique_ptr<ScmAhead> pre = meshesAhead_ ? TakeScm(ScmKey(s.mesh, m->bones, first, shape != nullptr, most, sways, unit && first)) : nullptr;
     bool there = true, loaded = false;
+    ScmAhead none;  // [meshstream] (its finest level's buffers when it is wanted, not now)
+    none.noBuffers = LaterFine(fineLater && previewed && first && i == 0 && (unit || !stem.empty()) && !sways && !m->bones.empty(), sources.size());
+    const std::string platesPath = previewed && unit && first ? PlatesFile(s.mesh) : std::string();  // [serabuild]
+    const bool later = pre ? pre->noBuffers : none.noBuffers;
     if (pre) {
       there = !pre->missing;
       error = pre->error;
@@ -2578,9 +2710,9 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
         lod.indexBytes = pre->lod.indexBytes;
         lod.treeStep = pre->lod.treeStep;
         lod.buildPlates = pre->lod.buildPlates;  // [serabuild]
-        lod.vertices = device_->FinishBuffer(std::move(pre->vertices));
-        lod.indices = device_->FinishBuffer(std::move(pre->indices));
-        loaded = lod.vertices && lod.indices;
+        if (!later) lod.vertices = device_->FinishBuffer(std::move(pre->vertices));
+        if (!later) lod.indices = device_->FinishBuffer(std::move(pre->indices));
+        loaded = later || (lod.vertices && lod.indices);
         if (!loaded) error = "the device refused the mesh";
         if (loaded && first) m->boundsMin = pre->boundsMin, m->boundsMax = pre->boundsMax, m->boneBoxes = std::move(pre->boneBoxes);
         if (loaded && first) m->deckHeight = pre->deckHeight;  // [hull sit]
@@ -2594,10 +2726,9 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       }
       auto mesh = s.mesh == skeletonMesh ? skeletonFile : textures_->ReadFile(s.mesh);
       there = mesh.has_value();
-      const std::string platesPath = previewed && unit && first ? PlatesFile(s.mesh) : std::string();  // [serabuild]
       const std::optional<std::string> plates = !platesPath.empty() && vfs_->Exists(platesPath) ? textures_->ReadFile(platesPath) : std::nullopt;
       loaded = mesh && LoadScm(device_, *mesh, m->bones, &lod, first ? &m->boundsMin : nullptr, first ? &m->boundsMax : nullptr, &error,
-                               first ? &m->boneBoxes : nullptr, shape, most, sways, unit && first ? &m->paintSpots : nullptr, nullptr,
+                               first ? &m->boneBoxes : nullptr, shape, most, sways, unit && first ? &m->paintSpots : nullptr, later ? &none : nullptr,
                                unit && first ? &m->deckHeight : nullptr,  // ([hull sit] a unit's deck)
                                s.mesh.compare(0, 9, "/preview/") != 0, s.mesh, plates ? &*plates : nullptr);  // ([restinverse] not a remastered mesh)
     }
@@ -2618,6 +2749,12 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       }
       if (i == 0) return;
       continue;
+    }
+    if (later) {  // [meshstream]
+      lod.fine = std::make_shared<FineMesh>();
+      lod.fine->mesh = moho::Vfs::Normalize(s.mesh);
+      if (lod.buildPlates) lod.fine->plates = moho::Vfs::Normalize(platesPath);
+      lod.fine->bones = m->bones;
     }
     if (pre) meshNote.Append(" (made ahead)");  // [spikes]
     meshNote.End();  // [hitches]
@@ -2721,6 +2858,18 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   // [farlevel] (and a fifth, LOD4, below 12: a unit about 16 pixels across, its wreck the same; its shadow, drawn at half the sizes or less, sooner; rays keep to the fourth: RayLevel. A battle of 16,000 units, 1440p, RTX 4090, its
   // twelve kinds with a trial level of 400 triangles: 21.5 -> 2.6 million triangles drawn, the card's frame 11.15 -> 8.44 ms)
   if (previewed && m->lods.size() == 5) m->levelPixels = {250, 100, 30, 12};
+  if (m->ok && m->lods[0].fine) {  // [meshstream]
+    if (m->levelPixels.empty()) {  // (a level of its set is missing: its finest made now, as ever)
+      ScmAhead scm;
+      ModelLod& lod = m->lods[0];
+      if (FineMake(*lod.fine, &scm)) lod.vertices = device_->FinishBuffer(std::move(scm.vertices)), lod.indices = device_->FinishBuffer(std::move(scm.indices));
+      lod.fine.reset();
+      m->ok = lod.vertices && lod.indices;
+    } else {
+      fine_.push_back(m->lods[0].fine);
+      ++fineAway;
+    }
+  }
 }
 
 }  // namespace render

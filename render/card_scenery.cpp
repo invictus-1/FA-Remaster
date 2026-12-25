@@ -187,6 +187,10 @@ size_t LevelAt(const Model* model, float pixels, const CardScenery::Pass& pass, 
   const std::vector<float>& sizes = model->levelPixels;
   if (!sizes.empty()) {
     const float size = sized * 0.75f * pass.standard;
+    if (FineMesh* fine = lods[0].fine.get()) {  // [meshstream] (as Consider: wanted a little before it is drawn, the next one until it is there)
+      if (size * (pass.shadow ? 1.0f : 1.5f) >= sizes[0] && !fine->wanted.load(std::memory_order_relaxed)) fine->wanted.store(true, std::memory_order_relaxed);
+      if (!lods[0].vertices && lods.size() > 1) level = 1;
+    }
     while (level < sizes.size() && level + 1 < lods.size() && size < sizes[level]) ++level;
   } else {
     const float wanted = pass.wish * sized * sized;
@@ -323,6 +327,7 @@ bool CardScenery::Layout(uint64_t frame) {
   // the props of each model, in the groups' order (as the world lists them), each group's as it added them
   for (ModelRec& m : models_) {
     m.count = 0;
+    m.fineAway = !m.model->lods.empty() && m.model->lods[0].fine && !m.model->lods[0].vertices;  // [meshstream]
     m.levels = std::min(m.model->lods.size(), static_cast<size_t>(kMostLevels));
   }
   std::vector<uint32_t> held;
@@ -385,7 +390,8 @@ bool CardScenery::Layout(uint64_t frame) {
       lv[0] = lod.indexCount;
       lv[1] = (lod.hidden ? 1u : 0u) | (lod.blend ? 2u : 0u) | (lod.noShadow ? 4u : 0u) | (lod.stream ? 8u : 0u) | (lod.sway > 0 ? 16u : 0u);
       float next = 0;
-      if (!model->levelPixels.empty()) next = l < model->levelPixels.size() ? model->levelPixels[l] * times : 0;
+      if (l == 0 && lod.fine && !lod.vertices) next = 1e30f;  // [meshstream] (not there: no size is large enough for it)
+      else if (!model->levelPixels.empty()) next = l < model->levelPixels.size() ? model->levelPixels[l] * times : 0;
       else if (l + 1 < model->lods.size()) next = static_cast<float>(lod.indexCount / 3) * static_cast<float>(model->lods[l + 1].indexCount / 3) * times4;
       std::memcpy(&lv[2], &next, 4);
       std::memcpy(&lv[3], &lod.swayHeight, 4);
@@ -501,6 +507,8 @@ bool CardScenery::Pick(const std::vector<uint32_t>& listed, const Pass* passes, 
         layoutDirty_ = true;
       }
   }
+  for (const ModelRec& m : models_)  // [meshstream] (a finest level come or gone since the tables were made)
+    if (!m.model->lods.empty() && m.model->lods[0].fine && m.fineAway != !m.model->lods[0].vertices) layoutDirty_ = true;
   if (layoutDirty_ || rebuild_ || !buffer_) {
     if (!Layout(frame)) return false;
   }

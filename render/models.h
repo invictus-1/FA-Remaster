@@ -2,6 +2,7 @@
 // A model has one or more levels of detail; the blueprint says up to which distance each is used.
 #pragma once
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -32,6 +33,8 @@ struct ScmVertex {
   uint8_t bones[4];  // only the first is a bone: each vertex follows one (what sways: the rest, ModelLod::treeStep; [serabuild] a
                      // Seraphim unit's plates: the rest, ModelLod::buildPlates)
 };
+
+struct FineMesh;  // [meshstream] (below)
 
 // A bone of a model's skeleton, standing at rest: where it is in the model's own space (model
 // units), composed down the chain of parents the way the simulation composes it.
@@ -69,6 +72,9 @@ struct ModelLod {
   // memory each was made
   uint32_t serial = 0;
   gfx::Buffer vertices, indices;
+  // [meshstream] a finest level whose two buffers are made when it is wanted (ModelCache::fineLater; none: made with the model);
+  // until they are there both are empty and the next level is drawn. Shared by a model's copies.
+  std::shared_ptr<FineMesh> fine;
   uint32_t indexCount = 0;
   uint32_t vertexCount = 0;  // (the ray tracing scene's structures need it: ray_scene.h)
   uint32_t indexBytes = 2;   // each index's size, 2 or 4 bytes (the ray tracing scene reads them: ray_scene.h)
@@ -198,6 +204,17 @@ struct FigureSheet {
 };
 
 struct ScmAhead;  // [spikes] (models.cpp: a mesh made ahead)
+
+// [meshstream] A finest level made when it is wanted (ModelLod::fine): what LoadScm made it of, so that it makes the same again.
+struct FineMesh {
+  std::string mesh, plates;  // (its file; [serabuild] its build file, where it has one)
+  std::vector<ModelBone> bones;
+  std::atomic<bool> wanted{false};  // (set by the threads that choose levels, taken by FineStep)
+  // (the frames' thread alone:)
+  bool there = false, asked = false, told = false;  // (told: that it could not be made, once)
+  size_t bytes = 0;
+  uint64_t again = 0;  // (after a failure: not asked for before that frame)
+};
 
 struct Model {
   bool ok = false;
@@ -349,6 +366,16 @@ class ModelCache {
   bool AheadStep();
   size_t AheadLeft() const { return ahead_.size(); }  // [spikes] (kinds asked for and not made yet)
   int madeAhead = 0;  // [hitches] (models made ahead so far)
+  // [meshstream] Mesh streaming (off unless set, before the first model; the game's Texture Streaming sets it too): the finest
+  // level of a remastered unit and of its wreck, two thirds of their geometry, is on the card only once one is drawn at it or
+  // nearly so (MeshRenderer::Consider; FineMesh::wanted). FineStep, once a frame on the frames' thread, outside a pass: those
+  // wanted asked for (their files read and buffers prepared on a thread of their own, as LoadScm makes them with the model),
+  // and those made since put into every model that shares them. `settle`: those asked for waited for (a photo). Once there it
+  // stays: Direct3D's static buffers are cut from large blocks that are kept, so letting go would give the card nothing back.
+  bool fineLater = false;
+  void FineStep(bool settle);
+  int fineThere = 0, fineAway = 0;  // (finest levels on the card now, and not)
+  size_t fineBytes = 0;              // (what those there hold)
   int madeAlike = 0;  // [spikes] (models from the simulation's looks taken from the same files' model: FromDisplay)
   bool readAhead = false;  // [hitches] (set by the world each frame: World::readAhead; each unit model made asks ReadAheadUpgrade)
   // Is there a remastered model or material for this unit (a --preview folder, the lab's LabVisuals mod)?
@@ -497,6 +524,13 @@ class ModelCache {
     std::string blueprint, first;
     bool hitShapes = false;
   };
+  std::vector<std::shared_ptr<FineMesh>> fine_;  // [meshstream]
+  struct FineLoader;                             // (models.cpp: its thread, what it is asked for, what it made)
+  std::unique_ptr<FineLoader> fineLoader_;
+  uint64_t fineFrame_ = 0;
+  void FineRun();
+  bool FineMake(const FineMesh& f, ScmAhead* scm) const;  // (on any thread)
+  void FineSet(const FineMesh* f, gfx::Buffer vertices, gfx::Buffer indices);
   struct MeshesAhead;                      // (models.cpp: the thread, its jobs, what it made)
   std::unique_ptr<MeshesAhead> meshesAhead_;
   void AskMeshes(MeshJob job);             // (these on the frames' thread)

@@ -293,6 +293,10 @@ void MapCommands::HideFaces(render::gfx::Device& device) {
     if (!now || now->model != model || now->maker != bench->maker) now = std::make_shared<HiddenFaces>(), now->model = model, now->maker = bench->maker;
     if (hides == now->hides) continue;
     std::vector<render::ModelLod>& lods = const_cast<render::Model*>(model)->lods;
+    if (!lods.empty() && lods[0].fine && !lods[0].vertices) {  // ([meshstream] its finest level first: what is kept and shared below is that one's)
+      lods[0].fine->wanted.store(true, std::memory_order_relaxed);
+      continue;
+    }
     world.rays.Forget(*model);
     auto shape = [](const render::ModelLod& from, render::ModelLod* to) { to->vertices = from.vertices, to->indices = from.indices, to->indexCount = from.indexCount, to->vertexCount = from.vertexCount, to->indexBytes = from.indexBytes; };
     for (size_t i = 0; i < now->was.size() && i < lods.size(); ++i) shape(now->was[i], &lods[i]);

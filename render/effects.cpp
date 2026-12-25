@@ -834,6 +834,16 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
         }
       }
     }
+    // [birthflash] (visuals' request 224: with FAF the Ohwalli bomb flashes 15 large as it is made, under its bomber, and a
+    // fireball stood there in the air. A flash where a shell hits, the shell still there, stays an explosion; so does one
+    // of an effect's own helper, /effects/entities/..., which a hit makes and which may flash as it is made; and a large
+    // one: some helpers of explosions are shells by their place, FAF's Yolona death 80, BlackOps' Artemis warheads 75)
+    bool atBirth = false;
+    if (auto shot = explosion && !n.empty() && n[0] < 40 ? projectileAt_.find(event.entity) : projectileAt_.end(); shot != projectileAt_.end()) {
+      const FrameProjectile& p = frame.projectiles[shot->second];
+      const bool shell = frame.blueprints && p.blueprint < frame.blueprints->size() && (*frame.blueprints)[p.blueprint].find("/effects/") == std::string::npos;
+      atBirth = shell && !p.stopped && at < updateTick_ * 0.1 - p.age + 0.05;
+    }
     // the modern look gets a light; the original look the glow on the ground the original draws
     const bool seen = event.seen && !Hidden(frame, event.entity);
     if (n.size() >= 2 && !event.blueprint.empty() && (seen || openFlash)) {
@@ -843,12 +853,13 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       if (explosion && lights_->onFlash && n[0] >= 5) {
         from.faction = FactionOf(event, frame);
         from.dyingWidth = DyingWidth(event, frame, &from.dyingUnit);
+        from.atBirth = atBirth;
       }
       lights_->Flash(ramp, e.position, n[0], at, n[1] * 0.1f, from);
     }
     if (VolfxLog* log = VolfxLog::Get()) log->ClearOrigin();
     // (a blast, blasts.h)
-    if (blasts_ && n.size() >= 2 && seen && explosion) blasts_->FromFlash(e.position, n[0], at, event.entity);
+    if (blasts_ && n.size() >= 2 && seen && explosion && !atBirth) blasts_->FromFlash(e.position, n[0], at, event.entity);
     if (n.size() >= 2 && !event.blueprint.empty() && (seen || openFlash))  // ([fogwar] as the flash)
       decals_->AddLight("/textures/particles/" + event.blueprint + ".dds", ramp, e.position, n[0], at, n[1] * 0.1f);
     return;
@@ -1400,6 +1411,7 @@ uint64_t Effects::StateHash() const {
 
 void Effects::Update(double tick, const Frame& frame) {
   const auto t0 = std::chrono::steady_clock::now();
+  updateTick_ = tick;  // [birthflash]
   drawnCache_.clear();  // [drawnonce] (AttachPoint)
   unitSlot_.assign(8192, UnitSlot{});  // [fxlean] (UnitOf: this frame's)
   inUpdate_ = true;

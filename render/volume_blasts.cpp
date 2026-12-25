@@ -467,6 +467,10 @@ void VolumeBlasts::Offer(const std::string& ramp, Vec3 position, float size, dou
     if (VolfxLog* log = VolfxLog::Get()) log->Declined(true, size, "not seen");  // (MOHO64_DEBUG_VOLFX)
     return;
   }
+  if (from.atBirth && size < nukeFlash) {  // [birthflash]
+    if (VolfxLog* log = VolfxLog::Get()) log->Declined(true, size, "a shell's own as it is made");  // (MOHO64_DEBUG_VOLFX)
+    return;
+  }
   if (size >= nukeFlash) {
     // (the game's strategic missiles flash 140 to 300 large and harm 40 round; a commander's tactical nuke 100 and 25.
     // Only the UEF's draw the nuke's volume, its fireball and mushroom: each faction gets its own effects in its own pass

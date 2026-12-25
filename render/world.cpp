@@ -2079,8 +2079,11 @@ void World::TakeSnowPropsAhead(bool wait) {
 // waterline, most of it within half a unit of the surface). Nor a warp-in's clearing of its spot (IsTeleportEffect), nor
 // a fire burning on: a damage-over-time pulse (DefaultDamage.AreaDoTThread, a UEF bomber's napalm: ten pulses of 4 over
 // 3.6 s) is told with no weapon and no shot, and a little harm; a death weapon's, also told without them, does 1000 and more.
+// Nor a beam that stands ([beamarea], visuals' request 225): FAF's scripts give the Czar's an area's harm of its own every beat it
+// burns (DamageType "CzarBeam"), and a ball of fire and its smoke hid the beam's foot.
 bool World::AreaMakesVolume(const FrameHit& hit) const {
   if (IsTeleportEffect(hit.projectile)) return false;
+  if (hit.beam || hit.damageType == "CzarBeam") return false;
   if (hit.weapon.empty() && hit.projectile.empty() && hit.amount < 50) return false;
   const float x = hit.position[0], y = hit.position[1], z = hit.position[2];
   if (y > GroundHeight(x, z) + 6) return false;
@@ -6104,6 +6107,7 @@ void World::PrepareAhead() {
     }
     textures.StreamStep(streamShort_);
   }
+  if (!sidePicture) models.FineStep(photo);  // [meshstream]
   if (!readAhead || !haveMap_ || sidePicture) return;
   if (aheadRoomFrames_++ % 60 == 0) {  // (room on the card for what is made ahead: aheadRoom_)
     uint64_t budget = 0, used = 0;

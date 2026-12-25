@@ -894,6 +894,8 @@
 //           with less memory (0: all, as at first)
 // --texture-swap-test <frames>  [texstream] every so many frames, every texture loaded by path made again and swapped in behind
 //           its handle (Device::SwapTextures): the picture must not change
+// --mesh-streaming 0|1  [meshstream] the finest level of a remastered unit is on the card only once one is drawn at it or nearly so
+//           (ModelCache::fineLater); 1 with --texture-streaming unless given
 // --texture-streaming <side>  [texstream] a unit's texture larger than <side> starts at the size that is not, its full size
 //           made and swapped in once a model that uses it is drawn large enough to want it (textures.h; 512 the design's)
 // --texture-stream-short  [texstream] (a test) the card counted as short of room: full sizes not wanted for two seconds go back
@@ -1574,6 +1576,7 @@ struct Options {
   int shadowSize = 2048;                // --shadow-size
   int textureDetail = 0;                // --texture-detail
   int unitTextureCap = 0;               // --unit-texture-cap [texcap]
+  int meshStreaming = -1;               // --mesh-streaming 0|1 [meshstream] (-1: with --texture-streaming)
   int textureStreaming = -1;            // --texture-streaming <low side> [texstream] (-1: not given: the world off, the picture as the environment says)
   int textureStreamShort = 0;           // --texture-stream-short [texstream] (a test: the card counted as short of room)
   int textureSwapTest = 0;              // --texture-swap-test [texstream]
@@ -2382,6 +2385,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--jobs-awake") o->jobsAwake = std::max(atoi(v), 0);  // [mcrec]
     else if (a == "--texture-detail") o->textureDetail = std::clamp(atoi(v), 0, 2);
     else if (a == "--unit-texture-cap") o->unitTextureCap = std::max(0, atoi(v));  // [texcap]
+    else if (a == "--mesh-streaming") o->meshStreaming = atoi(v);  // [meshstream]
     else if (a == "--texture-streaming") o->textureStreaming = std::max(0, atoi(v));  // [texstream]
     else if (a == "--texture-swap-test") o->textureSwapTest = std::max(0, atoi(v));  // [texstream]
     else if (a == "--fsr3-bias") o->fsr3Bias = static_cast<float>(atof(v));
@@ -3257,6 +3261,7 @@ int main(int argc, char** argv) {
     world.textures.detail = opt.textureDetail;
     world.textures.unitCap = opt.unitTextureCap;  // [texcap]
     if (opt.textureStreaming >= 0) world.textures.streaming = true, world.textures.streamLow = opt.textureStreaming;  // [texstream]
+    world.models.fineLater = opt.meshStreaming >= 0 ? opt.meshStreaming > 0 : opt.textureStreaming > 0;  // [meshstream]
     world.textures.streamShortTest = opt.textureStreamShort != 0;
     world.bloom = opt.bloom;
     world.mapSurround = opt.surround;  // [surahead] (before the map opens: its surround is read ahead beside the load)
@@ -6366,6 +6371,9 @@ int main(int argc, char** argv) {
       if (world.textures.streaming)  // [texstream]
         printf(" (texture streaming: %d small now, %d full; %zu swapped up, %zu down; textures %.0f MB)", world.textures.streamedSmall,
                world.textures.streamedFull, world.textures.streamUps, world.textures.streamDowns, static_cast<double>(world.textures.bytes) / (1 << 20));
+      if (world.models.fineLater)  // [meshstream]
+        printf(" (mesh streaming: %d finest there, %.0f MB, %d not)", world.models.fineThere, static_cast<double>(world.models.fineBytes) / (1 << 20),
+               world.models.fineAway);
       if (world.textures.madeAhead || world.models.madeAhead || world.models.madeAlike)  // [spikes]
         printf(" (made ahead: %d textures, %.0f MB of them; %d models, %d asked for and not made; %d models of the simulation's looks the same as their files')",
                world.textures.madeAhead, static_cast<double>(world.textures.madeAheadBytes) / (1 << 20), world.models.madeAhead,

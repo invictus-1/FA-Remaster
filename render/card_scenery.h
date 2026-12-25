@@ -136,6 +136,7 @@ class CardScenery {
     const Model* model;
     size_t levels = 0;
     uint32_t lodFirst = 0, bucketFirst = 0, orderFirst = 0, count = 0, chunkFirst = 0, chunks = 0;
+    bool fineAway = false;  // [meshstream] (its finest level was not there when the tables were made)
   };
   std::vector<ModelRec> models_;
   std::unordered_map<const Model*, uint32_t> modelOf_;
