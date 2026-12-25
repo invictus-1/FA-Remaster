@@ -72,7 +72,7 @@ class SightShade {
  private:
   void Constants(const View& view, const Camera& camera, float mapWidth, float mapHeight, float out[28]) const;
   uint8_t At(float u, float v) const {
-    if (grid_.empty() || u < 0 || v < 0 || u >= 1 || v >= 1) return 255;
+    if (grid_.empty() || !(u >= 0 && v >= 0 && u < 1 && v < 1)) return 255;  // (so that no number is outside too)
     return grid_[static_cast<size_t>(v * static_cast<float>(cells_)) * static_cast<size_t>(cells_) + static_cast<size_t>(u * static_cast<float>(cells_))];
   }
   gfx::Device* device_;

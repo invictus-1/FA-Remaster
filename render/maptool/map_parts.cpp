@@ -104,6 +104,9 @@ bool Edit(const JsonValue& v, const render::Model* model, UnitPart* p, std::stri
   return true;
 }
 
+// What a file says, within what part_add takes: a file may say anything, and so many would be made.
+void Within(UnitPart* p) { p->count = std::clamp(p->count, 0, 400), p->columns = std::clamp(p->columns, 1, 60), p->rows = std::clamp(p->rows, 1, 60), p->strands = std::clamp(p->strands, 1, 7); }
+
 std::string ValuesJson(const UnitPart& p, const render::Model* model) {
   std::string out = "\"id\":" + std::to_string(p.id) + ",\"kit\":" + Quoted(p.kit) + ",\"piece\":" + Quoted(p.piece) + ",\"size\":" + Number(p.size);
   auto put = [&out](const char* name, float v, bool there) { out += there ? ",\"" + std::string(name) + "\":" + Number(v) : ""; };
@@ -694,7 +697,7 @@ std::string MapCommands::PiecesFile(const std::string& unit, const char* what) c
 bool MapCommands::ReadParts(const std::string& unit, std::string* why) {
   if (parts_.contains(unit)) return true;
   std::ifstream in(std::filesystem::path(PiecesFile(unit, ".json")), std::ios::binary);
-  if (!in) return true;
+  if (!in) return !FileThere(PiecesFile(unit, ".json")) || (*why = HeldNow(PiecesFile(unit, ".json")), false);
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   const render::Model* model = picture_->world()->models.Unit(unit);
   JsonValue v;
@@ -708,6 +711,7 @@ bool MapCommands::ReadParts(const std::string& unit, std::string* why) {
     p.weapon = static_cast<int>(one["weapon"].NumberOr(0)), p.old = Yes(one["old"], false), p.inTurret = static_cast<uint32_t>(one["in_turret"].NumberOr(0));
     p.id = static_cast<uint32_t>(one["id"].NumberOr(0)), p.kit = one["kit"].StringOr(""), p.piece = one["piece"].StringOr("");
     bool whole = Edit(one, model, &p, &wrong);
+    Within(&p);
     for (const JsonValue& at : one["points"].items) {
       const int bone = BoneOf(*model, at["bone"].StringOr(""));
       if (bone < 0 || at["at"].items.size() < 3 || at["normal"].items.size() < 3) whole = false, wrong = "it has no bone " + at["bone"].StringOr("") + " any more";
@@ -866,21 +870,33 @@ bool MapCommands::EditPart(const JsonValue& v, const std::string& unit, UnitPart
 const std::map<std::string, UnitPart>& MapCommands::PartStyles() {
   if (partStyles_) return *partStyles_;
   partStyles_ = std::make_shared<std::map<std::string, UnitPart>>();
-  std::ifstream in(std::filesystem::path(work_ + "/units/part_styles.json"), std::ios::binary);
+  const std::string file = work_ + "/units/part_styles.json";
+  int left = 0;  // (KeepStyle puts the whole file aside before it writes one without them)
+  std::ifstream in(std::filesystem::path(file), std::ios::binary);
+  if (!in && FileThere(file)) {  // (held by another program: none for now, read again the next time)
+    static const std::map<std::string, UnitPart> none;
+    partStyles_ = nullptr;
+    return none;
+  }
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   JsonValue v;
   std::string why;
-  if (!text.empty() && render::ReadJson(text, &v, &why))
+  if (!text.empty() && !render::ReadJson(text, &v, &why))
+    ++left, std::fprintf(stderr, "moho64map: %s cannot be read, so no style of yours is known: %s\n", file.c_str(), why.c_str());
+  else
     for (const auto& [name, one] : v["styles"].members) {
       UnitPart p;
       p.kit = one["kit"].StringOr(""), p.piece = one["piece"].StringOr("");
-      if (Edit(one, nullptr, &p, &why)) (*partStyles_)[name] = p;
+      if (Edit(one, nullptr, &p, &why)) Within(&p), (*partStyles_)[name] = p;
+      else ++left, std::fprintf(stderr, "moho64map: the style \"%s\" is left out: %s\n", name.c_str(), why.c_str());
     }
+  if (left) leftOut_[file] = left;
   return *partStyles_;
 }
 
 bool MapCommands::KeepStyle(const std::string& name, const UnitPart* part, std::string* why) {
   std::map<std::string, UnitPart> styles = PartStyles();
+  if (!partStyles_) return *why = HeldNow(work_ + "/units/part_styles.json"), false;
   if (!part && !styles.erase(name)) return *why = "there is no style \"" + name + "\"; part_kits gives them", false;
   if (part) {
     UnitPart p = *part;  // (what it looks like, not where it is)
@@ -888,7 +904,8 @@ bool MapCommands::KeepStyle(const std::string& name, const UnitPart* part, std::
     p.weapon = 0, p.clear = 0, p.keepOld = false, p.inTurret = 0;
     styles[name] = p;
   }
-  std::string all;
+  std::string all, aside;
+  if (!KeepWhole(work_ + "/units/part_styles.json", {}, &aside, why)) return false;
   for (const auto& [n, p] : styles) all += (all.empty() ? "\n  " : ",\n  ") + Quoted(n) + ":{" + ValuesJson(p, nullptr) + "}";
   if (!WriteFile(work_ + "/units/part_styles.json", "{\"styles\":{" + all + "\n}}\n", why)) return false;
   *partStyles_ = std::move(styles);

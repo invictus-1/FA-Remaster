@@ -14,6 +14,7 @@
 #include "../remasters.h"
 #include "../world.h"
 #include "map_commands.h"
+#include "picture_file.h"
 #include "rock_maker.h"
 
 #ifndef NOMINMAX
@@ -360,7 +361,7 @@ std::vector<std::string> MapCommands::OwnProps() const {
   std::vector<std::string> names;
   std::error_code no;
   for (auto it = std::filesystem::directory_iterator(std::filesystem::path(PropFolder()), no); !no && it != std::filesystem::directory_iterator(); it.increment(no)) {
-    const std::string name = it->path().filename().string();
+    const std::string name = NameOf(it->path().filename());
     if (std::filesystem::exists(it->path() / (name + "_prop.bp"), no)) names.push_back(name);
   }
   std::sort(names.begin(), names.end());
@@ -393,7 +394,10 @@ bool MapCommands::OwnPropFiles(const std::string& folder, std::vector<std::pair<
   propsAside_.clear();
   std::set<std::string> used;
   for (const render::OverlayProp& p : ground_.props->placed)
-    if (const std::string& kind = ground_.props->kinds[p.kind]; kind.starts_with(render::kOwnProps)) used.insert(kind.substr(std::strlen(render::kOwnProps), kind.rfind('/') - std::strlen(render::kOwnProps)));
+    if (const std::string& kind = ground_.props->kinds[p.kind]; kind.starts_with(render::kOwnProps)) {
+      if (!render::OwnPropPlace(kind)) return *why = "the prop " + kind + " is not one of a folder of your own props: take it off the map. Nothing was saved", false;
+      used.insert(kind.substr(std::strlen(render::kOwnProps), kind.rfind('/') - std::strlen(render::kOwnProps)));
+    }
   for (const std::string& name : used) {
     std::vector<std::pair<std::string, std::string>> files;
     for (const std::string& path : vfs_->FindFiles(render::kOwnProps + name, "*")) {
@@ -427,7 +431,7 @@ bool MapCommands::OwnPropFiles(const std::string& folder, std::vector<std::pair<
 bool MapCommands::OtherProp(const std::string& theirs, const std::string& name) const {
   std::error_code no;
   for (auto it = std::filesystem::directory_iterator(std::filesystem::path(theirs), no); !no && it != std::filesystem::directory_iterator(); it.increment(no)) {
-    const std::string file = it->path().filename().string(), mine = PropFolder() + "/" + name + "/" + file;
+    const std::string file = NameOf(it->path().filename()), mine = PropFolder() + "/" + name + "/" + file;
     std::error_code gone;
     if (std::filesystem::is_regular_file(std::filesystem::path(mine), gone) && ReadHost(theirs + "/" + file) != ReadHost(mine)) return true;
   }
@@ -444,7 +448,7 @@ std::string MapCommands::PropsAside() const {
 void MapCommands::FetchOwnProps(const std::string& folder) {
   std::error_code no;
   for (auto it = std::filesystem::directory_iterator(std::filesystem::path(folder), no); !no && it != std::filesystem::directory_iterator(); it.increment(no)) {
-    const std::string name = it->path().filename().string();
+    const std::string name = NameOf(it->path().filename());
     if (!std::filesystem::exists(it->path() / (name + "_prop.bp"), no)) continue;
     if (std::filesystem::exists(std::filesystem::path(PropFolder() + "/" + name), no)) {
       if (OtherProp(folder + "/" + name, name)) std::printf("moho64map: this map has another prop named %s than yours: yours is shown, and a save keeps the map's in props_removed\n", name.c_str());

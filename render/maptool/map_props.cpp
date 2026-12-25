@@ -55,6 +55,7 @@ std::vector<PropKind> PropKinds(const moho::Vfs& vfs, const std::string& folder,
   for (const std::string& path : paths) {
     if (path.size() < 10 || !path.ends_with("_prop.bp") || Has(path, {"/markers/", "/emitters/", "/devtest/", "/geysers/", "/common/props/marker", "/_trying/", "/sphere", "deposit01", "steam0", "bubbles0", "mist0", "adjacencynode"})) continue;  // (nothing to see, or the game's own)
     if (path.find("/takumi_props/") != std::string::npos && !path.starts_with(render::kOwnProps)) continue;  // [rocks] (a map's copy of one of yours)
+    if (!render::OwnPropPlace(path)) continue;  // (in a folder within a folder: a map could not carry it)
     const auto text = vfs.ReadFile(path);
     if (!text) continue;
     kinds.push_back({path.substr(1, path.size() - 9), path, render::PropKindOf(path), path.starts_with(render::kOwnProps) ? "yours" : path.starts_with(kOurs) ? "ours" : path.starts_with("/env/") ? "game" : "map", Given(*text, "SizeY"), here.count(path) > 0});

@@ -20,6 +20,14 @@ void Put(std::string* out, T v) {
 }
 }  // namespace
 
+bool OwnPropPlace(std::string_view kind) {
+  if (!kind.starts_with(kOwnProps)) return true;
+  kind.remove_prefix(sizeof kOwnProps - 1);
+  const size_t slash = kind.find('/');
+  if (slash == std::string_view::npos || kind.find('/', slash + 1) != std::string_view::npos || kind.find_first_of("\\:") != std::string_view::npos) return false;
+  return kind.substr(0, slash).find_first_not_of(". ") != std::string_view::npos;  // (a name of dots alone is another folder's)
+}
+
 uint32_t OverlayProps::Kind(const std::string& blueprint) {
   const auto found = std::find(kinds.begin(), kinds.end(), blueprint);
   if (found == kinds.end()) return kinds.push_back(blueprint), static_cast<uint32_t>(kinds.size() - 1);
@@ -84,6 +92,7 @@ bool OverlayProps::Read(std::string_view file, int mapWidth, int mapHeight, std:
     take(&p.kind);
     for (float* f : {&p.x, &p.z, &p.heading, &p.size, &p.tilt, &p.sink}) take(f);
     ok = ok && p.number > last && p.kind < head[2] && sound(p.x, 20000) && sound(p.z, 20000) && sound(p.heading, 1000) && sound(p.size, 100) && p.size > 0 && sound(p.tilt, 1) && sound(p.sink, 1);
+    if (ok && !OwnPropPlace(read.kinds[p.kind])) return *why = "it places " + read.kinds[p.kind] + ", which is not in a folder of your own props", false;
     last = p.number;
     read.placed.push_back(p);
   }

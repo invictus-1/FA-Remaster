@@ -12,6 +12,7 @@
 #include "../textures.h"
 #include "core/vfs.h"
 #include "outside_run.h"
+#include "picture_file.h"
 
 namespace maptool {
 namespace {
@@ -43,7 +44,7 @@ std::vector<std::string> SettingsIn(const std::string& folder) {
   std::vector<std::string> names;
   std::error_code error;
   for (auto it = std::filesystem::directory_iterator(std::filesystem::path(folder), error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
-    if (const std::string name = it->path().stem().string(); it->path().extension() == ".json" && Word(name, "_-")) names.push_back(name);
+    if (const std::string name = NameOf(it->path().stem()); it->path().extension() == ".json" && Word(name, "_-")) names.push_back(name);
   std::sort(names.begin(), names.end());
   return names;
 }

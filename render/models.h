@@ -228,6 +228,9 @@ struct Model {
   float treadPace = 1;
   std::vector<ModelLod> lods;  // finest first
   float scale = 1;             // model units to world units (the blueprint's Display.UniformScale)
+  // A wreck's: its unit's `scale`, by which a pose's places (world units) come into the model's (MeshRenderer::BuildRows). The
+  // wreck's own `scale` is 1, since its prop gives the size. 0: `scale` is that too.
+  float poseScale = 0;
   Vec3 boundsMin, boundsMax;   // of the finest level, in model units
   // [hull sit] A unit's: the height of its top at the rim of its plan, over its origin (model units, finest level): a
   // ship's deck at its sides, as the original's water sheet left it above the water (models.cpp, DeckHeight). Not known:

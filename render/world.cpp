@@ -3937,7 +3937,7 @@ std::vector<World::MapPropPlace> World::MapPropsIn(float x0, float z0, float x1,
 
 float World::TreeLandHeight(float x, float z) const {  // [treeground]
   const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
-  if (x < 0 || z < 0 || x > w || z > h || treeHeights_.size() != map.heights.size()) return LandHeight(x, z);
+  if (!(x >= 0 && z >= 0 && x <= w && z <= h) || treeHeights_.size() != map.heights.size()) return LandHeight(x, z);  // (no number too: LandHeight bears it)
   const int i = std::min(static_cast<int>(x), map.width - 1), j = std::min(static_cast<int>(z), map.height - 1);
   const float fx = x - static_cast<float>(i), fz = z - static_cast<float>(j);
   const uint16_t* row = treeHeights_.data() + static_cast<size_t>(j) * static_cast<size_t>(map.width + 1) + static_cast<size_t>(i);
