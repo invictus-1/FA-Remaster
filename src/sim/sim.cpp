@@ -1133,6 +1133,7 @@ void Sim::AfterLoad(Vfs* vfs) {
   CommandCreateSeqAtLeast(savedCommandSeq);
   if (map_) map_->AfterLoad();
   lua_gpg_refiles(L(), savedFiles);
+  if (threads_) threads_->AfterLoad();
   // The pool's threads belong to the process that saved. A new pool where the old one lies (the collector and the path
   // grids hold its address), with as many threads (the stages' lists are made for them).
   WorkerPool* const pool = workers_.get();

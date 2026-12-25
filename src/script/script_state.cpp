@@ -1,5 +1,7 @@
 #include "script/script_state.h"
 
+#include <atomic>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -17,6 +19,9 @@ extern int (*lua_gpg_rename_hook)(const char* from, const char* to);
 namespace moho {
 namespace {
 
+std::atomic<bool> g_fileReads{false};     // (AllowScriptFileReads)
+thread_local int t_initFileReads = 0;     // (InitFileReads)
+
 // Scripts name files the Windows way; reads go through the host mapping. Scripts may not
 // modify files outside the engine's own data folder (none is configured yet), so the
 // original game's files (shader cache, preferences) are never touched by our engine.
@@ -24,20 +29,31 @@ FILE* ScriptFopen(const char* filename, const char* mode) {
   bool write = std::strpbrk(mode, "wa+") != nullptr;
   if (write) {
     Logf(LogLevel::Debug, "script file write blocked: %s", filename);
+    errno = EACCES;  // (the script gets its text: never one left over from something else)
     return nullptr;
   }
   // (reading only, by the three ways to say it: the C library's own further letters are none of a script's)
   const std::string_view how = mode;
-  if (how != "r" && how != "rb" && how != "rt") return nullptr;
+  if (how != "r" && how != "rb" && how != "rt") {
+    errno = EINVAL;
+    return nullptr;
+  }
+  if (!ScriptFileReadsAllowed()) {
+    Logf(LogLevel::Debug, "script file read blocked: %s", filename);
+    errno = EACCES;
+    return nullptr;
+  }
   std::string host = hostfs::Resolve(filename);
   return host.empty() ? nullptr : std::fopen(host.c_str(), how == "rb" ? "rb" : "r");
 }
 int ScriptRemove(const char* filename) {
   Logf(LogLevel::Debug, "script file remove blocked: %s", filename);
+  errno = EACCES;
   return -1;
 }
 int ScriptRename(const char* from, const char*) {
   Logf(LogLevel::Debug, "script file rename blocked: %s", from);
+  errno = EACCES;
   return -1;
 }
 // A Lua error with no pcall around it (a host call into the state outside a protected call) ends the program in
@@ -50,6 +66,11 @@ int ScriptPanic(lua_State* L) {
   return 0;
 }
 }  // namespace
+
+void AllowScriptFileReads(bool allowed) { g_fileReads = allowed; }
+bool ScriptFileReadsAllowed() { return t_initFileReads > 0 || g_fileReads; }
+InitFileReads::InitFileReads() { ++t_initFileReads; }
+InitFileReads::~InitFileReads() { --t_initFileReads; }
 
 ScriptState::ScriptState(Kind kind, Vfs* vfs) : kind_(kind), vfs_(vfs) {
   // set once for the process (states are made on more than one thread)
