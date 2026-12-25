@@ -59,3 +59,25 @@ do
         return pos, name
     end
 end
+
+-- A transport called on its way home flew home first and came for its passengers after that, while they stood and waited: it turns round at
+-- once now, if it carries nobody. And a transport is no passenger of the group that called it.
+do
+    local use = UseTransports
+    function UseTransports(units, transports, location, transportPlatoon)
+        if units and transports then
+            local called, riders = {}, {}
+            for _, v in transports do
+                if not v:IsDead() then
+                    called[v:GetEntityId()] = true
+                    if table.getn(v:GetCargo()) == 0 then IssueClearCommands({v}) end
+                end
+            end
+            for _, v in units do
+                if v:IsDead() or not called[v:GetEntityId()] then table.insert(riders, v) end
+            end
+            units = riders
+        end
+        return use(units, transports, location, transportPlatoon)
+    end
+end

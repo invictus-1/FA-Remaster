@@ -698,6 +698,10 @@ Computer players that play as their scripts say (always on; what each does was c
 - A free start place in one line with the player's own (the same x or the same z) counts as a place for a new base; both had to differ.
 - An Aeon player's Tempest builds its escort (an error ended its thread at the first look at a base), eight ships at a time.
 - A group on its way home goes home; it gave up at the second look because it came nearer.
+- Passengers wait less for their transport. One that was called on its way home flew home first and came back after that; it turns
+  round at once now, if it is empty (a match of 30 minutes at sea: 19 passengers waited longer than a minute, now none;
+  178 were carried in its first 25 minutes, now 176, after 14 seconds instead of 21). And a
+  transport that a group had just called could be counted as a passenger of the next one, which cost it its orders.
 
 Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
 manager is asking for work for him every five seconds and has none: so few jobs are written for him.
