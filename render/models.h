@@ -530,7 +530,7 @@ class ModelCache {
   uint64_t fineFrame_ = 0;
   void FineRun();
   bool FineMake(const FineMesh& f, ScmAhead* scm) const;  // (on any thread)
-  void FineSet(const FineMesh* f, gfx::Buffer vertices, gfx::Buffer indices);
+  size_t FineSet(const FineMesh* f, gfx::Buffer vertices, gfx::Buffer indices);  // (how many models took them)
   struct MeshesAhead;                      // (models.cpp: the thread, its jobs, what it made)
   std::unique_ptr<MeshesAhead> meshesAhead_;
   void AskMeshes(MeshJob job);             // (these on the frames' thread)
