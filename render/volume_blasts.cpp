@@ -494,9 +494,10 @@ void VolumeBlasts::Offer(const std::string& ramp, Vec3 position, float size, dou
       const Sequence* file = FileFor("blast", ramp);
       const float per = file && file->deathPerWidth > 0 ? file->deathPerWidth : deathPerWidth, most = file && file->largestDeath > 0 ? file->largestDeath : largestDeath;
       float half = from.dyingWidth;
-      if (file)
-        if (auto own = file->halfWidths.find(from.dyingUnit); own != file->halfWidths.end()) half = own->second;
-      radius = std::min(std::max(size * blastPerFlash, per * half), most);
+      float flash = size * blastPerFlash;
+      if (file)  // (a unit the file names: by its width alone, whatever its flash: visuals' request 220, the Cybran walkers' are twice any other's)
+        if (auto own = file->halfWidths.find(from.dyingUnit); own != file->halfWidths.end()) half = own->second, flash = 0;
+      radius = std::min(std::max(flash, per * half), most);
     }
     Start(position, radius, born, false, size, ramp);
   }

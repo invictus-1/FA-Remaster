@@ -758,8 +758,8 @@ class World {
   // it; across open sea, one even tone, it was a straight line (green 42.4 against 38.3 over 35 pixels from the game's
   // height; from all the way up 16 pixels, with the soft edge's shadow line on top, which a band that narrow in the
   // picture brings back). The water's surface dims over this many world units instead (lighting.h's BEYOND_BAND; the
-  // land, and the bed seen through shallow water, keep surroundEdgeBand): the same dimming in the end, no line on the
-  // way. 192 by measure: the dimming's steepest change across the edge, in sRGB levels per 8 pixels, from the whole map
+  // land keeps surroundEdgeBand; [bedband] the bed seen through shallow water dims as the water does: surround.cpp): the
+  // same dimming in the end, no line on the way. 192 by measure: the dimming's steepest change across the edge, in sRGB levels per 8 pixels, from the whole map
   // from above (the game's widest view) 4.85 with 12, 1.11 with 96, 0.45 with 192 - under half the weakest step the scan
   // saw as a line (1.04, from 230 up) - and 0.14 / 0.09 from 230 up (96 / 192). 0: over the land's band, as before
   // (viewer --surround-edge-band-water 0).

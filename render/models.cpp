@@ -707,6 +707,10 @@ const Model* ModelCache::RemasteredWreck(const std::string& blueprintId) {
   sources[0].mesh = first;  // (its skeleton: the wreck's own, every vertex on its first bone)
   Model* m = models_.emplace(name, std::make_unique<Model>()).first->second.get();
   Build(m, name, id, sources, false, false, std::string(), false, id + "_wreck");
+  if (!m->ok) {  // [ownback] (its file is damaged: the unit's own model as its wreck, as for a unit without one of ours)
+    models_[name] = nullptr;
+    return nullptr;
+  }
   m->unitWreck = true;  // [scenlod]
   m->scale = 1;  // (its prop gives its size: the unit's UniformScale)
   m->lights.clear();
@@ -870,7 +874,10 @@ const Model* ModelCache::FromDisplay(const std::string& key, const std::string& 
   // [zerosize] (visuals' request 219) A unit whose blueprint gives it the size 0 has nothing to show: the campaign's jammer crystal
   // XSC9002 sets two such decoys (XSC9010, XSC9011) on its own place, for the radar only. (Units come here by their id, everything
   // else by its blueprint's path.)
-  if (entry.scale == 0 && !effect && !key.empty() && key[0] != '/' && key.compare(0, 5, "mesh:") != 0) return m;
+  if (entry.scale == 0 && !effect && !key.empty() && key[0] != '/' && key.compare(0, 5, "mesh:") != 0) {
+    m->nothing = true;
+    return m;
+  }
   m->scale = entry.scale > 0 ? entry.scale : 1;
   // [spikes] A prop's look as the simulation has it that names the very files its blueprint file does (a map's props once
   // the game has begun: every kind of them had its model made from its .bp file as the map opened, and was made again
@@ -2324,6 +2331,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   // blueprint's for every level. It brings as many levels as it has files (<id>_lod0.scm, _lod1, ...),
   // whatever the blueprint lists. The scale stays the blueprint's.
   // the skeleton is that of the mesh the blueprint names, which is what the simulation poses ([spikes] its plan: PlanBuild)
+  const std::vector<LodSource> given = sources;  // [ownback] (for the game's own model, where ours cannot be read)
   BuildPlan plan = PlanBuild(base, std::move(sources), original, stem);
   const std::string& skeletonMesh = plan.skeletonMesh;
   std::optional<std::string> skeletonFile;
@@ -2596,6 +2604,18 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     if (!loaded) {
       // a missing coarser level is common: the finer ones then stand in
       if (i == 0 || there) fprintf(stderr, "render: model %s: mesh %s: %s\n", what.c_str(), s.mesh.c_str(), there ? error.c_str() : "file not found");
+      if (i == 0 && previewed && stem.empty()) {
+        // [ownback] (ui's request, 2026-12-24) one of our models whose finest level is damaged: the game's own in its place,
+        // not a red box. (Nothing of it is made yet but its bones, its lamps and its machinery, which go with it.)
+        fprintf(stderr, "render: model %s: the game's own model is drawn in its place\n", what.c_str());
+        const float scale = m->scale;
+        *m = Model{};
+        m->scale = scale;
+        lightsFrom_.erase(m);
+        meshNote.End();
+        Build(m, what, base, given, true, merged, faction, effect);
+        return;
+      }
       if (i == 0) return;
       continue;
     }

@@ -220,7 +220,12 @@ float3 RayLitAt(float3 p, float3 n, float3 albedo, uint seed, uint mostLights) {
 // What a lit surface's shader starts with after the view's block: with gRayShaders, RAYS and the block above (else
 // nothing), so that lighting.h's ray-traced parts are built in.
 // ([bgload] gRayShadersHere: a world opened behind the drawn one, on its own thread, by its own choice)
-inline std::string RayShaders() { return (gRayShadersHere >= 0 ? gRayShadersHere > 0 : gRayShaders) ? std::string("#define RAYS 1\n") + kRayShaderBlock : std::string(); }
+// [amdrays] Whether the surfaces' shaders are built able to give every small light a ray of its own (World::rayLightRays over 4: exact, for
+// comparing; set before the shaders are made). Not otherwise: with RayLightSeen's three ray queries in the ground's shader twice, once for
+// this and once for the chosen lights, AMD's graphics (the one in a 9950X3D, Direct3D 12) hung with a memory fault the first time a light's
+// ray was traced, though this branch never ran (2026-12-24); with them there once it draws.
+inline bool gRayEveryLight = false;
+inline std::string RayShaders() { return (gRayShadersHere >= 0 ? gRayShadersHere > 0 : gRayShaders) ? std::string("#define RAYS 1\n") + (gRayEveryLight ? "#define RAY_EVERY_LIGHT 1\n" : "") + kRayShaderBlock : std::string(); }
 
 class MeshRenderer;
 struct MapData;
