@@ -2061,8 +2061,8 @@ tr: 没有安装重制版的地图和单位：游戏显示原版的内容。
 en: To add them, close the game, open the FA Remastered Launcher and choose Parts.
 tr: 要添加它们，请关闭游戏，打开 FA Remastered Launcher，然后选择 Parts。
 
-en: To add them, close the game and run get-art.sh in its folder.
-tr: 要添加它们，请关闭游戏，并在游戏文件夹中运行 get-art.sh。
+en: To add them, close the game and run get-art.sh in its folder (README.txt says how).
+tr: 要添加它们，请关闭游戏，并在游戏文件夹中运行 get-art.sh（方法见 README.txt）。
 
 en: The remastered parts are not installed
 tr: 重制内容没有安装
@@ -2073,8 +2073,20 @@ tr: 以下内容缺少文件：%s（共 %d 个）。游戏可以运行，但单�
 en: To put them back, close the game, open the FA Remastered Launcher and choose Help, Check the files.
 tr: 要恢复它们，请关闭游戏，打开 FA Remastered Launcher，然后选择 Help > Check the files。
 
-en: To put them back, close the game and run get-art.sh --again in its folder.
-tr: 要恢复它们，请关闭游戏，并在游戏文件夹中运行 get-art.sh --again。
+en: To put them back, close the game and run get-art.sh --check in its folder: it says how.
+tr: 要恢复它们，请关闭游戏，并在游戏文件夹中运行 get-art.sh --check，它会说明方法。
 
 en: Some remastered files are missing
 tr: 部分重制文件缺失
+
+en: The game's own file %s is damaged. The game runs, but some effects and pictures can be missing.
+tr: 游戏自带的文件 %s 已损坏。游戏可以运行，但部分效果和图片可能缺失。
+
+en: Let Steam repair it: close the game, in Steam right-click Supreme Commander: Forged Alliance, Properties, Installed Files, Verify integrity of game files.
+tr: 请让 Steam 修复它：关闭游戏，在 Steam 中右键点击 Supreme Commander: Forged Alliance，然后选择“属性” > “已安装文件” > “验证游戏文件的完整性”。
+
+en: Let FAF repair it: close the game, start FAF and open any game or replay in it once.
+tr: 请让 FAF 修复它：关闭游戏，启动 FAF，并在其中打开任意一场游戏或回放一次。
+
+en: A file of the game is damaged
+tr: 游戏文件已损坏

@@ -34,7 +34,7 @@ ForkThread(function()
         check("the message is up by itself", Notice.State.state .. " " .. tostring(up()), "asking true")
         local text = table.concat(Notice.State.lines, " ")
         LOG("TEST note " .. text)
-        check("it says where to put it right", string.find(text, want == "1" and "choose Parts" or "Check the files", 1, true) and true or string.find(text, "get-art.sh", 1, true) and true or false, true)
+        check("it says where to put it right", string.find(text, want == "1" and "choose Parts" or want == "3" and (string.find(part or "", ".scd", 1, true) and "Verify integrity" or "Let FAF repair") or "Check the files", 1, true) and true or string.find(text, "get-art.sh", 1, true) and true or false, true)
         if part then check("it names the part", string.find(text, string.gsub(part, "_", " "), 1, true) and true or false, true) end
         if count then check("and how many files", string.find(text, count, 1, true) and true or false, true) end
         local box = Advice.Controls.box

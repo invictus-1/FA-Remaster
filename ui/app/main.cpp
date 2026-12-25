@@ -887,15 +887,16 @@ int main(int argc, char** argv) {
     const auto began = std::chrono::steady_clock::now();
     const std::string store = BelowFolder("LOCAL_APPDATA", "FA Remastered/effect pictures");
     ui::StockPictures pictures =
-        ui::MakeStockPictures(vfs, store, fafData, [&](int done, int all) {
+        ui::MakeStockPictures(vfs, store, fafData, [&](int done, int all, bool room) {
           // (a second's work, a few after an update or the links between the two ways to play: no window for that)
           if (!windowed || all < 40 || (!notice && (std::chrono::steady_clock::now() - began < std::chrono::milliseconds(1500) || done * 10 > all * 8))) return;
           if (!notice)
             notice = std::make_unique<ui::WaitNotice>("FA Remastered", "Preparing the remastered effects from your game's own files.",
-                                                      ui::RoomForPictures(store, all - done) ? "This happens once. The next start is quick again."
+                                                      room ? "This happens once. The next start is quick again."
                                                                                              : "The disk is too full to keep them: this happens at every start.");
           notice->Share(static_cast<float>(done) / static_cast<float>(all));
         });
+    ui::NoteDamagedGameFile(pictures.damaged, pictures.broken);
     if (!pictures.folder.empty() && !vfs.Mount(pictures.folder, "/remastered"))
       Logf(LogLevel::Warning, "moho64ui: the effects' pictures in %s could not be mounted", hostfs::DisplayPath(pictures.folder).c_str());
     for (auto& [path, bytes] : pictures.unsaved) vfs.MountMemoryFile(path, std::exchange(bytes, {}), true);

@@ -32,13 +32,15 @@ struct StockPictures {
   std::string folder;  // to be mounted at /remastered; empty when there is nothing to mount
   std::vector<std::pair<std::string, std::string>> unsaved;  // made but not written (a full disk): path and bytes, to be mounted from memory
   int made = 0, kept = 0, there = 0, without = 0, failed = 0;
+  std::string damaged;  // the game's packed file ("textures.scd") that holds broken pictures, the one with the most of them; else empty
+  int broken = 0;       // how many of the failed ones that file's damage cost
 };
 
 // `store`: the folder they are kept in; those of a game with FAF and without lie apart. `progress` is called from this thread,
-// again and again while any are being made: how many are done, of how many to be made.
-StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool faf, const std::function<void(int done, int all)>& progress);
+// again and again while any are being made: how many are done, of how many to be made, and whether the disk has room to keep them.
+StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool faf, const std::function<void(int done, int all, bool room)>& progress);
 
-// Is there room in `store` for this many more of them (about 0.6 MB each)? What cannot be asked counts as room.
+// Is there room in `store` (which need not be there yet) for this many more of them (about 0.6 MB each)? What cannot be asked counts as room.
 bool RoomForPictures(const std::string& store, int pictures);
 
 }  // namespace moho::ui

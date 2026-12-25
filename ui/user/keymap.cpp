@@ -2371,7 +2371,7 @@ void RegisterKeyMapBindings(lua_State* L) {
     return 3;
   });
   // moho64ui_PartsFault([told]) -> kind, parts, files: what is wrong with an installed copy's parts (user/parts_check.h: 1 none is
-  // installed, 2 `files` files of `parts` are gone, their titles in one text), nil when nothing or not known yet, and for the rest
+  // installed, 2 `files` files of `parts` are gone, their titles in one text, 3 the game's own packed file `parts` is damaged, `files` pictures lost), nil when nothing or not known yet, and for the rest
   // of the run once told (true) was passed. (tests: MOHO64UI_PARTS_FAULT="<kind>|<parts>|<files>" says so in its place)
   lua_register(L, "moho64ui_PartsFault", [](lua_State* S) -> int {
     static bool told = false;

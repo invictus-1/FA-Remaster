@@ -2061,8 +2061,8 @@ tr: Es sind keine Remastered-Karten und -Einheiten installiert: Das Spiel zeigt 
 en: To add them, close the game, open the FA Remastered Launcher and choose Parts.
 tr: Um sie hinzuzufügen, beenden Sie das Spiel, öffnen Sie den FA Remastered Launcher und wählen Sie Parts.
 
-en: To add them, close the game and run get-art.sh in its folder.
-tr: Um sie hinzuzufügen, beenden Sie das Spiel und starten Sie get-art.sh in seinem Ordner.
+en: To add them, close the game and run get-art.sh in its folder (README.txt says how).
+tr: Um sie hinzuzufügen, beenden Sie das Spiel und starten Sie get-art.sh in seinem Ordner (README.txt sagt, wie).
 
 en: The remastered parts are not installed
 tr: Die Remastered-Teile sind nicht installiert
@@ -2073,8 +2073,20 @@ tr: Es fehlen Dateien von: %s (insgesamt %d). Das Spiel läuft, aber Einheiten, 
 en: To put them back, close the game, open the FA Remastered Launcher and choose Help, Check the files.
 tr: Um sie wiederherzustellen, beenden Sie das Spiel, öffnen Sie den FA Remastered Launcher und wählen Sie Help, Check the files.
 
-en: To put them back, close the game and run get-art.sh --again in its folder.
-tr: Um sie wiederherzustellen, beenden Sie das Spiel und starten Sie get-art.sh --again in seinem Ordner.
+en: To put them back, close the game and run get-art.sh --check in its folder: it says how.
+tr: Um sie wiederherzustellen, beenden Sie das Spiel und starten Sie get-art.sh --check in seinem Ordner: Es sagt, wie es geht.
 
 en: Some remastered files are missing
 tr: Einige Remastered-Dateien fehlen
+
+en: The game's own file %s is damaged. The game runs, but some effects and pictures can be missing.
+tr: Die spieleigene Datei %s ist beschädigt. Das Spiel läuft, aber einige Effekte und Bilder können fehlen.
+
+en: Let Steam repair it: close the game, in Steam right-click Supreme Commander: Forged Alliance, Properties, Installed Files, Verify integrity of game files.
+tr: Lassen Sie sie von Steam reparieren: Beenden Sie das Spiel, klicken Sie in Steam mit der rechten Maustaste auf Supreme Commander: Forged Alliance, dann Eigenschaften, Installierte Dateien, Spieldateien auf Fehler überprüfen.
+
+en: Let FAF repair it: close the game, start FAF and open any game or replay in it once.
+tr: Lassen Sie sie von FAF reparieren: Beenden Sie das Spiel, starten Sie FAF und öffnen Sie dort einmal ein beliebiges Spiel oder eine Aufzeichnung.
+
+en: A file of the game is damaged
+tr: Eine Datei des Spiels ist beschädigt

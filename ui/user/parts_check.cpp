@@ -17,7 +17,7 @@ namespace moho::ui {
 namespace {
 
 std::mutex g_mutex;
-PartsFault g_found;
+PartsFault g_found, g_damaged;
 std::thread g_thread;
 std::atomic<bool> g_stop{false};
 
@@ -61,7 +61,10 @@ PartsFault Look(const std::string& folder, const std::atomic<bool>& stop, int* l
   }
   std::stable_sort(bad.begin(), bad.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
   for (const auto& [gone, title] : bad) out.files += gone, out.parts.push_back(title);
-  out.kind = !bad.empty() ? 2 : records == 0 ? 1 : 0;
+  // (folders without records: taken over by hand from another copy; the game shows them, so nothing is missing)
+  bool folders = false;
+  for (const char* of : {"/maps", "/units", "/units-faf", "/units-mods"}) folders = folders || hostfs::IsDirectory(folder + of);
+  out.kind = !bad.empty() ? 2 : records == 0 && !folders ? 1 : 0;
   return out;
 }
 
@@ -97,7 +100,12 @@ void StartPartsCheck(const std::string& folder) {
 
 PartsFault CheckedParts() {
   const std::lock_guard<std::mutex> lock(g_mutex);
-  return g_found;
+  return g_found.kind ? g_found : g_damaged;
+}
+
+void NoteDamagedGameFile(const std::string& name, int pictures) {
+  const std::lock_guard<std::mutex> lock(g_mutex);
+  g_damaged = {name.empty() ? 0 : 3, {name}, pictures};
 }
 
 void EndPartsCheck() {
