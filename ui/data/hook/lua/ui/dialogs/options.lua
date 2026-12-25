@@ -226,6 +226,8 @@ do
     function CreateDialog(over, exitBehavior)
         -- (the sliders that showed their effect while dragged are given the kept values when the dialog closes, by
         -- OK or by Cancel: options.lua's RemasterEndPreview, before the caller's own exit)
+        local sorted, whyNot = pcall(import('/lua/options/options.lua').RemasterCardRow)
+        if not sorted then WARN("FA Remastered: the Options' Graphics Card row: " .. tostring(whyNot)) end
         local held = RemasterHoldInits()
         local logic = import('/lua/options/optionslogic.lua')
         rawset(logic, 'RemasterAfterSet', function()

@@ -223,6 +223,8 @@ function RemasterTemporalStates(row)
     })
 end
 
+RemasterCardRow = false  -- (whether that row is there: set below, where the tab is put together)
+
 -- The choices of Graphics Card, worked out when they are read (the program lists the cards on a thread; the main menu begins
 -- it): Automatic, every card that can be used, and a kept one that is not in this PC any more, which
 -- stays the player's choice until he makes another.
@@ -1472,6 +1474,30 @@ do
     end
     if table.getn(more) > 0 then Section("More", more) end
     options.remaster = { title = "Remastered", key = 'remaster', items = items }
+    -- Graphics Card is a row only where there is a choice: more than one card that can be used, or a card kept that the
+    -- player may want to give up. Asked each time before the rows are read, by the dialog and by the command palette: the
+    -- program lists the cards on a thread, and is waited for here. Returns whether the row is there.
+    RemasterCardRow = function()
+        local item, at = byKey.remaster_graphics_card, nil
+        for i, one in items do
+            if one == item then at = i end
+        end
+        local kept = (import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}).remaster_graphics_card
+        local wanted = table.getn(item.custom.states) > 2 or (type(kept) == 'string' and kept ~= 'auto')
+        if wanted == (at ~= nil) then return wanted end
+        if at then
+            table.remove(items, at)
+        else
+            for i, one in items do
+                if one.key == 'remaster_graphics_api' then at = i + 1 end
+            end
+            table.insert(items, at, item)
+        end
+        for section, row in headerRows do  -- (where Go to Section scrolls to)
+            if row >= at then headerRows[section] = row + (wanted and 1 or -1) end
+        end
+        return wanted
+    end
     local at = table.getn(optionsOrder) + 1
     for i, key in optionsOrder do
         if key == 'video' then at = i + 1 end

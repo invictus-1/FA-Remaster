@@ -173,6 +173,7 @@ local function Gather()
     -- Remastered tab's "Go to Section" and Video's signpost to that tab are left out (they are ways round the dialog)
     ok, err = pcall(function()
         local O = import("/lua/options/options.lua")
+        O.RemasterCardRow()  -- (the rows as the dialog will have them)
         local current = import("/lua/options/optionslogic.lua").GetCurrent() or {}
         for _, tabKey in O.optionsOrder do
             local tab = O.options[tabKey]

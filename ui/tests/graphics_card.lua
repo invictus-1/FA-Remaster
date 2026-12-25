@@ -100,9 +100,34 @@ ForkThread(function()
         WaitSeconds(0.3)
         check("and OK keeps it", Kept(), "1:b#2 Another Name Of It")
     elseif case == "one" then
+        local tab = O.options.remaster
+        local function place(key)
+            for i, one in tab.items do
+                if one.key == key or one.title == key then return i end
+            end
+            return nil
+        end
+        local rows, api, water = table.getn(tab.items), place('remaster_graphics_api'), place("Water")
         check("a PC with one card", Offered(), "auto = Automatic, 1:a Card One = Card One")
-        check("the row", (Row()), "Automatic")
+        check("no choice, no row", tostring((Row())) .. " " .. tostring(place(KEY)) .. " " .. table.getn(tab.items), "nil nil " .. rows - 1)
+        check("the rows below stand one higher", place("Water"), water - 1)
+        local goto_, went = tab.items[1], nil
+        local grid = { ScrollSetTop = function(self, axis, row) went = row end, GetParent = function() end }
+        local box = { GetParent = function() return grid end }
+        local group = { GetParent = function() return box end }
+        for i, state in goto_.custom.states do
+            if state.text == "Water" then goto_.update({ GetParent = function() return group end }, i) end
+        end
+        check("Go to Section still finds its header", went, water - 1)
         ClickOK()
+        WaitSeconds(0.3)
+        for _, kept in { "9:z My Old Card", "1:a Card One" } do  -- (a card kept: the row is there, to give it up)
+            Keep(kept)
+            check("with " .. kept .. " kept the row is there", (Row()), kept == "1:a Card One" and "Card One" or "Not found: My Old Card")
+            check("after Graphics API, in the same number of rows as before", place(KEY) - api .. " " .. table.getn(tab.items) .. " " .. place("Water"), "1 " .. rows .. " " .. water)
+            ClickOK()
+            WaitSeconds(0.3)
+        end
     else
         check("a case is named (-- /cardcase none|kept|gone|renamed|one)", case, "none")
     end
