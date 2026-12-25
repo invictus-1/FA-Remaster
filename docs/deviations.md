@@ -552,15 +552,17 @@ changes its owner is tested as before. Tested: a second Cybran builder over the 
 - **Seen:** six aircraft killed off the east edge of a 20 km map: before, three still there after 120 s at height -0.01 to
   -0.1; with the hook all six gone at 36 s.
 
-### 25. A place that is not found does not end the commander's opening (2026-12-25)
+### 25. FAF's own computer players build at the place the engine found (2026-12-25)
 
 - **The fault:** FAF's own computer players (`rush` and its kin) open with a scripted order of buildings, `CommanderInitialBOAI`
-  in `platoon.lua`. Where the engine finds no place it can name an empty table; `GetBuildLocation` in `aiutilities.lua` (line 3526)
-  adds up its missing numbers and breaks off with a script error, the opening with it. The commander stays `Initializing` and
-  gets no other work. The original (FAF 3840) shows the same error in the same recording.
-- **What we do:** `data/fixes/hook/lua/AI/aiutilities.lua` answers false, "no place", which every caller looks for.
-- **Seen:** six rush players on Seton's, seed 7: the commander of start 3 idle for 315 of the first 363 s and 56 units at 7 minutes
-  where the others have 99 to 111; with the hook idle for 70 s, 84 units at 7 minutes.
+  in `platoon.lua`. Their `GetBuildLocation` (`aiutilities.lua` line 3526) takes the third number of a place for its z, but a
+  place is {x, z, distance} and an entry of the base templates may be {x, z} alone. The backup for a power stall (platoon.lua
+  4878) meets that whenever it finds a place: a script error, the opening ends, the commander stays `Initializing` and stands.
+  With an entry of three numbers the z is lost instead. The original (FAF 3840) shows the same error in the same recording.
+- **What we do:** `data/fixes/hook/lua/AI/aiutilities.lua` answers this one case (relative, not beside a building) with x and z.
+- **Seen:** six rush players on Seton's, seeds 7, 11 and 23: the commander of start 3 idle for 315, 285 and 315 of the first 363
+  seconds, with the hook 10, 90 and 110; its army at 7 minutes 56, 64 and 61 units, with the hook 89, 95 and 79 (the other five
+  83 to 120 either way). No script error left.
 
 ## Looked broken, left alone
 
