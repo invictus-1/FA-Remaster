@@ -396,6 +396,14 @@ int l_RestartSession(lua_State*) {
 
 }  // namespace
 
+void SetFrontEndText(const std::string& key, const std::string& text) {
+  FrontEndValue value;
+  value.type = LUA_TSTRING;
+  value.text = text;
+  std::lock_guard<std::mutex> lock(g_frontEndLock);
+  FrontEndStore()[key] = std::move(value);
+}
+
 bool ExitRequested() { return g_exitRequested; }
 void ExitProgram() {
   g_exitRequested = true;

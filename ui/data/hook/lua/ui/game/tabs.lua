@@ -35,6 +35,26 @@ do
         end
     end
 
+    -- "Restart Replay" where the replay cannot start again (its file moved away meanwhile): the replay goes on, and the
+    -- player is told, in the Replay dialog's words. (The game's row asks LaunchReplaySession and does not look at the answer.)
+    local launch = LaunchReplaySession
+    function LaunchReplaySession(file)
+        local started = file and launch(file)
+        if not started then
+            UIUtil.ShowInfoDialog(GetFrame(0), LOCF("<LOC REPLAY_0000>Unable to launch replay: %s", Basename(file or '', true)), "<LOC _Ok>")
+        end
+        return started
+    end
+
+    -- "Load Replay" of a replay watched: the Replay dialog destroys what it stands on once the replay is taken. The game
+    -- gives it the whole screen's frame, which cannot be destroyed (a script error, and what follows was left out): here it
+    -- stands on a group of its own.
+    actions.LoadReplay = function()
+        local ground = import('/lua/maui/group.lua').Group(GetFrame(0), "Load Replay")
+        import('/lua/maui/layouthelpers.lua').FillParent(ground, GetFrame(0))
+        import('/lua/ui/dialogs/replay.lua').CreateDialog(ground, true, function() ground:Destroy() end)
+    end
+
     -- (for the tests: the menu's lists and the action's function)
     function RemasterMenus() return menus end
     function RemasterMenuAction(name) return actions[name] end

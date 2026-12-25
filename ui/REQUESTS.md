@@ -4,7 +4,7 @@ What the interface needs from the other tracks: what, why, the smallest form of 
 track answers under the request.
 
 The closed requests (DONE, ANSWERED, DROPPED) are in `docs/archive/ui-requests-until-2026-12-12.md`, unchanged; a number
-named in the code or the notes that is not below is there. The next free number is 99.
+named in the code or the notes that is not below is there. The next free number is 104.
 
 ## To the engine track
 
@@ -55,6 +55,14 @@ what (2) costs a beat on replay 42's late part (it goes through all units), meas
 ui decides whether it runs in every game.
 
 ## To the renderer track
+
+### 103. The game's own model where ours cannot be read (2026-12-24; not blocking; useful before the freeze)
+- **What:** when level 0 of a unit's model under `/preview` is there but cannot be read (`Vfs::ReadFile` gives nothing), draw the
+  blueprint's own mesh and textures for that unit, with one line in the log; the wrecks the same if it costs nothing more.
+- **Why:** since main f96b8c65 our models ship without the game's points; the program puts them in from the player's files while a
+  model is read, and gives nothing for a damaged file or a wrong check sum. Today that is a red box and "file not found"
+  (render/models.cpp, where the levels are read). Seen on a start with two damaged files; no crash. A red box is allowed for
+  the release if this is too much now.
 
 ### 102. The first-start recommendation with texture streaming (2026-12-18; not blocking)
 
@@ -226,7 +234,7 @@ its Gap and a second click there; sweep g1 to g4, 218 tried, 0 red. The question
   it through `Unit::SetTargetBlipEntity` 0x6a7680 (unit+0x4d8). By the engine's reading: the first weapon that can attack
   the target, else weapon 0; a target the shooter's army has no blip of, a prop or a projectile: none.
 
-### 93. Transports that carry the land units selected with them: the order AssistMove (2026-12-11; not blocking, low)
+### 93. DONE 12-24 (the engine's AssistMove, main d7213592; the ui's click on the ground, main f96b8c65, airlift.lua): Transports that carry the land units selected with them: the order AssistMove (2026-12-11; not blocking, low)
 
 **OPEN.**
 - **What:** in the original, air transports and land units selected together and told to unload at a place (the Transport

@@ -51,6 +51,11 @@ function OrdersMake(a)
     say(a[5], u and u:GetEntityId() or "none")
 end
 
+function OrdersKill(key)
+    made[key]:Kill()
+    say("killed", key)
+end
+
 -- (without FAF a prop does not say what it is, and its worth has another name)
 local function isWreck(v) return v.IsWreckage or v.AssociatedBP ~= nil end
 local function isTree(v)

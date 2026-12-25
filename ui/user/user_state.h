@@ -559,6 +559,8 @@ void RestoreSavedInterface(lua_State* L, const std::string& state);
 // The host leaves the running game for its replay between two frames (TakeSessionRequest gives 3; the score
 // screen's "watch this moment": GameSession::AskWatchMoment keeps which replay and where).
 void RequestSessionWatch();
+// SetFrontEndData from the host's side: a text under a key (basics.cpp).
+void SetFrontEndText(const std::string& key, const std::string& text);
 // The world interface provider and a running session's facts (session_bindings.cpp).
 void RegisterSessionBindings(lua_State* L);
 // Units as the interface sees them, selection (user_units.cpp). RefreshUserUnits brings them up

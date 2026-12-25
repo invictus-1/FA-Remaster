@@ -19,6 +19,7 @@ Entries = {
         "Escape skips the campaign's films.",
         "Closing the window during a game asks first, as in the original, and the end of a game is announced again.",
         "New: Options, Remastered, Graphics Card: on a PC with more than one graphics card you can now say which one draws the game.",
+        "Fixed: Restart Replay and Load Replay in the menu of a replay did nothing.",
         "If files of the game or of FAF are missing, FA Remastered now names them at the start and says how to get them back.",
         "Fixed: several quick clicks on a unit in a build queue, or clicks while the game is paused, counted only once.",
         "Fixed: after a right click on an enemy that was destroyed at that moment, your units walked to where it had stood.",
