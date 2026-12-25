@@ -49,18 +49,33 @@ do
 
     -- An engineer handed over to the main base got no job there and stood for the rest of the match, counted as one of that base's
     -- engineers. The new base looks for one a second later now. (Not through the usual end of a group: that would give an engineer who
-    -- still stands far off back to the base it came from.) If the main base is lost, the group just ends.
+    -- still stands far off back to the base it came from.) The next one is handed over only when this one is there, is dead or two
+    -- minutes have gone by: whether the main base is short of engineers is asked by who stands near it.
     local transfer = Platoon.TransferAI
     function Platoon:TransferAI()
         local place = self.PlatoonData and self.PlatoonData.LocationType
-        if not place or not self:GetBrain().BuilderManagers[place] then return self:PlatoonDisband() end
+        local brain = self:GetBrain()
         local unit = self:GetPlatoonUnits()[1]
+        if not place or not brain.BuilderManagers[place] or not unit or unit:IsDead() then return self:PlatoonDisband() end
         transfer(self)
-        if not unit or unit:IsDead() then return end
-        unit.BuilderManagerData.EngineerManager:DelayAssign(unit)
-        self:GetBrain():AssignUnitsToPlatoon('ArmyPool', {unit}, 'Unassigned', 'None')
+        if not brain:PlatoonExists(self) then return end
+        local manager = unit.BuilderManagerData.EngineerManager
+        local job, number = self.BuilderHandle, self.InstanceNumber
+        if job then
+            self.BuilderHandle = nil
+            ForkThread(function()
+                for i = 1, 24 do
+                    WaitSeconds(5)
+                    if unit:IsDead() then break end
+                    local at, base = unit:GetPosition(), manager:GetLocationCoords()
+                    if VDist2(at[1], at[3], base[1], base[3]) < manager:GetLocationRadius() then break end
+                end
+                job:RemoveHandle({InstanceNumber = number})
+            end)
+        end
+        manager:DelayAssign(unit)
         unit.PlatoonHandle = nil
-        self:PlatoonDisband()
+        brain:DisbandPlatoon(self)
     end
 
     for _, name in {'MergeWithNearbyPlatoons', 'ManagerEngineerAssistAI', 'ReturnToBaseAI', 'TransferAI'} do Platoon.__spec[name] = Platoon[name] end

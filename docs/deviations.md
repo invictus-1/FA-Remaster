@@ -717,8 +717,9 @@ Computer players that play as their scripts say (always on; what each does was c
   twice, so one engineer had up to 230 of them side by side after half an hour, and finished buildings asked too, also when destroyed
   (27,000 in all after 54 minutes). Six for each engineer are enough, and the dead do not ask. Not one: an asking that finds something
   also takes an engineer from a lesser job. With six and with no limit side by side in 40 matches the two did equally well.
-- An engineer that a base at sea hands over to the main base gets a job there. It got none and stood for the rest of the match, and the
-  base at sea never handed over another (two matches of an hour: 3 handed over, now 24 in the first 28 minutes, and none of them stands idle).
+- An engineer that a base at sea hands over to the main base gets a job there. It got none and stood for the rest of the match. The next
+  one is handed over when the first has arrived, is dead or two minutes have gone by (whether the main base is short of engineers is
+  asked by who stands near it, so without that wait the base at sea sent off one after the other: 24 in two matches of an hour, now 5).
 
 Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
 manager is asking for work for him every five seconds and has none: so few jobs are written for him.
