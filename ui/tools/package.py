@@ -2551,7 +2551,7 @@ def cmd_packset(a):
     # (and _maps, the maps' drawn-only files: Astra's SETONS_R look, Mission 1's props; render/remasters.cpp mounts
     # <root>/_maps of each remasters root, an installed copy's units/ too; the renderer, 12-16: "package.py must carry
     # that folder". Kept whole, as every shared folder but the ground: split_verdict)
-    shared_folders = ["_effects", "_terrain"] + [f for f in ("_ui", "_maps") if os.path.isdir(os.path.join(units, f))]
+    shared_folders = ["_effects", "_terrain"] + [f for f in ("_ui", "_maps", "_plain") if os.path.isdir(os.path.join(units, f))]
     plan.append(("shared", pack_args(kind="units", **{"from": units}, only=",".join(shared_folders), except_files="*8k*.dds", **common),
                  "shared-hd"))
     plan.append(("ground-ultra", pack_args(kind="units", **{"from": units}, only="_terrain", files="*8k*.dds", group="ultra",
