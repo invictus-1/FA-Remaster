@@ -34,6 +34,7 @@
 #include "script/script_state.h"
 #include "user/bindings.h"
 #include "user/events.h"
+#include "user/parts_check.h"
 #include "user/replay_timeline.h"
 #include "user/retest.h"
 #include "user/user_state.h"
@@ -2367,6 +2368,30 @@ void RegisterKeyMapBindings(lua_State* L) {
     lua_pushnumber(S, kind);
     lua_pushstring(S, taken.c_str());
     lua_pushstring(S, passed.c_str());
+    return 3;
+  });
+  // moho64ui_PartsFault([told [, gameOnly]]) -> kind, parts, files: what is wrong with an installed copy's parts (user/parts_check.h: 1 none is
+  // installed, 2 `files` files of `parts` are gone, their titles in one text, 3 the game's own packed file `parts` is damaged, `files` pictures lost), nil when nothing or not known yet, and for the rest
+  // of the run once told (true) was passed. (tests: MOHO64UI_PARTS_FAULT="<kind>|<parts>|<files>" says so in its place)
+  lua_register(L, "moho64ui_PartsFault", [](lua_State* S) -> int {
+    static bool told = false;
+    if (told) return 0;
+    told = lua_toboolean(S, 1) != 0;
+    PartsFault fault = CheckedParts(lua_toboolean(S, 2) != 0);
+    std::string parts;
+    for (const std::string& part : fault.parts) parts += (parts.empty() ? "" : "; ") + part;  // (a title can hold a comma)
+    if (const char* v = std::getenv("MOHO64UI_PARTS_FAULT")) {
+      const std::string s = v;
+      const size_t a = s.find('|');
+      const size_t b = a == std::string::npos ? a : s.find('|', a + 1);
+      fault.kind = std::atoi(v);
+      parts = a == std::string::npos ? "" : s.substr(a + 1, b == std::string::npos ? b : b - a - 1);
+      fault.files = b == std::string::npos ? 0 : std::atoi(s.c_str() + b + 1);
+    }
+    if (fault.kind <= 0) return 0;
+    lua_pushnumber(S, fault.kind);
+    lua_pushstring(S, parts.c_str());
+    lua_pushnumber(S, fault.files);
     return 3;
   });
   // moho64ui_HasDirect3D12() -> true on Windows, false elsewhere (the Remastered tab's Graphics API: Vulkan alone there).

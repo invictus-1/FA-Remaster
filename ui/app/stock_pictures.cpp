@@ -17,6 +17,7 @@
 #include "app/effect_cards.h"
 #include "core/hostfs.h"
 #include "core/log.h"
+#include "core/zip.h"
 #include "render/dds.h"
 #include "render/json.h"
 
@@ -235,7 +236,49 @@ bool Draw(const Vfs& vfs, const std::string& own, const JsonValue& recipe, uint3
 
 }  // namespace
 
-StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool faf, const std::function<void(int, int)>& progress) {
+bool RoomForPictures(const std::string& store, int pictures) {
+  std::error_code ec;
+  fs::path at = Host(store);
+  while (!fs::exists(at, ec) && at.has_parent_path() && at != at.parent_path()) at = at.parent_path();
+  fs::space_info disk = fs::space(at, ec);
+  // (with not one byte free the library's answer (libc++, every system) is the largest number there is, "unknown")
+  if (!ec && disk.available == static_cast<uintmax_t>(-1) && disk.capacity != static_cast<uintmax_t>(-1)) disk.available = 0;
+  return ec || disk.available / 600000 >= static_cast<uintmax_t>(std::max(0, pictures));
+}
+
+namespace {
+
+// Is this file of the game broken inside its packed file (its bytes are not those the packed file's own list names)? Then that
+// packed file's name. Only what lies in a folder gamedata: a mod's or a map's own are not the game's.
+class PackedFiles {
+ public:
+  std::string BrokenIn(const Vfs& vfs, const std::string& path) {
+    const std::string lower = hostfs::ToLower(vfs.ChunkName(path));  // "@c:\...\gamedata\textures.scd\textures\..."
+    size_t at = lower.rfind("gamedata");
+    if (at == std::string::npos || at + 9 >= lower.size()) return "";
+    const size_t end = lower.find_first_of("\\/", at + 9);
+    if (end == std::string::npos) return "";
+    const std::string file = vfs.ChunkName(path).substr(1, end - 1);
+    auto [it, first] = open_.try_emplace(file);
+    if (first && !hostfs::IsDirectory(file)) it->second = ZipArchive::Open(hostfs::Resolve(file));
+    if (!it->second) return "";
+    std::string inside = lower.substr(end + 1);
+    std::replace(inside.begin(), inside.end(), '\\', '/');
+    for (const ZipArchive::Entry& e : it->second->Entries()) {
+      if (e.isDirectory || hostfs::ToLower(e.name) != inside) continue;
+      const auto bytes = it->second->Read(e);
+      return bytes && ZipArchive::Crc32(*bytes) == e.crc ? "" : file.substr(at + 8);
+    }
+    return "";
+  }
+
+ private:
+  std::map<std::string, std::unique_ptr<ZipArchive>> open_;
+};
+
+}  // namespace
+
+StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool faf, const std::function<void(int, int, bool)>& progress) {
   StockPictures result;
   const auto text = vfs.ReadFile(kList);
   if (!text) return result;
@@ -264,6 +307,7 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
     if (names.insert(j.name).second) jobs.push_back(std::move(j));  // (two that differ in capitals alone: the first)
   }
   std::atomic<int> done{0};
+  bool room = true;
   // Runs `one` for every job of `which` on up to `most` threads, this thread telling the progress meanwhile.
   const auto together = [&](const std::vector<size_t>& which, unsigned most, bool tell, const auto& one) {
     std::vector<size_t> large, rest;
@@ -297,7 +341,7 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
     }
     if (threads.empty()) work(true);
     while (busy > 0) {
-      if (tell && progress) progress(done, static_cast<int>(which.size()));
+      if (tell && progress) progress(done, static_cast<int>(which.size()), room);
       std::this_thread::sleep_for(std::chrono::milliseconds(tell ? 30 : 1));
     }
     for (std::thread& t : threads) t.join();
@@ -341,7 +385,13 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
   for (size_t i = 0; i < jobs.size(); ++i)
     if (jobs[i].how == Job::Todo) todo.push_back(i);
   if (!todo.empty()) {
-    if (progress) progress(0, static_cast<int>(todo.size()));
+    int fresh = 0;  // (one made anew takes the old one's place, one of the other way to play is linked: no more room asked)
+    for (const size_t i : todo) {
+      std::error_code ec;
+      fresh += !fs::exists(Host(folder + "/" + jobs[i].name), ec) && !HasMark(other + "/" + jobs[i].name, jobs[i].mark);
+    }
+    room = RoomForPictures(folder, fresh + 12);  // (and one for each thread: written beside its place first)
+    if (progress) progress(0, static_cast<int>(todo.size()), room);
     together(todo, 12, true, [&](Job& j) {
       const std::string to = folder + "/" + j.name, twin = other + "/" + j.name;
       std::string file;
@@ -369,6 +419,11 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
       for (size_t i = slash == std::string::npos ? 0 : slash + 1; i < std::min(dot, from.size()); ++i) seed += static_cast<uint8_t>(from[i]);
       seed = static_cast<uint32_t>(std::clamp((*j.recipe)["seed"].NumberOr(seed), 0.0, 4294967295.0));
       j.how = Job::Failed;
+      // (a packed file stored as it is hands out broken bytes without a word: a picture of these would be kept as if it were whole)
+      if (own && !vfs.HasVersion(from, own->size(), ZipArchive::Crc32(*own))) {
+        j.why = "the game's picture is damaged";
+        return;
+      }
       if (!own || !Draw(vfs, *own, *j.recipe, seed, &file, &j.why)) return;
       file.replace(kMarkAt, j.mark.size(), j.mark);
       const uint32_t size = static_cast<uint32_t>(file.size());
@@ -378,6 +433,8 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
     });
   }
   int told = 0;
+  PackedFiles packed;
+  std::map<std::string, int> broken;
   std::set<std::string> ours, others;
   for (Job& j : jobs) {
     result.made += j.how == Job::Made, result.kept += j.how == Job::Kept, result.there += j.how == Job::There;
@@ -386,7 +443,15 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
     else if (j.how == Job::Made || j.how == Job::Kept) ours.insert(j.name);
     else if (j.how == Job::There || j.how == Job::Without) others.insert(j.name);  // (not used now; another copy of the program may)
     if (j.how == Job::Failed && ++told <= 8) Logf(LogLevel::Error, "moho64ui: the effects' picture %s could not be made: %s", j.name.c_str(), j.why.c_str());
+    if (j.how != Job::Failed) continue;
+    try {
+      if (const std::string file = packed.BrokenIn(vfs, (*j.recipe)["from"].StringOr("")); !file.empty()) ++broken[file];
+    } catch (const std::exception&) {  // (no memory for it: only not said)
+    }
   }
+  for (const auto& [file, count] : broken)
+    if (count > result.broken) result.damaged = file, result.broken = count;
+  if (result.broken) Logf(LogLevel::Error, "moho64ui: the game's %s is damaged: %d of its pictures cannot be read", result.damaged.c_str(), result.broken);
   // (one kept from an earlier version that no recipe names any more, or whose game's picture changed and could not be made
   // anew, would be taken for the effects' own: it goes. Only files below our folder that bear our mark, and what a start
   // that was ended in the middle left half written: "<a picture>.dds.<number>.new", an hour old or more.)

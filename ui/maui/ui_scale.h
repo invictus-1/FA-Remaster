@@ -35,10 +35,10 @@ inline const HeadScale& ScaleOfHead(int head) { return HeadScales()[head == 1 ? 
 inline float AutoInterfaceScale(int height) { return height >= 2100 ? 1.5f : height >= 1400 ? 1.25f : 1.0f; }
 
 // The root frame's size in units for a window of this size; notes the head's scale. Never fewer units than the game's
-// smallest screen (1024 x 720): a smaller scale then.
+// smallest screen (1024 x 768; the lobby is as tall as that): a smaller scale then.
 inline void TakeHeadSize(int head, int width, int height, int* unitsW, int* unitsH) {
   float s = InterfaceScaleAsked() > 0 ? InterfaceScaleAsked() : AutoInterfaceScale(height);
-  s = std::min({s, static_cast<float>(width) / 1024.0f, static_cast<float>(height) / 720.0f, 3.0f});
+  s = std::min({s, static_cast<float>(width) / 1024.0f, static_cast<float>(height) / 768.0f, 3.0f});
   if (!(s > 1.01f)) s = 1;
   *unitsW = s == 1 ? width : static_cast<int>(std::lround(static_cast<float>(width) / s));
   *unitsH = s == 1 ? height : static_cast<int>(std::lround(static_cast<float>(height) / s));

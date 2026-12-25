@@ -248,7 +248,40 @@ function RemasterShowShaderWork(parent)
     end
     m.text = string.format(LOC("Preparing graphics (once after an install or a new build): %d shaders so far"), work.compiled)
     m.line:SetText(m.text)
-    m.line:Show()
+    if RemasterMenuAway then m.line:Hide() else m.line:Show() end
+    return true
+end
+
+-- Our lines in the menu's corners go while the menu is folded away for a screen of its own (the lobby, the LAN list, Options):
+-- on a small window, or with the interface drawn large, these reach down to the lines, which stood on their Back and Launch
+-- buttons (2026-12-25). The menu's MenuHide and MenuShow are made anew by every CreateUI; the menu calls them by name.
+RemasterMenuAway = false
+
+function RemasterMenuLines()
+    for _, line in {RemasterMenuReport.link, RemasterMenuOpenReport.link, RemasterMenuBuild.link, RemasterMenuShaders.line} do
+        if line and not IsDestroyed(line) then
+            if RemasterMenuAway or (line == RemasterMenuShaders.line and RemasterMenuShaders.text == "") then line:Hide() else line:Show() end
+        end
+    end
+end
+
+function RemasterFollowMenu()
+    RemasterMenuAway = false
+    local hide, show = rawget(getfenv(1), 'MenuHide'), rawget(getfenv(1), 'MenuShow')  -- (a first start without a profile has none yet)
+    if type(hide) ~= 'function' or type(show) ~= 'function' then return false end
+    MenuHide = function(callback)
+        return hide(function()  -- (once it has slid out: Escape on the way stops it, and the menu stays)
+            RemasterMenuAway = true
+            RemasterMenuLines()
+            if callback then callback() end
+        end)
+    end
+    MenuShow = function(...)
+        RemasterMenuAway = false
+        local result = show(unpack(arg))
+        RemasterMenuLines()
+        return result
+    end
     return true
 end
 
@@ -277,6 +310,8 @@ function CreateUI(...)
     if not opener then WARN("FA Remastered: the menu's Open a Report line: " .. tostring(whyNoOpen)) end
     local built, whyNoBuild = pcall(RemasterShowBuildLink, group)
     if not built then WARN("FA Remastered: the menu's What's new line: " .. tostring(whyNoBuild)) end
+    local follows, whyNoFollow = pcall(RemasterFollowMenu)
+    if not follows then WARN("FA Remastered: the menu's lines while a screen is open: " .. tostring(whyNoFollow)) end
     -- (a notice that comes while the menu is up, as when the graphics device was lost and the background could not
     -- be restored, is shown within two seconds too, with those already there)
     if group then
@@ -295,6 +330,8 @@ function CreateUI(...)
                 pcall(RemasterShowShaderWork, group)
                 -- (what draws the picture, when it is not the player's card: /moho64ui/lua/cardnotice.lua; before the recommendation)
                 pcall(function() import("/moho64ui/lua/cardnotice.lua").Try() end)
+                -- (files of the installed parts that are gone: /moho64ui/lua/partsnotice.lua)
+                pcall(function() import("/moho64ui/lua/partsnotice.lua").Try() end)
                 -- (the first start's recommendation, once per profile: /moho64ui/lua/firstadvice.lua)
                 pcall(function() import("/moho64ui/lua/firstadvice.lua").Try() end)
             end

@@ -84,6 +84,7 @@
 #include "user/keymap.h"
 #include "user/notices.h"
 #include "user/retest.h"
+#include "user/parts_check.h"
 #include "user/user_state.h"
 
 using namespace moho;
@@ -884,15 +885,18 @@ int main(int argc, char** argv) {
   {
     std::unique_ptr<ui::WaitNotice> notice;
     const auto began = std::chrono::steady_clock::now();
+    const std::string store = BelowFolder("LOCAL_APPDATA", "FA Remastered/effect pictures");
     ui::StockPictures pictures =
-        ui::MakeStockPictures(vfs, BelowFolder("LOCAL_APPDATA", "FA Remastered/effect pictures"), fafData, [&](int done, int all) {
+        ui::MakeStockPictures(vfs, store, fafData, [&](int done, int all, bool room) {
           // (a second's work, a few after an update or the links between the two ways to play: no window for that)
           if (!windowed || all < 40 || (!notice && (std::chrono::steady_clock::now() - began < std::chrono::milliseconds(1500) || done * 10 > all * 8))) return;
           if (!notice)
             notice = std::make_unique<ui::WaitNotice>("FA Remastered", "Preparing the remastered effects from your game's own files.",
-                                                      "This happens once. The next start is quick again.");
+                                                      room ? "This happens once. The next start is quick again."
+                                                                                             : "The disk is too full to keep them: this happens at every start.");
           notice->Share(static_cast<float>(done) / static_cast<float>(all));
         });
+    ui::NoteDamagedGameFile(pictures.damaged, pictures.broken);
     if (!pictures.folder.empty() && !vfs.Mount(pictures.folder, "/remastered"))
       Logf(LogLevel::Warning, "moho64ui: the effects' pictures in %s could not be mounted", hostfs::DisplayPath(pictures.folder).c_str());
     for (auto& [path, bytes] : pictures.unsaved) vfs.MountMemoryFile(path, std::exchange(bytes, {}), true);
@@ -1012,6 +1016,11 @@ int main(int argc, char** argv) {
   struct PrefetchEnd {  // (the mods' pictures, PrefetchTextures: not past the file system's own life)
     ~PrefetchEnd() { ui::EndTexturePrefetch(); }
   } prefetchEnd;
+  // (an installed copy's own parts, whether their files are still there: for a message on the main menu)
+  struct PartsEnd {
+    ~PartsEnd() { ui::EndPartsCheck(); }
+  } partsEnd;
+  if (installed) ui::StartPartsCheck(hostfs::ProgramFolder().empty() ? "." : hostfs::ProgramFolder());
   JoinedThread paintingsAhead;
   paintingsAhead.thread = std::thread([&vfs] {
     ui::DecodeTexturesAhead(&vfs, vfs.FindFiles("/textures/ui/common/BACKGROUND/faction", "faction-background-paint_*_bmp.dds"));

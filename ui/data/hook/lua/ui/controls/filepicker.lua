@@ -20,9 +20,24 @@ do
         return string.format('%d MB', math.max(1, math.floor(mb + 0.5)))
     end
 
+    -- Escape with nothing in the name's field: the field, which has the keys, only gave them up, and a second Escape closed the
+    -- window (2026-12-25). The window it stands in answers at once: the one MakeInputModal gave an Escape. A name typed or chosen
+    -- goes first, as before.
+    local function EscapeCloses(edit)
+        edit.OnEscPressed = function(control, text)
+            if text ~= '' then return false end
+            local window = control:GetParent()
+            while window and not window.oldHandleEvent do window = window:GetParent() end
+            if not window then return false end
+            window:HandleEvent({Type = 'KeyDown', KeyCode = 27, Modifiers = {}})
+            return true
+        end
+    end
+
     local Base = FilePicker
     FilePicker = ClassUI(Base) {
         SetTabConfiguration = function(self, id)
+            if self._filenameEdit then EscapeCloses(self._filenameEdit) end
             if self._fileType ~= 'SaveGame' and self._fileType ~= 'CampaignSave' then
                 return Base.SetTabConfiguration(self, id)
             end

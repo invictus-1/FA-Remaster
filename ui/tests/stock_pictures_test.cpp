@@ -12,7 +12,9 @@
 
 #include "app/effect_cards.h"
 #include "app/stock_pictures.h"
+#include "core/hostfs.h"
 #include "core/vfs.h"
+#include "core/zip.h"
 #include "render/dds.h"
 
 using namespace moho;
@@ -57,6 +59,24 @@ static bool Decodes(const fs::path& f, int w, int h, int mips, double* light = n
   return true;
 }
 
+// A packed file with these files in it, stored as they are; `crcs` false: its list names other numbers than the bytes give.
+static std::string Packed(const std::vector<std::pair<std::string, std::string>>& files, bool crcs) {
+  std::string out, list;
+  const auto put = [](std::string* to, uint32_t v, int bytes) { while (bytes--) to->push_back(static_cast<char>(v)), v >>= 8; };
+  for (const auto& [name, bytes] : files) {
+    const uint32_t at = static_cast<uint32_t>(out.size()), crc = ZipArchive::Crc32(bytes) ^ (crcs ? 0 : 1), size = static_cast<uint32_t>(bytes.size());
+    const auto common = [&](std::string* to) {
+      put(to, 20, 2), put(to, 0, 2), put(to, 0, 2), put(to, 0, 4), put(to, crc, 4), put(to, size, 4), put(to, size, 4), put(to, static_cast<uint32_t>(name.size()), 2), put(to, 0, 2);
+    };
+    put(&out, 0x04034b50, 4), common(&out), out += name + bytes;
+    put(&list, 0x02014b50, 4), put(&list, 20, 2), common(&list), put(&list, 0, 2), put(&list, 0, 2), put(&list, 0, 2), put(&list, 0, 4), put(&list, at, 4), list += name;
+  }
+  const uint32_t at = static_cast<uint32_t>(out.size()), n = static_cast<uint32_t>(files.size());
+  out += list;
+  put(&out, 0x06054b50, 4), put(&out, 0, 4), put(&out, n, 2), put(&out, n, 2), put(&out, static_cast<uint32_t>(list.size()), 4), put(&out, at, 4), put(&out, 0, 2);
+  return out;
+}
+
 int main(int argc, char** argv) {
   if (argc < 2) return 2;
   const std::string work = argv[1];
@@ -94,7 +114,7 @@ int main(int argc, char** argv) {
     v->MountMemoryFile("/remastered/stock_pictures.json", list);
   };
   int told = 0;
-  const auto progress = [&](int, int) { ++told; };
+  const auto progress = [&](int, int, bool) { ++told; };
 
   {  // every step, and the second start
     Vfs v;
@@ -155,6 +175,34 @@ int main(int argc, char** argv) {
     const auto c = ui::MakeStockPictures(none, work + "/e", false, nullptr);
     Check("no list: nothing happens", c.failed == 0 && c.made == 0 && c.folder.empty());
   }
+  {  // the game's packed file broken inside: it is named; a file that is whole and only no picture, or a mod's, is not
+    const auto run = [&](const char* folder, const char* mount, bool crcs, const std::string& at) {
+      const fs::path in = fs::path(work) / "z" / folder;
+      fs::create_directories(in);
+      std::ofstream(in / "Textures.scd", std::ios::binary) << Packed({{"Game2/One.dds", "zeros"}, {"Game2/Two.dds", "zeros"}}, crcs);
+      Vfs v;
+      const auto of = [&](const char* name, const char* file) { return std::string("\"textures/") + name + ".dds\":{\"from\":\"" + at + "/game2/" + file + ".dds\",\"format\":\"bc7\",\"mips\":3,\"steps\":[[\"match\"]]},"; };
+      game(&v, listOf(of("z1", "one") + of("z2", "two")));
+      const bool mounted = v.Mount((in / "Textures.scd").generic_string(), mount);
+      const auto a = ui::MakeStockPictures(v, work + "/zo", false, nullptr);
+      std::printf("     %s: mounted %d, failed %d, damaged \"%s\" %d\n", folder, mounted, a.failed, a.damaged.c_str(), a.broken);
+      return a.failed == 2 ? hostfs::ToLower(a.damaged) + " " + std::to_string(a.broken) : "not two";
+    };
+    Check("two broken pictures in the game's packed file: it is named", run("game/gamedata", "/", false, "") == "textures.scd 2");
+    Check("the next start says it again, nothing of it is kept", run("game/gamedata", "/", false, "") == "textures.scd 2");
+    {  // a picture that still reads as one, its bytes not those of the list: not made, and named
+      const fs::path in = fs::path(work) / "z/game4/gamedata";
+      fs::create_directories(in);
+      std::ofstream(in / "Textures.scd", std::ios::binary) << Packed({{"Game2/One.dds", own}}, false);
+      Vfs v;
+      game(&v, listOf("\"textures/z1.dds\":{\"from\":\"/game2/one.dds\",\"format\":\"bc7\",\"mips\":3,\"steps\":[[\"match\"]]},"));
+      v.Mount((in / "Textures.scd").generic_string(), "/");
+      const auto a = ui::MakeStockPictures(v, work + "/zo", false, nullptr);
+      Check("a damaged picture that can still be drawn: not made, named", a.failed == 1 && hostfs::ToLower(a.damaged) == "textures.scd" && a.broken == 1);
+    }
+    Check("whole but no pictures: nothing is said of damage", run("game3/gamedata", "/", true, "") == " 0");
+    Check("a mod's packed file: not the game's", run("mods/x", "/mods/x", false, "/mods/x") == " 0");
+  }
   {  // a folder that cannot be written (a file stands in its way)
     Vfs v;
     game(&v, listOf(""));
@@ -200,6 +248,8 @@ int main(int argc, char** argv) {
     ui::MakeStockPictures(v, work + "/b", false, nullptr);
     Check("an old half written file goes, one just begun stays", !fs::exists(old) && fs::exists(fresh));
   }
+  Check("room on the disk: for one more, not for two thousand million; a folder that is not there yet: its disk is asked",
+        ui::RoomForPictures(work, 1) && !ui::RoomForPictures(work, 2000000000) && ui::RoomForPictures(work + "/not/there", 1) && !ui::RoomForPictures(work + "/not/there", 2000000000));
   std::printf("stock_pictures_test: %d failed\n", g_bad);
   return g_bad != 0;
 }
