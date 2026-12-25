@@ -1,6 +1,6 @@
 -- The interface's size without FAF (ui/maui/ui_scale.h, the option Interface Size): the head's frame in units, the
--- windows drawn larger, set while the options window is open, and the smallest screen's limit. By the screen's height
--- unless chosen: 125 % at 1440 lines, 150 % at 2160.
+-- windows drawn larger, set while the options window is open, and the smallest screen's limit. 100 % unless chosen;
+-- Automatic goes by the screen's height: 125 % at 1440 lines, 150 % at 2160.
 --   moho64ui --files plain --stage setup --size 3840x2160 --lua ui/tests/interface_size.lua --frames 3000 -- /want 150
 local failed = 0
 local function check(what, got, want)
@@ -12,13 +12,18 @@ local function arg(name) return tonumber((GetCommandLineArg(name, 1) or {})[1]) 
 ForkThread(function()
     WaitSeconds(0.3)
     local want, wide, high = arg("/want"), arg("/wide"), arg("/high")
+    local _, first = moho64ui_InterfaceScale()
+    check("100 % unless chosen", first, 100)
+    check("and the frame is the window", Size(), wide .. "x" .. high)
+    moho64ui_InterfaceScale(0)
+    WaitSeconds(0.2)
     local _, has = moho64ui_InterfaceScale()
     check("Automatic by the screen's height", has, want)
     check("the frame in units", Size(), math.floor(wide * 100 / want + 0.5) .. "x" .. math.floor(high * 100 / want + 0.5))
     local options = import('/lua/ui/dialogs/options.lua')
     local item
     for _, i in import('/lua/options/options.lua').options.ui.items do if i.key == 'remaster_interface_size' then item = i end end
-    check("the option is on the interface's tab, Automatic unless chosen", item ~= nil and item.default, 0)
+    check("the option is on the interface's tab, 100 % unless chosen", item ~= nil and item.default, 100)
     options.CreateDialog(GetFrame(0))
     WaitSeconds(0.3)
     local Bitmap = import('/lua/maui/bitmap.lua').Bitmap

@@ -1627,7 +1627,7 @@ table.insert(options.ui.items, 1, {
     key = 'remaster_interface_size',
     tip = "How large the menus, panels and texts are. Automatic: larger on screens of 1440 lines and more. The original game drew them equally small on every screen.",
     type = 'toggle',
-    default = 0,
+    default = 100,  -- (as the original, until chosen otherwise)
     set = function(key, value, startup) moho64ui_InterfaceScale(value) end,
     custom = {
         states = {
