@@ -185,8 +185,16 @@ std::optional<std::string> Vfs::ReadFile(std::string_view vpath) const {
     place = PlaceOf(it->second);
   }
   auto bytes = ReadPlace(place);
-  if (filler_ && bytes && bytes->compare(0, kPartMark.size(), kPartMark) == 0) return filler_(p, std::move(*bytes));
-  return bytes;
+  if (!filler_ || !bytes || bytes->compare(0, kPartMark.size(), kPartMark) != 0) return bytes;
+  // (a game may be reading, whose memory goes when it ends or a save is read: what the filler makes and keeps lies outside it,
+  // and the answer is the reader's own copy)
+  std::optional<std::string> filled;
+  {
+    const simheap::Scope outside(-1);
+    filled = filler_(p, std::string(std::string_view(*bytes)));
+  }
+  if (filled && simheap::tl_heap >= 0) return std::string(std::string_view(*filled));
+  return filled;
 }
 
 Vfs::Place Vfs::PlaceOf(const FileRef& ref) const {

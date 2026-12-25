@@ -52,7 +52,10 @@ class Vfs {
   // A file whose first eight bytes are kPartMark is only a part: what the packs hold of a file that is otherwise the game's
   // own. ReadFile hands such a one to the filler and returns its answer (nothing: as if it could not be read); every other
   // file, and every file while no filler is set, comes back as it is stored. Set once, before other threads read. The filler
-  // is called on whichever thread reads, several at a time, with no lock held: it may read through this Vfs itself.
+  // is called on whichever thread reads, several at a time, with no lock held: it may read through this Vfs itself (not its own
+  // path by ReadFile: that would not end), and what it keeps lies outside the game's block (core/sim_heap.h). A mod's or a
+  // map's file may begin with the mark too: its bytes are to be read as a stranger's. What maps a loose file by itself (wave
+  // banks, movies) does not come this way: no such file is to be stored as a part.
   // GetFileInfo's size stays the stored file's.
   static constexpr std::string_view kPartMark = "FARPART1";
   using Filler = std::function<std::optional<std::string>(const std::string& vpath, std::string bytes)>;
