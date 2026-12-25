@@ -12,6 +12,8 @@ namespace render {
 // [rocks] A player's own props: kOwnProps<name>/<name>_prop.bp, served from the map tool's folder there. In the game they come with the
 // map that uses them: env/takumi_props/<name>/ in its folder, or takumi_props/<name>/ in its overlay (World::OpenOverlay).
 inline constexpr char kOwnProps[] = "/maps/takumi_props/";
+// Whether a blueprint path that begins with kOwnProps is one of such a folder: one plain name, a slash, the file. (True for any other path.)
+bool OwnPropPlace(std::string_view kind);
 
 struct OverlayProp {
   uint32_t number = 0;      // its name for as long as it stands (never 0)

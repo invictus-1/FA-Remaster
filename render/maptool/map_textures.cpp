@@ -10,6 +10,7 @@
 
 #include "../dds.h"
 #include "draw/bc7.h"
+#include "picture_file.h"
 
 namespace maptool {
 
@@ -127,7 +128,8 @@ bool TextureColours::At(const std::string& path, const std::function<std::string
 std::map<std::string, render::LayerLook> ReadMaterials(const std::string& folder) {
   std::map<std::string, render::LayerLook> out;
   std::error_code error;
-  for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
+  for (auto it = std::filesystem::directory_iterator(folder, error); !error && it != std::filesystem::directory_iterator(); it.increment(error)) {
+    const auto& entry = *it;
     if (entry.path().extension() != ".json") continue;
     std::ifstream in(entry.path(), std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -135,7 +137,7 @@ std::map<std::string, render::LayerLook> ReadMaterials(const std::string& folder
     std::string why;
     if (!render::ReadJson(text, &json, &why)) continue;
     const render::LayerLook look = render::ReadLayerLook(json);
-    if (!look.material.empty()) out[entry.path().stem().string()] = look;
+    if (const std::string name = NameOf(entry.path().stem()); !look.material.empty() && !name.empty()) out[name] = look;
   }
   return out;
 }

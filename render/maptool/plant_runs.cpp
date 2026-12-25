@@ -12,6 +12,7 @@
 
 #include "../json.h"
 #include "outside_run.h"
+#include "picture_file.h"
 
 namespace maptool {
 namespace {
@@ -213,7 +214,7 @@ std::string PlantRuns::List(const std::string& search, const std::string& kind, 
   // the plants there are: a report <name>.json that names a species lies in the set's folder
   std::error_code no;
   std::vector<std::string> names;
-  for (auto it = fs::directory_iterator(fs::path(work_ + "/props"), no); !no && it != fs::directory_iterator(); it.increment(no)) names.push_back(it->path().filename().string());
+  for (auto it = fs::directory_iterator(fs::path(work_ + "/props"), no); !no && it != fs::directory_iterator(); it.increment(no)) names.push_back(NameOf(it->path().filename()));
   std::sort(names.begin(), names.end());
   for (const std::string& n : names) {
     std::string text, error;
