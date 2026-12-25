@@ -450,10 +450,11 @@ PropFinishes ReadPropFinishes(const JsonValue& props) {
 
 bool ApplyPropFinishes(std::string* source) {
   const Edit edits[] = {
-      // (DepthPS's leaf cut, then Shade's, each told by what follows it)
+      // (DepthPS's leaf cut, then Shade's, each told by what follows it: no more of a comment's words than it takes. [propfinish] A
+      // reworded comment there left missions 1, 2 and 6 without their finishes on 2026-12-24)
       {"    clip(cover - 0.02);\n  } else if (kind.x > 0) {\n    clip(albedo.a - kind.x);\n  }\n  cover *= NearFade(i.world, i.position.xy, kind2.y > 0.5 && look > 0.5 && kind.y < 0.5);  // [foliage] (as Shade's)\n",
        kFinishCut},
-      {"    clip(cover - 0.02);\n  } else if (kind.x > 0) {\n    clip(albedo.a - kind.x);\n  }\n  // [foliage] (a leaf's coverage is its alpha below in the modern look", kFinishCut},
+      {"    clip(cover - 0.02);\n  } else if (kind.x > 0) {\n    clip(albedo.a - kind.x);\n  }\n  // [foliage] (a leaf's coverage", kFinishCut},
       {"    float3 lit = ModernLight(base, metallic, roughness, occlusion, emission, N, i.world, shadow);\n", kFinishSurface},
       {"    return float4(lit * built, kind.y > 0.5 ? albedo.a : cover);\n", kFinishLight},
   };

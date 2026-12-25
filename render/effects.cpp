@@ -403,12 +403,16 @@ std::string Effects::FactionOfUnit(const std::string& id) {  // [wakes]
   return f;
 }
 
-float Effects::DyingWidth(const FrameEffectEvent& event, const Frame& frame) {
+float Effects::DyingWidth(const FrameEffectEvent& event, const Frame& frame, std::string* unitId) {
   if (event.entity == kNone || !frame.blueprints) return 0;
   auto unit = std::lower_bound(frame.units.begin(), frame.units.end(), event.entity, [](const FrameUnit& u, uint32_t id) { return u.id < id; });
   if (unit == frame.units.end() || unit->id != event.entity || !unit->dead || unit->blueprint >= frame.blueprints->size()) return 0;
   const Model* model = models_->UnitTogether((*frame.blueprints)[unit->blueprint]);  // [freshkinds]
   if (!model || !model->ok) return 0;
+  if (unitId) {  // [blastsize]
+    *unitId = (*frame.blueprints)[unit->blueprint];
+    for (char& c : *unitId) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
   const Vec3 size = (model->boundsMax - model->boundsMin) * model->scale;
   return 0.5f * std::max(size.x, size.z);
 }
@@ -838,7 +842,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       from.seen = seen;
       if (explosion && lights_->onFlash && n[0] >= 5) {
         from.faction = FactionOf(event, frame);
-        from.dyingWidth = DyingWidth(event, frame);
+        from.dyingWidth = DyingWidth(event, frame, &from.dyingUnit);
       }
       lights_->Flash(ramp, e.position, n[0], at, n[1] * 0.1f, from);
     }

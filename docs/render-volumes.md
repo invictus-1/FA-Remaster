@@ -158,7 +158,8 @@ need the reader and both backends extended):
   names it is for, "ramp_red_09" the Cybran strategic missile's, "ramp_nuke_04" the UEF's, "ramp_quantum_warhead_flash_01"
   the Aeon's, "ramp_white_07" the Seraphim's, "ramp_blue_22" the Yolona Oss's).
 - **The radius**: a blast's is its flash's (0.32 of its size, at most 10 world units; a dying unit's at least 1.2 times
-  half its model's width, at most 20) or its harm's; a nuke's its outer
+  half its model's width, at most 20; a blast's JSON may say its own: `deathPerWidth`, `largestDeath`, and `halfWidths`, single
+  units' half width without their legs, `{"URL0402": 6}`, world units) or its harm's; a nuke's its outer
   ring (40 world units for the strategic missiles, 25 for the UEF commander's, 60 for the Yolona Oss where the harm says
   so). Bake at any scale and give the boxes in radii.
 - **Sizes**: 64 x 64 x 64 for a blast, 32 frames over its life with more early (its first second changes most): 4096 x

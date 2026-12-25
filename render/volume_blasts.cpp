@@ -489,8 +489,15 @@ void VolumeBlasts::Offer(const std::string& ramp, Vec3 position, float size, dou
       return;
     }
     // (a dying unit's: as large as its flash says, or as the unit is, whichever is more)
-    const float radius = from.dyingWidth > 0 ? std::min(std::max(size * blastPerFlash, deathPerWidth * from.dyingWidth), largestDeath)
-                                             : std::min(size * blastPerFlash, largest);
+    float radius = std::min(size * blastPerFlash, largest);
+    if (from.dyingWidth > 0) {  // ([blastsize] the blast's own file may say otherwise: its smoke may reach farther than another's)
+      const Sequence* file = FileFor("blast", ramp);
+      const float per = file && file->deathPerWidth > 0 ? file->deathPerWidth : deathPerWidth, most = file && file->largestDeath > 0 ? file->largestDeath : largestDeath;
+      float half = from.dyingWidth;
+      if (file)
+        if (auto own = file->halfWidths.find(from.dyingUnit); own != file->halfWidths.end()) half = own->second;
+      radius = std::min(std::max(size * blastPerFlash, per * half), most);
+    }
     Start(position, radius, born, false, size, ramp);
   }
 }
@@ -560,6 +567,13 @@ bool VolumeBlasts::Load(const std::string& name, Sequence* s) {
   s->density = static_cast<float>(j["density"].NumberOr(6));
   s->kelvin = static_cast<float>(j["kelvin"].NumberOr(2600));
   s->glow = static_cast<float>(j["glow"].NumberOr(1));
+  s->deathPerWidth = std::clamp(static_cast<float>(j["deathPerWidth"].NumberOr(0)), 0.0f, 10.0f);  // [blastsize]
+  s->largestDeath = std::clamp(static_cast<float>(j["largestDeath"].NumberOr(0)), 0.0f, 60.0f);
+  for (const auto& [unit, width] : j["halfWidths"].members) {
+    std::string id = unit;
+    for (char& c : id) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (const float w = static_cast<float>(width.NumberOr(0)); w > 0) s->halfWidths[id] = w;
+  }
   for (const JsonValue& r : j["ramps"].items) {
     std::string ramp = r.StringOr(std::string());
     for (char& c : ramp) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -653,20 +667,24 @@ void VolumeBlasts::Scan() {
 VolumeBlasts::Sequence* VolumeBlasts::SequenceOf(const Blast& b) {
   if (b.chosen) return const_cast<Sequence*>(b.sequence);
   b.chosen = true;
-  const std::string kind = b.nuke ? "nuke" : "blast";
-  std::string ramp = b.ramp;
+  b.sequence = FileFor(b.nuke ? "nuke" : "blast", b.ramp);
+  return const_cast<Sequence*>(b.sequence);
+}
+
+const VolumeBlasts::Sequence* VolumeBlasts::FileFor(const std::string& kind, std::string ramp) const {
+  const Sequence* found = nullptr;
   const size_t slash = ramp.rfind('/');
   if (slash != std::string::npos) ramp = ramp.substr(slash + 1);
   if (ramp.size() > 4 && ramp.compare(ramp.size() - 4, 4, ".dds") == 0) ramp.resize(ramp.size() - 4);
   for (char& c : ramp) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   for (auto& [name, s] : sequences_)
     if (s.ok && name.compare(0, kind.size(), kind) == 0 && !ramp.empty() && std::find(s.ramps.begin(), s.ramps.end(), ramp) != s.ramps.end())
-      b.sequence = &s;
-  if (!b.sequence) {
+      found = &s;
+  if (!found) {
     auto own = sequences_.find(kind);
-    if (own != sequences_.end() && own->second.ok) b.sequence = &own->second;
+    if (own != sequences_.end() && own->second.ok) found = &own->second;
   }
-  return const_cast<Sequence*>(b.sequence);
+  return found;
 }
 
 bool VolumeBlasts::Ready() {

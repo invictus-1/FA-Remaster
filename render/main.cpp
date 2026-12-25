@@ -774,6 +774,9 @@
 // --no-ray-tracing  [gtx1080] the device made as on a card without ray tracing (DeviceDesc::noRayTracing; a GTX 1080's,
 //           the first outside machine's): RayTracing false on both backends, every look that traces rays falls back as
 //           there, and the card's report says "switched off by --no-ray-tracing" (also for --picture)
+// --cards   [cardlist] the graphics cards of this machine for each backend (WorldPicture::Cards), printed; the run ends there
+// --card <key>  [cardlist] the card to draw on, by its key in that list (its numbers are enough: 10de:2684); not there or not usable:
+//           the automatic one, with a line that says so (also for --picture)
 // --card-memory <MB>  [gtx1080] the card taken to have that much memory of its own (DeviceDesc::cardMemoryMB): its report
 //           says so, and the budget the renderer decides by (World's making ahead, a photo's plan) is scaled to it; what
 //           the run really uses is printed at its end ("card memory: the most ...") to hold against it (also for --picture)
@@ -1229,6 +1232,8 @@ struct Options {
   bool fxc = false;                     // --fxc
   bool noRayTracing = false;            // [gtx1080] --no-ray-tracing
   int cardMemoryMB = 0;                 // [gtx1080] --card-memory
+  std::string wantedCard;               // [cardlist] --card
+  bool listCards = false;               // [cardlist] --cards
   bool cardEstimate = false;            // [vram] --card-estimate
   std::string cardEstimateSize;         // [vram] (its game size: small, medium, large; empty: large)
   bool shaderCache = true;              // --no-shader-cache
@@ -1725,6 +1730,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     auto value = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
     const char* v = nullptr;
     if (a == "--novsync") o->vsync = false;
+    else if (a == "--cards") o->listCards = true;  // [cardlist]
     else if (a == "--texture-stream-short") o->textureStreamShort = 1;  // [texstream]
     else if (a == "--debug") o->debug = true;
     else if (a == "--show") o->show = true;
@@ -2042,6 +2048,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--size") {
       if (sscanf(v, "%dx%d", &o->width, &o->height) != 2) return false;
     } else if (a == "--frames") o->frames = atoi(v);
+    else if (a == "--card") o->wantedCard = v;  // [cardlist]
     else if (a == "--card-memory") o->cardMemoryMB = std::max(0, atoi(v));  // [gtx1080]
     else if (a == "--shipped-shaders") WorldPicture::SetShippedShaderCache(v);  // [firststart]
     else if (a == "--factory-flow") factory_flow::Load(v);  // [factoryflow] <folder>: the private Cybran factory flow's data (factory_flow.h)
@@ -2773,6 +2780,14 @@ int main(int argc, char** argv) {
   if (opt.setonsRun77) setonsAstraLight = true;  // [setons77] her SETONS_R light
   if (opt.setonsOurs) setonsAstraMap = false;     // [setonsdefault] our SETONS_R map look, for comparisons
   if (opt.legacyCampaign) legacyCampaignLook = true;  // [legacycampaign]
+  WorldPicture::SetWantedCard(opt.wantedCard);  // [cardlist]
+  if (opt.listCards) {
+    for (const bool vulkan : {false, true})
+      for (const WorldPicture::CardChoice& c : WorldPicture::Cards(vulkan))
+        printf("render: %s card: %s%s%s; kind %d; %s%s%s\n", vulkan ? "Vulkan" : "Direct3D 12", c.key.c_str(), c.driver.empty() ? "" : "; ", c.driver.c_str(), c.kind,
+               c.usable ? "usable" : "not usable: ", c.why.c_str(), c.automatic ? "; AUTOMATIC" : "");
+    return 0;
+  }
   if (opt.cardEstimate) {  // [vram] --card-estimate: WorldPicture::EstimateCardMemory for this run's own settings, printed; no window
     WorldPicture::CardMemoryChoice c;
     c.width = opt.width;
@@ -2880,6 +2895,7 @@ int main(int argc, char** argv) {
   dd.oldShaderCompiler = opt.fxc;
   dd.noRayTracing = opt.noRayTracing;  // [gtx1080]
   dd.cardMemoryMB = opt.cardMemoryMB;
+  dd.wantedCard = opt.wantedCard;  // [cardlist]
   if (!opt.shaderCache) dd.shaderCache = "-";
   else if (!opt.shaderCacheDir.empty()) dd.shaderCache = opt.shaderCacheDir;
   auto device = gfx::Device::Create(dd, &error);
