@@ -704,7 +704,7 @@ Computer players that play as their scripts say (always on; what each does was c
   transport that a group had just called could be counted as a passenger of the next one, which cost it its orders.
 - The list of a group's units no longer holds one that is gone (it is made anew only when somebody joins or is moved, 0x72ca30): the
   first question a script put to it broke off the group's plan. A landing party that lost one man while it boarded sat in its
-  transports for the rest of a mission.
+  transports for the rest of a mission. Fleets and attacking groups keep the old list: they start anew whenever its length changes.
 - A mission's engineer is put on its base's factories for good only while a factory stands. Without one its plan broke off, it stood
   idle until the end, and its place counted as taken.
 
