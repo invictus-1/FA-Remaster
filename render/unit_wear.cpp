@@ -1257,7 +1257,8 @@ void UnitWear::GroundAt(float x, float z, float out[6]) const {
     return;
   }
   const float gx = std::clamp(x / groundCell_, 0.0f, static_cast<float>(groundW_ - 1)), gz = std::clamp(z / groundCell_, 0.0f, static_cast<float>(groundH_ - 1));
-  const int x0 = std::min(static_cast<int>(gx), std::max(groundW_ - 2, 0)), z0 = std::min(static_cast<int>(gz), std::max(groundH_ - 2, 0));
+  // (the whole number is held too: a place that is no number passes the clamp above)
+  const int x0 = std::clamp(static_cast<int>(gx), 0, std::max(groundW_ - 2, 0)), z0 = std::clamp(static_cast<int>(gz), 0, std::max(groundH_ - 2, 0));
   const int x1 = std::min(x0 + 1, groundW_ - 1), z1 = std::min(z0 + 1, groundH_ - 1);
   const float fx = gx - static_cast<float>(x0), fz = gz - static_cast<float>(z0);
   auto at = [&](int i, int k, int c) { return static_cast<float>(ground_[(static_cast<size_t>(k) * static_cast<size_t>(groundW_) + static_cast<size_t>(i)) * 6 + c]) / 255.0f; };

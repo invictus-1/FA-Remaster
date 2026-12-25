@@ -902,7 +902,7 @@ void Decals::AddMark(gfx::Texture texture, Vec3 centre, float sizeX, float sizeZ
 }
 
 bool Decals::AddLight(const std::string& texture, const std::string& ramp, Vec3 centre, float size, double born, float seconds) {
-  if (size <= 0 || seconds <= 0 || !vfs_->Exists(texture)) return false;
+  if (!(size > 0) || !(seconds > 0) || !vfs_->Exists(texture)) return false;  // (no number too: it would never end)
   const gfx::Texture t = textures_->Get(texture);
   const gfx::Texture r = vfs_->Exists(ramp) ? textures_->Get(ramp, textures_->White()) : textures_->White();
   if (!t) return false;
