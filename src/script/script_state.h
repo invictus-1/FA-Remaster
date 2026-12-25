@@ -23,6 +23,18 @@ void PushVector(lua_State* L, float x, float y, float z);
 // eight hex digits (six: alpha 0xff). False for anything else. core_bindings.cpp.
 bool DecodeColor(const char* text, uint32_t* argb);
 
+// Which scripts may open files of the disk with io.open, io.lines, loadfile, dofile and list folders with io.dir (reading;
+// writing never): the init file's, while an InitFileReads stands on its thread, and every script in a run with a test
+// script (AllowScriptFileReads: moho64ui's --lua and --game-lua). A game's scripts read through the game's file system.
+void AllowScriptFileReads(bool allowed);
+bool ScriptFileReadsAllowed();
+struct InitFileReads {
+  InitFileReads();
+  ~InitFileReads();
+  InitFileReads(const InitFileReads&) = delete;
+  InitFileReads& operator=(const InitFileReads&) = delete;
+};
+
 class ScriptState {
  public:
   int vectorMetaRef = -2;  // LUA_NOREF until first use (core_bindings.cpp)

@@ -68,6 +68,7 @@ bool MountFromInitFile(const std::string& initFile, const std::map<std::string, 
       if (FolderKey(s) == k) return true;
     return false;
   };
+  const InitFileReads reads;  // (it looks for the maps' and mods' folders and packed files)
   ScriptState init(ScriptState::Kind::Init, &vfs);
   lua_State* L = init.L();
   std::string dir = initFile;

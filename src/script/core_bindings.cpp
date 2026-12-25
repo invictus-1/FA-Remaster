@@ -944,7 +944,8 @@ constexpr char kFootprints[] = "Footprints";
 // io.dir(pattern) -- LuaPlus extension: names matching a Win32 wildcard pattern.
 int l_io_dir(lua_State* L) {
   const char* pattern = luaL_checkstring(L, 1);
-  auto names = hostfs::Glob(pattern);
+  std::vector<std::string> names;
+  if (ScriptFileReadsAllowed()) names = hostfs::Glob(pattern);  // (else none: script_state.h)
   lua_newtable(L);
   int i = 1;
   for (const auto& n : names) {
