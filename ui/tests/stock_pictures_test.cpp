@@ -189,6 +189,17 @@ int main(int argc, char** argv) {
       return a.failed == 2 ? hostfs::ToLower(a.damaged) + " " + std::to_string(a.broken) : "not two";
     };
     Check("two broken pictures in the game's packed file: it is named", run("game/gamedata", "/", false, "") == "textures.scd 2");
+    Check("the next start says it again, nothing of it is kept", run("game/gamedata", "/", false, "") == "textures.scd 2");
+    {  // a picture that still reads as one, its bytes not those of the list: not made, and named
+      const fs::path in = fs::path(work) / "z/game4/gamedata";
+      fs::create_directories(in);
+      std::ofstream(in / "Textures.scd", std::ios::binary) << Packed({{"Game2/One.dds", own}}, false);
+      Vfs v;
+      game(&v, listOf("\"textures/z1.dds\":{\"from\":\"/game2/one.dds\",\"format\":\"bc7\",\"mips\":3,\"steps\":[[\"match\"]]},"));
+      v.Mount((in / "Textures.scd").generic_string(), "/");
+      const auto a = ui::MakeStockPictures(v, work + "/zo", false, nullptr);
+      Check("a damaged picture that can still be drawn: not made, named", a.failed == 1 && hostfs::ToLower(a.damaged) == "textures.scd" && a.broken == 1);
+    }
     Check("whole but no pictures: nothing is said of damage", run("game3/gamedata", "/", true, "") == " 0");
     Check("a mod's packed file: not the game's", run("mods/x", "/mods/x", false, "/mods/x") == " 0");
   }

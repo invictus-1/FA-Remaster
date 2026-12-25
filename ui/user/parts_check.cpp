@@ -98,9 +98,9 @@ void StartPartsCheck(const std::string& folder) {
   });
 }
 
-PartsFault CheckedParts() {
+PartsFault CheckedParts(bool gameOnly) {
   const std::lock_guard<std::mutex> lock(g_mutex);
-  return g_found.kind ? g_found : g_damaged;
+  return g_found.kind && !gameOnly ? g_found : g_damaged;
 }
 
 void NoteDamagedGameFile(const std::string& name, int pictures) {

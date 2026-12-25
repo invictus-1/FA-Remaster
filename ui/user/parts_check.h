@@ -20,7 +20,7 @@ PartsFault LookAtParts(const std::string& folder);
 
 // The same on a thread of its own (the start does not wait for it); CheckedParts: what it found, kind 0 until then. End waits for it.
 void StartPartsCheck(const std::string& folder);
-PartsFault CheckedParts();
+PartsFault CheckedParts(bool gameOnly = false);  // gameOnly: nothing of the parts, only the next
 // Noticed while the effects' pictures were made from the game's own (app/stock_pictures.h): CheckedParts says it when no part misses a file.
 void NoteDamagedGameFile(const std::string& name, int pictures);
 void EndPartsCheck();

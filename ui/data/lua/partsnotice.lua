@@ -41,7 +41,16 @@ function Try()
     local kind, parts, files = ask()
     if not kind then return State.state end
     local what = kind .. "|" .. parts .. "|" .. files
-    if GetPreference(kKey) == what then
+    if kind ~= 3 and GetPreference(kKey) == what then  -- (the parts' is not to be shown again: a damaged file of the game all the same)
+        kind, parts, files = ask(false, true)
+        if kind ~= 3 then
+            State.state = 'before'
+            return State.state
+        end
+        what = kind .. "|" .. parts .. "|" .. files
+    end
+    local key = kind == 3 and kKey .. '_game' or kKey
+    if GetPreference(key) == what then
         State.state = 'before'
         return State.state
     end
@@ -54,7 +63,7 @@ function Try()
         answer = function(ok, never)
             State.state = never and 'never' or 'told'
             if never then
-                SetPreference(kKey, what)
+                SetPreference(key, what)
                 SavePreferences()
             end
         end,

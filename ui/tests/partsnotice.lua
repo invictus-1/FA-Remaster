@@ -46,14 +46,14 @@ ForkThread(function()
             if turn == 1 then box.use.OnClick(box.use) else box.keep.OnClick(box.keep) end
             WaitSeconds(5)
             if turn == 1 then
-                check("not for good", Notice.State.state .. " " .. tostring(GetPreference('remaster_parts_told')), "told nil")
+                check("not for good", Notice.State.state .. " " .. tostring(GetPreference(want == '3' and 'remaster_parts_told_game' or 'remaster_parts_told')), "told nil")
                 Notice.State.state = 'off'  -- (as the menu's Lua is after a game)
                 Advice.Controls.box = false
                 Notice.Try()
                 check("after a game: it stays away", Notice.State.state .. " " .. tostring(up()), "off false")
             else
                 check("Don't show again", Notice.State.state, "never")
-                check("kept", string.sub(GetPreference('remaster_parts_told') or "", 1, 2), want .. "|")
+                check("kept", string.sub(GetPreference(want == '3' and 'remaster_parts_told_game' or 'remaster_parts_told') or "", 1, 2), want .. "|")
             end
         end
     end

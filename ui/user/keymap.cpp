@@ -2370,14 +2370,14 @@ void RegisterKeyMapBindings(lua_State* L) {
     lua_pushstring(S, passed.c_str());
     return 3;
   });
-  // moho64ui_PartsFault([told]) -> kind, parts, files: what is wrong with an installed copy's parts (user/parts_check.h: 1 none is
+  // moho64ui_PartsFault([told [, gameOnly]]) -> kind, parts, files: what is wrong with an installed copy's parts (user/parts_check.h: 1 none is
   // installed, 2 `files` files of `parts` are gone, their titles in one text, 3 the game's own packed file `parts` is damaged, `files` pictures lost), nil when nothing or not known yet, and for the rest
   // of the run once told (true) was passed. (tests: MOHO64UI_PARTS_FAULT="<kind>|<parts>|<files>" says so in its place)
   lua_register(L, "moho64ui_PartsFault", [](lua_State* S) -> int {
     static bool told = false;
     if (told) return 0;
     told = lua_toboolean(S, 1) != 0;
-    PartsFault fault = CheckedParts();
+    PartsFault fault = CheckedParts(lua_toboolean(S, 2) != 0);
     std::string parts;
     for (const std::string& part : fault.parts) parts += (parts.empty() ? "" : "; ") + part;  // (a title can hold a comma)
     if (const char* v = std::getenv("MOHO64UI_PARTS_FAULT")) {

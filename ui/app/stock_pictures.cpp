@@ -390,7 +390,7 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
       std::error_code ec;
       fresh += !fs::exists(Host(folder + "/" + jobs[i].name), ec) && !HasMark(other + "/" + jobs[i].name, jobs[i].mark);
     }
-    room = RoomForPictures(folder, fresh);
+    room = RoomForPictures(folder, fresh + 12);  // (and one for each thread: written beside its place first)
     if (progress) progress(0, static_cast<int>(todo.size()), room);
     together(todo, 12, true, [&](Job& j) {
       const std::string to = folder + "/" + j.name, twin = other + "/" + j.name;
@@ -419,6 +419,11 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
       for (size_t i = slash == std::string::npos ? 0 : slash + 1; i < std::min(dot, from.size()); ++i) seed += static_cast<uint8_t>(from[i]);
       seed = static_cast<uint32_t>(std::clamp((*j.recipe)["seed"].NumberOr(seed), 0.0, 4294967295.0));
       j.how = Job::Failed;
+      // (a packed file stored as it is hands out broken bytes without a word: a picture of these would be kept as if it were whole)
+      if (own && !vfs.HasVersion(from, own->size(), ZipArchive::Crc32(*own))) {
+        j.why = "the game's picture is damaged";
+        return;
+      }
       if (!own || !Draw(vfs, *own, *j.recipe, seed, &file, &j.why)) return;
       file.replace(kMarkAt, j.mark.size(), j.mark);
       const uint32_t size = static_cast<uint32_t>(file.size());
@@ -439,7 +444,10 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
     else if (j.how == Job::There || j.how == Job::Without) others.insert(j.name);  // (not used now; another copy of the program may)
     if (j.how == Job::Failed && ++told <= 8) Logf(LogLevel::Error, "moho64ui: the effects' picture %s could not be made: %s", j.name.c_str(), j.why.c_str());
     if (j.how != Job::Failed) continue;
-    if (const std::string file = packed.BrokenIn(vfs, (*j.recipe)["from"].StringOr("")); !file.empty()) ++broken[file];
+    try {
+      if (const std::string file = packed.BrokenIn(vfs, (*j.recipe)["from"].StringOr("")); !file.empty()) ++broken[file];
+    } catch (const std::exception&) {  // (no memory for it: only not said)
+    }
   }
   for (const auto& [file, count] : broken)
     if (count > result.broken) result.damaged = file, result.broken = count;
