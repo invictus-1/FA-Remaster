@@ -3,6 +3,34 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-25: engine: standing start (a moho64ui that never began and could not be ended)
+
+What was seen, 2026-12-25, all by reading:
+
+- 02:52:55: two starts of the same program file in the same second, one with FAF's files, one with `--files plain`, both without a window
+  (`--stage setup --no-world --no-sound --seed 7 --frames 20000`), with the same `--folder LOCAL_APPDATA=...`, each with its own `--prefs` and
+  `--log`, each under `timeout 40`. The file was built at 02:21 and had run about six times since. Beside them about ten `moho64` of the engine's ran.
+- The start with FAF ran and ended by itself, 5 seconds later. The start with `--files plain` wrote nothing: no log, no line, its preferences file
+  untouched. So it stood before the program opens its log.
+- 02:54:31: 1 thread, 61 handles, 12 MB, 0.02 s of processor time. Win32_Thread: ThreadState 5 (waiting), ThreadWaitReason 27, by the kernel's list of
+  wait reasons WrResource, a lock inside the kernel (the number's name is from memory, not looked up).
+- `timeout` sent its end after 40 s and stayed itself. Stop-Process at 02:54:12: "Cannot find a process with the process identifier". Get-Process does
+  not show it, `tasklist` and Win32_Process still do (02:55:57). That is how a process looks that was ended while its last thread cannot leave
+  the kernel.
+
+- 03:39:31: gone from every list, by itself; nobody had ended it again. So the wait lasted between 3 and 47 minutes. Forty starts between 03:38 and
+  03:43, one after the other, all went as they should.
+
+What follows from it: the program's own code can hardly be the cause, the wait is not one of its own. It is not known when the wait began, before
+the end was sent or because of it. Not known either: which lock, and who holds it.
+
+Beside the random `file_open Unexpected` of zig (0xC000000D from NtCreateFile, 1 in 50,000 to 60,000 opens, only by programs built here, never by
+python.exe; the antivirus program ruled out on 2026-12-18): in both a fresh program of ours meets something odd in the kernel while others
+start or open files at the same time. That is a likeness, not a proof of one cause.
+
+To look at it (nothing of this has been done): two starts in the same second, many times over, with `--version` or another call that ends at once, counting
+those that stand; the same with python.exe; if one stands, its kernel stack (needs a tool and rights that are the user's to give).
+
 ## 2026-12-24: engine and visuals: models without the game's own points
 
 A unit's `.scm` in a pack holds only what is ours. `package.py` holds every model of the packs of units (kinds `units` and `units-faf`)
