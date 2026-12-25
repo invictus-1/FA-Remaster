@@ -2879,7 +2879,9 @@ bool TakePart(const std::string& in, size_t* at, std::string* s) {
 std::string SaveFailure(const SaveError& error, const std::filesystem::path& folder) {
   if (error.code != SaveError::CantOpen) return "FA Remastered could not save this game: " + error.text + ".";
   std::error_code ec;
-  const std::filesystem::space_info disk = std::filesystem::space(folder, ec);
+  std::filesystem::space_info disk = std::filesystem::space(folder, ec);
+  // (with not one byte free the library's answer (libc++, every system) is the largest number there is, "unknown")
+  if (!ec && disk.available == static_cast<uintmax_t>(-1) && disk.capacity != static_cast<uintmax_t>(-1)) disk.available = 0;
   // (a long game's save is about 1 GB; the part written before it failed is gone again by now)
   if (ec || disk.available >= (uintmax_t{2} << 30)) return "The file could not be written into " + hostfs::DisplayPath(TextOf(folder)) + ".";
   return "The disk is too full: " + std::to_string(disk.available >> 20) + " MB are free, and a long game needs about 1000 MB.";
