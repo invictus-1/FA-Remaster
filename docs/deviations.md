@@ -512,6 +512,17 @@ at most (`EntityGrid::SetCapped`), which still covers the whole map.
   passage, stunned for 1 to 15 s, once or again and again, orders given during the stun: before, a stun of 4 s and more
   ended the walk for good; now each arrives. A unit boxed in without a stun still gives up.
 
+### 22. What costs nothing is not refused at the unit limit (2026-12-24)
+
+An army can stand a little over its unit limit: a wall counts 0.1, and the sum of a full army with walls comes out a hair above the
+limit by rounding (ten walls and 249 units at 250); units given by a script or captured without FAF are not held against the limit; a script may
+lower it. The original's test (0x7489e0: cost of all + own cost > limit) then refuses units with `General.CapCost = 0` too. The
+Cybran builders' robots are such units: `SpawnBuildBots` ended with a script error, so the builder worked without robots and
+without its beams until the army was at its limit or below it again. The same with FAF's files. With `Sim::fixes` (a new game, never a
+replay of the original) a unit that costs nothing is made all the same (`RefusedByUnitCap`, entities.cpp). That also holds for the UEF's
+pods, the Novax satellite, the storm a dying Ythotha leaves and FAF's factories inside a Fatboy or a carrier. A unit that
+changes its owner is tested as before. Tested: a second Cybran builder over the limit has its robot, with and without FAF; a building is still refused.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)

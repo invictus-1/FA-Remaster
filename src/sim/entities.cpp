@@ -1891,7 +1891,12 @@ float ArmyUnitCost(const Army& a) {
 }
 
 bool RefusedByUnitCap(Sim& sim, lua_State* L, Army* army, const BlueprintInfo& bp) {
-  if (!army || army->ignoreUnitCap || ArmyUnitCost(*army) + GetUnitBpData(L, bp).capCost <= army->unitCap) return false;
+  if (!army || army->ignoreUnitCap) return false;
+  const float cost = GetUnitBpData(L, bp).capCost;
+  if (ArmyUnitCost(*army) + cost <= army->unitCap) return false;
+  // (a repair: what costs nothing is refused to an army over its limit too, 0x7489e0: a Cybran builder then has no build robots,
+  // and its script ends before the beams)
+  if (sim.fixes && cost <= 0) return false;
   if (army->brain) sim.CallMethod(L, army->brain, "OnUnitCapLimitReached", 0);
   return true;
 }
