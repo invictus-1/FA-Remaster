@@ -64,8 +64,13 @@ class DrawTarget {
   // A glyph in `color`, its mask's top-left pixel at (x, y).
   virtual void DrawGlyph(const GlyphMask& glyph, int x, int y, uint32_t color) = 0;
   // A block of width * height opaque pixels (0xAARRGGBB, rows from the top; alpha is not looked
-  // at), its top-left pixel at (x, y): the world's picture under the controls.
+  // at), its top-left pixel at (x, y): the world's picture under the controls. (On a target that draws larger, below:
+  // the block's size in real pixels, its place in units.)
   virtual void DrawPixels(const uint32_t* pixels, int width, int height, int x, int y) = 0;
+  // The interface is drawn larger than its scripts lay it out (maui/ui_scale.h): pixels per unit. A glyph is then given
+  // in pixels, made at its real size (DrawString); every other call in units.
+  virtual float ScaleX() const { return 1; }
+  virtual float ScaleY() const { return 1; }
   // Nothing has been drawn into the frame yet (a control drawing now lies under nothing of the interface). Only a
   // target that knows says so (the recorder, draw/recorder.h); the others: false.
   virtual bool Blank() const { return false; }

@@ -1619,6 +1619,29 @@ table.insert(options.ui.items, {
     },
 })
 
+-- The interface's size without FAF, whose own option scales it by its scripts: the original lays its windows out in fixed
+-- pixels, tiny on a 4K screen (ui/maui/ui_scale.h). Not in FAF's options, and an older program has no such switch.
+if not DiskGetFileInfo('/lua/version.lua') and rawget(_G, 'moho64ui_InterfaceScale') then
+table.insert(options.ui.items, 1, {
+    title = "Interface Size",
+    key = 'remaster_interface_size',
+    tip = "How large the menus, panels and texts are. Automatic: larger on screens of 1440 lines and more. The original game drew them equally small on every screen.",
+    type = 'toggle',
+    default = 100,  -- (as the original, until chosen otherwise)
+    set = function(key, value, startup) moho64ui_InterfaceScale(value) end,
+    custom = {
+        states = {
+            { text = "Automatic", key = 0 },
+            { text = "100 %", key = 100 },
+            { text = "125 %", key = 125 },
+            { text = "150 %", key = 150 },
+            { text = "175 %", key = 175 },
+            { text = "200 %", key = 200 },
+        },
+    },
+})
+end
+
 -- Key Bindings: Import from FAF (Chris, 2026-11-06: FAF opens the Key Bindings dialog only in game, F1 or the game's
 -- menu, and he looked for the import in Options). A button (the dialog's 'button' type: no value kept) that opens the
 -- Key Bindings dialog and asks its "Import from FAF" question at once (ui/data/hook/lua/ui/dialogs/keybindings.lua).

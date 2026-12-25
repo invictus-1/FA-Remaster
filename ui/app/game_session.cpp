@@ -33,6 +33,7 @@
 #include "draw/draw.h"
 #include "draw/film.h"
 #include "maui/font.h"
+#include "maui/ui_scale.h"
 #include "net/beat_exchange_net.h"
 #include "net/lobby_core.h"
 #include "script/script_state.h"
@@ -458,7 +459,18 @@ struct GameSession::Picture : WorldSource {
     photoLens = lens;
     ApplyLens();
   }
-  float FocusAt(float x, float y) override { return picture.FocusAt(x, y); }
+  // (The interface asks and is answered in its own units, the picture knows pixels: maui/ui_scale.h.)
+  static float Sx() { return ScaleOfHead(0).x; }
+  static float Sy() { return ScaleOfHead(0).y; }
+  // (a view of the second head's window by that head's scale)
+  const HeadScale& ScaleOfView(int view) const {
+    return ScaleOfHead(view > 0 && view < static_cast<int>(viewsNow.size()) ? viewsNow[static_cast<size_t>(view)].window : 0);
+  }
+  static bool ToUnits(bool ok, const HeadScale& s, float* x, float* y) {
+    if (ok) *x /= s.x, *y /= s.y;
+    return ok;
+  }
+  float FocusAt(float x, float y) override { return picture.FocusAt(x * Sx(), y * Sy()); }
   bool StartPhoto(int width, int height) override {
     if (!photoOn || !cineGround || width <= 0 || height <= 0) return false;
     render::Camera view = cine.View(cineGround);
@@ -532,22 +544,27 @@ struct GameSession::Picture : WorldSource {
     std::vector<render::WorldPicture::LifeBarAnchor> anchors;
     picture.LifeBarAnchors(camera, cameraW, cameraH, moment, &anchors);
     out->reserve(anchors.size());
-    for (const auto& a : anchors) out->push_back({a.unit, a.x, a.y});
+    for (const auto& a : anchors) out->push_back({a.unit, a.x / Sx(), a.y / Sy()});
   }
   // [views] (WorldSource::SetViews: the renderer's WorldPicture::SetViews, render-answers "request 35") The views as
   // last given, each to the renderer when they change; one view (an empty list): the picture as it always was. With
   // views the world view's Draw comes with the window's size (cameraW x cameraH: what LifeBarAnchors and the frame are
   // prepared with), and view 0 is drawn at its own place's size.
   std::vector<WorldViewSpec> viewsNow;
+  float viewsScales[4] = {1, 1, 1, 1};  // (the heads' scales they were given with)
   bool SetViews(const std::vector<WorldViewSpec>& views, int windowW, int windowH) override {
     (void)windowW, (void)windowH;
-    if (views == viewsNow) return false;
+    const float scales[4] = {ScaleOfHead(0).x, ScaleOfHead(0).y, ScaleOfHead(1).x, ScaleOfHead(1).y};
+    if (views == viewsNow && std::equal(scales, scales + 4, viewsScales)) return false;
     viewsNow = views;
+    std::copy(scales, scales + 4, viewsScales);
     std::vector<render::WorldPicture::PictureView> list;
     list.reserve(views.size());
     for (const WorldViewSpec& v : views) {
       render::WorldPicture::PictureView p;
-      p.rect = {v.x, v.y, v.width, v.height};
+      const HeadScale& s = ScaleOfHead(v.window);
+      p.rect = {ToPixels(static_cast<float>(v.x), s.x), ToPixels(static_cast<float>(v.y), s.y), PixelSpan(v.x, v.width, s.x),
+                PixelSpan(v.y, v.height, s.y)};
       p.camera = ToRender(v.camera);
       p.kind = v.kind == WorldViewSpec::Kind::Split   ? render::WorldPicture::ViewKind::Split
                : v.kind == WorldViewSpec::Kind::Inset ? render::WorldPicture::ViewKind::Inset
@@ -562,19 +579,24 @@ struct GameSession::Picture : WorldSource {
   // [head2] The second head's world view goes to the renderer (a view of window 1) only while its second window is on
   // (GameSession::UseSecondWindow): the game's picture in the window.
   bool SecondWindowOn() const override { return direct && picture.SecondWindowOn(); }
-  int ViewAt(float x, float y) override { return picture.ViewAt(x, y); }
+  int ViewAt(float x, float y) override { return picture.ViewAt(x * Sx(), y * Sy()); }
   bool ViewProject(int view, const float world[3], float* x, float* y) override {
-    return picture.ViewProject(view, {world[0], world[1], world[2]}, x, y);
+    return ToUnits(picture.ViewProject(view, {world[0], world[1], world[2]}, x, y), ScaleOfView(view), x, y);
   }
   bool ViewGroundAt(int view, float x, float y, float world[3]) override {
     render::Vec3 hit;
-    if (!picture.ViewGroundAt(view, x, y, &hit)) return false;
+    const HeadScale& s = ScaleOfView(view);
+    if (!picture.ViewGroundAt(view, x * s.x, y * s.y, &hit)) return false;
     world[0] = hit.x, world[1] = hit.y, world[2] = hit.z;
     return true;
   }
-  uint32_t ViewUnitAt(int view, float x, float y) override { return picture.ViewUnitAt(view, x, y); }
+  uint32_t ViewUnitAt(int view, float x, float y) override {
+    const HeadScale& s = ScaleOfView(view);
+    return picture.ViewUnitAt(view, x * s.x, y * s.y);
+  }
   void ViewUnitsIn(int view, float x0, float y0, float x1, float y1, std::vector<uint32_t>* out) override {
-    picture.ViewUnitsIn(view, x0, y0, x1, y1, out);
+    const HeadScale& s = ScaleOfView(view);
+    picture.ViewUnitsIn(view, x0 * s.x, y0 * s.y, x1 * s.x, y1 * s.y, out);
   }
   void ViewLifeBarAnchors(int view, std::vector<BarAnchor>* out) override {
     if (view == 0) return LifeBarAnchors(out);
@@ -583,7 +605,8 @@ struct GameSession::Picture : WorldSource {
     std::vector<render::WorldPicture::LifeBarAnchor> anchors;
     picture.ViewLifeBarAnchors(view, &anchors);
     out->reserve(anchors.size());
-    for (const auto& a : anchors) out->push_back({a.unit, a.x, a.y});
+    const HeadScale& s = ScaleOfView(view);
+    for (const auto& a : anchors) out->push_back({a.unit, a.x / s.x, a.y / s.y});
   }
 
   const uint32_t* Draw(const WorldCamera& c, int width, int height) override {
@@ -608,18 +631,20 @@ struct GameSession::Picture : WorldSource {
     return pixels.size() == static_cast<size_t>(width) * static_cast<size_t>(height) ? pixels.data() : nullptr;
   }
   bool Project(const float world[3], float* x, float* y) override {
-    return picture.Project({world[0], world[1], world[2]}, x, y);
+    return ToUnits(picture.Project({world[0], world[1], world[2]}, x, y), ScaleOfHead(0), x, y);
   }
   bool GroundAt(float x, float y, float world[3]) override {
     render::Vec3 hit;
-    if (!picture.GroundAt(x, y, &hit)) return false;
+    if (!picture.GroundAt(x * Sx(), y * Sy(), &hit)) return false;
     world[0] = hit.x, world[1] = hit.y, world[2] = hit.z;
     return true;
   }
-  uint32_t UnitAt(float x, float y) override { return picture.UnitAt(x, y); }
-  void UnitsAt(float x, float y, float tolerance, std::vector<uint32_t>* out) override { picture.UnitsAt(x, y, tolerance, out); }
+  uint32_t UnitAt(float x, float y) override { return picture.UnitAt(x * Sx(), y * Sy()); }
+  void UnitsAt(float x, float y, float tolerance, std::vector<uint32_t>* out) override {
+    picture.UnitsAt(x * Sx(), y * Sy(), tolerance * Sx(), out);
+  }
   void UnitsIn(float x0, float y0, float x1, float y1, std::vector<uint32_t>* out) override {
-    picture.UnitsIn(x0, y0, x1, y1, out);
+    picture.UnitsIn(x0 * Sx(), y0 * Sy(), x1 * Sx(), y1 * Sy(), out);
   }
   void SetScene(const WorldScene& scene) override {
     picture.SetSelection(scene.selection);
@@ -817,11 +842,11 @@ struct GameSession::Picture : WorldSource {
     return *width > 0 && *height > 0;
   }
   bool MinimapProject(const float world[3], float* x, float* y) override {
-    return picture.MinimapProject({world[0], world[1], world[2]}, x, y);
+    return ToUnits(picture.MinimapProject({world[0], world[1], world[2]}, x, y), ScaleOfHead(0), x, y);
   }
   bool MinimapGroundAt(float x, float y, float world[3]) override {
     render::Vec3 hit;
-    if (!picture.MinimapGroundAt(x, y, &hit)) return false;
+    if (!picture.MinimapGroundAt(x * Sx(), y * Sy(), &hit)) return false;
     world[0] = hit.x, world[1] = hit.y, world[2] = hit.z;
     return true;
   }

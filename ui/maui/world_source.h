@@ -298,7 +298,7 @@ class WorldSource {
   // as Draw gives them (the map's height fills the picture's height: give a width in the map's
   // proportion). MapSize: the map's size in world units. The other two go between the world and
   // the minimap picture last drawn. `resourceIcons`: the minimap view's EnableResourceRendering.
-  virtual const uint32_t* DrawMinimap(int width, int height, bool resourceIcons) = 0;
+  virtual const uint32_t* DrawMinimap(int width, int height, bool resourceIcons) = 0;  // (the size in pixels, as Draw's; places in the interface's units: maui/ui_scale.h)
   virtual bool MapSize(float* width, float* height) = 0;
   virtual bool MinimapProject(const float world[3], float* x, float* y) = 0;
   virtual bool MinimapGroundAt(float x, float y, float world[3]) = 0;

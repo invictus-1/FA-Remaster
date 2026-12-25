@@ -29,6 +29,7 @@
 #include "maui/font.h"
 #include "maui/host_call.h"
 #include "maui/input.h"
+#include "maui/ui_scale.h"
 #include "maui/world_source.h"
 #include "script/script_handle.h"
 #include "script/script_state.h"
@@ -958,7 +959,7 @@ class WorldView : public Control {
   // (the main view) its picture with views is the window's (the views' pictures laid into it): drawn at the window's top
   // left, compositeW_ x compositeH_ (a picture read back: without the renderer's window)
   bool composite_ = false;
-  int compositeW_ = 0, compositeH_ = 0;
+  int compositeW_ = 0, compositeH_ = 0;  // (the picture's size as it was drawn, in pixels)
   int ViewNumber() const { return viewsGathered_ == g_viewsGathered ? viewIndex_ : 0; }
   // [head2] The head this view is on (its root frame's): 0, or 1 for the original's second head (FAF's
   // CreateSecondView puts the world view of "CameraHead2" on GetFrame(1)). Its rectangle is in that head's pixels.
@@ -1175,7 +1176,10 @@ class WorldView : public Control {
     std::vector<WorldView*> views;
     const std::vector<WorldViewSpec> specs = GatherViews(L, &views);
     const bool viewsChanged = source->SetViews(specs, user->ui().width(), user->ui().height());
-    const int drawW = specs.empty() ? w : std::max(1, user->ui().width()), drawH = specs.empty() ? h : std::max(1, user->ui().height());
+    // (the picture's size in the window's pixels: with a larger interface more than the view's units, maui/ui_scale.h)
+    const HeadScale& scale = ScaleOfHead(0);
+    const int drawW = specs.empty() ? std::max(1, PixelSpan(static_cast<int>(r.x0), w, scale.x)) : std::max(1, user->ui().pixelWidth());
+    const int drawH = specs.empty() ? std::max(1, PixelSpan(static_cast<int>(r.y0), h, scale.y)) : std::max(1, user->ui().pixelHeight());
     // Building sites (outlines, the ghost under the mouse) from the simulation's copies made at the sync point and the
     // interface's own heights (UserState::BuildSite, config().groundHeight): no wait for a beat running on its thread.
     const bool hasSim = user->HasSim();
@@ -1725,6 +1729,7 @@ class WorldView : public Control {
     Rect r;
     if (MinimapRect(L, &r)) {
       int w = static_cast<int>(r.x1 - r.x0), h = static_cast<int>(r.y1 - r.y0);
+      const int pw = PixelSpan(static_cast<int>(r.x0), w, target.ScaleX()), ph = PixelSpan(static_cast<int>(r.y0), h, target.ScaleY());
       // [views] every world view's outline: with the split screen both cameras' (the original's cartographic drawing,
       // WRenViewport::RenderCartographic 0x7f8ba0, outlines the camera of each world view of its head that is not itself
       // cartographic, the loop 0x7f8fa0 .. 0x7f8fed -> RenderCameraOutline 0x7f98a0)
@@ -1740,7 +1745,7 @@ class WorldView : public Control {
           if (ViewCorners(L, v, o.corners)) outlines.push_back(o);
         }
       }
-      if (const uint32_t* pixels = UserState::From(L)->config().world->DrawMinimap(w, h, resources)) {
+      if (const uint32_t* pixels = UserState::From(L)->config().world->DrawMinimap(pw, ph, resources)) {
         // What the map leaves of the minimap's rectangle is black (the original clears the whole of it to opaque black
         // before the map is drawn: the first call of 0x7d2ea0, from Cartographic::Render 0x7d17c0).
         Rect all;
@@ -1748,7 +1753,7 @@ class WorldView : public Control {
         const Rect rest[4] = {{all.x0, all.y0, all.x1, r.y0}, {all.x0, r.y1, all.x1, all.y1}, {all.x0, r.y0, r.x0, r.y1}, {r.x1, r.y0, all.x1, r.y1}};
         for (const Rect& s : rest)
           if (s.x1 - s.x0 >= 0.5f && s.y1 - s.y0 >= 0.5f) target.FillRect(s, 0xff000000u);
-        target.DrawPixels(pixels, w, h, static_cast<int>(r.x0), static_cast<int>(r.y0));
+        target.DrawPixels(pixels, pw, ph, static_cast<int>(r.x0), static_cast<int>(r.y0));
         minimapW_ = w, minimapH_ = h;
       }
       for (const Outline& o : outlines) DrawMainViewOutline(L, target, r, o.corners);
@@ -1763,7 +1768,7 @@ class WorldView : public Control {
     // picture, which then is the window's: the views laid into it at their places)
     if (picture && !UserState::From(L)->config().world->DrawsToWindow() && ViewNumber() == 0) {
       if (composite_) target.DrawPixels(pixels_, compositeW_, compositeH_, 0, 0);
-      else target.DrawPixels(pixels_, pictureW_, pictureH_, static_cast<int>(r.x0), static_cast<int>(r.y0));
+      else target.DrawPixels(pixels_, compositeW_, compositeH_, static_cast<int>(r.x0), static_cast<int>(r.y0));
     }
     if (picture && !UserState::From(L)->photoMode.open) {  // (none of the interface's texts over the world in the photo mode)
       DrawOrderEtas(L, target, r);
@@ -3230,12 +3235,13 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
     }
     Rect r;
     v->GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
-    if (dx != 0 || dy != 0) PanCamera(L, c, dx, dy, r.x1 - r.x0);
+    const float wide = (r.x1 - r.x0) * ScaleOfHead(0).x;  // (a larger interface moves the camera no faster)
+    if (dx != 0 || dy != 0) PanCamera(L, c, dx, dy, wide);
     // Insert and Delete turn the camera; it stays turned (nothing swings it back but Space let go
     // or a reset, as in the original).
     float turn = keys.turnSpeed * (KeyIsDown(L, kKeyCtrl) ? keys.turnFast : 1.0f) * kPanFramesPerSecond * seconds;
-    if (KeyIsDown(L, kKeyInsert)) SpinCamera(L, c, turn, 0, r.x1 - r.x0);
-    else if (KeyIsDown(L, kKeyDelete)) SpinCamera(L, c, -turn, 0, r.x1 - r.x0);
+    if (KeyIsDown(L, kKeyInsert)) SpinCamera(L, c, turn, 0, wide);
+    else if (KeyIsDown(L, kKeyDelete)) SpinCamera(L, c, -turn, 0, wide);
   }
   // Space let go while the mouse stands still: the turn swings back, unless cam_Free (CUIWorldView::Frame 0x8711fa).
   if (v && v->spinning_ && !KeyIsDown(L, kKeySpace)) {
@@ -3699,7 +3705,7 @@ void CinePhotoCommand(lua_State* L, const std::string& rest) {
   WorldView* v = MainView(user->ui().GetFrame(0));
   Rect r;
   if (v) v->GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
-  const int w = v ? static_cast<int>(r.x1 - r.x0) : 0, h = v ? static_cast<int>(r.y1 - r.y0) : 0;
+  const int w = v ? ToPixels(r.x1 - r.x0, ScaleOfHead(0).x) : 0, h = v ? ToPixels(r.y1 - r.y0, ScaleOfHead(0).y) : 0;
   if (!source || w <= 0 || h <= 0) return ConsolePrint(L, "remaster_photo: there is no picture of the world");
   if (user->photoMode.taking) return ConsolePrint(L, "remaster_photo: a photo is being made");
   if (Saver().busy) return ConsolePrint(L, "remaster_photo: the last photo is still being saved");
@@ -3989,7 +3995,7 @@ int l_PhotoModeState(lua_State* L) {
   Rect r;
   WorldView* v = MainView(user->ui().GetFrame(0));
   if (v) v->GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
-  number("width", v ? static_cast<int>(r.x1 - r.x0) : 0), number("height", v ? static_cast<int>(r.y1 - r.y0) : 0);
+  number("width", v ? ToPixels(r.x1 - r.x0, ScaleOfHead(0).x) : 0), number("height", v ? ToPixels(r.y1 - r.y0, ScaleOfHead(0).y) : 0);
   boolean("taking", user->photoMode.taking);
   number("progress", user->photoMode.taking ? s.progress : 0);
   boolean("saving", Saver().busy);
@@ -4065,7 +4071,7 @@ int l_PhotoModeTake(lua_State* L) {
   if (user->photoMode.taking || Saver().busy) return refuse("a photo is being made");
   Rect r;
   v->GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
-  const int k = PhotoSettings().size, w = static_cast<int>(r.x1 - r.x0), h = static_cast<int>(r.y1 - r.y0);
+  const int k = PhotoSettings().size, w = ToPixels(r.x1 - r.x0, ScaleOfHead(0).x), h = ToPixels(r.y1 - r.y0, ScaleOfHead(0).y);
   if (w <= 0 || h <= 0 || !source->StartPhoto(w * k, h * k)) return refuse("the photo could not be begun");
   user->photoMode.taking = true;
   user->photoMode.takingFor = "remaster_photo_mode";

@@ -2048,3 +2048,9 @@ tr: Die Grafikkarte, die das Spiel zeichnet, für einen PC mit mehr als einer. A
 
 en: You can choose the card yourself: Options, Remastered, Graphics Card. It applies from the next start.
 tr: Sie können die Karte selbst wählen: Optionen, Remastered, Grafikkarte. Das gilt ab dem nächsten Start.
+
+en: Interface Size
+tr: Größe der Oberfläche
+
+en: How large the menus, panels and texts are. Automatic: larger on screens of 1440 lines and more. The original game drew them equally small on every screen.
+tr: Wie groß Menüs, Leisten und Texte sind. Automatisch: größer auf Bildschirmen ab 1440 Zeilen. Das ursprüngliche Spiel zeichnete sie auf jedem Bildschirm gleich klein.

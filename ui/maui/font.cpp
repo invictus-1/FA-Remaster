@@ -635,6 +635,20 @@ float StringAdvance(const std::string& family, int size, const std::string& text
 void DrawString(DrawTarget& target, const std::string& family, int size, const std::string& text, float x, float baseline,
                 uint32_t color, float maxAdvance) {
   auto& f = Font(family, size);
+  if (target.ScaleX() != 1 || target.ScaleY() != 1) {  // (a larger interface, maui/ui_scale.h: laid out as at its own size, the letters made at the size they have on the screen)
+    const float sx = target.ScaleX(), sy = target.ScaleY();
+    auto& big = Font(family, std::max(1, static_cast<int>(std::lround(static_cast<float>(size) * sy))));
+    const int top = static_cast<int>(std::floor(baseline * sy - big.metrics.ascent + 0.5f));
+    float at = 0;
+    for (wchar_t ch : Decode(text)) {
+      const float adv = CharAdvance(f, ch);
+      if (maxAdvance >= 0 && at + adv > maxAdvance) break;
+      const GlyphMask& g = Glyph(big, ch);
+      if (g.width) target.DrawGlyph(g, static_cast<int>(std::floor((x + at) * sx + 0.5f)) + g.left, top + g.top, color);
+      at += adv;
+    }
+    return;
+  }
   int lineTop = static_cast<int>(std::floor(baseline - f.metrics.ascent + 0.5f));
   float pen = 0;
   for (wchar_t ch : Decode(text)) {

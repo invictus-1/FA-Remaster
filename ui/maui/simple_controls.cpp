@@ -15,6 +15,7 @@
 #include "maui/control.h"
 #include "maui/disk_file.h"
 #include "maui/texture_info.h"
+#include "maui/ui_scale.h"
 #include "maui/world_source.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
@@ -271,7 +272,8 @@ class Movie : public Control {
         if (veil > 0) target.FillRect({0, 0, W, H}, static_cast<uint32_t>(std::min(veil, 255)) << 24);
         return;
       }
-      if (const uint32_t* pixels = backdrop->Latest(w, h)) target.DrawPixels(pixels, w, h, x, y);
+      const int pw = PixelSpan(x, w, target.ScaleX()), ph = PixelSpan(y, h, target.ScaleY());
+      if (const uint32_t* pixels = backdrop->Latest(pw, ph)) target.DrawPixels(pixels, pw, ph, x, y);
       return;
     }
     const Image& picture = decoder.Picture();

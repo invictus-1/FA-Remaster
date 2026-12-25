@@ -280,10 +280,15 @@ class UiManager {
 
  private:
   std::vector<Frame*> frames_;
-  std::vector<std::pair<int, int>> sizes_;  // each head's size in pixels (its frame's), head 0 first
+  float scaleTaken_ = -1;  // (InterfaceScaleAsked as Update last took it)
+  std::vector<std::pair<int, int>> pixels_;  // each head's window in pixels, head 0 first
+  std::vector<std::pair<int, int>> sizes_;   // each head's frame (in pixels, or units of a larger interface)
 
  public:
-  // A head's size in pixels (head 0 without `head`; 0 for a head that has none).
+  // A head's window in pixels (head 0 without `head`; 0 for a head that has none).
+  int pixelWidth(int head = 0) const { return head >= 0 && head < static_cast<int>(pixels_.size()) ? pixels_[static_cast<size_t>(head)].first : 0; }
+  int pixelHeight(int head = 0) const { return head >= 0 && head < static_cast<int>(pixels_.size()) ? pixels_[static_cast<size_t>(head)].second : 0; }
+  // Its root frame's size: the same, or fewer units with the interface made larger (maui/ui_scale.h).
   int width(int head = 0) const { return head >= 0 && head < static_cast<int>(sizes_.size()) ? sizes_[static_cast<size_t>(head)].first : 0; }
   int height(int head = 0) const { return head >= 0 && head < static_cast<int>(sizes_.size()) ? sizes_[static_cast<size_t>(head)].second : 0; }
   // The mouse at the screen's edge moves the view (set by a host whose window fills the screen
