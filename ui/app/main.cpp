@@ -488,7 +488,7 @@ int main(int argc, char** argv) {
       bool fafNotWhole = false;  // (FAF is there, some of its files are not: said, never played silently without it)
       if (const std::vector<std::string> gone = fafProblem.empty() ? ui::MissingFafFiles(faf) : std::vector<std::string>(); !gone.empty())
         fafNotWhole = true,
-        fafProblem = "Files of FAF are missing in\n" + faf + "/gamedata\n\n" + fileNames(gone) +
+        fafProblem = "Files of FAF are missing or damaged in\n" + faf + "/gamedata\n\n" + fileNames(gone) +
                      "\n\nStart FAF and open any game or replay in it once, so that it fetches them. Then start FA Remastered again.\n"
                      "To play without FAF, run the FA Remastered installer again and choose it there.";
       const bool plain = files == "plain" || (files.empty() && !fafProblem.empty() && !fafNotWhole);
@@ -542,7 +542,7 @@ int main(int argc, char** argv) {
         std::string game = installGame;
         if (const auto lua = game.empty() ? hostfs::ReadFile(faf + "/fa_path.lua") : std::nullopt) ui::ReadLuaPath(*lua, "fa_path", &game);
         if (const std::vector<std::string> gone = ui::MissingGameFiles(game, !plain); !gone.empty())
-          installProblem = "Files of Supreme Commander: Forged Alliance are missing in\n" + game + "/gamedata\n\n" + fileNames(gone) +
+          installProblem = "Files of Supreme Commander: Forged Alliance are missing or damaged in\n" + game + "/gamedata\n\n" + fileNames(gone) +
                            "\n\nLet Steam fetch them: in Steam, right-click the game, Properties, Installed Files, \"Verify integrity of game files\". Then start FA Remastered again.";
       }
     }

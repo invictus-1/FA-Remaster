@@ -180,7 +180,8 @@ int main(int argc, char** argv) {
     Write(home + "/bare/fa_path.lua", Line(game));
     Check("no game files of FAF's", ui::FafFilesProblem(home + "/bare").find("gamedata") != std::string::npos);
   }
-  {  // some of the packed files gone
+  {  // some of the packed files gone, or cut short
+    const std::string packed = "PK\5\6" + std::string(18, '\0');  // (a packed file with nothing in it, whole)
     const std::string home = root + "/missing", game = home + "/game", faf = home + "/faf";
     auto text = [](const std::vector<std::string>& list) {
       std::string all;
@@ -189,18 +190,32 @@ int main(int argc, char** argv) {
     };
     Check("no files at all: another message's", ui::MissingGameFiles(game, false).empty() && ui::MissingFafFiles(faf).empty());
     for (const char* name : {"Effects", "env", "lua", "meshes", "mohodata", "moholua", "projectiles", "props", "schook", "textures", "loc_DE"})
-      Write(game + "/gamedata/" + name + ".SCD", "x");
+      Write(game + "/gamedata/" + name + ".SCD", packed);
     Check("one of the game's is named", text(ui::MissingGameFiles(game, false)) == "units.scd ", text(ui::MissingGameFiles(game, false)));
-    Write(game + "/gamedata/units.scd", "x");
+    Write(game + "/gamedata/units.scd", packed);
     Check("all of them, in another language", ui::MissingGameFiles(game, false).empty(), text(ui::MissingGameFiles(game, false)));
-    Write(home + "/few/gamedata/units.scd", "x");
-    for (const char* name : {"effects", "env", "meshes", "projectiles", "props", "textures"}) Write(home + "/few/gamedata/" + name + ".scd", "x");
+    Write(game + "/gamedata/env.SCD", "PK\3\4 the first half of a file");
+    Write(game + "/gamedata/lua.SCD", "");
+    Check("a file cut short and an empty one", text(ui::MissingGameFiles(game, false)) == "env.scd (damaged) lua.scd (damaged) ", text(ui::MissingGameFiles(game, false)));
+    Check("with FAF its own scripts do for the empty one", text(ui::MissingGameFiles(game, true)) == "env.scd (damaged) ", text(ui::MissingGameFiles(game, true)));
+    Write(game + "/gamedata/env.SCD", packed), Write(game + "/gamedata/lua.SCD", packed);
+    Write(game + "/gamedata/loc_DE.SCD", "half");
+    Check("the only language damaged", text(ui::MissingGameFiles(game, false)) == "loc_DE.SCD (damaged) ", text(ui::MissingGameFiles(game, false)));
+    Write(game + "/gamedata/loc_US.scd", packed);
+    Check("another one is whole", ui::MissingGameFiles(game, false).empty(), text(ui::MissingGameFiles(game, false)));
+    Write(home + "/unpacked/gamedata/units.scd/units/one.txt", "x");
+    Check("a folder of a packed file's name is taken", text(ui::MissingGameFiles(home + "/unpacked", true)).find("units") == std::string::npos,
+          text(ui::MissingGameFiles(home + "/unpacked", true)));
+    Write(home + "/few/gamedata/units.scd", packed);
+    for (const char* name : {"effects", "env", "meshes", "projectiles", "props", "textures"}) Write(home + "/few/gamedata/" + name + ".scd", packed);
     Check("with FAF its own scripts do", ui::MissingGameFiles(home + "/few", true).empty(), text(ui::MissingGameFiles(home + "/few", true)));
     Check("without FAF they are missing", text(ui::MissingGameFiles(home + "/few", false)) == "lua.scd mohodata.scd moholua.scd schook.scd loc_US.scd ",
           text(ui::MissingGameFiles(home + "/few", false)));
-    Write(faf + "/gamedata/lua.nx2", "x");
+    Write(faf + "/gamedata/lua.nx2", packed);
     Write(faf + "/bin/init_faf.lua", "allowed[\"lua.nx2\"] = true\nallowed[\"Units.nx2\"] = true\n");
     Check("of FAF's what its init file names", text(ui::MissingFafFiles(faf)) == "units.nx2 ", text(ui::MissingFafFiles(faf)));
+    Write(faf + "/gamedata/units.nx2", "half"), Write(faf + "/gamedata/env.nx2", "half");
+    Check("a damaged one too, one it does not name not", text(ui::MissingFafFiles(faf)) == "units.nx2 (damaged) ", text(ui::MissingFafFiles(faf)));
   }
   // ---- a game without FAF
   {  // install.cfg, one reader for the program and the installer

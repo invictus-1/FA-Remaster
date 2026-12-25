@@ -57,8 +57,9 @@ FoundGame FindGame(const std::string& faf, const std::string& home, const std::s
 // names has no game in it any more. A file this cannot read is no reason: FAF's init file has the last word.
 std::string FafFilesProblem(const std::string& faf);
 
-// The packed files (gamedata/*.scd) a match needs that are not in the game's folder, with their ending. Empty: all there,
-// or a folder without any (that is another message). `withFaf`: those that FAF does not bring itself.
+// The packed files (gamedata/*.scd) a match needs that are not in the game's folder, with their ending, or that are there and
+// cannot be opened ("units.scd (damaged)"). Empty: all there, or a folder without any (that is another message). `withFaf`:
+// those that FAF does not bring itself.
 std::vector<std::string> MissingGameFiles(const std::string& game, bool withFaf);
 
 // The same of FAF's own (gamedata/*.nx2), of those its bin/init_faf.lua names: FAF may pack its files another way one day.
