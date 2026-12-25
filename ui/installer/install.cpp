@@ -2678,6 +2678,31 @@ std::string SettingsRemovable(const std::wstring& settings, const std::wstring& 
 
 // ---- Uninstalling ------------------------------------------------------------------------------------------------
 
+// The effects' pictures that the program made at its first start (ui/app/stock_pictures.cpp): the files that bear its mark
+// behind byte 32, and the folders that are empty then. Nothing else, and never through a link.
+static void RemoveMadePictures(const std::wstring& folder, uint64_t& files, uint64_t& bytes) {
+    const DWORD fa = GetFileAttributesW(folder.c_str());
+    if (fa == INVALID_FILE_ATTRIBUTES || !(fa & FILE_ATTRIBUTE_DIRECTORY) || (fa & FILE_ATTRIBUTE_REPARSE_POINT)) return;
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileW(Join(folder, L"*").c_str(), &fd);
+    if (f == INVALID_HANDLE_VALUE) return;
+    do {
+        if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+        const std::wstring p = Join(folder, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { RemoveMadePictures(p, files, bytes); continue; }
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
+        char head[48] = {};
+        DWORD got = 0;
+        HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        const bool ours = ReadFile(h, head, sizeof head, &got, nullptr) && got == sizeof head && memcmp(head, "DDS ", 4) == 0 && memcmp(head + 32, "FA Remastered   ", 16) == 0;
+        CloseHandle(h);
+        if (ours && DeleteFileW(p.c_str())) ++files, bytes += ((uint64_t)fd.nFileSizeHigh << 32) + fd.nFileSizeLow;
+    } while (FindNextFileW(f, &fd));
+    FindClose(f);
+    RemoveDirectoryW(folder.c_str());  // (only when it is empty)
+}
+
 UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     UninstallResult r;
     const std::wstring target = FullPath(opt.target);
@@ -2866,6 +2891,11 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     };
     count(target);
 
+    if (!opt.settings.empty()) {  // (made by the program from the game's files, ~460 MB, and made again by a copy that needs them: no setting)
+        uint64_t files = 0, bytes = 0;
+        RemoveMadePictures(Join(FullPath(opt.settings), L"effect pictures"), files, bytes);
+        if (files) Log("effect pictures: %llu removed, %s", (unsigned long long)files, HumanBytes(bytes).c_str());
+    }
     if (opt.remove_settings && !opt.settings.empty()) {
         std::wstring s = FullPath(opt.settings);
         std::string why = SettingsRemovable(s, target);

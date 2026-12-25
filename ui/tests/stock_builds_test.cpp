@@ -3,9 +3,12 @@
 // copy: both run by the game's Lua, every key and every value (numbers by their bits), and both read by the renderer's
 // reader (render/bp_reader.h). Built and run by _scratch/ui/suite/stock_builds.sh of the lab:
 //   stock_builds_test <env.nx2> <a folder of maps> [<folder the made blueprints are written to>]
+// With MOHO64_FX_BUILDS=<stock_builds.json of a pack> and MOHO64_FX_LAB=<visuals/work/_effects/export/moho64> the remastered
+// effects too (<env.nx2> is then followed by the folder's effects.nx2, FAF's: against those the files must equal the lab's).
 // Prints "ok ..." / "FAIL ..." lines and ends with "stock_builds_test: <n> failed".
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -99,7 +102,7 @@ int main(int argc, char** argv) {
   lua_State* L = lua_open();
   luaopen_base(L), luaopen_string(L);
   lua_settop(L, 0);
-  const std::string own = "function PropBlueprint(t) got = t end function Sound(t) t.sound = true return t end";
+  const std::string own = "function PropBlueprint(t) got = t end function Sound(t) t.sound = true return t end EmitterBlueprint, TrailEmitterBlueprint, BeamBlueprint = PropBlueprint, PropBlueprint, PropBlueprint";
   luaL_loadbuffer(L, own.data(), own.size(), "=pre");
   Check("the test's own functions", lua_pcall(L, 0, 0, 0) == 0);
 
@@ -190,6 +193,72 @@ int main(int argc, char** argv) {
   }
   Check("a player's maps: " + std::to_string(made.size()) + " made, all listed and read (" + std::to_string(lists) + " lists)",
         bad == 0 && made.size() == all.size() && listed == all.size() && read == all.size() && found.size() == all.size());
+  // The remastered effects, made from FAF's files: each equal to the visuals track's own; from the original's: all made but FAF's alone
+  {  // a number in a list, a field that does not fit, one for FAF alone, a base that is cut off
+    Vfs v;
+    v.MountMemoryFile("/effects/a.bp", "EmitterBlueprint {\n  Size = 1,\n  C = { XRange = 5, Keys = { { x = 0, y = 1, z = 0 }, { x = 5, y = 2, z = 0 } } },\n}\n");
+    v.MountMemoryFile("/effects/cut.bp", "EmitterBlueprint {\n  Size = 1,\n  C = { XRange = 5, Keys = { { x = 0, y = 1");
+    v.MountMemoryFile("/remastered/stock_builds.json",
+                      R"({"files": {"one.bp": {"base": "/effects/a.bp", "set": {"C.Keys.2.y": 2.5, "Size": 3}},
+                          "two.bp": {"base": "/effects/a.bp", "set": {"C.Keys.1.y": 9, "C.Keys.3.y": 9, "Size": 3}},
+                          "three.bp": {"base": "/effects/a.bp", "set": {"Size": 3}, "faf": true},
+                          "four.bp": {"base": "/effects/cut.bp", "set": {}}, "five.bp": {"base": "/effects/none.bp", "set": {}}}})");
+    int wrong = 0;
+    const auto faf = ui::MakeStockBuilds(v, false, &wrong, ui::StockKind::EffectsFaf);
+    const auto text = [&](const char* path) {
+      for (const auto& b : faf)
+        if (b.path == std::string("/remastered/") + path) return b.text;
+      return std::string();
+    };
+    const auto is = [&](const char* path, const char* want) {
+      int count = 0;
+      return SameTables(L, text(path), std::string("got = ") + want, &count) || SameTables(L, text(path), std::string("EmitterBlueprint ") + want, &count);
+    };
+    Check("a number in a curve's list", is("one.bp", "{ Size = 3, C = { XRange = 5, Keys = { { x = 0, y = 1, z = 0 }, { x = 5, y = 2.5, z = 0 } } } }"));
+    Check("a curve that does not fit stays the game's, whole; the rest is ours", is("two.bp", "{ Size = 3, C = { XRange = 5, Keys = { { x = 0, y = 1, z = 0 }, { x = 5, y = 2, z = 0 } } } }"));
+    Check("a file that is cut off gives none, and is said", text("four.bp").empty() && wrong == 1);
+    Check("one of a base that is not there: none, and no error", text("five.bp").empty() && faf.size() == 3);
+    Check("the one for FAF alone: not without FAF", ui::MakeStockBuilds(v, false, &wrong, ui::StockKind::EffectsPlain).size() == 2);
+  }
+  const char* fx = std::getenv("MOHO64_FX_BUILDS");
+  const char* fxLab = std::getenv("MOHO64_FX_LAB");
+  const char* scd = std::getenv("MOHO64_FX_SCD");
+  if (fx && fxLab) {
+    const std::string list = ReadHost(std::filesystem::u8path(fx));
+    const std::string faf = std::filesystem::u8path(argv[1]).parent_path().generic_string() + "/effects.nx2";
+    Vfs game, lab;
+    Check("FAF's effects are there", game.Mount(faf, "/") && game.MountMemoryFile("/remastered/stock_builds.json", list));
+    Check("the lab's effects are there", lab.Mount(fxLab, "/remastered"));
+    const auto effects = ui::MakeStockBuilds(game, false, &bad, ui::StockKind::EffectsFaf);
+    int equal = 0;
+    values = 0;
+    for (const auto& b : effects) {
+      const auto own = lab.ReadFile(b.path);
+      render::BpValue x, y;
+      if (own && SameTables(L, b.text, *own, &values) && render::ReadBlueprintFile(b.text, &x) && render::ReadBlueprintFile(*own, &y) && SameRead(x, y, "bp")) ++equal;
+      else std::printf("     %s differs from the lab's\n", b.path.c_str());
+    }
+    Check(std::to_string(equal) + " of " + std::to_string(effects.size()) + " effects equal the lab's, " + std::to_string(values) + " values; " +
+              std::to_string(bad) + " could not be made",
+          bad == 0 && effects.size() > 2000 && equal == static_cast<int>(effects.size()));
+    ui::MountStockBuilds(effects, &game);
+    size_t there = 0;
+    for (const auto& b : effects) there += game.ReadFile(b.path) == b.text;
+    Check("all are read in their place", there == effects.size());
+    if (scd) {
+      Vfs plain;
+      Check("the original's effects are there", plain.Mount(scd, "/") && plain.MountMemoryFile("/remastered/stock_builds.json", list));
+      const auto old = ui::MakeStockBuilds(plain, false, &bad, ui::StockKind::EffectsPlain);
+      int whole = 0;
+      for (const auto& b : old) {
+        render::BpValue x;
+        whole += Run(L, b.text) && render::ReadBlueprintFile(b.text, &x) && x.fields.size() > 3;
+        lua_settop(L, 0);
+      }
+      Check(std::to_string(whole) + " of " + std::to_string(old.size()) + " made from the original's files are whole; " + std::to_string(bad) + " could not be made",
+            bad == 0 && old.size() > 2000 && whole == static_cast<int>(old.size()));
+    }
+  }
   lua_close(L);
   std::printf("stock_builds_test: %d failed\n", failed);
   return failed ? 1 : 0;

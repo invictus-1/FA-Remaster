@@ -96,6 +96,7 @@ std::unique_ptr<ZipArchive> ZipArchive::Open(const std::string& hostPath) {
     Entry en;
     en.method = U16(h + 10);
     en.dosTime = U32(h + 12);
+    en.crc = U32(h + 16);
     en.compressedSize = U32(h + 20);
     en.size = U32(h + 24);
     uint16_t nameLen = U16(h + 28), extraLen = U16(h + 30), commentLen = U16(h + 32);
@@ -122,6 +123,16 @@ std::unique_ptr<ZipArchive> ZipArchive::Open(const std::string& hostPath) {
     p += 46 + nameLen + extraLen + commentLen;
   }
   return z;
+}
+
+uint32_t ZipArchive::Crc32(const std::string& bytes) {
+  uLong crc = crc32(0, nullptr, 0);
+  for (size_t at = 0; at < bytes.size();) {
+    const uInt part = static_cast<uInt>(bytes.size() - at < (1u << 30) ? bytes.size() - at : (1u << 30));
+    crc = crc32(crc, reinterpret_cast<const Bytef*>(bytes.data() + at), part);
+    at += part;
+  }
+  return static_cast<uint32_t>(crc);
 }
 
 std::optional<std::string> ZipArchive::Read(const Entry& en) const {

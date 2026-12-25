@@ -7,9 +7,16 @@
 //   {"files": {"<path below the map>.bp": {"base": "/env/.../x_prop.bp",
 //                                          "set": {"Display.Mesh.LODs": [...], "SizeY": 1.17},  (a field replaced whole)
 //                                          "unset": ["CollisionOffsetX"]}}}
+// A number in a field's name is a place in a list, from 1: "StartSizeCurve.Keys.2.y".
 // The blueprint is made by changing those fields in the base's text, so all the rest stays as the player's game has
 // it, word for word; it is held in memory (Vfs::MountMemoryFile) and made anew at every start, so it follows an update
 // of the player's game files. A blueprint that is there as a file (the lab's own copies) is left alone.
+// The remastered effects the same way (2026-12-24): most of the visuals track's emitter blueprints are the game's own with a
+// few fields of ours, so the pack brings /remastered/stock_builds.json with those fields alone. Each is made from the file
+// of the game that is played, FAF's with FAF, the original's without; one whose base that game does not have is not made
+// (nothing of that game asks for it), nor is one marked "faf": true without FAF (its look rests on what FAF's file says: ours
+// on the original's would draw a flash dark). A field that does not fit the player's file (a changed game) stays the game's.
+// Where a file is not made, the renderer takes the game's own effect.
 #pragma once
 #include <string>
 #include <string_view>
@@ -28,12 +35,13 @@ struct StockBuild {
 // `why` when the base is no plain blueprint, or the recipe asks for what cannot be done.
 bool BuildStockBlueprint(std::string_view base, std::string_view recipe, std::string* out, std::string* why);
 
-// Every blueprint the maps under /maps ask for, made from the files mounted now. `all`: those too that are there as
-// files (for the comparison with the lab's own, ui/tests/stock_builds_test.cpp). What could not be made is said in the log
-// and counted in `failed`.
-std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed);
+// Every blueprint the maps under /maps ask for, made from the files mounted now. `all`: those too that are there as files
+// (for the comparison with the lab's own, ui/tests/stock_builds_test.cpp). What could not be made is said in the log and
+// counted in `failed`. The effects: those of /remastered/stock_builds.json in their place, for a game with FAF or without.
+enum class StockKind { Maps, EffectsFaf, EffectsPlain };
+std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed, StockKind kind = StockKind::Maps);
 
-// Puts them in the file system. After the maps are mounted, before anything lists or reads a map's blueprints.
+// Puts them in the file system. After the maps (the remastered effects) are mounted, before anything lists or reads them.
 void MountStockBuilds(const std::vector<StockBuild>& builds, Vfs* vfs);
 
 }  // namespace moho::ui

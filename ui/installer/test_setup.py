@@ -93,7 +93,7 @@ def package(*args):
 
 
 def publish(*args):
-    r = subprocess.run([sys.executable, "-X", "utf8", PUBLISH, "publish", *args], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-X", "utf8", PUBLISH, "publish", "--mods-packs", *args], capture_output=True, text=True)
     return r.returncode, (r.stdout + r.stderr)
 
 
@@ -3636,6 +3636,10 @@ def main():
           "replacing a file this setup did not write: data/lua/new.lua" in lt and os.path.isfile(os.path.join(t2, "your files", "data", "lua", "new.lua")) and "1 foreign file(s) replaced" in lt, f"exits {c0} {c}")
 
     # ---- 7. Uninstall: exactly ours, folders only when empty, settings only when asked.
+    pictures = os.path.join(settings, "effect pictures")  # (what the program made from the game's own files goes; nothing else there)
+    write(os.path.join(pictures, "plain", "textures", "a.dds"), b"DDS " + bytes(28) + b"FA Remastered   " + rb(200))
+    write(os.path.join(pictures, "faf", "textures", "a.dds"), b"DDS " + bytes(28) + b"FA Remastered   " + rb(200))
+    write(os.path.join(pictures, "faf", "textures", "mine.dds"), b"DDS " + rb(200))
     c, _ = run(setup, "/uninstall", *std, "/dir=" + t1, "/settings=" + settings, "/log=" + os.path.join(logs, "uninstall_one.log"))
     left = sorted(os.path.relpath(os.path.join(dp, n), t1) for dp, dn, fn in os.walk(t1) for n in fn)
     left_dirs = sorted(os.path.relpath(dp, t1) for dp, dn, fn in os.walk(t1))
@@ -3645,6 +3649,9 @@ def main():
           left_dirs == sorted([".", "data", os.path.join("data", "lua"), "user"]), ", ".join(left_dirs))
     check("uninstall: the settings folder stays without /removesettings", os.path.isfile(os.path.join(settings, "Game.prefs")) and
           os.path.isfile(os.path.join(settings, "replays", "a.fafreplay")))
+    check("uninstall: the effects' pictures the program made go, the player's own beside them stays",
+          [os.path.join(dp, n) for dp, dn, fn in os.walk(pictures) for n in fn] == [os.path.join(pictures, "faf", "textures", "mine.dds")] and
+          not os.path.exists(os.path.join(pictures, "plain")))
     settings2 = os.path.join(W, "settings2", "FA Remastered")
     shutil.copytree(settings, settings2)
     un2 = os.path.join(t2, "uninstall.exe")
