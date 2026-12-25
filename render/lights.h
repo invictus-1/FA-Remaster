@@ -58,6 +58,7 @@ struct FlashFrom {
   bool seen = true;       // [nukefog] the army the picture is for sees it (an explosion's flash shows either way)
   float dyingWidth = 0;   // a dying unit's: half its model's width (world units, the larger of across and along); 0: none
   std::string dyingUnit;  // [blastsize] ... and its blueprint's id in lower case ("url0402")
+  bool atBirth = false;   // [birthflash] on a shell, in the beat the shell was made in, below 40, and it has hit nothing: a glow at its start, no explosion
 };
 
 class Lights {

@@ -363,6 +363,7 @@ class Effects {
   std::deque<FrameEffectEvent> heldLater_;  // (those of beats the hold has not reached yet, as they came)
   uint64_t heldNext_ = 0;
   size_t heldSwept_ = 0;  // (how many were kept after the last sweep)
+  double updateTick_ = 0;  // [birthflash] (the moment Update was last given, in beats)
   double heldNow_ = 0;    // (the moment the hold has reached, in beats)
   void Hold(FrameEffectEvent&& event);  // (one event whose beat has come)
   void SweepHeld();       // (those that have run out let go of)
