@@ -57,6 +57,7 @@ struct FlashFrom {
   std::string faction;    // whose: "uef", "aeon", "cybran", "seraphim" ("": not known)
   bool seen = true;       // [nukefog] the army the picture is for sees it (an explosion's flash shows either way)
   float dyingWidth = 0;   // a dying unit's: half its model's width (world units, the larger of across and along); 0: none
+  std::string dyingUnit;  // [blastsize] ... and its blueprint's id in lower case ("url0402")
 };
 
 class Lights {

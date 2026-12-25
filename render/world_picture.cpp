@@ -565,6 +565,7 @@ struct WorldPicture::Impl {
       float loadDay = -1;
     } behind;
   } recovery;
+  bool asAsked = false, waitForAsked = false;  // [cardlist] the last device was on the card asked for; that card or none for now (RecoverDevice)
   bool MakeDevice(std::string* error);    // (the device on the picture's window, and the picture's own pipelines)
   void LetGoForRecovery();                // (a recovery's first half: `recovery` filled, the device and all on it let go of)
   bool Lost() const { return recovery.pending || (device && device->Lost()); }
@@ -648,6 +649,18 @@ static double PhotoBudgetNow(gfx::Device* device, double perPixel, uint64_t* car
 
 WorldPicture::WorldPicture() : impl_(std::make_unique<Impl>()) {}
 
+namespace {  // [cardlist] (one for the program: SetWantedCard)
+std::mutex gWantedCardLock;
+std::string gWantedCard;
+std::string WantedCard() {
+  std::lock_guard<std::mutex> hold(gWantedCardLock);
+  return gWantedCard;
+}
+}  // namespace
+void WorldPicture::SetWantedCard(const std::string& key) {
+  std::lock_guard<std::mutex> hold(gWantedCardLock);
+  gWantedCard = key;
+}
 void WorldPicture::SetVulkan(bool on) { impl_->vulkan = on; }
 void WorldPicture::SetDebug(bool on) { impl_->debug = on; }
 void WorldPicture::SetShaderCache(const std::string& folder) { impl_->shaderCache = folder; }
@@ -670,6 +683,8 @@ bool WorldPicture::Impl::MakeDevice(std::string* error) {
   dd.shaderCache = m.shaderCache;
   dd.noRayTracing = m.noRayTracing;  // [gtx1080] (SetCardImitation)
   dd.cardMemoryMB = m.cardMemoryMB;
+  dd.wantedCard = WantedCard();  // [cardlist]
+  dd.wantedOnly = m.waitForAsked;
   if (m.HostShows()) {  // (the host's window: the picture is shown there, at its size)
     dd.window = m.hostWindow;
     dd.display = m.hostDisplay;
@@ -701,6 +716,7 @@ bool WorldPicture::Impl::MakeDevice(std::string* error) {
   }
   m.device = gfx::Device::Create(dd, error);
   if (!m.device) return false;
+  m.asAsked = m.device->AsAsked();  // [cardlist]
   // [cardlog] the device's report, once for each device made (a recovered one's again): "render: card: ..." on stdout (in the
   // host's log file once the host takes the program's stdout into it: gfx.h, PrintReport)
   printf("render: the picture's device: %s on %s, %dx%d\n", m.device->BackendName(), m.device->AdapterName().c_str(), m.device->Width(),
@@ -1198,17 +1214,23 @@ bool WorldPicture::RecoverDevice(std::string* error) {
   n.groundChanged = !kept->heights.empty();
 
   // 3. the device again, on the same window (after a driver's reset the card may not be back at once: tried for ten seconds)
+  const double from = SteadySeconds();
   for (;;) {
     ++n.deviceTries;
     std::string problem;
-    if (m.MakeDevice(&problem) && m.device && !m.device->Lost()) {
+    const bool waiting = m.asAsked && SteadySeconds() - from < 7;
+    m.waitForAsked = waiting;  // [cardlist] (the card asked for may be back a moment later than the other one: no hop to that at once)
+    const bool again = m.MakeDevice(&problem);
+    m.waitForAsked = false;
+    if (again && m.device && !m.device->Lost()) {
       // [speedtest] (a result stays only where it is the same card with the same driver still)
       if (!m.cardSpeedText.empty() && !m.cardSpeed.FromText(m.cardSpeedText, m.CardName())) m.cardSpeed = {}, m.cardSpeedText.clear();
       break;
     }
     m.device.reset();
     // (no waiting where waiting cannot help: another picture of the program still holds the lost device)
-    if (SteadySeconds() - t0 > 10 || problem.find("still held by this program") != std::string::npos) {
+    // ([cardlist] nor is it given up before the automatic choice had its try)
+    if ((SteadySeconds() - t0 > 10 && !waiting) || problem.find("still held by this program") != std::string::npos) {
       *error = "no graphics device could be made again: " + problem;
       // (the picture stays lost, DeviceLost: what was kept of the game is held for the next call)
       fprintf(stderr, "render: the graphics device was lost (%s) and %s\n", why.c_str(), error->c_str());
@@ -2780,7 +2802,14 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
 }
 
 // [vram] (world_picture.h)
-double WorldPicture::AdapterMemoryMB() { return static_cast<double>(gfx::Device::AdapterMemory()) / (1024.0 * 1024.0); }
+double WorldPicture::AdapterMemoryMB() { return static_cast<double>(gfx::Device::AdapterMemory(WantedCard())) / (1024.0 * 1024.0); }
+
+std::vector<WorldPicture::CardChoice> WorldPicture::Cards(bool vulkan) {  // [cardlist]
+  std::vector<CardChoice> choices;
+  for (const gfx::Card& c : gfx::Device::Cards(vulkan ? gfx::DeviceDesc::Backend::Vulkan : gfx::DeviceDesc::Backend::Direct3D12))
+    choices.push_back({c.key, c.name, c.driver, c.kind, c.usable, c.why, c.automatic});
+  return choices;
+}
 
 // [vram] (world_picture.h)
 WorldPicture::CardMemoryNow WorldPicture::CardMemory() const {
