@@ -34,6 +34,7 @@
 #include <array>
 #include <condition_variable>
 #include <cstdio>
+#include <io.h>  // (_commit, _fileno: SayBreadcrumbs)
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -640,6 +641,10 @@ class D3D12Device final : public Device {
   void Complain(const char* what, HRESULT hr) {
     if (!Gone(what, hr)) ComplainPlain(what, hr);
   }
+  void DredSay(ID3D12GraphicsCommandList* list, const std::string& text);  // [dredname]
+  void DredPipeline(ID3D12GraphicsCommandList* list, ID3D12PipelineState* state);
+  std::mutex dredMutex_;
+  std::unordered_map<ID3D12PipelineState*, std::string> dredNames_;
   void SayBreadcrumbs();  // (DRED: what the card was doing, where it kept it)
   std::atomic<bool> lost_{false};
   mutable std::mutex lostMutex_;
@@ -973,6 +978,7 @@ class D3D12Device::ParallelRecorder final : public Recorder {
       topology = rec->topology;
     }
     list_->SetPipelineState(state);
+    if (d_->dred_) d_->DredPipeline(list_, state);
     list_->IASetPrimitiveTopology(topology);
     set_.pipeline = state;
     set_.compute = false;
@@ -1129,11 +1135,13 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
   // [devicelost] (checks' runs only: with `debug`, or with MOHO64_DRED=1 for a run without the validation layer. DRED
   // keeps what each command list last did and what memory a fault touched, read when the device is lost, SayBreadcrumbs.
   // It costs a few percent of the card's time, so not in a player's run.)
-  if (const char* env = getenv("MOHO64_DRED"); desc.debug || (env && *env == '1')) {
+  if (const char* env = getenv("MOHO64_DRED"); desc.debug || (env && (*env == '1' || *env == '2'))) {
     Com<ID3D12DeviceRemovedExtendedDataSettings> dred;
     if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(dred.Put())))) {
       dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
       dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+      Com<ID3D12DeviceRemovedExtendedDataSettings1> names;  // [dredname]
+      if (SUCCEEDED(dred->QueryInterface(IID_PPV_ARGS(names.Put())))) names->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
       dred_ = true;
     }
   }
@@ -1983,18 +1991,56 @@ bool D3D12Device::Gone(const char* where, HRESULT hr) {
 void D3D12Device::SayBreadcrumbs() {
   Com<ID3D12DeviceRemovedExtendedData> data;
   if (!device_ || FAILED(device_->QueryInterface(IID_PPV_ARGS(data.Put())))) return;
-  D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT crumbs = {};
-  if (SUCCEEDED(data->GetAutoBreadcrumbsOutput(&crumbs))) {
+  // ([dredname] with Windows' newer record: the passes' and pipelines' names on the way there, DredSay)
+  Com<ID3D12DeviceRemovedExtendedData1> named;
+  D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 crumbs1 = {};
+  if (SUCCEEDED(device_->QueryInterface(IID_PPV_ARGS(named.Put()))) && SUCCEEDED(named->GetAutoBreadcrumbsOutput1(&crumbs1))) {
     int said = 0;
-    for (const D3D12_AUTO_BREADCRUMB_NODE* n = crumbs.pHeadAutoBreadcrumbNode; n && said < 8; n = n->pNext) {
+    const char* env = getenv("MOHO64_DRED");
+    const bool all = env && *env == '2';  // (a try of this without a hang: finished lists too)
+    for (const D3D12_AUTO_BREADCRUMB_NODE1* n = crumbs1.pHeadAutoBreadcrumbNode; n && said < 8; n = n->pNext) {
       const UINT done = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
-      if (!n->BreadcrumbCount || done >= n->BreadcrumbCount) continue;  // (a list the card finished: not where it stopped)
-      fprintf(stderr, "render: Direct3D 12: (DRED) the command list \"%s\" on the queue \"%s\" stopped after %u of its %u operations; the next was of kind %d\n",
-              n->pCommandListDebugNameA ? n->pCommandListDebugNameA : "", n->pCommandQueueDebugNameA ? n->pCommandQueueDebugNameA : "", done,
-              n->BreadcrumbCount, n->pCommandHistory ? static_cast<int>(n->pCommandHistory[done]) : -1);
+      if (!n->BreadcrumbCount || (done >= n->BreadcrumbCount && !all)) continue;  // (a list the card finished: not where it stopped)
       ++said;
+      fprintf(stderr, "render: Direct3D 12: (DRED) a command list stopped after %u of its %u operations%s\n", done, n->BreadcrumbCount, done ? "" : " (not begun: it waits behind another)");
+      if (!done) continue;
+      const auto kind = [](int op) {
+        switch (op) {
+          case 3: case 4: return "draw";
+          case 5: return "indirect draw or dispatch";
+          case 6: return "dispatch";
+          case 7: case 8: case 9: return "copy";
+          case 12: case 13: case 14: return "clear";
+          case 15: return "barrier";
+          case 31: return "build of a ray tracing structure";
+          default: return "";
+        }
+      };
+      const UINT from = done > 40 ? done - 40 : 0, to = std::min(n->BreadcrumbCount, done + 6);
+      for (UINT k = from; k < to; ++k) {
+        std::string text;
+        for (UINT c = 0; c < n->BreadcrumbContextsCount; ++c)
+          if (n->pBreadcrumbContexts[c].BreadcrumbIndex == k && n->pBreadcrumbContexts[c].pContextString)
+            for (const wchar_t* w = n->pBreadcrumbContexts[c].pContextString; *w; ++w) text += *w < 128 ? static_cast<char>(*w) : '?';
+        const int op = n->pCommandHistory ? static_cast<int>(n->pCommandHistory[k]) : -1;
+        fprintf(stderr, "render: Direct3D 12: (DRED) %s %u: %s%s (kind %d)\n", k < done ? "  done    " : k == done ? "  STOOD AT" : "  not yet ", k, text.empty() ? kind(op) : text.c_str(), "", op);
+      }
     }
     if (!said) fprintf(stderr, "render: Direct3D 12: (DRED) no command list was stopped half way (the card was not working on one of this program's)\n");
+  } else {
+    D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT crumbs = {};
+    if (SUCCEEDED(data->GetAutoBreadcrumbsOutput(&crumbs))) {
+      int said = 0;
+      for (const D3D12_AUTO_BREADCRUMB_NODE* n = crumbs.pHeadAutoBreadcrumbNode; n && said < 8; n = n->pNext) {
+        const UINT done = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
+        if (!n->BreadcrumbCount || done >= n->BreadcrumbCount) continue;  // (a list the card finished: not where it stopped)
+        fprintf(stderr, "render: Direct3D 12: (DRED) the command list \"%s\" on the queue \"%s\" stopped after %u of its %u operations; the next was of kind %d\n",
+                n->pCommandListDebugNameA ? n->pCommandListDebugNameA : "", n->pCommandQueueDebugNameA ? n->pCommandQueueDebugNameA : "", done,
+                n->BreadcrumbCount, n->pCommandHistory ? static_cast<int>(n->pCommandHistory[done]) : -1);
+        ++said;
+      }
+      if (!said) fprintf(stderr, "render: Direct3D 12: (DRED) no command list was stopped half way (the card was not working on one of this program's)\n");
+    }
   }
   D3D12_DRED_PAGE_FAULT_OUTPUT fault = {};
   if (SUCCEEDED(data->GetPageFaultAllocationOutput(&fault)) && fault.PageFaultVA) {
@@ -2007,6 +2053,22 @@ void D3D12Device::SayBreadcrumbs() {
     say("there now", fault.pHeadExistingAllocationNode);
     say("let go of shortly before", fault.pHeadRecentFreedAllocationNode);
   }
+  fflush(stderr);
+  _commit(_fileno(stderr));  // (a driver in trouble may take the computer with it: on the disk now)
+}
+
+// [dredname] (with dred_ only) What the card is about to work on, for the breadcrumbs.
+void D3D12Device::DredSay(ID3D12GraphicsCommandList* list, const std::string& text) {
+  const std::wstring w(text.begin(), text.end());
+  list->SetMarker(0, w.c_str(), static_cast<UINT>((w.size() + 1) * sizeof(wchar_t)));
+}
+void D3D12Device::DredPipeline(ID3D12GraphicsCommandList* list, ID3D12PipelineState* state) {
+  std::string name;
+  {
+    std::lock_guard<std::mutex> lock(dredMutex_);
+    if (const auto it = dredNames_.find(state); it != dredNames_.end()) name = it->second;
+  }
+  DredSay(list, "pipeline: " + name);
 }
 
 bool D3D12Device::LoseForTest() {
@@ -3190,6 +3252,10 @@ bool D3D12Device::MakePipelineWith(const PipelineDesc& desc, PipelineRec* out, s
     if (error) *error = buf;
     return false;
   }
+  if (dred_) {
+    std::lock_guard<std::mutex> lock(dredMutex_);
+    dredNames_[rec.state.Get()] = desc.name;
+  }
   *out = std::move(rec);
   return true;
 }
@@ -3247,6 +3313,10 @@ bool D3D12Device::MakeComputeWith(const ComputeDesc& desc, PipelineRec* out, std
     snprintf(buf, sizeof buf, "%s: CreateComputePipelineState failed (0x%08lx)", desc.name, static_cast<unsigned long>(hr));
     if (error) *error = buf;
     return false;
+  }
+  if (dred_) {
+    std::lock_guard<std::mutex> lock(dredMutex_);
+    dredNames_[rec.state.Get()] = desc.name;
   }
   *out = std::move(rec);
   return true;
@@ -3915,6 +3985,7 @@ void D3D12Device::SetPipeline(Pipeline pipeline) {
   }
   if (!rec || !rec->state) return;
   list_->SetPipelineState(rec->state.Get());
+  if (dred_) DredPipeline(list_.Get(), rec->state.Get());
   computePipeline_ = rec->compute;
   if (!rec->compute) list_->IASetPrimitiveTopology(rec->topology);
   set_.pipeline = rec->state.Get();  // [mcrec]
@@ -4597,6 +4668,7 @@ int D3D12Device::TakeCapture(std::vector<uint8_t>* capture) {  // [weather]
 
 void D3D12Device::Mark(const char* name) {
   FrameSlot& f = frames_[cur_];
+  if (dred_ && inFrame_) DredSay(list_.Get(), std::string("PASS ") + name);
   if (!timeQueries_ || !inFrame_ || f.marks.size() >= kMarks - 1) return;
   list_->EndQuery(timeQueries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(cur_) * kMarks + static_cast<UINT>(f.marks.size()));
   f.marks.push_back(name);
