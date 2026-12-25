@@ -1013,6 +1013,9 @@ uint32_t Particles::Start(const std::string& blueprint, Vec3 position, const Qua
   e.attached = attached;
   e.started = startedAt >= 0 ? startedAt : now_;
   e.hidden = hidden;  // [fogflash]
+  // [oneleast] at a lower effects quality what throws ONE particle (a flash) would throw none: the emitter is over before its
+  // fractions add up to one. So it begins with what is missing to one (nothing at full quality; a hair more, for the rounding)
+  if (quality > 0 && quality < 1 && !bp->keepAtLowQuality) e.carry = 1.0001f - quality;
   index_[e.id] = emitters_.size();
   emitters_.push_back(e);
   if (volumesOn && bp->volumeInside) {  // (VolumeReplaces = "inside": remembered a moment, VolumeBorn)

@@ -1140,6 +1140,12 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
     Com<ID3D12Debug> debug;
     if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(debug.Put())))) {
       debug->EnableDebugLayer();
+      // [gbv] MOHO64_GBV=1 (with `debug`): the card checks every shader's reads too (a table entry never written, a place past a
+      // buffer's end, a texture in the wrong state): many times slower, so for a small picture and few frames
+      if (const char* gbv = getenv("MOHO64_GBV"); gbv && *gbv == '1') {
+        Com<ID3D12Debug1> more;
+        if (SUCCEEDED(debug->QueryInterface(IID_PPV_ARGS(more.Put())))) more->SetEnableGPUBasedValidation(TRUE);
+      }
       factoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
     } else {
       fprintf(stderr, "render: the Direct3D 12 debug layer is not installed; running without it\n");
