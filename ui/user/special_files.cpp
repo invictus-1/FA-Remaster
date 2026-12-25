@@ -9,6 +9,7 @@
 // the preferences file), so a lab's files stay in the lab.
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -533,9 +534,41 @@ int l_OtherFiles(lua_State* L) {
 
 }  // namespace
 
+namespace {
+// Text in UTF-8 that can become a name on every system (std::filesystem::path throws on Windows for any other): no bytes
+// that begin or go on nothing, none written longer than need be, no half of a surrogate pair, nothing above U+10FFFF.
+bool IsUtf8(const std::string& text) {
+  for (size_t i = 0; i < text.size();) {
+    const unsigned char first = static_cast<unsigned char>(text[i++]);
+    if (first < 0x80) continue;
+    const int more = first >= 0xC2 && first <= 0xDF ? 1 : (first & 0xF0) == 0xE0 ? 2 : first >= 0xF0 && first <= 0xF4 ? 3 : 0;
+    if (more == 0 || text.size() - i < static_cast<size_t>(more)) return false;
+    uint32_t code = first & (0x3F >> more);
+    for (int k = 0; k < more; ++k, ++i) {
+      const unsigned char next = static_cast<unsigned char>(text[i]);
+      if ((next & 0xC0) != 0x80) return false;
+      code = code << 6 | (next & 0x3F);
+    }
+    if ((more == 2 && code < 0x800) || (more == 3 && code < 0x10000) || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return false;
+  }
+  return true;
+}
+// Windows' names of devices (NUL, CON, COM1 and the rest), with any extension too: no file there on older systems.
+bool IsDeviceName(const std::string& name) {
+  std::string word = hostfs::ToLower(name.substr(0, name.find('.')));
+  word.erase(word.find_last_not_of(' ') + 1);
+  for (const char* device : {"con", "prn", "aux", "nul", "conin$", "conout$"})
+    if (word == device) return true;
+  if (word.compare(0, 3, "com") != 0 && word.compare(0, 3, "lpt") != 0) return false;
+  const std::string number = word.substr(3);
+  return (number.size() == 1 && number[0] >= '1' && number[0] <= '9') || number == "\xC2\xB9" || number == "\xC2\xB2" || number == "\xC2\xB3";
+}
+}  // namespace
+
 bool PlainFileName(const std::string& name) {
   for (const char c : name)
     if (static_cast<unsigned char>(c) < 32 || std::strchr("/\\:*?\"<>|", c)) return false;
+  if (!IsUtf8(name) || IsDeviceName(name)) return false;
   return name.find_last_not_of(". ") != std::string::npos;  // (dots and spaces alone: this folder, or the one above)
 }
 
