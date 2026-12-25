@@ -759,6 +759,10 @@ Computer players that play as their scripts say (always on; what each does was c
   now. In 24 matches of an hour with the upgrades and the Paragon on one side only (each of 12 matches played twice, sides swapped) that side
   destroyed 5 % more, lost 4 % less and had 52 commanders left against 45; it did better in half of the matches: livelier, not stronger by much.
   A match saved in the middle of an upgrade and loaded goes on the same (4,001 beats).
+- The replay of a campaign mission is the mission that was played. The original starts every replay with no army in focus (VCR_SetupReplaySession
+  0x8765e0 writes -1 at 0x876b9a), and the missions' scripts ask the simulation for that army and mean the player's: all six missions went another
+  way within 11 to 506 beats. In a mission's replay they get the army that was played now, whatever the viewer looks at; older recordings come
+  right too, since the fault lay in the playing back.
 
 Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
 manager is asking for work for him every five seconds and has none: so few jobs are written for him.
