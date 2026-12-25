@@ -49,3 +49,24 @@ do
 
     for _, name in {'MergeWithNearbyPlatoons', 'ManagerEngineerAssistAI', 'ReturnToBaseAI'} do Platoon.__spec[name] = Platoon[name] end
 end
+
+-- The list of a group's units is made anew only when somebody joins it or is moved: one that died and is gone stayed in it, the first
+-- question put to it broke off the whole plan (a landing party that lost a single man while it boarded sat in its transports for the
+-- rest of the mission). Those that are gone are left out now.
+do
+    local all = Platoon.GetPlatoonUnits
+    function Platoon.GetPlatoonUnits(self)
+        local units = all(self)
+        for _, unit in units do
+            if unit:BeenDestroyed() then
+                local left = {}
+                for _, one in units do
+                    if not one:BeenDestroyed() then table.insert(left, one) end
+                end
+                return left
+            end
+        end
+        return units
+    end
+    Platoon.__spec.GetPlatoonUnits = Platoon.GetPlatoonUnits
+end
