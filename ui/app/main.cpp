@@ -1211,6 +1211,7 @@ int main(int argc, char** argv) {
       render::legacyCampaignLook = ui::Looks().legacyCampaign;  // (the Legacy Campaign Look: taken at Open, per map)
     }
 #endif
+    ui::TakeWantedCard();  // (once, before the first picture)
     if (backdrop) backdrop->Begin(ui::Looks().vulkan, ui::Looks().textureDetail, windowed && directWindow, ui::Looks().lightPrototype,
                                   ui::Looks().TextureStreamingSide());
   };

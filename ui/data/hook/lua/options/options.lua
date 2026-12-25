@@ -223,6 +223,34 @@ function RemasterTemporalStates(row)
     })
 end
 
+-- The choices of Graphics Card, worked out when they are read (the program lists the cards on a thread; the main menu begins
+-- it): Automatic with the card it takes, every card that can be used, and a kept one that is not in this PC any more, which
+-- stays the player's choice until he makes another.
+function RemasterCardStates()
+    return setmetatable({}, {
+        __index = function(t, k)
+            if k ~= 'states' then return nil end
+            local cards = rawget(_G, 'moho64ui_GraphicsCards') and moho64ui_GraphicsCards(true) or {}
+            local out, seen, names, taken = { { text = "Automatic", key = 'auto' } }, {}, {}, nil
+            for _, card in cards do
+                if card.automatic then taken = card.name end
+                if card.usable and card.kind ~= 3 and not seen[card.key] then
+                    seen[card.key] = true
+                    names[card.name] = (names[card.name] or 0) + 1
+                    table.insert(out, { text = names[card.name] > 1 and card.name .. " (" .. names[card.name] .. ")" or card.name, key = card.key })
+                end
+            end
+            if taken then out[1].text = string.format(LOC("Automatic (%s)"), taken) end
+            local kept = (import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}).remaster_graphics_card
+            if type(kept) == 'string' and kept ~= 'auto' and not seen[kept] then
+                local _, _, name = string.find(kept, "^%S+%s+(.+)$")
+                table.insert(out, { text = string.format(LOC("%s (not found, automatic)"), name or kept), key = kept })
+            end
+            return out
+        end,
+    })
+end
+
 local looks = {
     {
         title = "Frame Rate",
@@ -316,6 +344,15 @@ local looks = {
                 { text = "Vulkan", key = 'vulkan' },
             },
         },
+    },
+    {
+        title = "Graphics Card",
+        key = 'remaster_graphics_card',
+        tip = "The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest. Applies from the next start of FA Remastered.",
+        type = 'toggle',
+        default = 'auto',
+        set = Look("remaster_graphics_card"),
+        custom = RemasterCardStates(),
     },
     {
         title = "Render Scale",
@@ -1348,7 +1385,7 @@ end
 -- section goes under a last header "More" (none today: ui/tests/lobby.lua keeps it so).
 local remasterSections = {  -- [texts]
     { "Preset", { 'remaster_preset', 'remaster_look' } },
-    { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_upscale',
+    { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_graphics_card', 'remaster_upscale',
                                  'remaster_temporal_upscale', 'remaster_frame_generation', 'remaster_texture_streaming' } },
     { "Sky & Light", { 'remaster_atmosphere', 'remaster_deep_clouds', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
                        'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing',

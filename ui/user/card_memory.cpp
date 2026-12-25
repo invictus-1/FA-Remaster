@@ -5,8 +5,15 @@
 #include "user/user_state.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <future>
+#include <mutex>
+#include <sstream>
 #include <string>
+#include <vector>
 
+#include "core/log.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
 #ifdef MOHO64UI_WORLD_PICTURE
@@ -154,6 +161,7 @@ int l_CardMemoryNow(lua_State* L) {
     // d64904d3, made for this on 2026-11-17; where it cannot tell (0: not Windows, or a build without the renderer)
     // the largest hardware adapter of the system's list stands in, INFERRED the same card)
     static const double listed = [] {
+      TakeWantedCard();  // (the card asked for is the one whose memory counts)
       double mb = 0;
 #ifdef MOHO64UI_WORLD_PICTURE
       mb = render::WorldPicture::AdapterMemoryMB();
@@ -250,13 +258,99 @@ int l_SetSpeedTest(lua_State* L) {
   return 1;
 }
 
+struct ListedCard {
+  std::string key, name, why;
+  int kind = 0;
+  bool usable = false, automatic = false;
+};
+
+std::vector<ListedCard> ListCards(bool vulkan) {
+  std::vector<ListedCard> out;
+  if (const char* v = std::getenv("MOHO64UI_CARDS")) {  // (tests: "key|name|kind|usable|automatic;...")
+    std::istringstream all(v);
+    for (std::string one; std::getline(all, one, ';');) {
+      std::istringstream parts(one);
+      std::string p[5];
+      for (std::string& s : p) std::getline(parts, s, '|');
+      ListedCard c;
+      c.key = p[0], c.name = p[1], c.kind = std::atoi(p[2].c_str()), c.usable = p[3] == "1", c.automatic = p[4] == "1";
+      out.push_back(std::move(c));
+    }
+    return out;
+  }
+#ifdef MOHO64UI_WORLD_PICTURE
+  for (const auto& c : render::WorldPicture::Cards(vulkan)) {
+    ListedCard l;
+    l.key = c.key, l.name = c.name, l.why = c.why, l.kind = c.kind, l.usable = c.usable, l.automatic = c.automatic;
+    out.push_back(std::move(l));
+  }
+#endif
+  return out;
+}
+
+// moho64ui_GraphicsCards([wait]) -> { {key, name, kind, usable, automatic, why}, ... } | nil: the graphics cards of this PC for
+// the Graphics API set (WorldPicture::Cards: kind 1 a card of its own, 2 in the processor, 3 the processor itself). The drivers
+// take some tenths of a second to answer, so the first call only begins it, on a thread of its own, and gives nil until the
+// list is there; with `wait` true it is waited for. The main menu begins it, so the Options find it ready.
+int l_GraphicsCards(lua_State* L) {
+  static std::future<std::vector<ListedCard>> asked[2];
+  static std::vector<ListedCard> listed[2];
+  static bool there[2] = {};
+  const bool vulkan = Looks().vulkan;
+  if (!there[vulkan]) {
+    auto& f = asked[vulkan];
+    if (!f.valid()) f = std::async(std::launch::async, ListCards, vulkan);
+    if (!lua_toboolean(L, 1) && f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return lua_pushnil(L), 1;
+    listed[vulkan] = f.get();
+    there[vulkan] = true;
+    for (const ListedCard& c : listed[vulkan])
+      Logf(LogLevel::Info, "moho64ui: graphics card: %s%s%s%s", c.name.c_str(), c.kind == 2 ? " (in the processor)" : c.kind == 3 ? " (software)" : "",
+           c.automatic ? ", the automatic choice" : "", c.usable ? "" : (", cannot be used: " + c.why).c_str());
+  }
+  lua_newtable(L);
+  int n = 0;
+  for (const ListedCard& c : listed[vulkan]) {
+    lua_newtable(L);
+    const auto text = [&](const char* name, const std::string& value) {
+      lua_pushstring(L, name);
+      lua_pushstring(L, value.c_str());
+      lua_rawset(L, -3);
+    };
+    text("key", c.key), text("name", c.name), text("why", c.why);
+    lua_pushstring(L, "kind");
+    lua_pushnumber(L, c.kind);
+    lua_rawset(L, -3);
+    lua_pushstring(L, "usable");
+    lua_pushboolean(L, c.usable);
+    lua_rawset(L, -3);
+    lua_pushstring(L, "automatic");
+    lua_pushboolean(L, c.automatic);
+    lua_rawset(L, -3);
+    lua_rawseti(L, -2, ++n);
+  }
+  return 1;
+}
+
 }  // namespace
+
+void TakeWantedCard() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    const std::string& card = Looks().card;
+    if (card.empty()) return;
+    Logf(LogLevel::Info, "moho64ui: the graphics card asked for (Options, Graphics Card): %s", card.c_str());
+#ifdef MOHO64UI_WORLD_PICTURE
+    render::WorldPicture::SetWantedCard(card);
+#endif
+  });
+}
 
 void RegisterCardMemoryBindings(lua_State* L) {
 #ifdef MOHO64UI_WORLD_PICTURE
   SetGlobal(L, "moho64ui_CardMemoryEstimate", l_CardMemoryEstimate);
 #endif
   SetGlobal(L, "moho64ui_CardMemoryNow", l_CardMemoryNow);
+  SetGlobal(L, "moho64ui_GraphicsCards", l_GraphicsCards);
   SetGlobal(L, "moho64ui_SuggestedPreset", l_SuggestedPreset);
   SetGlobal(L, "moho64ui_StartSpeedTest", l_StartSpeedTest);  // [speedtest]
   SetGlobal(L, "moho64ui_StopSpeedTest", l_StopSpeedTest);

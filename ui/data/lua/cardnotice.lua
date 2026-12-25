@@ -30,6 +30,7 @@ function Text(kind, taken, passed)
 end
 
 function Try()
+    if rawget(_G, 'moho64ui_GraphicsCards') then moho64ui_GraphicsCards() end  -- (the Options' Graphics Card finds its list ready)
     if State.state ~= 'off' then return State.state end
     if Advice.Controls.box and not IsDestroyed(Advice.Controls.box) then return State.state end
     if Advice.ProfileUnsure() then return State.state end  -- (never over the first start's dialog for the player's name)
