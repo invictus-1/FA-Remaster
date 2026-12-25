@@ -867,6 +867,10 @@ const Model* ModelCache::FromDisplay(const std::string& key, const std::string& 
   auto it = models_.find(name);
   if (it != models_.end()) return it->second.get();
   Model* m = models_.emplace(name, std::make_unique<Model>()).first->second.get();
+  // [zerosize] (visuals' request 219) A unit whose blueprint gives it the size 0 has nothing to show: the campaign's jammer crystal
+  // XSC9002 sets two such decoys (XSC9010, XSC9011) on its own place, for the radar only. (Units come here by their id, everything
+  // else by its blueprint's path.)
+  if (entry.scale == 0 && !effect && !key.empty() && key[0] != '/' && key.compare(0, 5, "mesh:") != 0) return m;
   m->scale = entry.scale > 0 ? entry.scale : 1;
   // [spikes] A prop's look as the simulation has it that names the very files its blueprint file does (a map's props once
   // the game has begun: every kind of them had its model made from its .bp file as the map opened, and was made again
