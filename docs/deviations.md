@@ -526,15 +526,15 @@ changes its owner is tested as before. Tested: a second Cybran builder over the 
 ### 23. A unit pushed while it stood keeps the order it gets before the push is over (2026-12-24)
 
 - **What is broken:** a unit that is pushed aside takes no step of its own until the push has died away (about 5 beats).
-  An order that comes in that time gets its path and its first batch of points, and the next beat's steering throws the
-  batch away because the push still lasts (0x5d2c47..0x5d2c57). When the push is over a new batch is made only for a unit
-  that was moving when it was pushed (motion+0x8e, 0x5d2cd2). A unit that stood was not, so nothing makes it another: it
-  stands with a good path in its hand. Mostly the walk is given up after 30 still beats and the order is lost; where
+  An order that comes in that time gets its path and its first batch of points, and the steering throws the batch away in
+  the same beat because the push still lasts (0x5d3131 -> 0x5d2c47..0x5d2c57). When the push is over a new batch is made only for a unit
+  that was moving when it was pushed (motion+0x8e, 0x5d2cd2). A unit that stood was not: unless a neighbour's collision
+  record happens to be resolved or its navigator hands it another waypoint, it stands with a good path in its hand. Mostly the walk is given up after 30 still beats and the order is lost; where
   neighbours keep nudging it, the count starts anew each time and the unit stands for minutes (seen: an Aeon engineer
   between its fellows at a wreck field, over 8 minutes, orders and all).
 - **What we do:** with `Sim::fixes`, a unit that loses its batch to a push while it has somewhere to go counts as one that
   was moving, so it gets its new batch when the push is over (`ProcessSplineMovement`, `src/sim/steering.cpp`). Without
-  them (replays, FAF games of the original) as the original.
+  them (replays of the original and of FAF) as the original.
 - **Tested:** six kinds of land unit pushed by an engineer that sets off beside them, an order 0 to 7 beats after the push,
   with and without FAF: before, 3 of the 39 pushed with FAF never arrived; now every one does. The match the engineer was
   seen in: it drives on.
