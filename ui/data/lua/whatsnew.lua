@@ -36,6 +36,7 @@ Entries = {
         "Hold the right button for an order and you see where each unit will stand. Click the left one meanwhile: your group takes its other formation, for this order and the next ones, until you do it again.",
         "When the game does not run on your graphics card, usually because its driver is missing, the main menu now says so and says what to do.",
         "What the Seraphim build is now drawn in light first, then its armour comes in plate by plate. The earlier look: Options > Remastered > Seraphim Construction.",
+        "Transports fly your army: select them together with land units, press Unload and click the ground. They pick up the units they get there sooner than the units can walk, and come back for more.",
     } },
     { date = "2026-12-23", lines = {
         "The open sea looks alive: gusts of wind run over it, smooth streaks lie between them, and light comes through the wave crests. The earlier sea: Options > Remastered > Open Sea, Off.",

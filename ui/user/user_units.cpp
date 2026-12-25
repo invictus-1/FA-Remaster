@@ -1929,6 +1929,15 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
       podsLeave = allPods;
       type = allPods ? CommandType::Move : CommandType::TransportUnloadSpecificUnits;
       name = allPods ? "Move" : "TransportUnloadSpecificUnits";
+    } else {
+      // With land units selected beside the transports, the click asks for them to be flown there: AssistMove, to the air
+      // transports and the land units alone (0x8213a7..0x8214de).
+      const auto transport = [&](UserUnit* u) { return InCategory(L, u, "TRANSPORTATION") && InCategory(L, u, "AIR") && !InCategory(L, u, "AIRSTAGINGPLATFORM"); };
+      const auto land = [&](UserUnit* u) { return InCategory(L, u, "LAND"); };
+      if (std::any_of(units.begin(), units.end(), transport) && std::any_of(units.begin(), units.end(), [&](UserUnit* u) { return land(u) && !transport(u); })) {
+        keepOnly([&](UserUnit* u) { return transport(u) || land(u); });
+        type = CommandType::AssistMove, name = "AssistMove";
+      }
     }
   }
   // A building order goes out with the selection as it stands, an empty one too (READ 2026-10-20): the build
@@ -1960,7 +1969,8 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   // (An AggressiveMove, FAF's attack-move by Alt and a right click, too: the 468 of the three FAF replays in
   // replays/mp all carry formation 0, the heading and scale 1, one unit alone as well, and none is a
   // FormAggressiveMove.)
-  const bool forms = (type == CommandType::Move && !podsLeave) || type == CommandType::AggressiveMove ||
+  // (An AssistMove carries one too, unlike the original's: without it every land unit walks to the one point.)
+  const bool forms = (type == CommandType::Move && !podsLeave) || type == CommandType::AggressiveMove || type == CommandType::AssistMove ||
                      (type == CommandType::Guard && entity == 0xffffffffu && units.size() > 1) ||
                      (type == CommandType::Patrol && units.size() > 1) || (type == CommandType::Attack && entity != 0xffffffffu);
   // Where the units are, or with Shift (an order queued) where each one's last queued order is (CFormation
