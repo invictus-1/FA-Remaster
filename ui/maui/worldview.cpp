@@ -4185,11 +4185,11 @@ void ShakeStep(Camera* c, float seconds) {
   const float distance = std::sqrt(dx * dx + dz * dz);
   if (distance < 10) dx = ShakeRandom(-1, 1), dz = ShakeRandom(-1, 1);
   const float length = std::sqrt(dx * dx + dz * dz);
-  if (length <= 0) return;
+  if (!(length > 0)) return;
   dx /= length, dz /= length;
   const float t = c->shakeRadius > 0 ? std::min(1.0f, distance / c->shakeRadius) : 1.0f;
   const float amp = (1 - c->shakeTime / c->shakeSeconds) * (c->shakeMax + (c->shakeMin - c->shakeMax) * t);
-  if (amp <= 0) return;
+  if (!(amp > 0)) return;  // (nor when it is no number)
   const float s = ShakeRandom(0, amp) * c->shakeSign * 0.5f, q = ShakeRandom(-amp, amp) * 0.25f;
   c->shakeOffset[0] = (s * dx + q * dz) * g_shakeMult;
   c->shakeOffset[2] = (s * dz - q * dx) * g_shakeMult;
@@ -4197,9 +4197,12 @@ void ShakeStep(Camera* c, float seconds) {
 }  // namespace
 
 void PostCameraShake(const float at[3], float radius, float maxAtMiddle, float minAtRadius, float seconds) {
+  // (a mod's script may hand on what is no number, 0/0: such a shake would put the camera nowhere)
+  for (const float v : {at[0], at[1], at[2], radius, maxAtMiddle, minAtRadius, seconds})
+    if (!std::isfinite(v)) return;
   if (seconds > 0) g_pendingShakes.push_back({{at[0], at[1], at[2]}, radius, maxAtMiddle, minAtRadius, seconds});
 }
-void SetCameraShakeMult(float mult) { g_shakeMult = std::max(0.0f, mult); }
+void SetCameraShakeMult(float mult) { g_shakeMult = std::isfinite(mult) ? std::max(0.0f, mult) : 1.0f; }
 float CameraShakeMult() { return g_shakeMult; }
 bool HasDirect3D12() {
 #ifdef _WIN32

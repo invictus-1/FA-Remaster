@@ -318,6 +318,7 @@ UserState::UserState(Vfs* vfs, Config config) : config_(std::move(config)) {
   RegisterRangeBindings(L);
   RegisterWorldMeshBindings(L);
   RegisterMapPreviewBindings(L);
+  RemoveTestHelpers(L);  // (outside a test run; before any script)
   lua_register(L, "doscript", DoscriptAhead);  // (the engine's, with the chunks compiled ahead: PrecompileScripts)
   InitFonts(vfs);
   if (!config_.prefsFile.empty()) LoadPrefs(L, config_.prefsFile);

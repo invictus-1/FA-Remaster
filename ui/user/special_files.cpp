@@ -359,6 +359,7 @@ int l_LaunchReplaySession(lua_State* L) {
     const std::string clean = hostfs::CleanPath(asked);
     if (clean.size() > opened.size() && hostfs::ToLower(clean.substr(0, opened.size())) == hostfs::ToLower(opened) && PlainFileName(clean.substr(opened.size()))) file = clean;
   }
+  if (file.empty() && TestFileWritesAllowed()) file = AsOnDisk(asked);  // (a test run: the replays the tests know)
   std::string why = file.empty() ? "it is not one of the player's replays" : "this host cannot start a replay here";
   const bool ok = !file.empty() && config.launchReplay && config.launchReplay(L, file, &why);
   if (!ok) Logf(LogLevel::Warning, "moho64ui: LaunchReplaySession %s: %s", asked.c_str(), why.c_str());

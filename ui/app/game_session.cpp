@@ -6073,9 +6073,11 @@ bool GameSession::LoadInterfaceRules(lua_State* userState, Sim* sim, const std::
   interfaceBlueprints_->fileExists = [vfs = vfs_](const std::string& path) { return vfs->Exists(path); };
   interfaceBlueprints_->CopyToSim(R, userState);
   RegisterCategoryBindings(userState, interfaceBlueprints_.get());
-  lua_pushlightuserdata(userState, this);
-  lua_pushcclosure(userState, l_BlueprintFactsForTests, 1);
-  lua_setglobal(userState, "moho64ui_BlueprintFacts");
+  if (ui::TestFileWritesAllowed()) {  // (a test run only)
+    lua_pushlightuserdata(userState, this);
+    lua_pushcclosure(userState, l_BlueprintFactsForTests, 1);
+    lua_setglobal(userState, "moho64ui_BlueprintFacts");
+  }
   NoteRealGlobals(userState);
   rules.reset();  // (the copy needs nothing of it afterwards)
   const auto t2 = std::chrono::steady_clock::now();

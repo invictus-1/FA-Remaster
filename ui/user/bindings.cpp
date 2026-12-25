@@ -241,6 +241,40 @@ void SetGlobal(lua_State* L, const char* name, lua_CFunction f) {
   MarkBuilt(name);
 }
 
+// The host's functions that only tests call (no script of ui/data does; suite/own_files.sh compares the two).
+void RemoveTestHelpers(lua_State* L) {
+  if (TestFileWritesAllowed()) return;
+  static const char* const kForTests[] = {
+      "moho64ui_AddNoticeForTests", "moho64ui_AltEnter", "moho64ui_BeatParts", "moho64ui_BeatTimes",
+      "moho64ui_BuildGhosts", "moho64ui_CameraLodScale", "moho64ui_CameraShake", "moho64ui_CameraStep",
+      "moho64ui_CanReclaimAt", "moho64ui_CineCamera", "moho64ui_ConsolePostFromThread", "moho64ui_ControlAt",
+      "moho64ui_Cursor", "moho64ui_Describe", "moho64ui_DeviceState", "moho64ui_DragState", "moho64ui_EconomyMarks",
+      "moho64ui_EdgeScroll", "moho64ui_Events", "moho64ui_GameMomentsCaptureForTests", "moho64ui_HandedGhosts",
+      "moho64ui_IconColors", "moho64ui_InterfacePng", "moho64ui_Key", "moho64ui_KeyMapAction", "moho64ui_LifeBars",
+      "moho64ui_ListFiles", "moho64ui_LongFrameCollectionForTests", "moho64ui_LongFrameLimitForTests",
+      "moho64ui_Looks", "moho64ui_MapBorders", "moho64ui_MenuFlight", "moho64ui_ModelColors", "moho64ui_MouseButton",
+      "moho64ui_MouseMove", "moho64ui_MouseWheel", "moho64ui_MovieStep", "moho64ui_NetTestForTests",
+      "moho64ui_OpenURLDryRun", "moho64ui_OpenedURL", "moho64ui_OrderEtas", "moho64ui_OrderGraph", "moho64ui_PixelAt",
+      "moho64ui_PngInfo", "moho64ui_PointerStands", "moho64ui_PrefsNotice", "moho64ui_PretendBeat",
+      "moho64ui_PropSeenBy", "moho64ui_RangeRings", "moho64ui_ReclaimableAt", "moho64ui_RecoverDevice",
+      "moho64ui_ReplayCaptureForTests", "moho64ui_ReplayWatchForTests", "moho64ui_ReplayWatchedForTests",
+      "moho64ui_Resize", "moho64ui_RestartFrameStats", "moho64ui_RetestReadForTests", "moho64ui_ScriptEntities",
+      "moho64ui_SdlCmdIsCtrl", "moho64ui_SdlKey", "moho64ui_SdlMods", "moho64ui_SdlMouse", "moho64ui_SdlText",
+      "moho64ui_SentMessages", "moho64ui_SetFrameCostForTests", "moho64ui_SimOrderVersion", "moho64ui_SimPrint",
+      "moho64ui_SoundAt", "moho64ui_SoundBanks", "moho64ui_SoundBanksRead", "moho64ui_SoundCategory",
+      "moho64ui_SoundDevice", "moho64ui_SoundGround", "moho64ui_SoundInfo", "moho64ui_SoundListener",
+      "moho64ui_SoundMeasure", "moho64ui_SoundMix", "moho64ui_SoundPlace", "moho64ui_SoundPlaceEcho",
+      "moho64ui_SoundRemastered", "moho64ui_SoundTrace", "moho64ui_SoundVoices", "moho64ui_StopSpeedTest",
+      "moho64ui_TranslationOfText", "moho64ui_Type", "moho64ui_UnitBuilt", "moho64ui_UserDecals", "moho64ui_ViewAt",
+      "moho64ui_ViewNumber", "moho64ui_Views", "moho64ui_WindowFocus", "moho64ui_WindowPlaceRead",
+      "moho64ui_WindowPoke", "moho64ui_WindowProbe", "moho64ui_WorldMeshes", "moho64ui_WriteFileForTests",
+  };
+  for (const char* name : kForTests) {
+    lua_pushnil(L);
+    lua_setglobal(L, name);
+  }
+}
+
 void SetMethod(lua_State* L, const char* cppClass, const char* name, lua_CFunction f) {
   PushUserClassTable(L, cppClass);
   lua_pushstring(L, name);
