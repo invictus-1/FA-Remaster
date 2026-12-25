@@ -874,6 +874,16 @@ int main(int argc, char** argv) {
     const std::vector<std::string> without = ui::UnitsWithoutPoints(vfs, folder);
     return render::MountRemasters(&vfs, folder, false, false, &without);
   };
+  // (Files of a unit that are right without FAF only, FAF's skeleton of it being another one: <folder>/_plain/export/moho64/
+  // <unit id>/<file>. Mounted first: the file mounted first is the one read.)
+  if (!fafData)
+    for (const std::string& folder : remastersFolders) {
+      const std::string plain = folder + "/_plain/export/moho64";
+      int units = 0;
+      for (const std::string& name : hostfs::ListDirectory(plain))
+        if (hostfs::IsDirectory(plain + "/" + name) && vfs.Mount(plain + "/" + name, "/preview/" + hostfs::ToLower(name))) ++units;
+      if (units) Logf(LogLevel::Info, "moho64ui: remastered units' files for playing without FAF: %d unit(s) from %s", units, hostfs::DisplayPath(plain).c_str());
+    }
   for (const std::string& folder : remastersFolders)
     Logf(LogLevel::Info, "moho64ui: remastered units: %d from %s", mountUnits(folder), hostfs::DisplayPath(folder).c_str());
   for (const std::string& folder : fafRemastersFolders) {
@@ -1829,6 +1839,12 @@ int main(int argc, char** argv) {
     if (!session.Rewinding()) front->EndLoadingScreen();  // (a jump back held put up none)
     lap("(start: the loading screen gone)");
     game = std::move(starting);
+    // (a window resized since this state was made told the front end only: its screen is laid out for the size of now)
+    if (!session.Rewinding())
+      for (int head = 0; head < 2; ++head)
+        if (const int w = shown->ui().pixelWidth(head), h = shown->ui().pixelHeight(head);
+            w > 0 && h > 0 && game->ui().pixelWidth(head) > 0 && (w != game->ui().pixelWidth(head) || h != game->ui().pixelHeight(head)))
+          game->ui().Resize(head, w, h);
     Logf(LogLevel::Info, "moho64ui: the in-game interface is up");
     shown = game.get();
     // The simulation is already there when the interface's state comes up, so loading ends at

@@ -2163,6 +2163,11 @@ class WorldView : public Control {
   void DragCancel(lua_State* L) override {
     if (photoTurn_) EndPhotoTurn(L);
     rightHeld_ = false;  // (else the next drag of another button would turn, and give, the old order)
+    selecting_ = buildDrag_ = miniDrag_ = false;  // (nothing chosen, no row ordered: their release comes no more)
+    if (cameraDrag_) {
+      cameraDrag_ = spinning_ = false;
+      UserState::From(L)->ui().holdPointer = false;
+    }
     if (!waypointDrag_) return;
     waypointDrag_ = false;
     CancelWaypointDrag(L);
@@ -2186,10 +2191,10 @@ class WorldView : public Control {
     if (e.type != EventType::ButtonPress && e.type != EventType::ButtonDClick) return true;
     if (user->ui().engineDragger == this && user->ui().draggerKey != e.keyCode) return true;  // (a drag is open: as below)
     if (e.right) {
+      user->ui().PostEngineDragger(L, this, e.keyCode);  // (first: it cancels a drag of the view's before)
       photoTurn_ = true;
       lastX_ = e.x, lastY_ = e.y;
       user->ui().holdPointer = true;
-      user->ui().PostEngineDragger(L, this, e.keyCode);
       return true;
     }
     if (e.left) PhotoFocusAt(L, e.x, e.y);
@@ -2660,10 +2665,10 @@ class WorldView : public Control {
     if (e.middle) {
       if (miniMap) return false;
       TakeCameraBack(L, GetCameraObject(L, cameraName));  // (the drag's start already hands the camera back)
+      UserState::From(L)->ui().PostEngineDragger(L, this, e.keyCode);  // (first: it cancels a drag of the view's before)
       cameraDrag_ = true;
       lastX_ = e.x, lastY_ = e.y;
       UserState::From(L)->ui().holdPointer = true;
-      UserState::From(L)->ui().PostEngineDragger(L, this, e.keyCode);
       return true;
     }
     // (ours: a click or a box while Space holds the view turned: the pointer is free for it; the next turn holds it)
@@ -2730,8 +2735,8 @@ class WorldView : public Control {
       } else if (!UserState::From(L)->BuildSite(name, world, buildFrom_, &free)) {
         return true;
       }
-      buildDrag_ = true, buildName_ = name, buildShift_ = e.shift;
       UserState::From(L)->ui().PostEngineDragger(L, this, e.keyCode);
+      buildDrag_ = true, buildName_ = name, buildShift_ = e.shift;
       return true;
     }
     // FAF's ping buttons start the mode "ping" (multifunction.lua PingClickHandler; its end behaviour, EndBehavior,
@@ -2750,8 +2755,8 @@ class WorldView : public Control {
       TakeCameraBack(L, main);
       TargetLocation(main, world);
       main->cut = true;
-      miniDrag_ = true;
       UserState::From(L)->ui().PostEngineDragger(L, this, e.keyCode);
+      miniDrag_ = true;
       return true;
     }
     if (mode == "order" && name.rfind("RULEUCC_", 0) == 0) {
@@ -2791,8 +2796,8 @@ class WorldView : public Control {
       }
     }
     pressX_ = e.x, pressY_ = e.y;
-    selecting_ = true, dragX_ = e.x, dragY_ = e.y;
     UserState::From(L)->ui().PostEngineDragger(L, this, e.keyCode);
+    selecting_ = true, dragX_ = e.x, dragY_ = e.y;
     return true;
   }
 };
@@ -3220,9 +3225,10 @@ void AdvanceCamera(lua_State* L, Camera* c, float seconds) {
     // option "screen_edge_pans_main_view" sets, and only on a screen the game fills; 0x8712c0). The original asks the
     // system for the pointer there and then (GetCursorPos), so a place nobody reported (mouseKnown) moves nothing.
     // [head2] Only while the mouse is on head 0 (FAF's option is "Screen Edge Pans Main View"; the mouse leaving head 0
-    // for head 1 across their shared edge would otherwise leave mouseX at the edge and pan on). Ours, INFERRED.
+    // for head 1 across their shared edge would otherwise leave mouseX at the edge and pan on). Ours, INFERRED: and only
+    // while the window is in front (the pointer left at the edge by Alt+Tab moves nothing).
     UiManager& ui = UserState::From(L)->ui();
-    if (ui.edgeScroll && ui.mouseKnown && ui.mouseHead == 0 && !ui.holdPointer && keys.edgePans) {
+    if (ui.edgeScroll && ui.windowInFront && ui.mouseKnown && ui.mouseHead == 0 && !ui.holdPointer && keys.edgePans) {
       if (ui.mouseX <= 0) dx += rate;
       if (ui.mouseY <= 0) dy += rate;
       if (ui.mouseX >= static_cast<float>(ui.width() - 1)) dx -= rate;
@@ -4278,8 +4284,9 @@ int l_CineCameraForTests(lua_State* L) {
   return 1;
 }
 // moho64ui_PngInfo(path) -> {width, height, bytes} of a PNG file by its signature and IHDR; nil when there is no
-// such file or it is no PNG (the host's own function for tests).
+// such file or it is no PNG (the host's own function for tests: only in a run with --lua or --game-lua).
 int l_PngInfoForTests(lua_State* L) {
+  if (!TestFileWritesAllowed()) return 0;
   const std::string path = luaL_checkstring(L, 1);
   const auto stat = hostfs::Stat(path);
   std::FILE* f = stat ? std::fopen(path.c_str(), "rb") : nullptr;
