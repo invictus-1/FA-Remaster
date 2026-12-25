@@ -21,6 +21,15 @@ PartsFault g_found;
 std::thread g_thread;
 std::atomic<bool> g_stop{false};
 
+// A key given twice: the last one counts, as the setup and package.py read it (the setup writes the pack's own fields first,
+// and those can hold an empty "files", then the list of what it put in).
+const render::JsonValue& Last(const render::JsonValue& object, const char* key) {
+  static const render::JsonValue kNone;
+  for (auto it = object.members.rbegin(); it != object.members.rend(); ++it)
+    if (it->first == key) return it->second;
+  return kNone;
+}
+
 PartsFault Look(const std::string& folder, const std::atomic<bool>& stop, int* looked) {
   PartsFault out;
   std::vector<std::pair<int, std::string>> bad;
@@ -28,12 +37,16 @@ PartsFault Look(const std::string& folder, const std::atomic<bool>& stop, int* l
   for (const std::string& name : hostfs::ListDirectory(folder + "/packs")) {
     if (name.size() < 6 || hostfs::ToLower(name.substr(name.size() - 5)) != ".json") continue;
     ++records;
+    if (stop) return {};
     const auto text = hostfs::ReadFile(folder + "/packs/" + name);
     render::JsonValue pack;
-    std::string error;
-    if (!text || !render::ReadJson(*text, &pack, &error)) continue;
+    std::string error = "it cannot be opened";
+    if (!text || !render::ReadJson(*text, &pack, &error)) {
+      Logf(LogLevel::Warning, "moho64ui: the record packs/%s of an installed part is passed over: %s", name.c_str(), error.c_str());
+      continue;
+    }
     int gone = 0;
-    for (const render::JsonValue& f : pack["files"].items) {
+    for (const render::JsonValue& f : Last(pack, "files").items) {
       if (stop) return {};
       const std::string path = f["path"].StringOr("");
       if (path.empty()) continue;
@@ -42,9 +55,9 @@ PartsFault Look(const std::string& folder, const std::atomic<bool>& stop, int* l
       const std::string file = folder + "/" + path;
       const auto size = std::filesystem::file_size(std::filesystem::path(std::u8string(file.begin(), file.end())), ec);
       // (gone is what the system says is not there; a file it will not speak about is no fault)
-      if (ec ? ec == std::errc::no_such_file_or_directory || ec == std::errc::not_a_directory : size == 0 && f["bytes"].NumberOr(0) > 0) ++gone;
+      if (ec ? ec == std::errc::no_such_file_or_directory || ec == std::errc::not_a_directory : (size == 0 && f["bytes"].NumberOr(0) > 0)) ++gone;
     }
-    if (gone) bad.emplace_back(gone, pack["title"].StringOr(pack["name"].StringOr(name.substr(0, name.size() - 5))));
+    if (gone) bad.emplace_back(gone, Last(pack, "title").StringOr(Last(pack, "name").StringOr(name.substr(0, name.size() - 5))));
   }
   std::stable_sort(bad.begin(), bad.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
   for (const auto& [gone, title] : bad) out.files += gone, out.parts.push_back(title);

@@ -2379,7 +2379,7 @@ void RegisterKeyMapBindings(lua_State* L) {
     told = lua_toboolean(S, 1) != 0;
     PartsFault fault = CheckedParts();
     std::string parts;
-    for (const std::string& part : fault.parts) parts += (parts.empty() ? "" : ", ") + part;
+    for (const std::string& part : fault.parts) parts += (parts.empty() ? "" : "; ") + part;  // (a title can hold a comma)
     if (const char* v = std::getenv("MOHO64UI_PARTS_FAULT")) {
       const std::string s = v;
       const size_t a = s.find('|');
