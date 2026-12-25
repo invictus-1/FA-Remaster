@@ -1619,14 +1619,16 @@ void ModelCache::FineRun() {
 }
 
 // (into every model that shares it, the wrecks made of a unit's own model too: Wreck)
-void ModelCache::FineSet(const FineMesh* f, gfx::Buffer vertices, gfx::Buffer indices) {
+size_t ModelCache::FineSet(const FineMesh* f, gfx::Buffer vertices, gfx::Buffer indices) {
+  size_t took = 0;
   auto set = [&](Model* m) {
     if (m && !m->lods.empty())
-      if (ModelLod& lod = m->lods[0]; lod.fine.get() == f) lod.vertices = vertices, lod.indices = indices;
+      if (ModelLod& lod = m->lods[0]; lod.fine.get() == f) lod.vertices = vertices, lod.indices = indices, ++took;
   };
   for (auto& kept : models_) set(kept.second.get());
   for (auto& kind : wrecks_)
     for (auto& kept : kind) set(kept.second.get());
+  return took;
 }
 
 void ModelCache::FineStep(bool settle) {
@@ -1667,21 +1669,23 @@ void ModelCache::FineStep(bool settle) {
     }
     for (auto& [f, scm] : done) {
       f->asked = false;
-      if (f.use_count() == 1) continue;  // (no model of it left, and out of the list)
       gfx::Buffer vertices, indices;
       if (scm->ok) vertices = device_->FinishBuffer(std::move(scm->vertices)), indices = device_->FinishBuffer(std::move(scm->indices));
       if (!vertices || !indices) {  // (the next level goes on being drawn)
         if (vertices) device_->Destroy(vertices);
         if (indices) device_->Destroy(indices);
+        if (!f->told) fprintf(stderr, "render: mesh %s: %s\n", f->mesh.c_str(), scm->ok ? "the device refused the mesh" : scm->error.c_str());
         f->told = true;
         f->again = fineFrame_ + 600;  // (tried again after some seconds: the card may have been out of room)
-        if (!f->told) fprintf(stderr, "render: mesh %s: %s\n", f->mesh.c_str(), scm->ok ? "the device refused the mesh" : scm->error.c_str());
+        continue;
+      }
+      if (!FineSet(f.get(), vertices, indices)) {  // (its models let go of while it was made: the list lets go of it next time)
+        device_->Destroy(vertices), device_->Destroy(indices);
         continue;
       }
       f->there = true;
       f->bytes = scm->bytes;
       ++fineThere, --fineAway, fineBytes += f->bytes;
-      FineSet(f.get(), vertices, indices);
     }
   }
 }
