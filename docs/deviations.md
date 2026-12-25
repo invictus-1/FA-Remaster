@@ -749,6 +749,16 @@ Computer players that play as their scripts say (always on; what each does was c
 - An engineer that a base at sea hands over to the main base gets a job there. It got none and stood for the rest of the match. The next
   one is handed over when the first has arrived, is dead or two minutes have gone by (whether the main base is short of engineers is
   asked by who stands near it, so without that wait the base at sea sent off one after the other: 24 in two matches of an hour, now 5).
+- A computer player's commander gets his upgrades (Chris, 2026-12-25). The game has the lists ready, two for each of three factions, but their
+  priority was 0, and switched on as they were they would have done harm: "once" was noted in a list these players do not use, so that he
+  would have gone through them again and again; one Cybran list asked for the UEF; the Aeon's beam wants the arm that the engineering suite
+  has. They are jobs like his others now, under the game's own conditions (factories, extractors, 60 % of both storages); what does not fit is
+  left out, what a fight broke off comes later, and the Seraphim, who had no list, get the same two steps. While he is at it no older request
+  takes him to another job.
+- The Aeon's Paragon: its job stood ready with its conditions, and no computer player's list held it. The main bases that build experimentals do
+  now. In 24 matches of an hour with the upgrades and the Paragon on one side only (each of 12 matches played twice, sides swapped) that side
+  destroyed 5 % more, lost 4 % less and had 52 commanders left against 45; it did better in half of the matches: livelier, not stronger by much.
+  A match saved in the middle of an upgrade and loaded goes on the same (4,001 beats).
 
 Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
 manager is asking for work for him every five seconds and has none: so few jobs are written for him.
