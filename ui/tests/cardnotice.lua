@@ -2,7 +2,7 @@
 -- called by the menu's hook; Chris, 2026-12-24). What the renderer says is made up by MOHO64UI_CARD_CONCERN. Starts on one
 -- profile, `-- /turn <n>`: 1 the message comes by itself, OK, and does not come again in this run, after a game either (whose
 -- menu has Lua made anew); 2 it comes again, Escape closes it, the same; 6 it comes again, "Don't show again"; 3 it stays away;
--- 4 (another card named) it comes again. 5: nothing to say, no message. 7: no profile yet, its dialog up: no message over it.
+-- 4 (another card named) it comes again. 8: a second card can be used (MOHO64UI_CARDS): the message names the option, not the driver. 5: nothing to say, no message. 7: no profile yet, its dialog up: no message over it.
 --   MOHO64UI_CARD_CONCERN="2|Built-in|My Card" moho64ui --own ui/data --init <init.lua> --prefs <a copy> --stage frontend --no-world
 --     --lua ui/tests/cardnotice.lua --frames 600 -- /turn 1
 local failed = 0
@@ -40,6 +40,8 @@ ForkThread(function()
     else
         check("the message is up by itself", Notice.State.state .. " " .. tostring(up()), "asking true")
         local text = table.concat(Notice.State.lines, " ")
+        check("it points to the option only where that has a card to offer", string.find(text, "Options, Remastered, Graphics Card", 1, true) and true or false, turn == 8)
+        check("and else to the driver", string.find(text, "driver", 1, true) and true or false, turn ~= 8)
         check("it names what draws the picture", string.find(text, taken, 1, true) and true or false, true)
         check("and the card", passed == "" or string.find(text, passed, 1, true) and true or false, true)
         local box = Advice.Controls.box
@@ -52,7 +54,7 @@ ForkThread(function()
             check("and inside the box", box.use.Left() >= box.content.Left() and box.keep.Right() <= box.content.Right(), true)
             check("their words inside", box.use.label.Width() < box.use.Width() and box.keep.label.Width() < box.keep.Width(), true)
             if turn == 1 then box.use.OnClick(box.use)
-            elseif turn == 2 then moho64ui_Key(ESC)
+            elseif turn == 2 or turn == 8 then moho64ui_Key(ESC)
             else box.keep.OnClick(box.keep) end
             WaitSeconds(5)
             check("answered, and the message stays away in this run", Notice.State.state ~= 'asking', true)

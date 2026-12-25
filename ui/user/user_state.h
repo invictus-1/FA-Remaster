@@ -494,6 +494,11 @@ class UserState {
 void RegisterPrefsBindings(lua_State* L);
 // moho64ui_CardMemoryEstimate / moho64ui_CardMemoryNow (card_memory.cpp: the Options' graphics-memory strip).
 void RegisterCardMemoryBindings(lua_State* L);
+// The card the player asked for (LookSettings::card) given to the renderer, once in a run: before the first picture is made
+// and before the card's memory is asked for without one.
+void TakeWantedCard();
+// The program ends: waits for the thread that lists the graphics cards (moho64ui_GraphicsCards), which is inside the drivers.
+void EndCardList();
 // The report (report.cpp, the report bundle's part (c)): the zip written into "reports" beside the preferences; its
 // file, or "" with `why`. The console's remaster_report [note] and moho64ui_Report([note]).
 std::string WriteReport(lua_State* L, const std::string& note, std::string* why);
@@ -1040,6 +1045,10 @@ struct LookSettings {
   // "Graphics API" (Chris, 2026-10-15): Vulkan in place of Direct3D 12, the default; taken when a
   // picture is made (WorldPicture::SetVulkan before Open). Always true where there is no Direct3D 12.
   bool vulkan = !HasDirect3D12();
+  // The graphics card the player asked for (WorldPicture::SetWantedCard's key, the Remastered tab's Graphics Card; Chris,
+  // 2026-12-24: "Is there a way to force main gpu ... or have a option?"); empty: the renderer's own choice. Given to the
+  // renderer once, before the first picture (TakeWantedCard): a change counts from the next start.
+  std::string card;
   // "Look" (Chris's rule: every new look is a player's option, the original's way included): the
   // renderer's original look of lighting, sky, water, ground shading, unit shaders, glow and the
   // build look all together (World::look, the viewer's key L), at once; the other looks stay apart.

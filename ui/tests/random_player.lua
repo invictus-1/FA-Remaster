@@ -39,7 +39,7 @@ local maps = {"/maps/SCMP_009/SCMP_009_scenario.lua", "/maps/SCMP_012/SCMP_012_s
               "/maps/SCMP_037/SCMP_037_scenario.lua", "/maps/X1MP_002/X1MP_002_scenario.lua", "/maps/SCMP_016/SCMP_016_scenario.lua"}
 
 -- The options that belong to the PC and not to the picture or the game: left alone.
-local leave = {primary_adapter = true, secondary_adapter = true, selectedlanguage = true, remaster_graphics_api = true}
+local leave = {primary_adapter = true, secondary_adapter = true, selectedlanguage = true, remaster_graphics_api = true, remaster_graphics_card = true}
 local options
 local function SwitchOption()
     if not options then

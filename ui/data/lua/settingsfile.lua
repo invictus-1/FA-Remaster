@@ -20,7 +20,7 @@ Controls = { box = false }
 
 -- Not a player's choice but the PC's, or this program's own notes: not written, not read.
 local kNotCarried = {
-    primary_adapter = true, secondary_adapter = true,
+    primary_adapter = true, secondary_adapter = true, remaster_graphics_card = true,
     remaster_first_start_check = true, remaster_first_start_advice = true, remaster_whatsnew_seen = true,
     remaster_first_start_low = true, remaster_untouched = true,
 }

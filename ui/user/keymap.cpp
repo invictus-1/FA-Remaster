@@ -323,7 +323,7 @@ const std::vector<const char*>& ConsoleNames() {
 #include "user/console_names.inc"
         // ours (the Video options', the statistics overlay's, the cinematic camera's, the photo's, the photo mode's,
         // the command palette's, the replay timeline's and the follow camera's)
-        "remaster_effects", "remaster_effects_quality", "remaster_frame_rate", "remaster_graphics_api", "remaster_look",
+        "remaster_effects", "remaster_effects_quality", "remaster_frame_rate", "remaster_graphics_api", "remaster_graphics_card", "remaster_look",
         "remaster_rich_ground", "remaster_snow_tracks", "remaster_stats", "remaster_temporal_upscale", "remaster_tracers", "remaster_upscale",
         "remaster_atmosphere", "remaster_soft_shadows", "remaster_ray_tracing", "remaster_weather_effects",
         "remaster_ground_detail", "remaster_frame_generation", "remaster_water_ripples", "remaster_lens", "remaster_cinecam",
@@ -468,6 +468,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "lightPrototype");
   lua_pushnumber(L, looks.lightPrototype);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "card");
+  lua_pushstring(L, looks.card.c_str());
   lua_rawset(L, -3);
   lua_pushstring(L, "legacyCampaign");
   lua_pushboolean(L, looks.legacyCampaign);
@@ -1724,6 +1727,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "REMASTER_GRAPHICS_API") {  // d3d12 | vulkan (a kept d3d12 is Vulkan where there is no Direct3D 12)
       if (!value.empty()) looks.vulkan = !HasDirect3D12() || Upper(value) == "VULKAN";
+      return;
+    }
+    if (key == "REMASTER_GRAPHICS_CARD") {  // auto | a card's key ("10de:2684 NVIDIA GeForce RTX 4090"); from the next start
+      if (!value.empty()) looks.card = Upper(value) == "AUTO" ? std::string() : value.substr(0, 300);
       return;
     }
     if (key == "UI_STRATEGICICONSCALE") {  // 1 / 1.5 / 2

@@ -1235,6 +1235,7 @@ int main(int argc, char** argv) {
       render::legacyCampaignLook = ui::Looks().legacyCampaign;  // (the Legacy Campaign Look: taken at Open, per map)
     }
 #endif
+    ui::TakeWantedCard();  // (once, before the first picture)
     if (backdrop) backdrop->Begin(ui::Looks().vulkan, ui::Looks().textureDetail, windowed && directWindow, ui::Looks().lightPrototype,
                                   ui::Looks().TextureStreamingSide());
   };
@@ -2247,6 +2248,7 @@ int main(int argc, char** argv) {
     if (target.SavePng(screenshot)) Logf(LogLevel::Info, "moho64ui: screenshot %s", screenshot.c_str());
     else Logf(LogLevel::Error, "moho64ui: cannot write %s", screenshot.c_str());
   }
+  ui::EndCardList();
   ui::StopRetestWatcher();  // (its thread may still write a line: stopped while the log is there)
   // (the report bundle's first part: what the player did last, in the log of every run that ends in order; ours)
   ui::LogLastEvents("the program ends", 200);

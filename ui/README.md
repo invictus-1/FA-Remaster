@@ -562,7 +562,10 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   (`remaster_graphics_api`, Chris, 2026-10-15): Direct3D 12 by default, or Vulkan
   (WorldPicture::SetVulkan before Open; the game's picture, the menu's and its background), from
   the next map loaded. Direct3D 12 is Windows' alone: elsewhere the option shows Vulkan as its one choice, and a
-  profile's kept Direct3D 12 counts as Vulkan (`HasDirect3D12`, `ui/tests/graphics_api.lua`). Bloom Render and Bloom Intensity (`ren_bloom`, `ren_BloomBlurKernelScale`)
+  profile's kept Direct3D 12 counts as Vulkan (`HasDirect3D12`, `ui/tests/graphics_api.lua`). "Graphics Card" below it
+  (`remaster_graphics_card`, Chris, 2026-12-24): Automatic, or one of the cards the renderer lists (WorldPicture::Cards; the
+  key is kept, given once before the first picture: `TakeWantedCard`), from the next start; not in the settings file, which may
+  go to another PC (`ui/tests/graphics_card.lua`). Bloom Render and Bloom Intensity (`ren_bloom`, `ren_BloomBlurKernelScale`)
   drive the modern look's glow (World::bloom, bloomIntensity; 15, the game's default, is the look's
   own glow); Bloom Render is ON unless chosen (the renderer's advice; the game's default is off), and
   the Fidelity Presets turn it on at High and Ultra (the game's own turn it off at every level).

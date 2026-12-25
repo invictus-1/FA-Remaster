@@ -4286,6 +4286,7 @@ bool GameSession::EnsureWindowPicture(bool remake) {
     if (releaseWorlds) releaseWorlds();
     render::gSceneSamples = samples;
   }
+  TakeWantedCard();  // (once in a run, before the first picture)
   auto made = std::make_unique<WindowPicture>();
   made->vulkan = vulkan, made->samples = samples;
   // (no picture lives now: the shields' pipelines of the one made here are the first to read it)
@@ -5932,6 +5933,7 @@ void GameSession::OpenPicture() {
   }
   if (Looks().lightPrototype != 0) pic->picture.SetLightPrototype(Looks().lightPrototype);
   if (render::legacyCampaignLook != Looks().legacyCampaign) render::legacyCampaignLook = Looks().legacyCampaign;  // (taken at Open: per map)
+  TakeWantedCard();  // (once in a run, before the first picture)
   pic->picture.SetVulkan(Looks().vulkan);  // (the player's Graphics API)
   if (!shaderCache.empty()) pic->picture.SetShaderCache(shaderCache);  // (checks: --shader-cache)
   if (cardImitationMB > 0) pic->picture.SetCardImitation(true, cardImitationMB);  // (checks: MOHO64UI_CARD_IMITATION)

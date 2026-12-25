@@ -223,6 +223,48 @@ function RemasterTemporalStates(row)
     })
 end
 
+RemasterCardRow = false  -- (whether that row is there: set below, where the tab is put together)
+
+-- The choices of Graphics Card, worked out when they are read (the program lists the cards on a thread; the main menu begins
+-- it): Automatic, every card that can be used, and a kept one that is not in this PC any more, which
+-- stays the player's choice until he makes another.
+function RemasterCardStates()
+    return setmetatable({}, {
+        __index = function(t, k)
+            if k ~= 'states' then return nil end
+            local cards = rawget(_G, 'moho64ui_GraphicsCards') and moho64ui_GraphicsCards(true) or {}
+            local out, seen, names = { { text = "Automatic", key = 'auto' } }, {}, {}
+            for _, card in cards do
+                if card.usable and card.kind ~= 3 and not seen[card.key] then
+                    seen[card.key] = true
+                    names[card.name] = (names[card.name] or 0) + 1
+                    table.insert(out, { text = names[card.name] > 1 and card.name .. " (" .. names[card.name] .. ")" or card.name, key = card.key })
+                end
+            end
+            local kept = (import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}).remaster_graphics_card
+            if type(kept) == 'string' and kept ~= 'auto' and not seen[kept] then
+                -- the renderer goes by the numbers before the name alone, first with "#2" and so on, then without (CardFit): the
+                -- same card under another driver's or the other Graphics API's name is that card, and its entry takes the kept key
+                local function numbers(key, short)
+                    local _, _, n = string.find(key, short and "^([^%s#]*)" or "^(%S*)")
+                    return n
+                end
+                for _, short in {false, true} do
+                    for i, one in out do
+                        if i > 1 and numbers(one.key, short) ~= "" and numbers(one.key, short) == numbers(kept, short) then
+                            one.key = kept
+                            return out
+                        end
+                    end
+                end
+                local _, _, name = string.find(kept, "^%S+%s+(.+)$")
+                table.insert(out, { text = string.format(LOC("Not found: %s"), name or kept), key = kept })
+            end
+            return out
+        end,
+    })
+end
+
 local looks = {
     {
         title = "Frame Rate",
@@ -307,7 +349,11 @@ local looks = {
             or LOC("Draws with Vulkan."),
         type = 'toggle',
         default = direct3d12 and 'd3d12' or 'vulkan',
-        set = Look("remaster_graphics_api"),
+        set = function(key, value, startup)
+            Look("remaster_graphics_api")(key, value, startup)
+            -- (that one's list of cards begun now, so that the next look at Graphics Card finds it ready)
+            if not startup and rawget(_G, 'moho64ui_GraphicsCards') then moho64ui_GraphicsCards() end
+        end,
         custom = {
             states = direct3d12 and {
                 { text = "Direct3D 12", key = 'd3d12' },
@@ -316,6 +362,15 @@ local looks = {
                 { text = "Vulkan", key = 'vulkan' },
             },
         },
+    },
+    {
+        title = "Graphics Card",
+        key = 'remaster_graphics_card',
+        tip = "The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest, also when the chosen card is not found. Applies from the next start of FA Remastered.",
+        type = 'toggle',
+        default = 'auto',
+        set = Look("remaster_graphics_card"),
+        custom = RemasterCardStates(),
     },
     {
         title = "Render Scale",
@@ -1348,7 +1403,7 @@ end
 -- section goes under a last header "More" (none today: ui/tests/lobby.lua keeps it so).
 local remasterSections = {  -- [texts]
     { "Preset", { 'remaster_preset', 'remaster_look' } },
-    { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_upscale',
+    { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_graphics_card', 'remaster_upscale',
                                  'remaster_temporal_upscale', 'remaster_frame_generation', 'remaster_texture_streaming' } },
     { "Sky & Light", { 'remaster_atmosphere', 'remaster_deep_clouds', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
                        'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing',
@@ -1419,6 +1474,30 @@ do
     end
     if table.getn(more) > 0 then Section("More", more) end
     options.remaster = { title = "Remastered", key = 'remaster', items = items }
+    -- Graphics Card is a row only where there is a choice: more than one card that can be used, or a card kept that the
+    -- player may want to give up. Asked each time before the rows are read, by the dialog and by the command palette: the
+    -- program lists the cards on a thread, and is waited for here. Returns whether the row is there.
+    RemasterCardRow = function()
+        local item, at = byKey.remaster_graphics_card, nil
+        for i, one in items do
+            if one == item then at = i end
+        end
+        local kept = (import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}).remaster_graphics_card
+        local wanted = table.getn(item.custom.states) > 2 or (type(kept) == 'string' and kept ~= 'auto')
+        if wanted == (at ~= nil) then return wanted end
+        if at then
+            table.remove(items, at)
+        else
+            for i, one in items do
+                if one.key == 'remaster_graphics_api' then at = i + 1 end
+            end
+            table.insert(items, at, item)
+        end
+        for section, row in headerRows do  -- (where Go to Section scrolls to)
+            if row >= at then headerRows[section] = row + (wanted and 1 or -1) end
+        end
+        return wanted
+    end
     local at = table.getn(optionsOrder) + 1
     for i, key in optionsOrder do
         if key == 'video' then at = i + 1 end

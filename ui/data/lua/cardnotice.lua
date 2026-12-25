@@ -9,7 +9,17 @@ local Advice = import("/moho64ui/lua/firstadvice.lua")
 local kKey = 'remaster_card_told'  -- (all profiles: what was said when "Don't show again" was chosen)
 
 -- For the tests: state 'off' (nothing to say yet), 'asking', 'before' (not to be shown again), 'told', 'never'; lines.
-State = { state = 'off', lines = {} }
+State = { state = 'off', lines = {}, waited = 0 }
+
+-- Whether the Options' Graphics Card has another card to offer than the one that draws: one that can be used and is no
+-- part of the processor (a card without its driver is not in that list, and then only the driver helps).
+local function Another(taken)
+    local list = rawget(_G, 'moho64ui_GraphicsCards') and moho64ui_GraphicsCards()
+    for _, card in list or {} do
+        if card.usable and card.kind == 1 and card.name ~= taken then return true end
+    end
+    return false
+end
 
 -- The title and the sentences for what the renderer says.
 function Text(kind, taken, passed)
@@ -19,6 +29,10 @@ function Text(kind, taken, passed)
         table.insert(lines, string.format(LOC("The game is running on your %s with the open driver that came with the system (NVK). It can be much slower than NVIDIA's own driver."), taken))
     elseif passed ~= "" then
         table.insert(lines, string.format(LOC("The game is running on %s, not on your %s. Expect it to be slow."), taken, passed))
+        if Another(taken) then
+            table.insert(lines, LOC("You can choose the card yourself: Options, Remastered, Graphics Card. It applies from the next start."))
+            return "Your graphics card is not being used", lines
+        end
         table.insert(lines, LOC("Most likely the card's driver is missing or too old."))
     else
         table.insert(lines, string.format(LOC("No graphics card could be used: the processor itself draws the picture (%s). Expect it to be very slow."), taken))
@@ -30,6 +44,7 @@ function Text(kind, taken, passed)
 end
 
 function Try()
+    if rawget(_G, 'moho64ui_GraphicsCards') then moho64ui_GraphicsCards() end  -- (the Options' Graphics Card finds its list ready)
     if State.state ~= 'off' then return State.state end
     if Advice.Controls.box and not IsDestroyed(Advice.Controls.box) then return State.state end
     if Advice.ProfileUnsure() then return State.state end  -- (never over the first start's dialog for the player's name)
@@ -40,6 +55,11 @@ function Try()
     local what = kind .. "|" .. taken .. "|" .. passed
     if GetPreference(kKey) == what then
         State.state = 'before'
+        return State.state
+    end
+    -- (the list of cards is a moment away: the message waits for it, three looks at most)
+    if rawget(_G, 'moho64ui_GraphicsCards') and not moho64ui_GraphicsCards() and State.waited < 3 then
+        State.waited = State.waited + 1
         return State.state
     end
     local title, lines = Text(kind, taken, passed)

@@ -2033,3 +2033,18 @@ tr: 您的显卡未被使用
 
 en: Don't show again
 tr: 不再显示
+
+en: Graphics Card
+tr: 显卡
+
+en: Automatic
+tr: 自动
+
+en: Not found: %s
+tr: 未找到：%s
+
+en: The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest, also when the chosen card is not found. Applies from the next start of FA Remastered.
+tr: 绘制游戏画面的显卡，适用于有多块显卡的电脑。自动：使用最快的一块；找不到所选显卡时也是如此。下次启动 FA Remastered 时生效。
+
+en: You can choose the card yourself: Options, Remastered, Graphics Card. It applies from the next start.
+tr: 您可以自己选择显卡：选项 > 重制版 > 显卡。下次启动时生效。
