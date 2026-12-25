@@ -132,6 +132,11 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
    of the map went from 16 % to 24 %, and the side won as often as before. Lobby option `M28LeaveShips`, on by default;
    a game without the field (every one recorded before it) plays as it was played.
 
+14. **A shield unit without a shield** (2026-12-25, `lua/AI/M28Engineer.lua`, one line). Looking for artillery whose
+   shields are nearly down, M28 asked each unit that covers it for its shield's health. A mod's unit may count as one
+   and have no shield object: a script error, and the engineers of that zone were left without their next jobs. The
+   line now asks whether there is one first, as M28 does everywhere else. Without such units nothing changes.
+
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
 ## How the variant is proven, and what that cannot promise (2026-10-31)

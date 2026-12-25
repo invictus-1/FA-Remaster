@@ -22707,7 +22707,8 @@ function GiveOrderForEmergencyT2Arti(HaveActionToAssign, bHaveLowMass, bHaveLowP
                                         if not(oShield.Dead) then
                                             if oShield:GetFractionComplete() < 1 then
                                                 table.insert(toPartCompleteShields, oShield)
-                                            elseif oShield.MyShield:GetHealth() <= 3000 and table.getn(oArti[M28Building.reftoShieldsProvidingCoverage]) < 3 then
+                                            --FA Remastered variant: asks for GetHealth first, as M28 does elsewhere (a mod's shield unit may have no shield object)
+                                            elseif oShield.MyShield.GetHealth and oShield.MyShield:GetHealth() <= 3000 and table.getn(oArti[M28Building.reftoShieldsProvidingCoverage]) < 3 then
                                                 table.insert(toT2ArtiWithDownedShields, oArti)
                                             end
                                         end
