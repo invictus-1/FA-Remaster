@@ -221,6 +221,16 @@ VK_RAY_FUNCTIONS(VK_DECLARE)
 PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
 #undef VK_DECLARE
 
+// [cardpick] (issue 15) for a message that says why Vulkan cannot be used: the NVIDIA card the computer has all the same. Empty: none, or it
+// cannot be told (only Linux says).
+std::string CardWithoutDriver() {
+#if defined(__linux__)
+  const std::string card = NvidiaCardOnBus();
+  if (!card.empty()) return ". There is an " + card + " in this computer: if NVIDIA's own driver is not installed or not loaded, that is the reason";
+#endif
+  return "";
+}
+
 bool LoadLoader(std::string* error) {
   static std::mutex lock;  // [cardlist] (VulkanCards may be asked on another thread than the one making a device)
   std::lock_guard<std::mutex> hold(lock);
@@ -240,7 +250,7 @@ bool LoadLoader(std::string* error) {
   if (lib) vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib, "vkGetInstanceProcAddr"));
 #endif
   if (!vkGetInstanceProcAddr) {
-    if (error) *error = "Vulkan: no Vulkan loader on this system";
+    if (error) *error = "Vulkan: no Vulkan loader on this system" + CardWithoutDriver();
     return false;
   }
 #define VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(nullptr, #name));
@@ -1538,7 +1548,7 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     if (desc.windowSystem == DeviceDesc::WindowSystem::Host) {  // (the host's own list; each once)
       for (const std::string& name : desc.hostExtensions) {
         if (!offered(name.c_str())) {
-          if (error) *error = "Vulkan: this system's Vulkan does not offer " + name + ", which the host's window needs";
+          if (error) *error = "Vulkan: this system's Vulkan does not offer " + name + ", which the host's window needs (mostly: the graphics card's driver is not installed or does not load)" + CardWithoutDriver();
           return false;
         }
         bool listed = false;
@@ -1558,7 +1568,7 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
       default: break;
     }
     if (!surface || !offered(surface)) {
-      if (error) *error = std::string("Vulkan: this system's Vulkan cannot show in such a window (") + (surface ? surface : "unknown window system") + ")";
+      if (error) *error = std::string("Vulkan: this system's Vulkan cannot show in such a window (") + (surface ? surface : "unknown window system") + "; mostly: the graphics card's driver is not installed or does not load)" + CardWithoutDriver();
       return false;
     }
     if (desc.windowSystem != DeviceDesc::WindowSystem::Host) extensions.push_back(surface);
@@ -1589,7 +1599,11 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   ici.ppEnabledLayerNames = layers.data();
   if (portability) ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
   VkResult r = vkCreateInstance(&ici, nullptr, &instance_);
-  if (r != VK_SUCCESS) return fail("creating the instance", r);
+  if (r != VK_SUCCESS) {
+    fail("creating the instance", r);
+    if (error) *error += CardWithoutDriver();
+    return false;
+  }
 #define VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance_, #name));
   VK_INSTANCE_FUNCTIONS(VK_LOAD)
   VK_SURFACE_FUNCTIONS(VK_LOAD)
@@ -1704,7 +1718,13 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     for (const std::string& line : cardsSeen_) printf("render: %s\n", line.c_str());
   told = true;
   if (!physical_) {
-    if (error) *error = cards.empty() ? "Vulkan: no graphics card with a Vulkan driver was found" : "Vulkan: no card with Vulkan 1.3 (or 1.2 with dynamic rendering) that can draw into this window";
+    if (error) {
+      *error = cards.empty() ? "Vulkan: no graphics card with a Vulkan driver was found" : "Vulkan: no card with Vulkan 1.3 (or 1.2 with dynamic rendering) that can draw into this window";
+      for (size_t i = 0; i < seen.size(); ++i) *error += "; " + seen[i] + (why[i].empty() ? "" : ": " + why[i]);
+      bool nvidia = false;
+      for (const uint64_t k : kinds) nvidia = nvidia || (k >> 32) == 0x10de;
+      if (!nvidia) *error += CardWithoutDriver();
+    }
     return false;
   }
 #if defined(__linux__)
