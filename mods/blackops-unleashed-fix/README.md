@@ -9,8 +9,8 @@ mod is never changed in place; this fix sits beside it.
 - An Aeon Tempest that is killed on the water sinks and leaves its wreck. The mod's script of the Tempest calls two
   functions that today's FAF no longer has; it broke off with a script error before the unit's own death, and the dead
   ship stayed afloat for the rest of the match.
-- The drone of the Seraphim drone station (BSB5205) disappears when it is shot down over land. It kept its engine effects
-  in a plain list where today's FAF expects one that can empty itself; its death broke off and the dead drone lay on the
+- The drone of the Seraphim drone station (BSB5205) disappears when it is shot down. It kept its engine effects
+  in a plain list where today's FAF expects one that can empty itself; its death broke off and the dead drone stayed on the
   map for the rest of the match.
 - The Aeon and UEF anti-teleport towers (BAB4209, BAB4309, BEB4209, BEB4309) switch themselves off
   when their owner has no energy left and on again from 3,000, as the Cybran and Seraphim ones do. Their scripts asked a

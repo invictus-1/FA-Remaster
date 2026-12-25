@@ -539,6 +539,19 @@ changes its owner is tested as before. Tested: a second Cybran builder over the 
   with and without FAF: before, 3 of the 39 pushed with FAF never arrived; now every one does. The match the engineer was
   seen in: it drives on.
 
+### 24. What sinks beyond the map's edge comes to its end (2026-12-25)
+
+- **The fault:** with FAF, an aircraft (or another unit without a sinking animation of its own) that dies off the map over water
+  can stay there for the rest of the match: it does unless the ground height at the map's edge stops it first. It hangs on the
+  helper `/projectiles/Sinker`, which ends on the impacts 'Terrain' and 'Underwater'. FAF's program (3840) lets every
+  projectile below height 0 impact at once and without moving on, as 'Air' the first time and 'Unknown' after it (`MotionTick`,
+  `Impact` in `src/sim/projectile.cpp`). The helper passes both over, and since its step ends there its lifetime never runs out either.
+- **What we do:** `data/fixes/hook/projectiles/Sinker/Sinker_script.lua`: below height 0 any impact is 'Underwater' to
+  that helper. On the map the ground stops it before that. The original's program without FAF has no such rule
+  and needs nothing.
+- **Seen:** six aircraft killed off the east edge of a 20 km map: before, three still there after 120 s at height -0.01 to
+  -0.1; with the hook all six gone at 36 s.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
