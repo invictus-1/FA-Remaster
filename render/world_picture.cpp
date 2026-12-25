@@ -2622,7 +2622,9 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   const bool streaming = StreamingSide(streamingSide >= 0 ? streamingSide : impl_->textureStreaming) > 0;
   // [newlooks] (measured without the looks of 2026-12-22, which take more at 1440p: the light of effects 21 MB, and the deep clouds,
   // where the Atmosphere is on (High and Ultra), 86; at other sizes by EstimateCardMemory's: 6 and 17 a megapixel)
-  const double kFull = (streaming ? 5320 : 6710) + 107, kMedium = (streaming ? 2978 : 3219) + 107, kLow = (streaming ? 2359 : 2364) + 21;
+  // [models1224] (2026-12-24, with the Aeon's and the Seraphim's models in and, streaming, the finest ones on demand, the larger of near and
+  // far: 5536, 3172, 2518; without 10779, 4775, 3235; those looks' 107 in them)
+  const double kFull = (streaming ? 5429 : 10672) + 107, kMedium = (streaming ? 3065 : 4668) + 107, kLow = (streaming ? 2411 : 3128) + 21;
   constexpr double kRaysMore = 200, kPerMegapixel = 125 + 22;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
   const double more = (megapixels - 3.69) * kPerMegapixel, moreLow = (megapixels - 3.69) * (kPerMegapixel - 16);  // (kLow: without the clouds)
   char why[480];
@@ -2737,18 +2739,27 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
 //    NUMBERS BELOW ARE THESE (the cameras' mean, less the other parts as they were found above); the figures of 14 November and
 //    18 December for the two parts are kept above for how they were found. High with everything made ahead and no streaming went
 //    some 290 MB (4 %) over the 8 GB card's budget: with streaming, the default, it stays 1600 under it.
+//  - [models1224] textures, made ahead and the world run again on 2026-12-24, with the Aeon's and the Seraphim's own models in and the
+//    looks of 22 December on (the same setup, 1440p, MSAA 4, an 8 GB card imitated, near / far: _scratch/render/t1222/vram and, with the
+//    finest models on demand, mstream). The most held without read-ahead, no streaming: High 10779 / 10677, Medium 4735 / 4775, Low
+//    3235 near; streaming with every model whole: 6096 / 5237, 3816 / 3612, 3161 / 3176; streaming as it is since ([meshstream]): 5536 /
+//    4568, 3172, 2518 near (far taken less by as much as before). With it, near, no streaming: 13247, 6543, 5972; streaming: 6811, 4900, 3933
+//    (High far 172 more on top than near). The card's count less the log's of textures rose by 610 at every setting since the 21st, 107
+//    of it the new looks: the models, 506 more in the world's part; what [meshstream] saves, 554 / 704, 644, 643, taken from it where
+//    streaming is on. The other parts found right beside it: MSAA 4 -> 1 -162 (156 told), frame generation +330 (323), rays +210, +213
+//    (200). THE NUMBERS BELOW ARE THESE. High without streaming is past an 8 GB card by itself.
 // With the numbers of their day every m_9000 run of the morning and every run of the afternoon came within 10 % (most within
 // 2 %), but for the 24 GB one (above); with [vram1221]'s, its own runs do, the older ones no longer all. The game's size: only Large is measured; Small and Medium give the parts that grow with the game (textures, made
 // ahead, the world) 0 and measured false. The margin: 10 % of the sum, and for each part not measured the most it may be
 // (Small, Medium: the large game's figure for it at these settings; the shadow map with Shadow Fidelity Off: 16 MB, a 1024 one).
 WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemoryChoice& c) {
   // (the numbers, MB, and MB a megapixel; how each was found: above)
-  static constexpr double kTextures[3] = {4601, 1616, 886}, kMadeAhead[3] = {1609, 2765, 1554}, kTextureShare[3] = {1, 0.282, 0.106};
-  constexpr double kWorld = 410, kWindowOut = 43.4, kScene = 39.2, kSample = 14.1, kFsr3 = 65.7, kFrameGen = 87.6;
+  static constexpr double kTextures[3] = {8113, 2574, 1168}, kMadeAhead[3] = {2468, 1808, 2737}, kTextureShare[3] = {1, 0.282, 0.106};
+  constexpr double kWorld = 916, kFinest = 636, kWindowOut = 43.4, kScene = 39.2, kSample = 14.1, kFsr3 = 65.7, kFrameGen = 87.6;
   constexpr double kShadow4096 = 256, kRays = 200, kSoftShadows = 0, kAtmosphere = 68, kSurround = 33;
   constexpr double kGroundOther = 171, kGroundTextures = 279, kWeatherTextures = 325;
   // [vram101] what texture streaming at 512 keeps of the textures and of what is made ahead, by texture detail
-  static constexpr double kStreamTextures[3] = {0.599, 0.776, 0.959}, kStreamMadeAhead[3] = {0.809, 0.588, 0.892};
+  static constexpr double kStreamTextures[3] = {0.379, 0.597, 0.917}, kStreamMadeAhead[3] = {0.551, 0.956, 0.517};
   CardMemoryEstimate e;
   e.parts.reserve(15);
   double notCounted = 0;  // (the most the parts not measured may be)
@@ -2779,7 +2790,8 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   const double made = c.readAhead ? kMadeAhead[detail] * keepAhead : 0;
   part("textures", "Textures", kTextures[detail] * keep, large, kTextures[detail] * keep);
   part("made_ahead", "Made ahead (what the armies may build)", made, large, made);
-  part("world", "Map, units and effects", kWorld, large, kWorld);
+  const double world = kWorld - (streaming ? kFinest : 0);  // [meshstream] (the units' finest models only once near: with it)
+  part("world", "Map, units and effects", world, large, world);
   part("window", "Screen size", megapixels * kWindowOut + sceneMegapixels * kScene, true, 0);
   part("anti_aliasing", "Anti-aliasing (MSAA)", sceneMegapixels * (samples - 1) * kSample, true, 0);
   part("fsr3", "FSR 3 upscaling", fsr3 ? megapixels * kFsr3 : 0, true, 0);

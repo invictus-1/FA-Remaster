@@ -695,11 +695,11 @@ class WorldPicture {
     std::vector<CardMemoryPart> parts;
     double totalMB = 0, marginMB = 0;
   };
-  // Pure arithmetic from the measures of 2026-11-14 (textures, what is made ahead and texture streaming: 2026-12-21) (world_picture.cpp says which run each number rests on): no device, no
+  // Pure arithmetic from the measures of 2026-11-14 (textures, what is made ahead, the units and texture streaming: 2026-12-24) (world_picture.cpp says which run each number rests on): no device, no
   // file, any thread, any time (before Open too); about a microsecond. The parts in a fixed order (not by size).
   // "made_ahead" is what a game makes ahead of its use (the kinds the armies may build) as long as the card has room: it is
-  // given as it came on a card of 8 GB; it is less on a smaller card and more on a larger one by itself (over the
-  // budget by some 4 % at most, High without streaming), so a warning that the card is too small may leave it out.
+  // given as it came on a card of 8 GB; it is less on a smaller card and more on a larger one by itself (High
+  // without streaming is past such a card even without it), so a warning that the card is too small may leave it out.
   static CardMemoryEstimate EstimateCardMemory(const CardMemoryChoice& choice);
   // After Open (of any picture, the menu's too): the card's memory now, megabytes. `totalMB` the card's own (Device::
   // CardMemory; SetCardImitation's where set); `budgetMB` what the system lets this program use now before it moves some of
