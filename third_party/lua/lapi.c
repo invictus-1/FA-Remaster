@@ -513,14 +513,33 @@ LUA_API void lua_setextra (lua_State *L, int i, void *p) {
   G(L)->extra[i] = p;
 }
 
+/*
+** moho64: a table's `_c_object' field where it is an engine object's box: one pointer, with the metatable whose address
+** the host keeps in extra[3] (RegisterObjectHandle). Else nil: a script can put any value there (newproxy's userdata
+** is 0 bytes long, a file's holds a FILE *), and the callers read an object's address out of what this gives.
+*/
+static const TObject *cobjectbox (lua_State *L, Table *h) {
+  const TObject *c = luaH_getstr(h, G(L)->cobjkey);
+  if (ttisuserdata(c) && uvalue(c)->uv.len == sizeof(void *) &&
+      cast(const void *, uvalue(c)->uv.metatable) == G(L)->extra[3])
+    return c;
+  return &luaO_nilobject;
+}
+
 LUA_API void lua_rawgetcobject (lua_State *L, int idx) {
   StkId t;
   lua_lock(L);
   t = luaA_index(L, idx);
   api_check(L, ttistable(t));
-  setobj2s(L->top, luaH_getstr(hvalue(t), G(L)->cobjkey));
+  setobj2s(L->top, cobjectbox(L, hvalue(t)));
   api_incr_top(L);
   lua_unlock(L);
+}
+
+/* moho64: the size of the userdata at idx, 0 for any other value. */
+LUA_API size_t lua_gpg_udatasize (lua_State *L, int idx) {
+  StkId o = luaA_indexAcceptable(L, idx);
+  return (o != NULL && ttisuserdata(o)) ? uvalue(o)->uv.len : 0;
 }
 
 LUA_API void lua_pushcobjectkey (lua_State *L) {
@@ -705,7 +724,7 @@ LUA_API lua_Number lua_gpg_maxnumkey (lua_State *L, int idx) {
 /*
 ** moho64: what lua_rawgeti(L, idx, n) would push, read in place: its type (as lua_type gives it); a string's text and
 ** length (*s, *len: lua_tostring / lua_strlen); a table's `_c_object' field as lua_rawgetcobject + lua_touserdata
-** read it (*box: a userdata's block, a light userdata's pointer, else NULL). Makes, pushes and checks nothing.
+** read it (*box: an object's box, else NULL). Makes, pushes and checks nothing.
 */
 LUA_API int lua_gpg_peeki (lua_State *L, int idx, int n, const char **s, size_t *len, void **box) {
   const TObject *o;
@@ -718,8 +737,8 @@ LUA_API int lua_gpg_peeki (lua_State *L, int idx, int n, const char **s, size_t 
     *len = tsvalue(o)->tsv.len;
   }
   else if (t == LUA_TTABLE) {
-    const TObject *c = luaH_getstr(hvalue(o), G(L)->cobjkey);
-    *box = ttisuserdata(c) ? cast(void *, uvalue(c) + 1) : ttislightuserdata(c) ? pvalue(c) : NULL;
+    const TObject *c = cobjectbox(L, hvalue(o));
+    *box = ttisuserdata(c) ? cast(void *, uvalue(c) + 1) : NULL;
   }
   lua_unlock(L);
   return t;
