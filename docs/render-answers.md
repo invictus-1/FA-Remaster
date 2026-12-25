@@ -4,6 +4,13 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## 2026-12-24: request 103, the game's own model where ours cannot be read (ui)
+
+In main since 9eaef959 (24 December), nothing to call. When the finest level of one of our models is there but cannot be read, the unit is drawn
+with its blueprint's own mesh and textures, and the log says so in two lines: `render: model <unit>: mesh <file>: <reason>`, then
+`render: model <unit>: the game's own model is drawn in its place`. No red box. A damaged file of a wreck: the unit's own model stands as its
+wreck, as for a unit without one of ours. A damaged coarser level is left out as before, the next finer one stands in for it.
+
 ## 2026-12-24: trees that stand over the ground in the map's own file come down to it (the terrain chat's request 11)
 
 32 trees and groups of trees in missions 2, 3, 5 and 6 stand 0.16 to 0.9 over the slope, and some on the game's other maps. A group whose own point
@@ -144,6 +151,7 @@ backends without the switch. The game's own cinematic / photo cameras (a ladder 
 
 Commits 32b22f4d, 43d509fd, 64717c79 on `render`.
 - `SuggestedPreset(int presetNow = -1, int streamingSide = -1)` / `SuggestedByMemory(int streamingSide = -1)`: pass the player's side (any value above 0: on, counted at 512's measures; 0: off); -1 = the picture's own SetTextureStreaming, else the environment.
+- **(Newest numbers, 2026-12-25, with the finest models made only when wanted; they replace all below in this section.)** The need of a late game at 1440p, streaming off / on, the margin included: High 10779 / 5536 MB, Medium 4775 / 3172, Low 3149 / 2432. The rule is the same: a set fits when its need is at most 0.9 of the room. The answers for single card sizes further down are of 18 December and no longer hold.
 - (Numbers measured again 2026-12-21, [vram1221]: High 6710 / 5320, Medium 3219 / 2978, Low 2364 / 2359; those below are the first.) Thresholds: a late game's need at 1440p WITHOUT what is made ahead (a cache that fills only free room): High 6732 / 5278 MB, Medium 3107 / 2613, Low 2306 / 2307 (streaming off / on), measured 2026-12-18 (SETONS_R, 8 armies, beat 9000, `_scratch/render/t1218/vram101`); +125 MB a megapixel away from 3.69, rays +200 (EstimateCardMemory's).
 - Room: the system's budget for the program now (no more than the card's own), else the card's own; a set fits when its need <= 0.9 x room. The budget is re-read at most every 2 s (it is a counter query).
 - The advice through `--picture` (old -> new, 0.2 MP window): 4 GB Medium/Low -> High/Medium (both); 6 GB High/Medium -> same off, Ultra full with streaming; 8 GB High/Medium -> Ultra full; 12 GB and 24 GB Ultra full both (`vram101/req102b.txt`, `req102c.txt`).
