@@ -317,6 +317,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
   // the bank it has wetted: darker, a little glossy
   float wet = saturate(1 + inside / kWetBank);
+  float outside = OutsideMap(i.world);  // [streamfar] (its wet bank too is gone where the land is lost in the distance)
+  if (outside > 0) wet *= 1 - smoothstep(0, 1, saturate(outside * beyond.z));
   wet *= wet;
   float3 up = float3(0, 1, 0);
   float shadow = SunShadow(i.world, up) * CloudShadow(i.world);
@@ -555,6 +557,8 @@ float4 SeepPS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float wet = stain * saturate(0.3 + lerp(streaks, blotches, saturate(abs(n.y) * 1.5 - 0.4)) * 1.1) * saturate(1 - l.y / kOutletAbove) *
               saturate((l.y + kOutletBelow) / 0.6) * saturate((l.z + back) / 0.4) * saturate((kOutletAhead - l.z) / 0.6) * saturate((wide - abs(l.x)) / 0.25);
   wet = saturate(wet * 1.3);
+  float outside = OutsideMap(p);  // [streamfar]
+  if (outside > 0) wet *= 1 - smoothstep(0, 1, saturate(outside * beyond.z));
   float3 R = reflect(toPixel, n);
   R.y = max(R.y, 0.02);
   R = normalize(R);
