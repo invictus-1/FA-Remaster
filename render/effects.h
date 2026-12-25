@@ -336,7 +336,7 @@ class Effects {
   const std::vector<std::string>* warpNames_ = nullptr;  // (of which list)
   // (volume explosions) Half the width of the unit a flash is made on, when that unit is dying (its model's, the larger of
   // across and along, in world units); 0 otherwise.
-  float DyingWidth(const FrameEffectEvent& event, const Frame& frame);
+  float DyingWidth(const FrameEffectEvent& event, const Frame& frame, std::string* unitId = nullptr);
   float BuiltScale(const FrameEffectEvent& event, const Frame& frame);  // [serabuild]
   // Whose effects an event makes in the remastered look ("uef", ...; "" none known). See the top.
   std::string FactionOf(const FrameEffectEvent& event, const Frame& frame);

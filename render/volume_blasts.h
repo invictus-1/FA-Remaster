@@ -168,6 +168,10 @@ class VolumeBlasts {
     std::vector<float> heat;         // per frame, 0..1: how much of it glows and how hot (its light)
     std::vector<std::string> ramps;  // the flashes' ramps it is for ("ramp_nuke_04"; none: the kind's own, "blast" or "nuke")
     float density = 6, kelvin = 2600, glow = 1;
+    // [blastsize] (visuals' request 218) What the file itself says of a dying unit's blast; 0: not said, the numbers above. `halfWidths`:
+    // for single units, by blueprint id, half their width without what reaches out (a walker's legs), world units.
+    float deathPerWidth = 0, largestDeath = 0;
+    std::unordered_map<std::string, float> halfWidths;
     Vec3 albedo{0.45f, 0.43f, 0.40f};
     gfx::Texture atlas;
     float Seconds() const { return times.empty() ? 0 : times.back(); }
@@ -202,6 +206,7 @@ class VolumeBlasts {
   bool Ready();
   void Scan();
   Sequence* SequenceOf(const Blast& b);
+  const Sequence* FileFor(const std::string& kind, std::string ramp) const;  // (the loaded file of a kind for a flash's ramp; null: none)
   bool Load(const std::string& name, Sequence* s);
   void Place(Slot* slot, const Blast& b, Sequence* s, double clock);
   bool Room(Slot* slot, const Sequence& s);
