@@ -21,6 +21,10 @@ inline std::string NvidiaCardOnBus(const std::string& root = "/sys/bus/pci/devic
       return in && std::getline(in, text) ? std::strtoul(text.c_str(), nullptr, 16) : 0;
     };
     if (number("vendor") != 0x10de || (number("class") >> 16) != 0x03) continue;
+    // (one given to a virtual machine, by the driver that holds it for that: not this system's to draw with)
+    std::error_code none;
+    const std::string driver = std::filesystem::read_symlink(at->path() / "driver", none).filename().string();
+    if (driver == "vfio-pci" || driver == "pci-stub") continue;
     char buf[64];
     snprintf(buf, sizeof buf, "NVIDIA graphics card (device 0x%04lx)", number("device") & 0xffff);
     return buf;
