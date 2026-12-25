@@ -101,7 +101,7 @@ float3 LandFar(float3 d) {
     sky = look > 0.5 ? pow(max(picture, 0), 2.2) * (lightMultiplier * modern.x) : picture;
   }
   [branch] if (air.x > 0.5) {
-    float4 a = AirAt(cameraPosition + d * (air.y * exp(air.z) * 0.999));
+    float4 a = AirAt(cameraPosition + d * (min(air.y * exp(air.z), max(4000, cameraPosition.y / max(-d.y, 1e-3))) * 0.999));  // [airreach]
     sky = sky * a.a + a.rgb;
   }
   return lerp(sky, back, below);

@@ -993,6 +993,8 @@
 //           --surround-forest-floor <layer>: the layer of the map's ground laid under its forest, for a surround whose
 //           json names none (World::surroundForestFloor); --surround-edge-band <n>: [edgeband] over how many world units
 //           past the edge a sculpted surround dims (World::surroundEdgeBand, 12; 0: the soft edge's own 60, as before);
+//           --air-reach <n>: [airreach] the air's volume reaches at least the eye's height times n (Air::farthestPerHeight, 1.75;
+//           0: 4000 units at any height, as before);
 //           --surround-edge-band-water <n>: [edgesea] over how many the water's surface dims there (World::
 //           surroundEdgeBandWater, 192: no line across open sea; 0: over the land's band, as before);
 //           --surround-far-form <0..1>: [farform] how much of its light and shade the sculpted land far out keeps in
@@ -1592,6 +1594,7 @@ struct Options {
   float surroundSceneryReach[2] = {-1, -1};  // --surround-scenery-reach (-1: World's own)
   int surroundForestFloor = -1;         // --surround-forest-floor
   float surroundEdgeBand = -1;          // --surround-edge-band [edgeband] (-1: the world's own)
+  float airReach = -1;                  // --air-reach [airreach] (-1: the air's own)
   float surroundEdgeBandWater = -1;     // --surround-edge-band-water [edgesea] (-1: the world's own)
   float surroundFarForm = -1;           // --surround-far-form [farform] (-1: the world's own)
   float surroundIceFrom = -1;           // --surround-ice-from [snowsur] (-1: the world's own)
@@ -2547,6 +2550,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--surround-scenery-pixels") o->surroundSceneryPixels = static_cast<float>(atof(v));  // (surround)
     else if (a == "--surround-forest-floor") o->surroundForestFloor = atoi(v);                           // (surround)
     else if (a == "--surround-edge-band") o->surroundEdgeBand = static_cast<float>(atof(v));             // [edgeband]
+    else if (a == "--air-reach") o->airReach = static_cast<float>(atof(v));  // [airreach]
     else if (a == "--surround-edge-band-water") o->surroundEdgeBandWater = static_cast<float>(atof(v));  // [edgesea]
     else if (a == "--surround-far-form") o->surroundFarForm = static_cast<float>(atof(v));  // [farform]
     else if (a == "--surround-ice-from") o->surroundIceFrom = static_cast<float>(atof(v));               // [snowsur]
@@ -3640,6 +3644,7 @@ int main(int argc, char** argv) {
   if (opt.airSun >= 0) world.air.sunInAir = opt.airSun;
   if (opt.airLamps >= 0) world.air.lampsInAir = opt.airLamps;
   if (opt.airAcross > 0) world.air.across = opt.airAcross;
+  if (opt.airReach >= 0) world.air.farthestPerHeight = opt.airReach;  // [airreach]
   if (opt.airLetGo >= 0) world.air.letGo = opt.airLetGo;  // [glitches]
   if (opt.airPlaces >= 0) world.air.steady = opt.airPlaces > 0, world.air.places = std::max(opt.airPlaces, 1);  // [airsteady]
   if (opt.airKeep >= 0) world.air.keep = opt.airKeep;  // [glitches]

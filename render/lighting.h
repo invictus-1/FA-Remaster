@@ -624,7 +624,8 @@ float3 BeyondBack(float3 d) {
     back = BeyondGrey(look > 0.5 ? pow(max(picture, 0), 2.2) * (lightMultiplier * modern.x) : picture) * FarTone(d);
   }
   [branch] if (air.x > 0.5) {  // (light in the air: through all of the volume, as the sky's pass shows the far distance)
-    float4 a = AirAt(cameraPosition + d * (air.y * exp(air.z) * 0.999));
+    // ([airreach] as far as the ground when the volume reaches past 4000: under the ground its cells go on gathering, air.h)
+    float4 a = AirAt(cameraPosition + d * (min(air.y * exp(air.z), max(4000, cameraPosition.y / max(-d.y, 1e-3))) * 0.999));
     back = back * a.a + a.rgb;
   }
   [branch] if (beyondSea.x > 0.5) back = BeyondSea(d, back);  // (sky) from above, the far sea (view.h)

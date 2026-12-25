@@ -224,7 +224,7 @@ float4 PS(VOut i) : SV_Target {
     [branch] if (far.w > 0) {  // (the far distance, as lighting.h's BeyondBack has it)
       float3 back = BeyondGrey(own) * FarTone(d);
       [branch] if (air.x > 0.5) {
-        float4 a = AirAt(cameraPosition + d * (air.y * exp(air.z) * 0.999));
+        float4 a = AirAt(cameraPosition + d * (min(air.y * exp(air.z), max(4000, cameraPosition.y / max(-d.y, 1e-3))) * 0.999));  // [airreach]
         back = back * a.a + a.rgb;
       }
       own = lerp(own, back, far.w / 8);
@@ -364,7 +364,7 @@ float4 PS(VOut i) : SV_Target {
   if (beyond.z > 0 && d.y < 0.01) c = lerp(c, BeyondGrey(HorizonHaze(d)), saturate((0.01 - d.y) * 60));
   c *= rayForward.w;
   [branch] if (air.x > 0.5) {  // light in the air (air.h): all of the volume lies before the sky
-    float4 a = AirAt(cameraPosition + normalize(d) * (air.y * exp(air.z) * 0.999));
+    float4 a = AirAt(cameraPosition + normalize(d) * (min(air.y * exp(air.z), max(4000, cameraPosition.y / max(-normalize(d).y, 1e-3))) * 0.999));  // [airreach]
     // ([starry] at night the moonlit air over the sky a quarter, more so overhead: its light gathered over the volume's whole
     // depth washed the night sky pale; the haze low over the horizon and over the ground as it was)
     c = c * a.a + a.rgb * (1 - 0.8 * nightLook.x * night * saturate(d.y * 4));
