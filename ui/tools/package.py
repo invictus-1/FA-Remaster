@@ -71,7 +71,7 @@ Where the files go is what ui/app/main.cpp reads beside the program (its `instal
                    fixes and our AI's scripts, the repository's data/fixes and data/ai (src/sim/sim.cpp
                    FixesHookFolder and src/ai/scripts.cpp look for <program>/data/fixes/hook and <program>/data/ai)
     mods/<name>/   our mods (modCandidates: <program>/mods/m28-variant/mod_info.lua; fixCandidates: <program>/mods/
-                   ultra-shields-fix/mod_info.lua)
+                   ultra-shields-fix/mod_info.lua, blackops-unleashed-fix/mod_info.lua)
     shaders_shipped/  the compiled shaders (main.cpp: <program>/shaders_shipped)
     films/         the main menu's film, menu_<2160|1440|1080>.mp4 and .jpg (--films; game_session.cpp FilmFolder:
                    <program>/films; docs/ui-menuflight.md section 13)
@@ -293,6 +293,9 @@ def readme_text(commit, date, made, stamp):
         "",
         "  mods\\ultra-shields-fix is our fix for FreyaGroup's Ultra Shields mod; it holds none of that mod's",
         "  files and does nothing unless that mod is installed and enabled.",
+        "",
+        "  mods\\blackops-unleashed-fix is our fix for the BlackOps FAF: Unleashed mod, in the same way: none of that",
+        "  mod's files, and nothing done unless that mod is installed and enabled.",
         "",
         "  The game Supreme Commander: Forged Alliance and FAF's files belong to their owners and are not part",
         "  of FA Remastered.",

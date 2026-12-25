@@ -56,6 +56,18 @@ ForkThread(function()
         else
             LOG("TEST note: Ultra Shields is not in the mods folders here: the fix's other half unchecked")
         end
+        -- our fix of BlackOps FAF: Unleashed (mods/blackops-unleashed-fix), in the same way
+        local boUid, boFix = '9e8ea941-c306-aaaf-b367-u00000026000', 'e32a0838-5cd0-416a-8b73-bf22e9b8fb1f'
+        check("our BlackOps fix is on disk at /mods/blackops-unleashed-fix", all[boFix] and string.lower(all[boFix].location or ""), "/mods/blackops-unleashed-fix")
+        SetPreference("active_mods", {[boFix] = true})
+        check("the BlackOps fix alone is not active", Mods.GetSelectedMods()[boFix], nil)
+        if all[boUid] then
+            SetPreference("active_mods", {[boUid] = true})
+            check("with BlackOps Unleashed active, the fix is too", Mods.GetSelectedMods()[boFix], true)
+            check("and the Ultra Shields fix is not", Mods.GetSelectedMods()[fixUid], nil)
+        else
+            LOG("TEST note: BlackOps Unleashed is not in the mods folders here: the fix's other half unchecked")
+        end
         -- Chris's local reworks (the lab's local_mod_fixes, MOHO64UI_LOCAL_MOD_FIXES): each where it is on disk, on with its mod
         for _, r in {{'6aa65d2a-5926-11dc-8314-0800200c9a08', '1f77a98d-bfde-4247-bfcb-75f9ee358e59', 'antares-rework'},
                      {'9a9C61C0-1787-10DF-A0AD-BATTLEPACK005', '5e94b4c6-a027-4d20-a3c2-22fbc69ecc41', 'wyvern-rework'},
