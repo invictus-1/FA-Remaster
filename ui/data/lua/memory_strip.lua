@@ -1,7 +1,7 @@
 -- The Options' graphics-memory strip (ours; Chris's wish of 2026-11-14 through the engine: "a small vram calculator
 -- spot that tells you how much vram it'll eat and if too much is on it'll recommend to lower a few settings"; his aim:
 -- weak PCs as close to max as they carry). The numbers are the renderer's (ui/REQUESTS.md 57, render 106f227f:
--- WorldPicture::EstimateCardMemory, pure arithmetic from its measures of 2026-11-14, within 1.4 % of every late-game run
+-- WorldPicture::EstimateCardMemory, pure arithmetic from its measures, those of the units taken anew on 2026-12-25; within 1.4 % of every late-game run of 2026-11-14
 -- at 8 GB; only the Large game is measured) through the host's moho64ui_CardMemoryEstimate, and the card's own memory
 -- and the system's budget for the program through moho64ui_CardMemoryNow (nil where no picture of the world is drawn on
 -- the interface's thread). The original game has no such thing.
@@ -51,7 +51,7 @@ function Choice(set)
         softShadows = on('remaster_soft_shadows', true), atmosphere = on('remaster_atmosphere', true),
         groundDetail = on('remaster_ground_detail', true), weatherEffects = on('remaster_weather_effects', true),
         surround = true,  -- (the land round the map: on by default where a map has one; counted, the largest case)
-        -- (Texture Streaming: the renderer's side, 512 on, 0 off; its request 101: only the units' textures and what is
+        -- (Texture Streaming: the renderer's side, 512 on, 0 off; its request 101: the units' textures, their finest models and what is
         -- made ahead move)
         textureStreaming = on('remaster_texture_streaming', true) and 512 or 0,
         -- (Snow Bake: its map-wide texture, counted by the host at 32 MB while on: ui/user/card_memory.cpp)
