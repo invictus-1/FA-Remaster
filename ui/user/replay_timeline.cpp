@@ -216,7 +216,7 @@ int l_WatchMoment(lua_State* L) {
   const double tick = luaL_checknumber(L, 1);
   const std::string name = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
   std::string why = "no game runs";
-  if (!ask || !ask(tick < 1 ? 1u : static_cast<uint32_t>(tick), name, &why)) {
+  if (!ask || !ask(!(tick >= 1) ? 1u : tick > 4e9 ? 4000000000u : static_cast<uint32_t>(tick), name, &why)) {
     lua_pushboolean(L, 0);
     lua_pushstring(L, why.c_str());
     return 2;

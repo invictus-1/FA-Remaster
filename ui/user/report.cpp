@@ -1712,11 +1712,16 @@ std::string WriteReportInto(lua_State* L, const std::string& note, const std::fi
 // moho64ui_Report([note [, onDesktop]]) -> the zip's file | nil, why. With `onDesktop` true the zip goes onto the
 // Desktop as the automatic reports do (the report by hand: /moho64ui/lua/report.lua, Chris 2026-11-20), into the
 // reports folder where there is no Desktop; else into the reports folder (the console's remaster_report).
+// (at most so many of a kind in one run: no script fills the player's Desktop)
+constexpr int kFilesARun = 50;
 int l_Report(lua_State* L) {
+  static int written = 0;
   const char* note = lua_isstring(L, 1) ? lua_tostring(L, 1) : "";
   std::string why;
   std::string file;
-  if (lua_toboolean(L, 2)) {
+  if (written >= kFilesARun) {
+    why = "too many reports in one run of the game";
+  } else if (lua_toboolean(L, 2)) {
     std::filesystem::path desktop = DesktopFolder();
     file = WriteReportInto(L, note ? note : "", desktop, "", &why);
   } else {
@@ -1727,6 +1732,7 @@ int l_Report(lua_State* L) {
     lua_pushstring(L, why.c_str());
     return 2;
   }
+  ++written;
   lua_pushstring(L, file.c_str());
   return 1;
 }
@@ -1786,11 +1792,13 @@ int l_SettingsFile(lua_State* L) {
   auto ours = [](const std::string& name) {
     return name.size() > head.size() + tail.size() && name.compare(0, head.size(), head) == 0 &&
            name.compare(name.size() - tail.size(), tail.size(), tail) == 0 && name.find_first_of("/\\:") == std::string::npos &&
-           name.find("..") == std::string::npos;
+           name.find("..") == std::string::npos && PlainFileName(name);
   };
   std::error_code ec;
   if (what == "write") {
     if (!lua_isstring(L, 2)) return fail("no text to write");
+    static int written = 0;
+    if (written >= kFilesARun) return fail("too many settings files in one run of the game");
     const std::string text(lua_tostring(L, 2), lua_strlen(L, 2));
     std::filesystem::create_directories(folder, ec);
     std::filesystem::path file = folder / (head + "_" + Stamp("%Y-%m-%d_%H-%M-%S") + tail);
@@ -1803,6 +1811,7 @@ int l_SettingsFile(lua_State* L) {
       std::filesystem::remove(file, ec);
       return fail("cannot write " + ShortenUserFolder(TextOf(file)) + " whole (is the disk full?)");
     }
+    ++written;
     Logf(LogLevel::Info, "moho64ui: the settings file: written, %zu bytes: %s", text.size(), ShortenUserFolder(TextOf(file)).c_str());
     lua_pushstring(L, TextOf(file).c_str());
     return 1;
@@ -1969,7 +1978,7 @@ int l_ReportFile(lua_State* L) {
   auto ours = [](const std::string& name) {
     return name.size() > head.size() + tail.size() && name.compare(0, head.size(), head) == 0 &&
            name.compare(name.size() - tail.size(), tail.size(), tail) == 0 && name.find_first_of("/\\:") == std::string::npos &&
-           name.find("..") == std::string::npos;
+           name.find("..") == std::string::npos && PlainFileName(name);
   };
   std::error_code ec;
   if (what == "list") {

@@ -5,6 +5,8 @@
 --   (b) a selection box by the left button, a right click during it: the left release takes the box's units (before,
 --       the box stood until the next left click and selected nothing);
 --   (c) a camera drag, then a left press and release: the camera drag is still open until the middle button goes up.
+--   (d) a drag cancelled by another (a press on a button or a window's edge while it is open): it is over. Before, a row
+--       of buildings begun so was ordered by the next click, and the pointer stayed held after a camera's drag.
 -- Run it like game.lua: a launched game with cheats (session_ai_cheats.lua) at 1920x1080, --frames 1500.
 local failed = 0
 local function check(what, got, want)
@@ -61,5 +63,50 @@ ForkThread(function()
     local selected = GetSelectedUnits() or {}
     check("and its units are selected (the commander)", selected[1] and selected[1]:GetEntityId(), cdr:GetEntityId())
     SelectUnits(nil)
+
+    -- (d) cancelled by a script's own dragger
+    local Dragger = import("/lua/maui/dragger.lua").Dragger
+    local function another()
+        local other = Dragger()
+        PostDragger(GetFrame(0), 3, other)
+        moho64ui_MouseButton("Right", false, 900, 900)
+    end
+    SelectUnits({cdr})
+    WaitSeconds(0.3)
+    local commandMode = import("/lua/ui/game/commandmode.lua")
+    local q = view:Project({c[1] + 8, c[2], c[3] + 8})
+    local function Queue() return table.getn(cdr:GetCommandQueue()) end
+    local function Press()
+        commandMode.StartCommandMode("build", {name = "ueb1101"})
+        moho64ui_MouseMove(q.x, q.y)
+        moho64ui_MouseButton("Left", true, q.x, q.y)
+    end
+    Press()
+    check("the left button draws a row of buildings", moho64ui_DragState(), "dragging")
+    moho64ui_MouseButton("Left", false, q.x, q.y)
+    WaitSeconds(0.5)
+    check("let go: it is ordered", Queue(), 1)
+    IssueCommand("Stop")
+    WaitSeconds(0.5)
+    check("(stopped again)", Queue(), 0)
+    q = view:Project({c[1] - 8, c[2], c[3] + 8})  -- (another place: something may stand at the first by now)
+    Press()
+    another()
+    commandMode.EndCommandMode(true)
+    moho64ui_MouseButton("Left", false, q.x, q.y)
+    check("cancelled by another drag: it is over", moho64ui_DragState(), "")
+    WaitSeconds(0.5)
+    check("and nothing is ordered", Queue(), 0)
+    moho64ui_MouseMove(q.x, q.y)
+    moho64ui_MouseButton("Left", true, q.x, q.y)
+    moho64ui_MouseButton("Left", false, q.x, q.y)
+    WaitSeconds(0.5)
+    check("the next click on the ground orders no building", Queue(), 0)
+
+    moho64ui_MouseButton("Middle", true, 900, 500)
+    moho64ui_MouseMove(880, 500)
+    another()
+    check("a camera drag cancelled by another drag: the pointer is free", moho64ui_DragState(), "")
+    moho64ui_MouseButton("Middle", false, 880, 500)
     LOG("TEST done: " .. failed .. " failed")
 end)

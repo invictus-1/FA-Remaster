@@ -2800,7 +2800,7 @@ std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim)
 void GameSession::StartReplayFile(const SessionDescription& session, const Sim& sim) {
   replay_.reset();
   if (!session.createReplay && !session.replay) currentReplay.clear();  // (a campaign's operation: none, as the original)
-  if (session.replay || !session.createReplay || userDir.empty() || profile_.empty()) return;
+  if (session.replay || !session.createReplay || userDir.empty() || !PlainFileName(profile_)) return;
   std::error_code ec;
   const std::filesystem::path folder = PathOf(userDir) / "replays" / PathOf(profile_);
   std::filesystem::create_directories(folder, ec);
@@ -6073,9 +6073,11 @@ bool GameSession::LoadInterfaceRules(lua_State* userState, Sim* sim, const std::
   interfaceBlueprints_->fileExists = [vfs = vfs_](const std::string& path) { return vfs->Exists(path); };
   interfaceBlueprints_->CopyToSim(R, userState);
   RegisterCategoryBindings(userState, interfaceBlueprints_.get());
-  lua_pushlightuserdata(userState, this);
-  lua_pushcclosure(userState, l_BlueprintFactsForTests, 1);
-  lua_setglobal(userState, "moho64ui_BlueprintFacts");
+  if (ui::TestFileWritesAllowed()) {  // (a test run only)
+    lua_pushlightuserdata(userState, this);
+    lua_pushcclosure(userState, l_BlueprintFactsForTests, 1);
+    lua_setglobal(userState, "moho64ui_BlueprintFacts");
+  }
   NoteRealGlobals(userState);
   rules.reset();  // (the copy needs nothing of it afterwards)
   const auto t2 = std::chrono::steady_clock::now();

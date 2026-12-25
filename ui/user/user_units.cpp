@@ -4049,7 +4049,7 @@ int ChangeBuildCount(lua_State* L, bool more) {
         d.type = static_cast<int>(CommandType::BuildFactory);
         d.blueprint = stack.blueprint;
         d.insertBefore = static_cast<int32_t>(next);
-        for (int n = 0; n < count; ++n) IssueToUnits(L, {it->second->view.id}, d, false);
+        for (int n = 0; n < std::min(count, 1000); ++n) IssueToUnits(L, {it->second->view.id}, d, false);  // (a click adds 5 at most)
         break;
       }
       Writer(L).IncreaseCommandCount(stack.orders[i].id, count);

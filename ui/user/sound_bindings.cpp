@@ -507,7 +507,10 @@ int l_GetCueBank(lua_State* L) {
 
 }  // namespace
 
-void AllowTestFileWrites(bool allowed) { g_testFileWrites = allowed; }
+void AllowTestFileWrites(bool allowed) {
+  g_testFileWrites = allowed;
+  AllowScriptFileReads(allowed);
+}
 bool TestFileWritesAllowed() { return g_testFileWrites; }
 
 void RegisterSoundBindings(lua_State* L) {

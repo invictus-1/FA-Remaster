@@ -215,6 +215,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   Window::Callbacks cb;
   // (hooks.held: the window holds its picture; the state shown gets no input, and a resize only makes the target anew)
   bool holding = false, resizeOwed = false, resizeOwed1 = false;
+  bool inFrontNow = true;  // (as the window told it last: a state shown later learns it, below)
   // A mouse event in the interface's own units (maui/ui_scale.h).
   auto inUnits = [](UiEvent e) {
     const HeadScale& s = ScaleOfHead(e.head);
@@ -233,6 +234,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   };
   cb.key = [&](const UiEvent& e) { return !holding && KeyEvent(current().L(), current().ui(), e); };
   cb.focus = [&](bool inFront) {
+    inFrontNow = inFront;
     if (!holding) WindowFocus(current().L(), current().ui(), inFront);
   };
   // The close button and Alt+F4 ask as the original does (UserState::AskToQuit). Asked again within four seconds, or while the
@@ -588,6 +590,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
         }
         NoteWindowScreen(window);
       }
+      WindowFocus(current().L(), current().ui(), inFrontNow);
       current().ui().edgeScroll = window.fullScreen;  // the screen's edge moves the view (where the mouse stops at it)
       if (!current().ui().mouseHeard) {  // (a new interface with the mouse at rest: told where the pointer is)
         UiEvent at;

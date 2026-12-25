@@ -583,11 +583,19 @@ inline void PushCommandId(lua_State* L, uint32_t id) { lua_pushnumber(L, static_
 void RegisterSoundBindings(lua_State* L);
 // The host's test functions that write a file a script names (moho64ui_SoundMix's file) write it only in a run
 // started with a test script (--lua or --game-lua), never for a game's or a mod's script (sound_bindings.cpp). The
-// same gate keeps the tests' made-up time of the graphics card (moho64ui_SetFrameCostForTests, FrameCostMeter).
+// same gate keeps the tests' made-up time of the graphics card (moho64ui_SetFrameCostForTests, FrameCostMeter), and the
+// scripts' own reading of files outside the game's (script/script_state.h, AllowScriptFileReads).
 void AllowTestFileWrites(bool allowed);
 bool TestFileWritesAllowed();
+// The host's functions for tests (moho64ui_Key, moho64ui_InterfacePng and the rest of the list in bindings.cpp) taken out
+// of a new state again, unless this is a test run: the game's own menus use none of them (suite: own_files).
+void RemoveTestHelpers(lua_State* L);
 // GetSpecialFiles, LaunchReplaySession and their kin: replays and saved games (special_files.cpp).
 void RegisterSpecialFileBindings(lua_State* L);
+// A name the player's folders may hold, as a profile or as a file: one part of a path and no more, in UTF-8, no name of
+// a Windows device. The game's dialogs
+// let no other through (filepicker.IsFilenameInvalid).
+bool PlainFileName(const std::string& name);
 void InstallUnitCategoryFunctions(lua_State* L);
 // Orders (user_units.cpp): an order with a place as its target for the selected units of the
 // player's army ("Move", "Attack", "Patrol", "AggressiveMove", or "BuildMobile" with the

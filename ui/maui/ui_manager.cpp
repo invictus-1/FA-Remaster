@@ -731,8 +731,12 @@ int l_PixelAt(lua_State* L) {
 
 // moho64ui_InterfacePng(file [, head]): not an engine function of the original. The host's own function for tests, as
 // moho64ui_PixelAt draws: the head's controls (the first head's without `head`) drawn now over black (no world, no
-// mouse pointer), saved as a PNG picture at the host path `file`; true when written.
+// mouse pointer), saved as a PNG picture at the host path `file`; true when written. Only in a run with --lua or --game-lua.
 int l_InterfacePng(lua_State* L) {
+  if (!TestFileWritesAllowed()) {
+    lua_pushboolean(L, 0);
+    return 1;
+  }
   UiManager& ui = UserState::From(L)->ui();
   const std::string file = luaL_checkstring(L, 1);
   const int head = static_cast<int>(luaL_optnumber(L, 2, 0));

@@ -9,10 +9,12 @@
 // the preferences file), so a lab's files stay in the lab.
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -94,6 +96,34 @@ std::string FileOf(lua_State* L, int first) {
   const std::string dir = FolderOf(L, type, &extension);
   return AsOnDisk(dir + profile + "/" + name + "." + extension);
 }
+bool PlainNames(lua_State* L, int first, const char* who) {
+  const std::string profile = luaL_checkstring(L, first), name = luaL_checkstring(L, first + 1);
+  if (PlainFileName(profile) && PlainFileName(name)) return true;
+  Logf(LogLevel::Warning, "moho64ui: %s: \"%s\" / \"%s\" are not the names of a profile and a file", who, profile.c_str(), name.c_str());
+  return false;
+}
+// The file of the player's that a script's path means: <the kind's folder>/<profile>/<name>.<extension> for one of the
+// `types`; "" for any other path.
+std::string OwnFile(lua_State* L, const std::string& path, std::initializer_list<const char*> types) {
+  const std::string clean = hostfs::CleanPath(path);
+  for (const char* type : types) {
+    const char* extension = nullptr;
+    const std::string dir = FolderOf(L, type, &extension), end = hostfs::ToLower(std::string(".") + extension);
+    if (clean.size() <= dir.size() || hostfs::ToLower(clean.substr(0, dir.size())) != hostfs::ToLower(dir)) continue;
+    const std::string rest = clean.substr(dir.size());
+    const size_t slash = rest.find('/');
+    if (slash == std::string::npos || rest.size() - slash - 1 <= end.size() || hostfs::ToLower(rest.substr(rest.size() - end.size())) != end) continue;
+    if (!PlainFileName(rest.substr(0, slash)) || !PlainFileName(rest.substr(slash + 1, rest.size() - slash - 1 - end.size()))) continue;
+    return dir + rest;
+  }
+  return "";
+}
+// The file, when the program's command line names it (a double click on it, FAF's client): the player's own word.
+std::string NamedAtStart(lua_State* L, const std::string& path) {
+  for (const std::string& arg : UserState::From(L)->config().gameArgs)
+    if (arg == path) return AsOnDisk(path);
+  return "";
+}
 void SetField(lua_State* L, const char* key, lua_Number v) {
   lua_pushstring(L, key);
   lua_pushnumber(L, v);
@@ -174,7 +204,8 @@ int l_GetSpecialFilePath(lua_State* L) {
 // WriteTime = {year, month, mday, wday, hour, minute, second}} (FA exe 0x8455c0), or false when
 // there is no such file. (The time's fields are local time: INFERRED.)
 int l_GetSpecialFileInfo(lua_State* L) {
-  const auto stat = hostfs::Stat(FileOf(L, 1));
+  const std::string file = FileOf(L, 1);
+  const auto stat = PlainNames(L, 1, "GetSpecialFileInfo") ? hostfs::Stat(file) : std::nullopt;
   if (!stat) {
     lua_pushboolean(L, 0);
     return 1;
@@ -243,7 +274,7 @@ void Recycle(const std::string& path, const char* who) {
 // bin.
 int l_RemoveSpecialFile(lua_State* L) {
   const std::string file = FileOf(L, 1);
-  if (!hostfs::IsFile(file)) return 0;
+  if (!PlainNames(L, 1, "RemoveSpecialFile") || !hostfs::IsFile(file)) return 0;
   Recycle(file, "RemoveSpecialFile");
   // (ours: a replay's bookmarks beside it go with it, user/replay_timeline.h ReplayBookmarksFile)
   const std::string bookmarks = ReplayBookmarksFile(file);
@@ -256,13 +287,12 @@ int l_RemoveSpecialFile(lua_State* L) {
 // RemoveProfileDirectories(profile) (FA exe 0x845e70, read 2026-10-28): the profile dialog's "move all the save game
 // and replay files associated with this profile to the recycle bin?": replays/<profile> and savegames/<profile> go
 // there (the original makes each path twice and recycles all four, the second of each finding nothing). Ours: a name
-// that is empty or holds a path's separator or "..", which the dialog's creation never lets through
-// (filepicker.IsFilenameInvalid), recycles nothing, so that no other folder can go.
+// that is no plain one (PlainFileName) recycles nothing, so that no other folder can go.
 int l_RemoveProfileDirectories(lua_State* L) {
   if (lua_gettop(L) != 1)
     return luaL_error(L, "%s\n  expected %d args, but got %d", "RemoveProfileDirectories(string profile)", 1, lua_gettop(L));
   const std::string profile = luaL_checkstring(L, 1);
-  if (profile.empty() || profile.find_first_of("/\\:") != std::string::npos || profile.find("..") != std::string::npos) {
+  if (!PlainFileName(profile) || profile.back() == '.' || profile.back() == ' ') {  // (Windows drops those: another profile's)
     Logf(LogLevel::Warning, "moho64ui: RemoveProfileDirectories: \"%s\" is not a profile's folder name; nothing removed", profile.c_str());
     return 0;
   }
@@ -281,6 +311,7 @@ int l_CopyCurrentReplay(lua_State* L) {
   lua_settop(L, 2);
   lua_pushstring(L, "Replay");
   const std::string to = FileOf(L, 1);
+  if (!PlainNames(L, 1, "CopyCurrentReplay")) return 0;
   const auto& current = UserState::From(L)->config().currentReplay;
   const std::string from = current ? current() : std::string();
   auto data = from.empty() ? std::nullopt : hostfs::ReadFile(from);
@@ -317,13 +348,22 @@ int l_CopyCurrentReplay(lua_State* L) {
 }
 
 // LaunchReplaySession(file) -> true when the replay's session starts (the dialog then closes
-// the front end as for a launched game), false otherwise.
+// the front end as for a launched game), false otherwise. Ours: a replay in the player's replays folder, one out of a
+// report (<the player's folder>/reports/opened), or the one the command line names (a double click, FAF's client).
 int l_LaunchReplaySession(lua_State* L) {
-  const std::string file = AsOnDisk(luaL_checkstring(L, 1));
-  const auto& launch = UserState::From(L)->config().launchReplay;
-  std::string why = "this host cannot start a replay here";
-  const bool ok = launch && launch(L, file, &why);
-  if (!ok) Logf(LogLevel::Warning, "moho64ui: LaunchReplaySession %s: %s", file.c_str(), why.c_str());
+  const std::string asked = luaL_checkstring(L, 1);
+  const UserState::Config& config = UserState::From(L)->config();
+  std::string file = NamedAtStart(L, asked);
+  if (file.empty()) file = OwnFile(L, AsOnDisk(asked), {"Replay"});
+  if (file.empty()) {
+    const std::string opened = hostfs::CleanPath((config.prefsFile.empty() ? std::string(".") : TextOf(PathOf(config.prefsFile).parent_path())) + "/reports/opened") + "/";
+    const std::string clean = hostfs::CleanPath(asked);
+    if (clean.size() > opened.size() && hostfs::ToLower(clean.substr(0, opened.size())) == hostfs::ToLower(opened) && PlainFileName(clean.substr(opened.size()))) file = clean;
+  }
+  if (file.empty() && TestFileWritesAllowed()) file = AsOnDisk(asked);  // (a test run: the replays the tests know)
+  std::string why = file.empty() ? "it is not one of the player's replays" : "this host cannot start a replay here";
+  const bool ok = !file.empty() && config.launchReplay && config.launchReplay(L, file, &why);
+  if (!ok) Logf(LogLevel::Warning, "moho64ui: LaunchReplaySession %s: %s", asked.c_str(), why.c_str());
   lua_pushboolean(L, ok);
   return 1;
 }
@@ -362,7 +402,14 @@ int l_WriteFileForTests(lua_State* L) {
 int l_LoadSavedGame(lua_State* L) {
   if (lua_gettop(L) != 1)
     return luaL_error(L, "%s\n  expected %d args, but got %d", "bool LoadSavedGame(filename)", 1, lua_gettop(L));
-  const std::string file = AsOnDisk(luaL_checkstring(L, 1));
+  const std::string asked = luaL_checkstring(L, 1), named = NamedAtStart(L, asked);
+  const std::string file = named.empty() ? OwnFile(L, AsOnDisk(asked), {"SaveGame", "CampaignSave"}) : named;
+  if (file.empty()) {  // (ours: a saved game lies in the player's saved games' folder)
+    Logf(LogLevel::Info, "Loading save game \"%s\" failed: it is not one of the player's saved games", asked.c_str());
+    lua_pushboolean(L, 0);
+    lua_pushstring(L, "CantOpen");
+    return 2;
+  }
   if (const auto& load = UserState::From(L)->config().loadSavedGame) {  // (ours: sim/saved_game.h)
     std::string code, why;
     if (load(L, file, &code, &why)) {
@@ -420,14 +467,16 @@ bool PushSavedGameFunction(lua_State* L, const char* name) {
 }
 
 // InternalSaveGame(file, friendlyName, done): the game goes into the file, then done(worked, error) (FAF's save dialog
-// and quick save: "Saving game..." shows until then). The friendly name is not kept: the file's own name is shown.
+// and quick save: "Saving game..." shows until then). The friendly name is not kept: the file's own name is shown. Ours:
+// a game is saved in the player's saved games' folder only.
 int l_InternalSaveGame(lua_State* L) {
-  const std::string file = AsOnDisk(luaL_checkstring(L, 1));
+  const std::string file = OwnFile(L, AsOnDisk(luaL_checkstring(L, 1)), {"SaveGame", "CampaignSave"});
   luaL_checktype(L, 3, LUA_TFUNCTION);
   lua_settop(L, 3);
   std::string sync, state, why = "Saving is switched off for this start (MOHO64UI_SAVES).";
   const auto& save = UserState::From(L)->config().saveGame;
-  if (save) {
+  if (file.empty()) why = "A game can be saved in the folder of the saved games only.";
+  if (save && !file.empty()) {
     if (PushSavedGameFunction(L, "Collect")) {
       if (lua_pcall(L, 0, 2, 0) == 0) {
         SerializeLua(L, 4, &sync);
@@ -481,6 +530,44 @@ int l_OtherFiles(lua_State* L) {
 }
 
 }  // namespace
+
+namespace {
+// Text in UTF-8 that can become a name on every system (std::filesystem::path throws on Windows for any other): no bytes
+// that begin or go on nothing, none written longer than need be, no half of a surrogate pair, nothing above U+10FFFF.
+bool IsUtf8(const std::string& text) {
+  for (size_t i = 0; i < text.size();) {
+    const unsigned char first = static_cast<unsigned char>(text[i++]);
+    if (first < 0x80) continue;
+    const int more = first >= 0xC2 && first <= 0xDF ? 1 : (first & 0xF0) == 0xE0 ? 2 : first >= 0xF0 && first <= 0xF4 ? 3 : 0;
+    if (more == 0 || text.size() - i < static_cast<size_t>(more)) return false;
+    uint32_t code = first & (0x3F >> more);
+    for (int k = 0; k < more; ++k, ++i) {
+      const unsigned char next = static_cast<unsigned char>(text[i]);
+      if ((next & 0xC0) != 0x80) return false;
+      code = code << 6 | (next & 0x3F);
+    }
+    if ((more == 2 && code < 0x800) || (more == 3 && code < 0x10000) || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) return false;
+  }
+  return true;
+}
+// Windows' names of devices (NUL, CON, COM1 and the rest), with any extension too: no file there on older systems.
+bool IsDeviceName(const std::string& name) {
+  std::string word = hostfs::ToLower(name.substr(0, name.find('.')));
+  word.erase(word.find_last_not_of(' ') + 1);
+  for (const char* device : {"con", "prn", "aux", "nul", "conin$", "conout$"})
+    if (word == device) return true;
+  if (word.compare(0, 3, "com") != 0 && word.compare(0, 3, "lpt") != 0) return false;
+  const std::string number = word.substr(3);
+  return (number.size() == 1 && number[0] >= '1' && number[0] <= '9') || number == "\xC2\xB9" || number == "\xC2\xB2" || number == "\xC2\xB3";
+}
+}  // namespace
+
+bool PlainFileName(const std::string& name) {
+  for (const char c : name)
+    if (static_cast<unsigned char>(c) < 32 || std::strchr("/\\:*?\"<>|", c)) return false;
+  if (!IsUtf8(name) || IsDeviceName(name)) return false;
+  return name.find_last_not_of(". ") != std::string::npos;  // (dots and spaces alone: this folder, or the one above)
+}
 
 void RestoreSavedInterface(lua_State* L, const std::string& state) {
   const int top = lua_gettop(L);
