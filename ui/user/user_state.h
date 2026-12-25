@@ -497,6 +497,8 @@ void RegisterCardMemoryBindings(lua_State* L);
 // The card the player asked for (LookSettings::card) given to the renderer, once in a run: before the first picture is made
 // and before the card's memory is asked for without one.
 void TakeWantedCard();
+// The program ends: waits for the thread that lists the graphics cards (moho64ui_GraphicsCards), which is inside the drivers.
+void EndCardList();
 // The report (report.cpp, the report bundle's part (c)): the zip written into "reports" beside the preferences; its
 // file, or "" with `why`. The console's remaster_report [note] and moho64ui_Report([note]).
 std::string WriteReport(lua_State* L, const std::string& note, std::string* why);

@@ -292,17 +292,32 @@ std::vector<ListedCard> ListCards(bool vulkan) {
 // the Graphics API set (WorldPicture::Cards: kind 1 a card of its own, 2 in the processor, 3 the processor itself). The drivers
 // take some tenths of a second to answer, so the first call only begins it, on a thread of its own, and gives nil until the
 // list is there; with `wait` true it is waited for. The main menu begins it, so the Options find it ready.
+struct CardLists {
+  std::future<std::vector<ListedCard>> asked[2];
+  std::vector<ListedCard> listed[2];
+  int tries[2] = {};
+};
+CardLists& Lists() {
+  static CardLists& lists = *new CardLists;  // (never taken down: EndCardList waits for its threads)
+  return lists;
+}
+
 int l_GraphicsCards(lua_State* L) {
-  static std::future<std::vector<ListedCard>> asked[2];
-  static std::vector<ListedCard> listed[2];
-  static bool there[2] = {};
+  auto& [asked, listed, tries] = Lists();
   const bool vulkan = Looks().vulkan;
-  if (!there[vulkan]) {
+  if (listed[vulkan].empty() && tries[vulkan] < 3) {  // (nothing listed: the drivers may have been busy, so it is asked again, three times at most)
     auto& f = asked[vulkan];
-    if (!f.valid()) f = std::async(std::launch::async, ListCards, vulkan);
-    if (!lua_toboolean(L, 1) && f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return lua_pushnil(L), 1;
-    listed[vulkan] = f.get();
-    there[vulkan] = true;
+    bool failed = false;
+    try {
+      if (!f.valid()) f = std::async(std::launch::async, ListCards, vulkan);
+      if (!lua_toboolean(L, 1) && f.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return lua_pushnil(L), 1;
+      listed[vulkan] = f.get();
+    } catch (const std::exception& e) {
+      Logf(LogLevel::Warning, "moho64ui: the graphics cards could not be listed: %s", e.what());
+      failed = true;
+    }
+    ++tries[vulkan];
+    if (!failed && listed[vulkan].empty()) Logf(LogLevel::Warning, "moho64ui: no graphics card was listed");
     for (const ListedCard& c : listed[vulkan])
       Logf(LogLevel::Info, "moho64ui: graphics card: %s%s%s%s", c.name.c_str(), c.kind == 2 ? " (in the processor)" : c.kind == 3 ? " (software)" : "",
            c.automatic ? ", the automatic choice" : "", c.usable ? "" : (", cannot be used: " + c.why).c_str());
@@ -332,6 +347,11 @@ int l_GraphicsCards(lua_State* L) {
 }
 
 }  // namespace
+
+void EndCardList() {
+  for (auto& f : Lists().asked)
+    if (f.valid()) f.wait();
+}
 
 void TakeWantedCard() {
   static std::once_flag once;

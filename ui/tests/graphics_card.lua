@@ -2,7 +2,7 @@
 -- not in the PC any more. The cards are made up (MOHO64UI_CARDS); the case names what the profile has kept.
 --   MOHO64UI_CARDS="1:a Card One|Card One|1|1|1;1:b Card Two|Card Two|2|1|0;1:c Old|Old|1|0|0;1:d Soft|Soft|3|1|0;1:e Card Two|Card Two|1|1|0"
 --   moho64ui --init <init.lua> --prefs <a copy> --stage setup --size 1920x1080 --lua ui/tests/graphics_card.lua --frames 900
---            --log out.log -- /cardcase none|kept|gone|one
+--            --log out.log -- /cardcase none|kept|gone|renamed|one
 -- Every check logs "TEST ok ..." or "TEST FAIL ..."; the last line is "TEST done: <n> failed".
 local failed = 0
 local function check(what, got, want)
@@ -89,12 +89,22 @@ ForkThread(function()
             Keep(odd)
             check("a kept " .. type(odd) .. " does no harm", Offered(), two)
         end
+    elseif case == "renamed" then
+        for _, kept in { "1:b Another Name Of It", "1:b#2 Card Two", "1:b#2 Another Name Of It" } do
+            Keep(kept)
+            check("the renderer takes the card of the same numbers, so it is that one: " .. kept, Offered(), (string.gsub(two, "1:b Card Two =", kept .. " =")))
+        end
+        optionslogic.Apply(true)
+        check("the row shows it by its name of today", (Row()), "Card Two")
+        ClickOK()
+        WaitSeconds(0.3)
+        check("and OK keeps it", Kept(), "1:b#2 Another Name Of It")
     elseif case == "one" then
         check("a PC with one card", Offered(), "auto = Automatic, 1:a Card One = Card One")
         check("the row", (Row()), "Automatic")
         ClickOK()
     else
-        check("a case is named (-- /cardcase none|kept|gone|one)", case, "none")
+        check("a case is named (-- /cardcase none|kept|gone|renamed|one)", case, "none")
     end
     local File = import('/moho64ui/lua/settingsfile.lua')
     check("the settings file does not name the card: it may go to another PC", string.find((File.Text(optionslogic.GetCurrent())), KEY, 1, true), nil)

@@ -241,6 +241,20 @@ function RemasterCardStates()
             end
             local kept = (import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}).remaster_graphics_card
             if type(kept) == 'string' and kept ~= 'auto' and not seen[kept] then
+                -- the renderer goes by the numbers before the name alone, first with "#2" and so on, then without (CardFit): the
+                -- same card under another driver's or the other Graphics API's name is that card, and its entry takes the kept key
+                local function numbers(key, short)
+                    local _, _, n = string.find(key, short and "^([^%s#]*)" or "^(%S*)")
+                    return n
+                end
+                for _, short in {false, true} do
+                    for i, one in out do
+                        if i > 1 and numbers(one.key, short) ~= "" and numbers(one.key, short) == numbers(kept, short) then
+                            one.key = kept
+                            return out
+                        end
+                    end
+                end
                 local _, _, name = string.find(kept, "^%S+%s+(.+)$")
                 table.insert(out, { text = string.format(LOC("Not found: %s"), name or kept), key = kept })
             end
@@ -333,7 +347,11 @@ local looks = {
             or LOC("Draws with Vulkan."),
         type = 'toggle',
         default = direct3d12 and 'd3d12' or 'vulkan',
-        set = Look("remaster_graphics_api"),
+        set = function(key, value, startup)
+            Look("remaster_graphics_api")(key, value, startup)
+            -- (that one's list of cards begun now, so that the next look at Graphics Card finds it ready)
+            if not startup and rawget(_G, 'moho64ui_GraphicsCards') then moho64ui_GraphicsCards() end
+        end,
         custom = {
             states = direct3d12 and {
                 { text = "Direct3D 12", key = 'd3d12' },

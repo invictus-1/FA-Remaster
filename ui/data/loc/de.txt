@@ -2045,3 +2045,6 @@ tr: Nicht gefunden: %s
 
 en: The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest, also when the chosen card is not found. Applies from the next start of FA Remastered.
 tr: Die Grafikkarte, die das Spiel zeichnet, für einen PC mit mehr als einer. Automatisch nimmt die schnellste, auch wenn die gewählte Karte nicht gefunden wird. Gilt ab dem nächsten Start von FA Remastered.
+
+en: You can choose the card yourself: Options, Remastered, Graphics Card. It applies from the next start.
+tr: Sie können die Karte selbst wählen: Optionen, Remastered, Grafikkarte. Das gilt ab dem nächsten Start.

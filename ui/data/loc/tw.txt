@@ -2041,3 +2041,6 @@ tr: 找不到：%s
 
 en: The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest, also when the chosen card is not found. Applies from the next start of FA Remastered.
 tr: 繪製遊戲畫面的顯示卡，適用於有多張顯示卡的電腦。自動：使用最快的一張；找不到所選顯示卡時也是如此。下次啟動 FA Remastered 時生效。
+
+en: You can choose the card yourself: Options, Remastered, Graphics Card. It applies from the next start.
+tr: 您可以自己選擇顯示卡：選項 > 重製版 > 顯示卡。下次啟動時生效。
