@@ -61,16 +61,16 @@ do
 end
 
 -- A transport called on its way home flew home first and came for its passengers after that, while they stood and waited: it turns round at
--- once now, if it carries nobody. And a transport is no passenger of the group that called it.
+-- once now, if it carries nobody and nobody is boarding. And a transport called for a group is not counted as one of its passengers too.
 do
     local use = UseTransports
     function UseTransports(units, transports, location, transportPlatoon)
         if units and transports then
             local called, riders = {}, {}
             for _, v in transports do
-                if not v:IsDead() then
+                if not v:IsDead() and EntityCategoryContains(categories.TRANSPORTATION, v) then
                     called[v:GetEntityId()] = true
-                    if table.getn(v:GetCargo()) == 0 then IssueClearCommands({v}) end
+                    if table.getn(v:GetCargo()) == 0 and not v:IsUnitState('TransportLoading') then IssueClearCommands({v}) end
                 end
             end
             for _, v in units do
