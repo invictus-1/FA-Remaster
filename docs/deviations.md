@@ -707,6 +707,12 @@ Computer players that play as their scripts say (always on; what each does was c
   transports for the rest of a mission. Fleets and attacking groups keep the old list: they start anew whenever its length changes.
 - A mission's engineer is put on its base's factories for good only while a factory stands. Without one its plan broke off, it stood
   idle until the end, and its place counted as taken.
+- Computer players look for the next job of an engineer or a factory with the cheap questions first (its rank, can this builder do it at
+  all), and only then work out the job's conditions; the original worked out all conditions of every job on the list. The rule of the
+  choice is the same: 470,000 choices in seven matches of up to six computer players, none differs. An answer is kept for the beat it was
+  worked out in, so with fewer questions it is now and then worked out a moment later in that beat, and a match does not run exactly as
+  before; with the keeping switched off, both ways play the same match in all of 9,501 beats. All
+  scripts of a match of five computer players took 437 seconds up to minute 52, and 200 with this.
 
 Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
 manager is asking for work for him every five seconds and has none: so few jobs are written for him.

@@ -81,3 +81,32 @@ do
         return use(units, transports, location, transportPlatoon)
     end
 end
+
+-- A map's places of one kind (start places, mass points, expansions): every question went through all markers of the map, thousands of
+-- times a minute late in a match. They are sorted by their kind once and looked through again every ten seconds, should a map add one.
+do
+    local places, from, sorted = {}, nil, 0
+    function AIGetMarkerLocations(aiBrain, markerType)
+        local list = {}
+        if markerType == 'Start Location' then
+            for _, v in AIGetMarkerLocations(aiBrain, 'Blank Marker') do
+                if string.sub(v.Name, 1, 5) == 'ARMY_' then table.insert(list, v) end
+            end
+            return list
+        end
+        local markers = ScenarioUtils.GetMarkers()
+        if not markers then return list end
+        local now = GetGameTimeSeconds()
+        if from ~= markers or now >= sorted + 10 or now < sorted then
+            places, from, sorted = {}, markers, now
+            for name, v in markers do
+                if v.type then
+                    if not places[v.type] then places[v.type] = {} end
+                    table.insert(places[v.type], {v, name})
+                end
+            end
+        end
+        for i, p in places[markerType] or {} do list[i] = { Position = p[1].position, Name = p[2] } end
+        return list
+    end
+end
