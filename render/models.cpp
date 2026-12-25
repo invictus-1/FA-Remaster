@@ -621,7 +621,7 @@ int ModelCache::LoadDisplayTable(const std::string& hostPath) {
     while (!f.back().empty() && (f.back().back() == '\r' || f.back().back() == ' ')) f.back().pop_back();
     auto name = [](const std::string& v) { return v == "-" ? std::string() : v; };
     DisplayEntry& entry = display_[Lower(f[0])];
-    entry.scale = static_cast<float>(atof(f[10].c_str()));
+    entry.scale = f[10] == "-" ? 1.0f : static_cast<float>(atof(f[10].c_str()));  // ([zerosize] not said: 1; a 0 is meant)
     LodSource lod;
     lod.cutoff = f[2] == "-" ? 1e9f : static_cast<float>(atof(f[2].c_str()));
     lod.shader = f[3] == "-" ? "Unit" : f[3];

@@ -1214,10 +1214,12 @@ bool WorldPicture::RecoverDevice(std::string* error) {
   n.groundChanged = !kept->heights.empty();
 
   // 3. the device again, on the same window (after a driver's reset the card may not be back at once: tried for ten seconds)
+  const double from = SteadySeconds();
   for (;;) {
     ++n.deviceTries;
     std::string problem;
-    m.waitForAsked = m.asAsked && SteadySeconds() - t0 < 7;  // [cardlist] (the card asked for may be back a moment later than the other one: no hop to that at once)
+    const bool waiting = m.asAsked && SteadySeconds() - from < 7;
+    m.waitForAsked = waiting;  // [cardlist] (the card asked for may be back a moment later than the other one: no hop to that at once)
     const bool again = m.MakeDevice(&problem);
     m.waitForAsked = false;
     if (again && m.device && !m.device->Lost()) {
@@ -1227,7 +1229,8 @@ bool WorldPicture::RecoverDevice(std::string* error) {
     }
     m.device.reset();
     // (no waiting where waiting cannot help: another picture of the program still holds the lost device)
-    if (SteadySeconds() - t0 > 10 || problem.find("still held by this program") != std::string::npos) {
+    // ([cardlist] nor is it given up before the automatic choice had its try)
+    if ((SteadySeconds() - t0 > 10 && !waiting) || problem.find("still held by this program") != std::string::npos) {
       *error = "no graphics device could be made again: " + problem;
       // (the picture stays lost, DeviceLost: what was kept of the game is held for the next call)
       fprintf(stderr, "render: the graphics device was lost (%s) and %s\n", why.c_str(), error->c_str());

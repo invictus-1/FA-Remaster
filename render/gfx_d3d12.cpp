@@ -1209,8 +1209,12 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
   }
   // (DXC's shaders are shader model 6.0: every card's Direct3D 12 driver of the last years takes it)
   D3D12_FEATURE_DATA_SHADER_MODEL model = {D3D_SHADER_MODEL_6_0};
-  dxil_ = !desc.oldShaderCompiler && SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof model)) &&
-          model.HighestShaderModel >= D3D_SHADER_MODEL_6_0;
+  const bool model6 = SUCCEEDED(device_->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof model)) && model.HighestShaderModel >= D3D_SHADER_MODEL_6_0;
+  if (byWish_ && !model6) {  // [cardlist] (the modern look needs it: Device::Create goes on with the card chosen automatically)
+    if (error) *error = "Direct3D 12: the driver of the card asked for takes no shader model 6.0";
+    return false;
+  }
+  dxil_ = !desc.oldShaderCompiler && model6;
   // (decided here for every shader: see DxcPresent)
   // [nodxc] Without DXC no device (gfx.h, ShaderCompilerReady: Device::Create has asked already and says the player's
   // sentence; this is for a device made some other way). It used to go on with Direct3D's own compiler, which never
@@ -5103,6 +5107,11 @@ std::vector<Card> D3D12Cards() {
     else if (c.usable && SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &built, sizeof built)))
       c.kind = built.UMA ? 2 : 1;
     if (!c.usable) c.why = "it or its driver cannot do Direct3D 12";
+    D3D12_FEATURE_DATA_SHADER_MODEL model = {D3D_SHADER_MODEL_6_0};
+    if (c.usable && !(SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof model)) && model.HighestShaderModel >= D3D_SHADER_MODEL_6_0)) {
+      if (!software && !automatic) c.automatic = automatic = true;  // (the automatic choice does not look at this)
+      c.usable = false, c.why = "its driver is too old (no shader model 6.0)";
+    }
     if (c.usable && !software && !automatic) c.automatic = automatic = true;
     cards.push_back(std::move(c));
   }
