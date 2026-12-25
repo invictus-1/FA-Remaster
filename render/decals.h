@@ -415,6 +415,8 @@ class Decals {
   uint32_t nextId_ = 1, lastId_ = 0;
   int waterDecals_ = 0;     // "Water Albedo" decals there now
   int scars_ = 0;           // battle scars there now
+  int splats_ = 0;          // light splats there now (AddLight; at most kMostSplats: the oldest goes)
+  static constexpr int kMostSplats = 4096;
 
   gfx::Device* device_;
   const moho::Vfs* vfs_;

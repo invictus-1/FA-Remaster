@@ -10,6 +10,7 @@
 #include "../world.h"
 #include "map_commands.h"
 #include "picture_file.h"
+#include "save_set.h"
 #include "unit_parts.h"
 
 namespace maptool {
@@ -66,7 +67,7 @@ std::shared_ptr<const render::FigureSheet> MapCommands::BeltSheet(const std::str
 }
 
 // The strip for the unit's own texture, and what its <ID>_treads.bp needs.
-bool MapCommands::SaveStrip(const std::string& unit, const UnitPart& part, std::string* json, std::string* why) {
+bool MapCommands::SaveStrip(const std::string& unit, const UnitPart& part, SaveSet* set, std::string* json, std::string* why) {
   constexpr int kWide = 4096, kHigh = 192;
   const Kit* kit = KitOf(part.kit);
   if (!kit) return *why = "there is no kit \"" + part.kit + "\"", false;
@@ -83,7 +84,8 @@ bool MapCommands::SaveStrip(const std::string& unit, const UnitPart& part, std::
   for (const auto& [name, from] : {std::pair{"color", &strip.colors}, std::pair{"material", &strip.materials}, std::pair{"normal", &strip.normals}}) {
     const std::string file = PiecesFile(unit, (std::string("_tread_") + name + ".png").c_str());
     const uint8_t* bytes = reinterpret_cast<const uint8_t*>(from->data());
-    if (!WritePngAlpha(file, std::vector<uint8_t>(bytes, bytes + from->size() * 4), kWide, kHigh, why)) return false;
+    set->Added(file);
+    if (!WritePngAlpha(file + ".new", std::vector<uint8_t>(bytes, bytes + from->size() * 4), kWide, kHigh, why)) return false;
     files += ",\"" + std::string(name) + "\":" + Quoted(file);
   }
   const render::BpValue bp = BlueprintOf(*vfs_, picture_->world()->models.UnitBlueprintPath(unit));

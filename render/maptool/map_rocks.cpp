@@ -136,6 +136,8 @@ struct MapCommands::RockWork {
   bool place = false;               // rock_save's
   std::shared_ptr<const RockTry> there;  // the rock that stands there, if `keep`'s one is just that
   std::string making, props, packer;     // the folder they are written and packed in, the one they are kept in; texconv
+  std::string removed;                   // the folder of what is put aside
+  std::vector<std::string> aside;        // copies of props that were no rocks of the tool's and had a rock's name
   RockBytes stone, ground;               // (the other thread's until `made` is there)
   std::string why;
   RockFiles files;
@@ -169,7 +171,18 @@ struct MapCommands::RockWork {
     std::error_code error;
     for (; ready; --ready, keep.erase(keep.begin())) {
       const std::filesystem::path from(making + "/" + keep.front().name), to(props + "/" + keep.front().name);
-      std::filesystem::create_directories(to, error);
+      // (a plant, or a prop that came with a map: no rock_open makes it again, so a copy of it is kept)
+      if (std::filesystem::exists(to, error) && !error && !std::filesystem::is_empty(to, error) && !error && !std::filesystem::exists(to / "rock.json", error) && !error) {
+        std::filesystem::create_directories(std::filesystem::path(removed), error);
+        const std::string kept = removed + "/" + keep.front().name;
+        std::string copy = kept;
+        for (int n = 2; !error && std::filesystem::exists(std::filesystem::path(copy), error); ++n) copy = kept + "_" + std::to_string(n);
+        if (!error) std::filesystem::copy(to, std::filesystem::path(copy), std::filesystem::copy_options::recursive, error);
+        if (error) return ready = 0, *wrong = "another prop has the name " + keep.front().name + ", and no copy of it could be put aside: " + error.message() + ". The rock was not kept", false;
+        aside.push_back(copy);
+      }
+      if (!error) std::filesystem::create_directories(to, error);
+      if (error) return ready = 0, *wrong = to.string() + " could not be written: " + error.message(), false;
       std::vector<std::filesystem::path> files;
       for (auto it = std::filesystem::directory_iterator(from, error); !error && it != std::filesystem::directory_iterator(); it.increment(error)) files.push_back(it->path());
       for (const std::filesystem::path& f : files)
@@ -239,7 +252,7 @@ void MapCommands::ShowTried(const RockValues& values, RockFiles made, bool whole
 bool MapCommands::BeginRock(const RockValues& values, const std::shared_ptr<RockWork>& work, std::string* why) {
   if (!RockBytesOf(values.material, rockSurface_, &work->stone, why) || (values.soil > 0 && !RockBytesOf(values.ground, rockGround_, &work->ground, why))) return false;
   work->values = values;
-  work->making = work_ + "/props_making", work->props = PropFolder(), work->packer = TexconvThere(texconv);
+  work->making = work_ + "/props_making", work->removed = work_ + "/props_removed", work->props = PropFolder(), work->packer = TexconvThere(texconv);
   work->made = std::async(std::launch::async, [w = work.get()] { return w->Make(); });
   rockWork_ = work;
   return true;
@@ -303,6 +316,9 @@ void MapCommands::RocksKept(RockWork* work, bool made) {
     ChangeProps(std::move(change));
     json += ",\"number\":" + std::to_string(p.number);
   }
+  std::string kept;
+  for (const std::string& folder : work->aside) kept += (kept.empty() ? "" : ",") + Quoted(folder);
+  if (!kept.empty()) json += ",\"other_props_kept\":[" + kept + "]";
   Done(json + "}");
 }
 
