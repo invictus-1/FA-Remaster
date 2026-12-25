@@ -1933,7 +1933,7 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
       // With land units selected beside the transports, the click asks for them to be flown there: AssistMove, to the air
       // transports and the land units alone (0x8213a7..0x8214de).
       const auto transport = [&](UserUnit* u) { return InCategory(L, u, "TRANSPORTATION") && InCategory(L, u, "AIR") && !InCategory(L, u, "AIRSTAGINGPLATFORM"); };
-      const auto land = [&](UserUnit* u) { return InCategory(L, u, "LAND"); };
+      const auto land = [&](UserUnit* u) { return InCategory(L, u, "LAND") && InCategory(L, u, "MOBILE"); };  // (the land factories are LAND too: they walk nowhere, and a transport beside one is to unload)
       if (std::any_of(units.begin(), units.end(), transport) && std::any_of(units.begin(), units.end(), [&](UserUnit* u) { return land(u) && !transport(u); })) {
         keepOnly([&](UserUnit* u) { return transport(u) || land(u); });
         type = CommandType::AssistMove, name = "AssistMove";

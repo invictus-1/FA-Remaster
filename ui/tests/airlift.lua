@@ -168,6 +168,12 @@ ForkThread(function()
     check("a transport alone: the plain unload", lastIssued().CommandType, "TransportUnloadUnits")
     IssueCommand("Stop")
     WaitSeconds(1)
+    local factory = make("ueb0101", 45, 25, "factory")
+    unload({transport, factory})
+    check("with a land factory beside it: the plain unload too", lastIssued().CommandType, "TransportUnloadUnits")
+    SelectUnits({transport})
+    IssueCommand("Stop")
+    WaitSeconds(1)
 
     local all = {transport, scout}
     for _, t in tanks do table.insert(all, t) end
@@ -200,7 +206,7 @@ ForkThread(function()
         end
     end
     LOG(string.format("TEST note: the nearest two stand %.2f apart", closest))
-    check("apart from each other", closest > 0.8, true)
+    check("apart from each other", closest > 0.65, true)  -- (a tank is 0.7 wide: 0.73 side by side without FAF, 1.07 with it)
     waitFor(30, function() return headType(transport) == "none" end)
     check("nobody has an order left", headType(transport) .. " " .. headType(tanks[1]) .. " " .. headType(tanks[4]), "none none none")
     done()
