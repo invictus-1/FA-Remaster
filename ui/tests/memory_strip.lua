@@ -182,13 +182,14 @@ ForkThread(function()
     check("the Remastered tab: the strip again", S.hidden, false)
 
     -- Texture Streaming (2026-12-18, the renderer's request 101: only the units' textures and what is made ahead move;
-    -- by the renderer's measures of 2026-12-21 a little at Low too): the estimate with it off is higher at High textures, and a little at Low
+    -- since 2026-12-25 the units' finest models too, at every texture setting): the estimate with it off is higher at High
+    -- textures, and at Low by less than half as much
     local function Total(set) return moho64ui_CardMemoryEstimate(strip.Choice(set)).total end
     local hiOn, hiOff = Total({ texture_level = 0, remaster_texture_streaming = 1 }), Total({ texture_level = 0, remaster_texture_streaming = 0 })
     local loOn, loOff = Total({ texture_level = 2, remaster_texture_streaming = 1 }), Total({ texture_level = 2, remaster_texture_streaming = 0 })
     LOG(string.format("TEST note Texture Streaming: High %.0f MB on, %.0f MB off; Low %.0f on, %.0f off", hiOn, hiOff, loOn, loOff))
     check("High textures: streaming off needs more memory", hiOff > hiOn + 500, true)
-    check("Low textures: a little more, far less than at High", loOff > loOn and loOff - loOn < (hiOff - hiOn) / 4, true)
+    check("Low textures: more too, less than half as much as at High", loOff > loOn and loOff - loOn < (hiOff - hiOn) / 2, true)
     check("the setting unset counts as on (its default)", Total({ texture_level = 0 }), hiOn)
     local offSet = { texture_level = 0, remaster_texture_streaming = 0 }
     local named = false
@@ -217,17 +218,17 @@ ForkThread(function()
         -- (streaming off for this card's cases: on, High textures fit a 4 GB card, 3.2 GB needed: the renderer's 101)
         Choose('remaster_texture_streaming', 0)
         Wait(40)
-        -- Medium textures on a 4 GB card: the game fits (the renderer's case of 2026-11-17: 2.9 GB needed, though the
-        -- total with what is made ahead is over 5): no warning
+        -- Low textures on a 4 GB card: the game fits (the renderer's figures of 2026-12-25: 3.2 GB needed at 1440p, though the
+        -- total with what is made ahead is over the card; Medium needs 4.7 without streaming): no warning
         Button(buttons, 'video'):OnClick()
-        Choose('texture_level', 1)
+        Choose('texture_level', 2)
         Wait(40)
         local warned = false
         for _, l in S.lines do
             if string.find(l, "Over the card's memory by ", 1, true) == 1 then warned = true end
         end
-        LOG(string.format("TEST note Medium textures at %d MB: needed %.0f MB, the total %.0f MB", card, S.needed, S.estimate.total))
-        check("Medium textures on this card: no warning though the total with what is made ahead is over the card", warned == false and S.needed < card and S.estimate.total > card, true)
+        LOG(string.format("TEST note Low textures at %d MB: needed %.0f MB, the total %.0f MB", card, S.needed, S.estimate.total))
+        check("Low textures on this card: no warning though the total with what is made ahead is over the card", warned == false and S.needed < card and S.estimate.total > card, true)
         -- the settings high: over the card, and the advice
         Choose('texture_level', 0)
         Wait(40)
