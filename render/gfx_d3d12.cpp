@@ -746,7 +746,6 @@ class D3D12Device final : public Device {
   // [firstwater] those asked for later (BeginLaterPipelines), and their two threads
   bool laterAsked_ = false;
   std::deque<std::shared_ptr<BackgroundPipeline>> laterQueue_;
-  std::chrono::steady_clock::time_point keptAt_{};  // [keepinplay] (under backgroundMutex_)
   std::vector<std::shared_ptr<BackgroundPipeline>> laterMaking_;  // (those being made now)
   std::vector<std::thread> laterThreads_;
   void BeginBackgroundThreads();                                 // (the first time one is asked for; under backgroundMutex_)
@@ -1098,6 +1097,7 @@ D3D12Device::~D3D12Device() {
   if (generating_) StopPresenter();
   if (queue_ && fence_) WaitIdle();
   // ([devicelost] not a lost device's: what it would write of its library is not to be trusted over the kept file)
+  pipelineStore_.StopKeeping();  // [keepinplay]
   if (!Lost()) pipelineStore_.Save();  // [hitches] (the pipelines made since the map opened, for the next run)
   if (measureLatency) {
     latencyRecord_.Print(latency_ ? "Direct3D 12 (low latency)" : "Direct3D 12", vsync_ ? grid_.Period() * Interval() : 0, grid_.Period());
@@ -1465,6 +1465,7 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
                       gDeviceLostHere.load(std::memory_order_acquire));  // ([devicelost])
   {  // [gpuscenery] indirect draws: one indexed draw's five arguments (none where the driver will not: IndirectDraws false)
     D3D12_INDIRECT_ARGUMENT_DESC arg = {};
+  pipelineStore_.KeepInPlay([this] { return !Lost(); });  // [keepinplay]
     arg.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
     D3D12_COMMAND_SIGNATURE_DESC sd = {};
     sd.ByteStride = sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
@@ -3564,7 +3565,7 @@ void D3D12Device::BackgroundWork(bool later) {
     PipelineRec rec;
     std::string why;
     double ms = 0;
-    bool kept = false, last = false;
+    bool kept = false;
     const bool ok = what.compute ? MakeComputeWith(what.computeDesc, &rec, &why, true, &ms, &kept) : MakePipelineWith(what.desc, &rec, &why, true, &ms, &kept);
     if (HitchLog::on && ok) made.Append(" (the driver " + std::to_string(static_cast<int>(ms + 0.5)) + " ms" + (kept ? ", kept" : "") + ")");
     made.End();
@@ -3575,19 +3576,9 @@ void D3D12Device::BackgroundWork(bool later) {
       job->made = std::move(rec);
       job->why = why;
       job->stage = ok ? BackgroundPipeline::Made : BackgroundPipeline::NotMade;
-      // [keepinplay] (none left to make: those for later once they are through, others at most every twenty seconds)
-      const auto now = std::chrono::steady_clock::now();
-      last = !backgroundStop_ && backgroundQueue_.empty() && laterQueue_.empty() && !backgroundMaking_ && laterMaking_.empty() &&
-             (job->later || now - keptAt_ > std::chrono::seconds(20));
-      if (last) keptAt_ = now;
     }
     backgroundDone_.notify_all();
     backgroundWake_.notify_all();  // [firstwater] (those for later wait until none of these is left)
-    if (last && !Lost()) {  // [keepinplay] (kept now, as Vulkan's are: a game may end any way)
-      double held = 0;
-      pipelineStore_.Save(true, &held);
-      if (HitchLog::on && held > 0) HitchLog::Add("pipelines kept in play: the library held", held);
-    }
   }
 }
 
