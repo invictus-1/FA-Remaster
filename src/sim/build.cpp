@@ -108,7 +108,10 @@ struct DepositCells {
   ResourceDeposit last;  // sim.deposits.back() when made (count > 0)
   int mapW = -1, mapH = -1, cw = 0, ch = 0;
   std::vector<std::vector<int>> cells;  // deposit indices, in list order
-  int CellOf(double v, int n) const { return static_cast<int>(std::clamp(std::floor(v / 32.0), 0.0, static_cast<double>(n - 1))); }
+  int CellOf(double v, int n) const {  // (a script's 0/0 as a place: cell 0; std::clamp would hand it on)
+    const double c = std::floor(v / 32.0);
+    return c > 0.0 ? (c < n - 1 ? static_cast<int>(c) : n - 1) : 0;
+  }
 };
 const DepositCells* DepositIndex(const Sim& sim) {
   static const SimCache<DepositCells> slot;
@@ -1484,7 +1487,7 @@ void TryToBuild(Sim& sim, lua_State* L, const Army* army, const int r[4], int fl
     bool found = false;
     float wx = 0, wz = 0;
     int q[4];
-    for (;;) {
+    for (int steps = 0; steps < 1000000; ++steps) {  // (a unit a script put at no place at all: the line has no end)
       wx = static_cast<float>(gx ^ mxk);
       wz = static_cast<float>(gz ^ mzk);
       rectAt(wx, wz, q);

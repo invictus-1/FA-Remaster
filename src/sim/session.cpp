@@ -27,6 +27,10 @@ struct Path {
   std::vector<PathStep> steps;
   std::string nextKey;
   int warned = 0;
+  // A control's or a unit's table refers to others in thousands of ways, and each way is written anew: such a value would
+  // never end. One this long is given up (SerializeLua writes nil for the whole of it).
+  size_t most = 0;  // of the bytes, with what stood there before
+  bool tooLong = false;
 };
 void WriteValue(lua_State* L, int idx, std::string& out, Path& path);
 
@@ -71,6 +75,11 @@ void WriteValue(lua_State* L, int idx, std::string& out, Path& path) {
       out.push_back(4);
       lua_pushnil(L);
       while (lua_next(L, idx)) {
+        if (out.size() > path.most) path.tooLong = true;
+        if (path.tooLong) {
+          lua_pop(L, 2);
+          break;
+        }
         if (Writable(L, -2) && Writable(L, -1)) {
           WriteValue(L, -2, out, path);
           if (lua_type(L, -1) == LUA_TTABLE) {
@@ -162,7 +171,14 @@ bool PushScenarioInfo(lua_State* L, const std::string& file, std::string* error)
 
 void SerializeLua(lua_State* L, int idx, std::string* out) {
   Path path;
+  const size_t before = out->size();
+  path.most = before + (size_t{32} << 20);
   WriteValue(L, idx, *out, path);
+  if (path.tooLong) {
+    Logf(LogLevel::Warning, "moho64: a value of more than 32 MB was left out where a script wanted it written (an object's whole table?)");
+    out->resize(before);
+    out->push_back(2);
+  }
 }
 
 bool SessionFromGameConfig(lua_State* L, int config, const LaunchParams& params, SessionDescription* out,
