@@ -317,9 +317,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
   // the bank it has wetted: darker, a little glossy
   float wet = saturate(1 + inside / kWetBank);
+  wet *= wet;
   float outside = OutsideMap(i.world);  // [streamfar] (its wet bank too is gone where the land is lost in the distance)
   if (outside > 0) wet *= 1 - smoothstep(0, 1, saturate(outside * beyond.z));
-  wet *= wet;
   float3 up = float3(0, 1, 0);
   float shadow = SunShadow(i.world, up) * CloudShadow(i.world);
   float3 sunLight = SunOnWater();
