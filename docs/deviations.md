@@ -539,6 +539,31 @@ changes its owner is tested as before. Tested: a second Cybran builder over the 
   with and without FAF: before, 3 of the 39 pushed with FAF never arrived; now every one does. The match the engineer was
   seen in: it drives on.
 
+### 24. What sinks beyond the map's edge comes to its end (2026-12-25)
+
+- **The fault:** with FAF, an aircraft (or another unit without a sinking animation of its own) that dies off the map over water
+  can stay there for the rest of the match: it does unless the ground height at the map's edge stops it first. It hangs on the
+  helper `/projectiles/Sinker`, which ends on the impacts 'Terrain' and 'Underwater'. FAF's program (3840) lets every
+  projectile below height 0 impact at once and without moving on, as 'Air' the first time and 'Unknown' after it (`MotionTick`,
+  `Impact` in `src/sim/projectile.cpp`). The helper passes both over, and since its step ends there its lifetime never runs out either.
+- **What we do:** `data/fixes/hook/projectiles/Sinker/Sinker_script.lua`: below height 0 any impact is 'Underwater' to
+  that helper. On the map the ground stops it before that. The original's program without FAF has no such rule
+  and needs nothing.
+- **Seen:** six aircraft killed off the east edge of a 20 km map: before, three still there after 120 s at height -0.01 to
+  -0.1; with the hook all six gone at 36 s.
+
+### 25. FAF's own computer players build at the place the engine found (2026-12-25)
+
+- **The fault:** FAF's own computer players (`rush` and its kin) open with a scripted order of buildings, `CommanderInitialBOAI`
+  in `platoon.lua`. Their `GetBuildLocation` (`aiutilities.lua` line 3526) takes the third number of a place for its z, but a
+  place is {x, z, distance} and an entry of the base templates may be {x, z} alone. The backup for a power stall (platoon.lua
+  4878) meets that whenever it finds a place: a script error, the opening ends, the commander stays `Initializing` and stands.
+  With an entry of three numbers the z is lost instead. The original (FAF 3840) shows the same error in the same recording.
+- **What we do:** `data/fixes/hook/lua/AI/aiutilities.lua` answers this one case (relative, not beside a building) with x and z.
+- **Seen:** six rush players on Seton's, seeds 7, 11 and 23: the commander of start 3 idle for 315, 285 and 315 of the first 363
+  seconds, with the hook 10, 90 and 110; its army at 7 minutes 56, 64 and 61 units, with the hook 89, 95 and 79 (the other five
+  83 to 120 either way). No script error left.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
@@ -717,6 +742,9 @@ Computer players that play as their scripts say (always on; what each does was c
   twice, so one engineer had up to 230 of them side by side after half an hour, and finished buildings asked too, also when destroyed
   (27,000 in all after 54 minutes). Six for each engineer are enough, and the dead do not ask. Not one: an asking that finds something
   also takes an engineer from a lesser job. With six and with no limit side by side in 40 matches the two did equally well.
+- An engineer that a base at sea hands over to the main base gets a job there. It got none and stood for the rest of the match. The next
+  one is handed over when the first has arrived, is dead or two minutes have gone by (whether the main base is short of engineers is
+  asked by who stands near it, so without that wait the base at sea sent off one after the other: 24 in two matches of an hour, now 5).
 
 Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
 manager is asking for work for him every five seconds and has none: so few jobs are written for him.

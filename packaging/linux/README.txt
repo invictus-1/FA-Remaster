@@ -102,6 +102,7 @@ Licences
   under their own terms, as their headers say.
 
   mods/ultra-shields-fix is our fix for FreyaGroup's Ultra Shields mod; it holds none of that mod's files.
+  mods/blackops-unleashed-fix is our fix for the BlackOps FAF: Unleashed mod, in the same way.
 
   The game Supreme Commander: Forged Alliance and FAF's files belong to their owners and are not part of this.
 
