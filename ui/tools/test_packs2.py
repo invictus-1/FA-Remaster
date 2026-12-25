@@ -10,7 +10,7 @@ a 256 texture, an uncompressed one, a truncated level chain; their data patterne
 something to find). Prints "ok" / "FAIL" lines and "TEST done: N failed (M ok)"; the exit code is the number of
 failures. The servers are this test's own processes, stopped by their ids.
 """
-import argparse, hashlib, io, json, os, random, re, shutil, struct, subprocess, sys, time, zipfile
+import argparse, hashlib, io, json, os, random, re, shutil, struct, subprocess, sys, time, zipfile, zlib
 
 TOOLS = os.path.abspath(os.path.dirname(__file__))
 PKG = os.path.join(TOOLS, "package.py")
@@ -1334,6 +1334,121 @@ def test_game_text(top):
     check(code == 0, "effects: packed again without them")
 
 
+def test_game_points(top):
+    """No model of a pack holds a point, a bone's rest or a triangle that is the game's own; what goes comes out again byte for byte.
+    The game's models are read from this PC's installed game, now: nothing of them stands in this file."""
+    import numpy as np
+    import game_models as gm, game_text
+    models = gm.Models(game_text.STEAM, game_text.FAF)
+    bases = [(p, gm._read(a, n)) for p, a, n in models.of("uel0201")]
+    path, theirs = bases[0]
+    (at, n), (bat, bn) = gm.shape(theirs)
+    size = float(np.ptp(gm._records(theirs, at, n, 17)[:, :3].copy().view("<f4"), axis=0).max())
+
+    def changed(which):  # (the game's model with its points changed: `which` gets the records as numbers and changes them)
+        rec = gm._records(theirs, at, n, 17).copy()
+        f = rec[:, :16].copy().view("<f4")
+        which(f)
+        rec[:, :16] = f.view("<u4")
+        return theirs[:at] + rec.tobytes() + theirs[at + n * 68:]
+
+    def half(f):
+        f[: n // 2, 0] += size * 0.013  # (ours: moved far)
+        f[n // 2:, 1] += size * 1e-6    # (the game's, but for the last bits)
+    turn = [0, 0, 1.5, 0.25 * size, 0, 1.5, 0, 0, -1.5, 0, 0, 0]
+
+    def turned(f):
+        x, z = f[:, 0].copy(), f[:, 2].copy()
+        f[:, 0], f[:, 1], f[:, 2] = 1.5 * z + 0.25 * size, 1.5 * f[:, 1], -1.5 * x
+    work = os.path.join(top, "points", "work")
+    put(os.path.join(top, "points", "work_mods", "MODS.json"), b'{"mods": {}}')
+    m = os.path.join(work, "UEL0201", "export", "moho64")
+    files = {"UEL0201_lod0.scm": changed(half), "UEL0201_lod1.scm": theirs, "UEL0201_lod2.scm": changed(turned)}
+    for name, data in files.items():
+        put(os.path.join(m, name), data)
+    out = os.path.join(top, "points.fapack")
+
+    def packed(*more):
+        code, text = pkg("pack", "--kind", "units", "--from", work, "--out", out, "--made", MADE, *more)
+        into = mk("points_into")
+        if code == 0:
+            code, more = pkg("unpack", "--pack", out, "--into", into)
+            text += more
+        got = {}
+        for name in files:
+            p = os.path.join(into, "units", "UEL0201", "export", "moho64", name)
+            got[name] = open(p, "rb").read() if code == 0 else b""
+        p = os.path.join(into, "units", "UEL0201", "export", "moho64", "game_points.txt")
+        return code, text, got, open(p).read() if os.path.isfile(p) else ""
+
+    def read(p, length, crc):
+        return next((b for q, b in bases if q == p and len(b) == length and zlib.crc32(b) == crc), None)
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", out, "--made", MADE)
+    check(code != 0 and "--moves" in text, "units without a list of the game's moved parts: refused, unless told that there are none")
+    code, text, got, needs = packed("--no-moves")
+    check(code == 0 and all(b[:8] == gm.MAGIC for b in got.values()), f"models that hold the game's points go in the form without them ({text.splitlines()[-1] if text else ''})")
+    check(all(gm.whole(got[k], read) == files[k] for k in files), "models: each comes out again byte for byte")
+    check(gm.left_in(files["UEL0201_lod1.scm"], bases) == n and not any(gm.left_in(b, bases) for b in got.values()), f"models: none of the game's {n} points is left in a pack")
+    tail = {k: b[len(b) - len(files[k]):] for k, b in got.items()}
+    rest = gm._records(theirs, bat, bn, 27)[:, :23]
+    check(all(not gm._records(b, bat, bn, 27)[:, :23].any() for b in tail.values()) and rest.any(), "models: nor the rest of a bone of the game's")
+    tat, tn, wide = gm.triangles(theirs)
+    # (what stands there is 0, or the way from the first point at a corner's place to another at the same place)
+    same = (np.frombuffer(tail["UEL0201_lod1.scm"], "<u2", tn * 3, tat).reshape(-1, 3) == np.frombuffer(theirs, "<u2", tn * 3, tat).reshape(-1, 3)).all(axis=1)
+    check(wide == 2 and tn > 100 and not same.any(), f"models: nor one of its {tn} triangles")
+    check(needs == f"{len(theirs)} {zlib.crc32(theirs)} {path}\n", f"models: the list names the one model of the game's they need: {needs!r}")
+    moves = os.path.join(top, "points", "moves.json")
+    put(moves, json.dumps([{"u": "UEL0201", "moves": [{"to": "", "frm": "fa:" + path[1:], "m": turn}]}]).encode())
+    plain = got["UEL0201_lod2.scm"]
+    code, text, got, _ = packed("--moves", moves)
+    b = got["UEL0201_lod2.scm"]
+    where = gm._records(b[len(b) - len(theirs):] if b else theirs, at, n, 17)[:, :3].astype("<i4")
+    check(code == 0 and gm._head(b)[3] == 1 and gm.whole(b, read) == files["UEL0201_lod2.scm"] and int(np.abs(where).max()) < 4096 and gm._head(plain)[3] == 0,
+          "models: a part of the game's turned and sized as a whole goes as that move")
+    put(moves, json.dumps([{"u": "UEL0201", "moves": [{"to": "", "frm": "fa:" + path[1:], "m": k} for k in (turn, [1, 0, 0, 9 * size, 0, 1, 0, 0, 0, 0, 1, 0])]}]).encode())
+    check("moves of the list" not in packed("--moves", moves)[1], "models: one of a unit's two moves used: nothing said")
+    put(moves, json.dumps([{"u": "UEL0201", "moves": [{"to": "", "frm": "fa:" + path[1:], "m": [1, 0, 0, 9 * size, 0, 1, 0, 0, 0, 0, 1, 0]}]}]).encode())
+    check("used, 1 unit(s): UEL0201 1 of 1" in packed("--moves", moves)[1], "models: a list of which no file of the unit used a move is named")
+    # FAF's own version of a model of the game's (read from this PC's FAF, now): its new points must not go out unseen
+    theirs_too = [(p, *models.faf[p]) for p in sorted(models.faf) if p.startswith("/units/ueb0101/") and p in models.game]
+    if theirs_too:
+        top_faf = os.path.join(top, "points_faf")
+        for p, a, name in theirs_too:
+            put(os.path.join(top_faf, "UEB0101", "export", "moho64", os.path.basename(p)), gm._read(a, name))
+        put(os.path.join(top, "points_faf_mods", "MODS.json"), b'{"mods": {}}')
+        job = ["pack", "--kind", "units", "--from", top_faf, "--mods-json", os.path.join(top, "points_faf_mods", "MODS.json"), "--out", out, "--made", MADE, "--no-moves"]
+        code, text = pkg(*job)
+        check(code != 0 and "only FAF's version" in text and "UEB0101" in text, "models: points that only FAF's version has: refused")
+        code, text = pkg(*job, "--faf-points")
+        check(code == 0 and "WARNING" in text, "models: with --faf-points they go, with a warning")
+    odd = os.path.join(m, "UEL0201_lod3.scm")
+
+    def with_odd(data):  # (the unit with a fourth model)
+        put(odd, data)
+        code, text = pkg("pack", "--kind", "units", "--from", work, "--out", out, "--made", MADE, "--no-moves")
+        into = mk("points_odd")
+        if code == 0:
+            pkg("unpack", "--pack", out, "--into", into)
+            return code, text, open(os.path.join(into, "units", "UEL0201", "export", "moho64", "UEL0201_lod3.scm"), "rb").read()
+        return code, text, b""
+    names = bytearray(theirs)
+    for i in range(1, bn):  # (every bone under the first one's name)
+        names[bat + i * 108 + 92:bat + i * 108 + 96] = theirs[bat + 92:bat + 96]
+    code, text, b = with_odd(bytes(names))
+    check(code == 0 and bn > 2 and not gm._records(b[len(b) - len(theirs):], bat, bn, 27)[:, :23].any() and gm.whole(b, read) == bytes(names) if b else False, "models: bones of the game's under one name go too")
+    far = bytearray(theirs)
+    far[44:48] = (100000).to_bytes(4, "little")
+    code, text, _ = with_odd(bytes(far))
+    check(code != 0 and "header" in text, "a model whose header counts more bones than it has: refused")
+    other = models.of("url0107")[0]
+    code, text, _ = with_odd(gm._read(*other[1:]))
+    check(code != 0 and "to the bit" in text, "a model with points of another unit of the game's: refused")
+    put(odd, theirs)
+    put(os.path.join(work, "QQL0402", "export", "moho64", "QQL0402_lod0.scm"), theirs)
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--out", out, "--made", MADE, "--no-moves")
+    check(code != 0 and "QQL0402" in text and "UEL0201" not in text.splitlines()[-1], "a unit that neither the game nor FAF has and MODS.json does not name: refused by its name")
+
+
 def main():
     global T
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1351,6 +1466,7 @@ def main():
         test_level(work)
         test_game_ground(T, out)
         test_game_text(T)
+        test_game_points(T)
         test_new_maps(work, mods, maps)
         test_packset_and_fetch(work, mods, maps)
     except Exception as e:  # (the test itself broke: one failure, named)

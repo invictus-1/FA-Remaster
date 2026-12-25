@@ -41,6 +41,7 @@
 
 #include "app/backdrop.h"
 #include "app/find_game.h"
+#include "app/game_points.h"
 #include "app/game_session.h"
 #include "app/menu_flight.h"
 #include "app/interface_scripts.h"
@@ -723,6 +724,7 @@ int main(int argc, char** argv) {
   if (fullScreen && !ui::Window::ScreenSize(&width, &height)) fullScreen = false;  // the head is the screen
   AnswerSystemFolders(o);
   Vfs vfs;
+  ui::FillPointsIn(&vfs);  // (models that hold points of the game's own: those come from the player's files, app/game_points.h)
   ui::UserState::Config cfg;
   cfg.width = width;
   cfg.height = height;
@@ -863,11 +865,15 @@ int main(int argc, char** argv) {
   }
   else Logf(LogLevel::Warning, "moho64ui: this program's own files were not found (--own <folder>): the lobby has no day and weather options");
 #ifdef MOHO64UI_WORLD_PICTURE
+  const auto mountUnits = [&](const std::string& folder) {
+    const std::vector<std::string> without = ui::UnitsWithoutPoints(vfs, folder);
+    return render::MountRemasters(&vfs, folder, false, false, &without);
+  };
   for (const std::string& folder : remastersFolders)
-    Logf(LogLevel::Info, "moho64ui: remastered units: %d from %s", render::MountRemasters(&vfs, folder), hostfs::DisplayPath(folder).c_str());
+    Logf(LogLevel::Info, "moho64ui: remastered units: %d from %s", mountUnits(folder), hostfs::DisplayPath(folder).c_str());
   for (const std::string& folder : fafRemastersFolders) {
     if (fafData)
-      Logf(LogLevel::Info, "moho64ui: remastered FAF units: %d from %s", render::MountRemasters(&vfs, folder), hostfs::DisplayPath(folder).c_str());
+      Logf(LogLevel::Info, "moho64ui: remastered FAF units: %d from %s", mountUnits(folder), hostfs::DisplayPath(folder).c_str());
     else
       Logf(LogLevel::Info, "moho64ui: the game's files are not FAF's: FAF's units' remasters not mounted (%s)", hostfs::DisplayPath(folder).c_str());
   }

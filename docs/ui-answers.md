@@ -3,6 +3,26 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-24: engine and visuals: models without the game's own points
+
+A unit's `.scm` in a pack holds only what is ours. `package.py` holds every model of the packs of units (kinds `units` and `units-faf`)
+against the game's models of the same unit, read from the installed game as it packs, and takes three things out:
+
+- points that lie on a point of the game's (nearer than 1/20,000 of the model's size), and points of a part of the game's that was moved,
+  turned or sized as a whole (`--moves FILE`, or `_faf_moves.json` in the folder that is packed: per unit the game's file and 12 numbers);
+- the rest of every bone that the game's skeleton has under the same name;
+- triangles whose three corners make a triangle of the game's.
+
+Each becomes a number into the game's model and the difference of the bits. The file keeps its name and begins with `FARPART1`; the layout
+stands at the top of `ui/tools/game_models.py`. Beside the models lies `game_points.txt`: the game's files the unit needs, with length and
+CRC-32. The program (`ui/app/game_points.cpp`) puts the file together again each time it is read, in memory, byte for byte; nothing is
+written to the player's disk. At the start it looks whether the files of each unit's list are there. A unit that lacks one (another version of the
+game or of FAF, or FAF's own unit without FAF) is not mounted: the game's own model is drawn, and one line in the log names all of these.
+
+What the packer refuses: a model that would still hold a point of the game's; a folder that is neither a unit nor a projectile of the game or of FAF and
+that `MODS.json` does not name; a model that begins with `FARPART1` already. Points that only FAF's version of a model has stop it too (`--faf-points` lets them go).
+Only files below `/preview` are put together: nothing the simulation reads may be stored so.
+
 ## 2026-12-23: terrain: the new maps in packs of their own (`packset --new-maps FOLDER`)
 
 `FOLDER` holds what the terrain tool hands over: `maps/` (the maps, and `TX_SCENERY`, the models several of them share: a folder under
