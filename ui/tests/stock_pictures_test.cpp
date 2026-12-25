@@ -200,6 +200,8 @@ int main(int argc, char** argv) {
     ui::MakeStockPictures(v, work + "/b", false, nullptr);
     Check("an old half written file goes, one just begun stays", !fs::exists(old) && fs::exists(fresh));
   }
+  Check("room on the disk: for one more, not for two thousand million; a folder that is not there counts as room",
+        ui::RoomForPictures(work, 1) && !ui::RoomForPictures(work, 2000000000) && ui::RoomForPictures(work + "/not there", 2000000000));
   std::printf("stock_pictures_test: %d failed\n", g_bad);
   return g_bad != 0;
 }

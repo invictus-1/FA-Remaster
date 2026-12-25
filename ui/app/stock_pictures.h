@@ -38,4 +38,7 @@ struct StockPictures {
 // again and again while any are being made: how many are done, of how many to be made.
 StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool faf, const std::function<void(int done, int all)>& progress);
 
+// Is there room in `store` for this many more of them (about 0.6 MB each)? What cannot be asked counts as room.
+bool RoomForPictures(const std::string& store, int pictures);
+
 }  // namespace moho::ui

@@ -235,6 +235,14 @@ bool Draw(const Vfs& vfs, const std::string& own, const JsonValue& recipe, uint3
 
 }  // namespace
 
+bool RoomForPictures(const std::string& store, int pictures) {
+  std::error_code ec;
+  fs::space_info disk = fs::space(Host(store), ec);
+  // (with not one byte free the library's answer (libc++, every system) is the largest number there is, "unknown")
+  if (!ec && disk.available == static_cast<uintmax_t>(-1) && disk.capacity != static_cast<uintmax_t>(-1)) disk.available = 0;
+  return ec || disk.available / 600000 >= static_cast<uintmax_t>(std::max(0, pictures));
+}
+
 StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool faf, const std::function<void(int, int)>& progress) {
   StockPictures result;
   const auto text = vfs.ReadFile(kList);
