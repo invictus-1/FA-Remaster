@@ -3063,8 +3063,16 @@ bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* co
   info->noTable = parts[7] == "1";
   info->tick = static_cast<uint32_t>(std::atoi(parts[8].c_str()));
   if (Loading()) return *code = "InternalError", *why = "a game is loading", false;
-  // (this start has no place for a saved game's memory, SaveBlocked: said before the running game is left for it)
-  if (sim_ && !CanSaveGame(*sim_)) return *code = "InternalError", *why = "The memory a saved game needs is not free. Start FA Remastered again and load it from the main menu.", false;
+  // (this start has no place for a saved game's memory, SaveBlocked: said before the running game is left for it. A replay
+  // never asks for that place, a jump back in it neither, so its game says nothing about it)
+  if (sim_ && last_ && !last_->replay && !CanSaveGame(*sim_)) {
+#if defined(__APPLE__)
+    *why = "Loading a saved game does not work on a Mac yet.";  // (as SaveBlocked: no start of the program would help)
+#else
+    *why = "The memory a saved game needs is not free. Start FA Remastered again and load it from the main menu.";
+#endif
+    return *code = "InternalError", false;
+  }
   loadDue_ = std::move(info);
   if (sim_) {
     RequestSessionSaved();

@@ -388,7 +388,9 @@ struct Panels::Impl {
     const char last = text.back();
     return last == '.' || last == '?' || last == '!' ? text : text + ".";
   }
-  void Say(const std::string& text, bool bad = false) {
+  std::string refused;  // why a slider's last value was not taken, as Save was pressed: said with every answer of that save
+  void Say(std::string text, bool bad = false) {
+    if (!refused.empty() && !bad) text = (text == "Saved" ? "Saved, but without the last change: " : text + " The last change is not in it: ") + refused, bad = true;
     if (script.Running()) std::printf("takumi test: notice: %s\n", text.c_str());
     notice = text;
     noticeBad = bad;
@@ -422,13 +424,13 @@ struct Panels::Impl {
     return names;
   }
   // The value that waits is sent now, behind what is under way, and the next change is a new step.
-  // then: once it is done (at once when none waits).
-  void EndDrag(std::function<void()> then = {}) {
-    if (!dragCommand.empty()) SendDragged(std::move(then));
+  // then: once it is done (at once when none waits). bad: in its place when the value was refused.
+  void EndDrag(std::function<void()> then = {}, std::function<void()> bad = {}) {
+    if (!dragCommand.empty()) SendDragged(std::move(then), std::move(bad));
     else if (then) then();
     dragging = dragEnds = false;
   }
-  void SendDragged(std::function<void()> then = {}) {
+  void SendDragged(std::function<void()> then = {}, std::function<void()> bad = {}) {
     // (only its own last value is taken back: not when something else came between, or when it changed nothing; behind a
     // command under way nothing is: that one's step is not known yet)
     const bool lamp = dragCommand == "lights_set";
@@ -436,14 +438,16 @@ struct Panels::Impl {
     if (commands->Busy() || commands->UndoPlace() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoPlace();
     else if (again) dragValues.insert(1, "\"again\":true,");
     else Run("undo", "{}");
-    Run(dragCommand, dragValues, [this, lamp, id = dragId, then](const JsonValue& v) {
+    // (none waits any more before it is run: one refused at once answers in here, and what follows asks for what waits)
+    const std::string command = std::exchange(dragCommand, {}), values = dragValues;
+    Run(command, values, [this, lamp, id = dragId, then](const JsonValue& v) {
       if (id == dragId) dragNumber = commands->LastChange().number;
       if (lamp && (id == dragId || !dragging)) TakeLights(v);
       if (then) then();
-    });
-    dragCommand.clear();
+    }, std::move(bad));
   }
   void Drag() {
+    if (mine.empty()) refused.clear();  // (that save is through)
     if (!dragging || commands->Busy()) return;
     if (!dragEnds && ImGui::IsMouseDown(0) && ImGui::GetTime() < dragMoved + dragRest) return;
     if (!dragCommand.empty()) {
@@ -470,7 +474,12 @@ struct Panels::Impl {
   }
   // On the two pages of a unit its paint and its parts both, whichever page they were made on.
   void SaveHere() {
-    if (!dragCommand.empty()) return EndDrag([this] { SaveHere(); });  // (what there is to save is known after it)
+    if (!dragCommand.empty())  // (what there is to save is known after it; that value refused, the rest is saved all the same)
+      return EndDrag([this] { SaveHere(); }, [this] {
+        if (!UnsavedHere()) return;  // (nothing else: the reason stays)
+        refused = notice;
+        SaveHere();
+      });
     const bool unit = page == kPageUnit;
     if ((!unit && page != kPageTextures) || !UnitUnsaved()) return Save();
     const std::string shown = commands->UnitShown();
