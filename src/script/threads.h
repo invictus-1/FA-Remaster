@@ -46,6 +46,10 @@ class ThreadScheduler {
   size_t Count() const { return threads_.size(); }
 
   static ThreadScheduler* From(lua_State* L);
+  // A loaded game: ObjectRebinds() counts for the process, so the boxes kept in the one that saved are looked up again.
+  void AfterLoad() {
+    for (Thread& t : threads_) t.waitBox = nullptr;
+  }
 
  private:
   struct Thread {

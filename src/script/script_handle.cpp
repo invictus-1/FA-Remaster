@@ -1,5 +1,6 @@
 #include "script/script_handle.h"
 
+#include <atomic>
 #include <cstdlib>
 
 #include "script/script_state.h"
@@ -41,20 +42,24 @@ void ScriptObject::UnbindLua() {
 }
 
 namespace {
-uint32_t g_rebinds = 0;  // (ObjectRebinds)
+std::atomic<uint32_t> g_rebinds{0};  // (ObjectRebinds; the simulation's and the interface's states count here)
 }  // namespace
-uint32_t ObjectRebinds() { return g_rebinds; }
+uint32_t ObjectRebinds() { return g_rebinds.load(std::memory_order_relaxed); }
 
 void BindObject(lua_State* L, int idx, ScriptObject* obj) {
   if (idx < 0) idx = lua_gettop(L) + idx + 1;
   obj->UnbindLua();
   lua_rawgetcobject(L, idx);  // (a table that already has a box: the scheduler's kept boxes are looked up again)
   if (!lua_isnil(L, -1)) {
-    ++g_rebinds;
+    g_rebinds.fetch_add(1, std::memory_order_relaxed);
     // The object whose own table this was lets go of its box: the collector frees it, and the object's end would write
     // there (a script that calls two base classes' __init on one table). Not where the table is a script's copy of
     // another object's: that box belongs to the other table still.
-    void** old = static_cast<void**>(lua_touserdata(L, -1));
+    void** old = nullptr;
+    if (lua_getmetatable(L, -1)) {  // (a box of ours, not something a script put there)
+      if (IsObjectHandleMeta(L, -1)) old = static_cast<void**>(lua_touserdata(L, -2));
+      lua_pop(L, 1);
+    }
     ScriptObject* before = old ? static_cast<ScriptObject*>(*old) : nullptr;
     if (before && before->box_ == old && before->ref_ != LUA_NOREF) {
       lua_rawgeti(L, LUA_REGISTRYINDEX, before->ref_);
