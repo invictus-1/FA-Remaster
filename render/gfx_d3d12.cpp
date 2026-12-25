@@ -1463,9 +1463,9 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
   // reported as an error by the library's "not found" answer)
   pipelineStore_.Open(device_.Get(), desc.debug ? std::string() : shaderCache_, blob->GetBufferPointer(), blob->GetBufferSize(),
                       gDeviceLostHere.load(std::memory_order_acquire));  // ([devicelost])
+  pipelineStore_.KeepInPlay([this] { return !Lost(); });  // [keepinplay]
   {  // [gpuscenery] indirect draws: one indexed draw's five arguments (none where the driver will not: IndirectDraws false)
     D3D12_INDIRECT_ARGUMENT_DESC arg = {};
-  pipelineStore_.KeepInPlay([this] { return !Lost(); });  // [keepinplay]
     arg.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
     D3D12_COMMAND_SIGNATURE_DESC sd = {};
     sd.ByteStride = sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);

@@ -134,22 +134,27 @@ class D3D12PipelineStore {
   }
 
   // [keepinplay] A thread of its own that keeps what is made while a game is played, for a game may end any way (Vulkan's
-  // are kept so too): once pipelines were added and none came for five seconds, at most every twenty. `well`: false once the
-  // device is lost (nothing is written then).
+  // are kept so too): once pipelines were added and none came for five seconds, or a minute after the last time while they
+  // keep coming; at most every twenty seconds. `well`: false once the device is lost (nothing is written then). A file that
+  // cannot be written three times running is left for the proper end.
   void KeepInPlay(std::function<bool()> well) {
     if (!library_ || frozen_ || keeper_.joinable()) return;
     keeper_ = std::thread([this, well = std::move(well)] {
-      int seen = 0, quiet = 0, since = 4;  // (in rounds of five seconds)
+      int seen = 0, quiet = 0, failed = 0, since = 4;  // (in rounds of five seconds)
       std::unique_lock<std::mutex> lock(keeperMutex_);
       while (!keeperWake_.wait_for(lock, std::chrono::seconds(5), [this] { return keeperStop_; })) {
         ++since;
         const int now = added_;
         quiet = now && now == seen ? quiet + 1 : 0;
         seen = now;
-        if (!quiet || since < 4 || !well()) continue;
+        if (!now || since < 4 || (!quiet && since < 12) || !well()) continue;
         lock.unlock();
-        Save(true);
+        failed = Save(true, well) ? 0 : failed + 1;
         lock.lock();
+        if (failed == 3) {
+          fprintf(stderr, "render: Direct3D 12: the pipelines made in play cannot be written to %s: tried again at the end\n", path_.c_str());
+          return;
+        }
         seen = quiet = since = 0;
       }
     });
@@ -167,9 +172,10 @@ class D3D12PipelineStore {
 
   // Writes the library back to its file when pipelines were added since it was read or last written. [keepinplay] `inPlay`:
   // beside the frames. A frame that wants a new pipeline waits for the library's lock, so only the copying out is under it,
-  // not the room for it nor the file's writing, and a library past the cap is left for the proper end.
-  void Save(bool inPlay = false) {
-    if (!added_) return;
+  // not the room for it nor the file's writing, and a library past the cap is left for the proper end. `well` as KeepInPlay's,
+  // asked once more before the kept file is replaced. False: it could not be written (what was added is owed still).
+  bool Save(bool inPlay = false, const std::function<bool()>& well = {}) {
+    if (!added_) return true;
     std::lock_guard<std::mutex> one(saving_);  // (one writer at a time; taken before mutex_, never after it)
     std::vector<uint8_t> data;
     if (inPlay) {
@@ -178,23 +184,20 @@ class D3D12PipelineStore {
         std::lock_guard<std::mutex> lock(mutex_);
         if (library_) room = library_->GetSerializedSize();
       }
-      if (!room || room >= kMostBytes) return;
+      if (!room || room >= kMostBytes) return true;
       data.resize(room + (4u << 20));
     }
     int adding = 0;
     {
       std::lock_guard<std::mutex> lock(mutex_);
       const auto from = std::chrono::steady_clock::now();
-      if (!library_ || !added_ || frozen_) return;  // ([devicelost] frozen: Open)
+      if (!library_ || !added_ || frozen_) return true;  // ([devicelost] frozen: Open)
       SIZE_T size = library_->GetSerializedSize();
-      if (inPlay && size > data.size()) return;  // (many more came just now: the next round)
+      if (inPlay && (size > data.size() || size >= kMostBytes)) return true;  // (many more came just now: the next round, or the end)
       adding = added_.exchange(0);
-      if (size >= kMostBytes && !Afresh(&size)) return;
-      if (!size) return;
-      data.resize(size);
-      if (FAILED(library_->Serialize(data.data(), size))) {
+      if ((size >= kMostBytes && !Afresh(&size)) || !size || (data.resize(size), FAILED(library_->Serialize(data.data(), size)))) {
         added_ += adding;
-        return;
+        return false;
       }
       if (inPlay && HitchLog::on)
         HitchLog::Add("pipelines kept in play: the library held (" + std::to_string(size >> 20) + " MB)",
@@ -204,14 +207,16 @@ class D3D12PipelineStore {
     FILE* f = fopen(part.c_str(), "wb");
     if (!f) {
       added_ += adding;  // (not written: owed still)
-      return;
+      return false;
     }
     bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
-    if (fclose(f) != 0) ok = false;
+    if (fclose(f) != 0 || (well && !well())) ok = false;
     if (!ok || !MoveFileExA(part.c_str(), path_.c_str(), MOVEFILE_REPLACE_EXISTING)) {
       DeleteFileA(part.c_str());
       added_ += adding;
+      return false;
     }
+    return true;
   }
   int Added() const { return added_; }
 
