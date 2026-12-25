@@ -552,6 +552,16 @@ changes its owner is tested as before. Tested: a second Cybran builder over the 
 - **Seen:** six aircraft killed off the east edge of a 20 km map: before, three still there after 120 s at height -0.01 to
   -0.1; with the hook all six gone at 36 s.
 
+### 25. A place that is not found does not end the commander's opening (2026-12-25)
+
+- **The fault:** FAF's own computer players (`rush` and its kin) open with a scripted order of buildings, `CommanderInitialBOAI`
+  in `platoon.lua`. Where the engine finds no place it can name an empty table; `GetBuildLocation` in `aiutilities.lua` (line 3526)
+  adds up its missing numbers and breaks off with a script error, the opening with it. The commander stays `Initializing` and
+  gets no other work. The original (FAF 3840) shows the same error in the same recording.
+- **What we do:** `data/fixes/hook/lua/AI/aiutilities.lua` answers false, "no place", which every caller looks for.
+- **Seen:** six rush players on Seton's, seed 7: the commander of start 3 idle for 315 of the first 363 s and 56 units at 7 minutes
+  where the others have 99 to 111; with the hook idle for 70 s, 84 units at 7 minutes.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
