@@ -530,11 +530,13 @@ float3 SmallLightsTraced(float3 world, float3 N, float3 V, float3 diffuseColor, 
     }
     small += c * L.glow;
     shade = c * L.lit;
-    [branch] if (most > 4) {  // (every light its own ray: exact, for comparing)
+#ifdef RAY_EVERY_LIGHT
+    [branch] if (most > 4) {  // (every light its own ray: exact, for comparing; [amdrays] built in only when asked for: ray_scene.h)
       if (L.lit * L.nl > 0) shade *= RayLightSeen(world, N, L);
       small += shade;
       continue;
     }
+#endif
     shadowable += shade;
     more = SmallLightShare(L);
     if (more <= 0) continue;

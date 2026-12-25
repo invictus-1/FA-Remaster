@@ -645,10 +645,21 @@ class D3D12Device final : public Device {
   void DredPipeline(ID3D12GraphicsCommandList* list, ID3D12PipelineState* state);
   std::mutex dredMutex_;
   std::unordered_map<ID3D12PipelineState*, std::string> dredNames_;
+  // What was said in each recording of a list, in order (the last 64 recordings): Windows' own record of the texts stays empty with some
+  // drivers (AMD's, 2026-12-24), but every one of them is an operation of its kind (0), so the n-th of a list is the n-th here.
+  struct DredList {
+    ID3D12GraphicsCommandList* list = nullptr;
+    std::vector<std::string> said;
+  };
+  std::deque<DredList> dredLists_;
+  void DredBegin(ID3D12GraphicsCommandList* list);
+  std::string DredPlace(D3D12_GPU_VIRTUAL_ADDRESS at);
+  void DredDraw(ID3D12GraphicsCommandList* list, const DrawSet& set, const D3D12_GPU_VIRTUAL_ADDRESS* buffers, uint32_t count, uint32_t first, int32_t base, uint32_t instances, bool indexed);
   void SayBreadcrumbs();  // (DRED: what the card was doing, where it kept it)
   std::atomic<bool> lost_{false};
   mutable std::mutex lostMutex_;
   std::string lostReason_;
+  bool dredNamed_ = false;  // [dredname] (and with them what each list is told: MOHO64_DRED alone)
   bool dred_ = false;  // (the breadcrumbs asked for before the device was made: Init, with `debug`)
   bool listed_ = false;  // (in gDevices)
   // Uploads (a new texture's or buffer's contents) go into one open batch, sent to the card ahead of
@@ -978,7 +989,7 @@ class D3D12Device::ParallelRecorder final : public Recorder {
       topology = rec->topology;
     }
     list_->SetPipelineState(state);
-    if (d_->dred_) d_->DredPipeline(list_, state);
+    if (d_->dredNamed_) d_->DredPipeline(list_, state);
     list_->IASetPrimitiveTopology(topology);
     set_.pipeline = state;
     set_.compute = false;
@@ -1027,11 +1038,13 @@ class D3D12Device::ParallelRecorder final : public Recorder {
   void Draw(uint32_t vertexCount, uint32_t firstVertex, uint32_t instances) override {
     ++draws_;
     Bind();
+    if (d_->dredNamed_) d_->DredDraw(list_, set_, set_.buffers, vertexCount, firstVertex, 0, instances, false);
     list_->DrawInstanced(vertexCount, instances, firstVertex, 0);
   }
   void DrawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t baseVertex, uint32_t instances) override {
     ++draws_;
     Bind();
+    if (d_->dredNamed_) d_->DredDraw(list_, set_, set_.buffers, indexCount, firstIndex, baseVertex, instances, true);
     list_->DrawIndexedInstanced(indexCount, instances, firstIndex, baseVertex, 0);
   }
   void DrawIndexedIndirect(Buffer arguments, uint32_t offset) override {  // [gpuscenery]
@@ -1143,6 +1156,7 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
       Com<ID3D12DeviceRemovedExtendedDataSettings1> names;  // [dredname]
       if (SUCCEEDED(dred->QueryInterface(IID_PPV_ARGS(names.Put())))) names->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
       dred_ = true;
+      dredNamed_ = env && (*env == '1' || *env == '2');  // (not with `debug` alone: a text for every draw)
     }
   }
   HRESULT hr = CreateDXGIFactory2(factoryFlags, IID_PPV_ARGS(factory_.Put()));
@@ -2016,13 +2030,50 @@ void D3D12Device::SayBreadcrumbs() {
           default: return "";
         }
       };
-      const UINT from = done > 40 ? done - 40 : 0, to = std::min(n->BreadcrumbCount, done + 6);
+      const UINT from = done > 60 ? done - 60 : 0, to = std::min(n->BreadcrumbCount, done + 8);
+      // (the recording of this list, and the place in it, whose draws fall best on the list's draws: a list is recorded again while the
+      // card still has the one before, so neither the newest nor the count alone says which it is)
+      std::vector<std::string> kept;  // (a copy: other threads may go on recording)
+      const std::vector<std::string>* texts = nullptr;
+      long long textAt = 0;
+      int bestFits = 0, bestOf = 1;
+      long long bestShift = 0;
+      std::vector<int> after;  // (what kind of draw comes right after each text: 0 none)
+      for (UINT k = 0; n->pCommandHistory && k < n->BreadcrumbCount; ++k)
+        if (n->pCommandHistory[k] == D3D12_AUTO_BREADCRUMB_OP_SETMARKER) {
+          const int next = k + 1 < n->BreadcrumbCount ? static_cast<int>(n->pCommandHistory[k + 1]) : 0;
+          after.push_back(next == 3 || next == 4 ? next : 0);
+          textAt += k < from;
+        }
+      {
+        std::lock_guard<std::mutex> lock(dredMutex_);
+        for (const DredList& l : dredLists_)
+          if (l.list == n->pCommandList) {
+            for (long long shift = -200; shift <= 200; ++shift) {
+              int fits = 0, of = 0;
+              for (size_t i = 0; i < after.size(); ++i) {
+                const long long at = static_cast<long long>(i) + shift;
+                const std::string* t = at >= 0 && at < static_cast<long long>(l.said.size()) ? &l.said[static_cast<size_t>(at)] : nullptr;
+                const int says = !t ? 0 : t->rfind("indexed draw", 0) == 0 ? 4 : t->rfind("draw", 0) == 0 ? 3 : 0;
+                if (after[i] || says) ++of, fits += says == after[i];
+              }
+              if (of && fits * static_cast<long long>(bestOf) > static_cast<long long>(bestFits) * of) bestFits = fits, bestOf = of, bestShift = shift, texts = &l.said;
+            }
+          }
+        if (texts) kept = *texts, texts = &kept;
+      }
+      textAt += bestShift;
+      fprintf(stderr, "render: Direct3D 12: (DRED)   names: %d of %d draws agree, moved by %lld\n", bestFits, bestOf, bestShift);
       for (UINT k = from; k < to; ++k) {
         std::string text;
         for (UINT c = 0; c < n->BreadcrumbContextsCount; ++c)
           if (n->pBreadcrumbContexts[c].BreadcrumbIndex == k && n->pBreadcrumbContexts[c].pContextString)
             for (const wchar_t* w = n->pBreadcrumbContexts[c].pContextString; *w; ++w) text += *w < 128 ? static_cast<char>(*w) : '?';
         const int op = n->pCommandHistory ? static_cast<int>(n->pCommandHistory[k]) : -1;
+        if (op == 0) {
+          if (texts && textAt >= 0 && textAt < static_cast<long long>(texts->size())) text = (*texts)[static_cast<size_t>(textAt)];
+          ++textAt;
+        }
         fprintf(stderr, "render: Direct3D 12: (DRED) %s %u: %s%s (kind %d)\n", k < done ? "  done    " : k == done ? "  STOOD AT" : "  not yet ", k, text.empty() ? kind(op) : text.c_str(), "", op);
       }
     }
@@ -2055,10 +2106,54 @@ void D3D12Device::SayBreadcrumbs() {
   }
   fflush(stderr);
   _commit(_fileno(stderr));  // (a driver in trouble may take the computer with it: on the disk now)
+  // (last, with the rest already kept: the frames' thread may be making buffers while this reads their list)
+  if (dredNamed_ && fault.PageFaultVA) fprintf(stderr, "render: Direct3D 12: (DRED)   nearest: %s\n", DredPlace(fault.PageFaultVA).c_str());
 }
 
-// [dredname] (with dred_ only) What the card is about to work on, for the breadcrumbs.
+// [dredname] (with dredNamed_ only) What the card is about to work on, for the breadcrumbs.
+void D3D12Device::DredBegin(ID3D12GraphicsCommandList* list) {
+  std::lock_guard<std::mutex> lock(dredMutex_);
+  dredLists_.push_back({list, {}});
+  if (dredLists_.size() > 64) dredLists_.pop_front();
+}
+// (an address by the buffer it lies in or that ends last before it)
+std::string D3D12Device::DredPlace(D3D12_GPU_VIRTUAL_ADDRESS at) {
+  if (!at) return "none";
+  const BufferRec* best = nullptr;
+  size_t index = 0;
+  for (size_t i = 0; i < buffers_.size(); ++i)
+    if (const BufferRec& b = buffers_[i]; b.used && b.gpu && b.gpu <= at && (!best || b.gpu > best->gpu)) best = &b, index = i;
+  char buf[200];
+  for (size_t i = 0; i < structures_.size(); ++i)
+    if (const StructureRec& r = structures_[i]; r.buffer)
+      if (const D3D12_GPU_VIRTUAL_ADDRESS b = r.buffer->GetGPUVirtualAddress(); at >= b && at < b + r.size) {
+        snprintf(buf, sizeof buf, "0x%llx: ray tracing structure %zu%s, %llu bytes, %llu from its begin", static_cast<unsigned long long>(at), i + 1, r.scene ? " (the scene)" : "",
+                 static_cast<unsigned long long>(r.size), static_cast<unsigned long long>(at - b));
+        return buf;
+      }
+  if (!best) return "(no buffer of ours at or before it)";
+  snprintf(buf, sizeof buf, "0x%llx: buffer %zu, kind %d%s, %u bytes of stride %u, %lld from its begin", static_cast<unsigned long long>(at), index + 1, static_cast<int>(best->kind),
+           best->dynamic ? " dynamic" : "", best->size, best->stride, static_cast<long long>(at - best->gpu));
+  return buf;
+}
+void D3D12Device::DredDraw(ID3D12GraphicsCommandList* list, const DrawSet& set, const D3D12_GPU_VIRTUAL_ADDRESS* buffers, uint32_t count, uint32_t first, int32_t base, uint32_t instances, bool indexed) {
+  char buf[200];
+  snprintf(buf, sizeof buf, "%s of %u from %u, base %d, %u times", indexed ? "indexed draw" : "draw", count, first, base, instances);
+  std::string s = buf;
+  if (set.vertices) s += "; vertices " + std::to_string(set.vertexView.SizeInBytes) + " / " + std::to_string(set.vertexView.StrideInBytes) + " at " + DredPlace(set.vertexView.BufferLocation);
+  if (indexed && set.indices) s += "; indices " + std::to_string(set.indexView.SizeInBytes) + " at " + DredPlace(set.indexView.BufferLocation);
+  s += "; t0 " + DredPlace(buffers[0]) + "; t1 " + DredPlace(buffers[1]);
+  DredSay(list, s);
+}
 void D3D12Device::DredSay(ID3D12GraphicsCommandList* list, const std::string& text) {
+  {
+    std::lock_guard<std::mutex> lock(dredMutex_);
+    for (size_t i = dredLists_.size(); i-- > 0;)
+      if (dredLists_[i].list == list) {
+        dredLists_[i].said.push_back(text);
+        break;
+      }
+  }
   const std::wstring w(text.begin(), text.end());
   list->SetMarker(0, w.c_str(), static_cast<UINT>((w.size() + 1) * sizeof(wchar_t)));
 }
@@ -3713,6 +3808,7 @@ void D3D12Device::BeginFrame(const float clearColor[4]) {
   for (uint32_t id : cardBuffers_)  // [gpuscenery] (buffers are back in the common state once a frame's lists have run)
     if (BufferRec* rec = Find(Buffer{id})) rec->state = D3D12_RESOURCE_STATE_COMMON;
   list_->Reset(f.allocator.Get(), nullptr);
+  if (dredNamed_) DredBegin(list_.Get());
   if (latency_ && latencyQueries_) list_->EndQuery(latencyQueries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(2 * cur_));
   if (!cardBuffers_.empty()) CardsReadable();  // [gpuscenery] (readable by the frame's first draws)
 
@@ -3985,7 +4081,7 @@ void D3D12Device::SetPipeline(Pipeline pipeline) {
   }
   if (!rec || !rec->state) return;
   list_->SetPipelineState(rec->state.Get());
-  if (dred_) DredPipeline(list_.Get(), rec->state.Get());
+  if (dredNamed_) DredPipeline(list_.Get(), rec->state.Get());
   computePipeline_ = rec->compute;
   if (!rec->compute) list_->IASetPrimitiveTopology(rec->topology);
   set_.pipeline = rec->state.Get();  // [mcrec]
@@ -4442,12 +4538,14 @@ void D3D12Device::SetShaderBuffer(Buffer buffer, int slot) {
 void D3D12Device::Draw(uint32_t vertexCount, uint32_t firstVertex, uint32_t instances) {
   ++draws_;
   BindTextures();
+  if (dredNamed_) DredDraw(list_.Get(), set_, buffersAt_, vertexCount, firstVertex, 0, instances, false);
   list_->DrawInstanced(vertexCount, instances, firstVertex, 0);
 }
 
 void D3D12Device::DrawIndexed(uint32_t indexCount, uint32_t firstIndex, int32_t baseVertex, uint32_t instances) {
   ++draws_;
   BindTextures();
+  if (dredNamed_) DredDraw(list_.Get(), set_, buffersAt_, indexCount, firstIndex, baseVertex, instances, true);
   list_->DrawIndexedInstanced(indexCount, instances, firstIndex, baseVertex, 0);
 }
 
@@ -4668,7 +4766,7 @@ int D3D12Device::TakeCapture(std::vector<uint8_t>* capture) {  // [weather]
 
 void D3D12Device::Mark(const char* name) {
   FrameSlot& f = frames_[cur_];
-  if (dred_ && inFrame_) DredSay(list_.Get(), std::string("PASS ") + name);
+  if (dredNamed_ && inFrame_) DredSay(list_.Get(), std::string("PASS ") + name);
   if (!timeQueries_ || !inFrame_ || f.marks.size() >= kMarks - 1) return;
   list_->EndQuery(timeQueries_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, static_cast<UINT>(cur_) * kMarks + static_cast<UINT>(f.marks.size()));
   f.marks.push_back(name);
@@ -4733,6 +4831,7 @@ bool D3D12Device::NextList(ID3D12GraphicsCommandList** list, ID3D12GraphicsComma
     return false;
   }
   *list = moreLists_[moreListsUsed_].Get();
+  if (dredNamed_) DredBegin(*list);
   *list4 = moreLists4_[moreListsUsed_].Get();
   ++moreListsUsed_;
   ++f.moreUsed;

@@ -25,6 +25,11 @@ namespace {
 // all that lies beyond the edge.
 // [surmatt] The detail look's shaders take lighting.h's GROUND_MATT as the map's ground does (its two statics set in the
 // pixel shader, below).
+// [bedband] Past the map's edge the sea's floor dims over the water's own wide band (the view's beyondMore.x; lighting.h's BEYOND_BAND), the
+// land over its short one: seen through shallow water the floor's dimming over 12 units was a straight line in the sea, a square round the
+// whole map from far up (terrain's request 14, 2026-12-24: the 40 km map; Chris: faint dimming, never a line). Over the first two units under
+// the water the one goes over into the other.
+const char kBedBand[] = "static float bedBand = 0;\n#define BEYOND_BAND (bedBand > 0 ? bedBand : beyondLand.y)\n";
 const char kSurMatt[] = "#define GROUND_MATT 1\nstatic float groundGraze = 0;\nstatic float groundDry = 1;\n";
 const char kShader[] = R"hlsl(
 cbuffer Surround : register(b1) {
@@ -605,6 +610,7 @@ float4 PS(VOut i) : SV_Target {
   }
   float3 color = ModernLight(ToLinear(albedo.rgb), 0, roughness, creases, 0, N, i.world, lit);
   beyondForm = 1;  // [farform] (lighting.h)
+  if (beyondMore.x > 0) bedBand = lerp(beyondLand.y, beyondMore.x, smoothstep(0, 2, surLevels.y - i.world.y));  // [bedband]
   return float4(BeyondMap(color, i.world), 1);
 }
 #else
@@ -635,6 +641,7 @@ float4 PS(VOut i) : SV_Target {
   [branch] if (own > 0) c = lerp(c, mapColours.SampleLevel(samplerLinearClamp, MirrorUv(i.world.xz / beyond.xy), 0).rgb, own);
   float3 lit = ModernLight(ToLinear(c), 0, 0.92, 0.75 + 0.25 * saturate(N.y), 0, N, i.world, i.lit);
   beyondForm = 1;  // [farform] (lighting.h)
+  if (beyondMore.x > 0) bedBand = lerp(beyondLand.y, beyondMore.x, smoothstep(0, 2, surLevels.y - i.world.y));  // [bedband]
   return float4(BeyondMap(lit, i.world), 1);
 }
 #endif
@@ -696,9 +703,9 @@ std::vector<int> Cuts(int m0, int m1, int last, int cell) {
 // The detail look's shader ([snowsur] `snow`: the variant that holds the ground's snow), with [setonsastra] Astra's SETONS_R's
 // ground (`astra`: World::astraMap) and [setonsv123] her second part's where it was read (`v123`).
 std::string DetailSource(bool snow, bool astra, const AstraLook* v123) {
-  std::string source = snow ? std::string("#define SURROUND_DETAIL 1\n#define SURROUND_SNOW 1\n") + kSurMatt + Terrain::SnowStatics() + kViewShaderBlock +
+  std::string source = snow ? std::string("#define SURROUND_DETAIL 1\n#define SURROUND_SNOW 1\n") + kSurMatt + kBedBand + Terrain::SnowStatics() + kViewShaderBlock +
                                   kLightingShaderBlock + kShader
-                            : std::string("#define SURROUND_DETAIL 1\n") + kSurMatt + kViewShaderBlock + kLightingShaderBlock + kShader;
+                            : std::string("#define SURROUND_DETAIL 1\n") + kSurMatt + kBedBand + kViewShaderBlock + kLightingShaderBlock + kShader;
   ApplySetonsAstraSurround(&source, astra, v123);  // [setonsastra] (nothing when off)
   return source;
 }
@@ -1197,7 +1204,7 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   device_ = device;
   if (!tried_) {
     tried_ = true;
-    const std::string source = std::string(kViewShaderBlock) + kLightingShaderBlock + kShader;
+    const std::string source = std::string(kBedBand) + kViewShaderBlock + kLightingShaderBlock + kShader;
     gfx::PipelineDesc pd;
     pd.name = "the map's surround";
     pd.vertexSource = pd.pixelSource = source;

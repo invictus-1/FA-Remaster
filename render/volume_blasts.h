@@ -169,7 +169,8 @@ class VolumeBlasts {
     std::vector<std::string> ramps;  // the flashes' ramps it is for ("ramp_nuke_04"; none: the kind's own, "blast" or "nuke")
     float density = 6, kelvin = 2600, glow = 1;
     // [blastsize] (visuals' request 218) What the file itself says of a dying unit's blast; 0: not said, the numbers above. `halfWidths`:
-    // for single units, by blueprint id, half their width without what reaches out (a walker's legs), world units.
+    // for single units, by blueprint id, half their width without what reaches out (a walker's legs), world units: their blast is
+    // deathPerWidth times that, whatever their flash says (request 220).
     float deathPerWidth = 0, largestDeath = 0;
     std::unordered_map<std::string, float> halfWidths;
     Vec3 albedo{0.45f, 0.43f, 0.40f};
