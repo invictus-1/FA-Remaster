@@ -56,7 +56,7 @@ ui decides whether it runs in every game.
 
 ## To the renderer track
 
-### 103. The game's own model where ours cannot be read (2026-12-24; not blocking; useful before the freeze)
+### 103. DONE by the renderer 12-24 (main 9eaef959, two log lines, nothing to call): The game's own model where ours cannot be read (2026-12-24; not blocking; useful before the freeze)
 - **What:** when level 0 of a unit's model under `/preview` is there but cannot be read (`Vfs::ReadFile` gives nothing), draw the
   blueprint's own mesh and textures for that unit, with one line in the log; the wrecks the same if it costs nothing more.
 - **Why:** since main f96b8c65 our models ship without the game's points; the program puts them in from the player's files while a
@@ -64,7 +64,7 @@ ui decides whether it runs in every game.
   (render/models.cpp, where the levels are read). Seen on a start with two damaged files; no crash. A red box is allowed for
   the release if this is too much now.
 
-### 102. The first-start recommendation with texture streaming (2026-12-18; not blocking)
+### 102. DONE by the renderer 12-18 (`SuggestedPreset(presetNow, streamingSide)`; the player's side, GameSession::SuggestedPreset; the dialog's choice, memory_strip.lua): The first-start recommendation with texture streaming (2026-12-18; not blocking)
 
 `SuggestedByMemory` (world_picture.cpp: 7800 / 5300 / 3350 MB) does not know streaming, which is on by default now.
 The options' strip and the recommendation then disagree: at a 4 GB card the recommendation says Low textures while the
