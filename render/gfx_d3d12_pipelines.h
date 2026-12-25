@@ -24,6 +24,7 @@
 
 #include <d3d12.h>
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -126,15 +127,25 @@ class D3D12PipelineStore {
   }
 
   // Writes the library back to its file when pipelines were added since it was read or last written.
-  void Save() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!library_ || !added_ || frozen_) return;  // ([devicelost] frozen: Open)
-    added_ = 0;
-    SIZE_T size = library_->GetSerializedSize();
-    if (size >= kMostBytes && !Afresh(&size)) return;
-    if (!size) return;
-    std::vector<uint8_t> data(size);
-    if (FAILED(library_->Serialize(data.data(), size))) return;
+  // [keepinplay] `beside`: from a thread beside the frames, while a game is played. A frame that wants a new pipeline waits
+  // for the library's lock, so only the copying out is under it, not the file's writing, and a library past the cap is left
+  // for the proper end (making it afresh takes long). `heldMs`: how long the lock was held.
+  void Save(bool beside = false, double* heldMs = nullptr) {
+    std::lock_guard<std::mutex> one(saving_);  // (one writer of the part file at a time)
+    std::vector<uint8_t> data;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      const auto from = std::chrono::steady_clock::now();
+      if (!library_ || !added_ || frozen_) return;  // ([devicelost] frozen: Open)
+      SIZE_T size = library_->GetSerializedSize();
+      if (beside && size >= kMostBytes) return;
+      added_ = 0;
+      if (size >= kMostBytes && !Afresh(&size)) return;
+      if (!size) return;
+      data.resize(size);
+      if (FAILED(library_->Serialize(data.data(), size))) return;
+      if (heldMs) *heldMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+    }
     const std::string part = path_ + ".part" + std::to_string(GetCurrentProcessId());
     FILE* f = fopen(part.c_str(), "wb");
     if (!f) return;
@@ -245,6 +256,7 @@ class D3D12PipelineStore {
   int added_ = 0;
   bool frozen_ = false;  // [devicelost] (never written back: Open, afterLoss)
   std::mutex mutex_;
+  std::mutex saving_;  // [keepinplay] (taken before mutex_, never after it)
 };
 
 }  // namespace render::gfx
