@@ -20,7 +20,7 @@ written to the player's disk. At the start it looks whether the files of each un
 game or of FAF, or FAF's own unit without FAF) is not mounted: the game's own model is drawn, and one line in the log names all of these.
 
 What the packer refuses: a model that would still hold a point of the game's; a folder that is neither a unit nor a projectile of the game or of FAF and
-that `MODS.json` does not name; a model that begins with `FARPART1` already. It warns of points that only FAF's version of a model has.
+that `MODS.json` does not name; a model that begins with `FARPART1` already. Points that only FAF's version of a model has stop it too (`--faf-points` lets them go).
 Only files below `/preview` are put together: nothing the simulation reads may be stored so.
 
 ## 2026-12-23: terrain: the new maps in packs of their own (`packset --new-maps FOLDER`)
