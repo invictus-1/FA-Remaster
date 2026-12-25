@@ -1573,7 +1573,16 @@ struct Panels::Impl {
   std::optional<maptool::RockValues> rockLeft;   // not kept when the panel was left: the next one begins with it
   std::string rockPlain;                         // the rock as it was opened or kept last: another one is the player's own work
   static std::string RockText(const maptool::RockValues& r) { return r.kind + RockValuesText(r); }
-  bool RockUnkept() const { return rocking ? !rockKept && RockText(rock) != rockPlain : rockLeft && RockText(*rockLeft) != rockPlain; }
+  std::vector<maptool::RockValues> rocksOlder;   // left and not kept before that one: each comes back after the one after it
+  bool rockLeftOwn = false;                      // rockLeft was worked on, not only opened
+  bool RockOwn() const { return rocking && !rockKept && RockText(rock) != rockPlain; }
+  void LeaveRock() {  // (the panel is left: a rock not kept is there the next time)
+    const bool own = RockOwn();
+    if (rockKept || (rockLeft && rockLeftOwn && !own)) return;
+    if (rockLeft && rockLeftOwn) rocksOlder.push_back(*rockLeft);
+    rockLeft = rock, rockLeftOwn = own;
+  }
+  bool RockUnkept() const { return RockOwn() || (rockLeft && rockLeftOwn) || !rocksOlder.empty(); }
   std::string rockFacts, rockSeen;               // the kind the view was set for, and how far off it needs to be
   float rockNeeds = 0;
   std::vector<std::string> rockMaterials, rockSet;  // rockSet: what was kept of this one
@@ -1616,6 +1625,7 @@ struct Panels::Impl {
   // Coarse first where its stone is read already: it stands there at once, the whole one follows.
   void OpenRock(const std::string& name) {
     LetGo();
+    if (name.empty() && !rockLeft && !rocksOlder.empty()) rockLeft = rocksOlder.back(), rockLeftOwn = true, rocksOlder.pop_back();
     const std::string which = !name.empty() ? "\"name\":" + maptool::Quoted(name) : "\"kind\":" + maptool::Quoted(rockLeft ? rockLeft->kind : "boulder") + (rockLeft ? "," + RockValuesText(*rockLeft) : "");
     const bool draft = name.empty() && rockLeft && RockRead(*rockLeft);
     rockOpening = true;
@@ -1630,7 +1640,7 @@ struct Panels::Impl {
       if (rockKept) rockSet = {name};
       std::snprintf(rockName, sizeof rockName, "%s", name.c_str());
       TakeRock(v);
-      if (!name.empty() || !rockLeft) rockPlain = RockText(rock);
+      rockPlain = name.empty() && rockLeft && rockLeftOwn ? std::string() : RockText(rock);
       if (name.empty()) rockLeft.reset();
     }, [this, name] {
       rockOpening = false;
@@ -1650,7 +1660,7 @@ struct Panels::Impl {
   }
   // Away from the panel: the rock goes, its values stay for the next time.
   void CloseRock() {
-    if (!rockKept) rockLeft = rock;
+    LeaveRock();
     rocking = rockNew = rockWhole = false;
     Run("rock_close", "{}");
   }
@@ -7245,7 +7255,7 @@ struct Panels::Impl {
       if (Button("Close", {.width = 104})) {
         ask = kAskNothing;
         if (rocking) CloseRock();
-        rockLeft.reset();
+        rockLeft.reset(), rocksOlder.clear();
         PostMessageW(window, WM_CLOSE, 0, 0);
       }
       return EndPanel();
@@ -7646,7 +7656,7 @@ struct Panels::Impl {
       paint = -1;
       pickMaterial = propsAsked = false;
       dragging = dragEnds = false, dragCommand.clear();  // (a value for the map before)
-      if (rocking && !rockKept) rockLeft = rock;  // (as when its panel is left)
+      if (rocking) LeaveRock();  // (as when its panel is left)
       rocking = false;  // (the tool put it away)
       if (page == kPageSound) sound->Leave();
       page = kPageMap;
