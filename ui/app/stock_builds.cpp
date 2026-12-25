@@ -2,6 +2,10 @@
 #include "app/stock_builds.h"
 
 #include <cctype>
+#include <cstdlib>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <utility>
 
 #include "core/log.h"
@@ -422,10 +426,26 @@ bool Change(std::string* text, std::string_view path, const std::string* value, 
   for (;;) {
     const size_t dot = path.find('.');
     const std::string_view name = path.substr(0, dot);
-    if (!IsName(name)) return *why = "\"" + std::string(name) + "\" is no field's name", false;
+    const bool place = !name.empty() && name.size() < 6 && name.find_first_not_of("0123456789") == std::string_view::npos;
+    if (!place && !IsName(name)) return *why = "\"" + std::string(name) + "\" is no field's name", false;
     Table t;
     Scanner in{*text};
     if (!in.Read(brace, &t)) return *why = "the game's file cannot be read", false;
+    if (place) {  // (a list's item, from 1)
+      const Field* item = nullptr;
+      int left = std::atoi(std::string(name).c_str());
+      for (const Field& f : t.fields)
+        if (f.name.empty() && --left == 0) item = &f;
+      if (!item || !value) return *why = "no item " + std::string(name) + " in the game's file", false;
+      if (dot == std::string_view::npos) {
+        text->replace(item->value, item->valueEnd - item->value, *value);
+        return true;
+      }
+      if (!item->table) return *why = "item " + std::string(name) + " is no plain table in the game's file", false;
+      brace = item->value;
+      path.remove_prefix(dot + 1);
+      continue;
+    }
     const Field* found = nullptr;  // (a name given twice: the last counts, as in Lua)
     int times = 0;
     for (const Field& f : t.fields)
@@ -466,16 +486,30 @@ bool Change(std::string* text, std::string_view path, const std::string* value, 
   }
 }
 
-bool Build(std::string_view base, const Json& recipe, std::string* out, std::string* why) {
+// `skipped`: a field that does not fit is left as the game's file has it, whole, and counted; null: it is an error.
+bool Build(std::string_view base, const Json& recipe, std::string* out, std::string* why, int* skipped = nullptr) {
   const Json* set = recipe.Find("set");
   const Json* unset = recipe.Find("unset");
   if (recipe.type != Json::Object || !set || set->type != Json::Object || (unset && unset->type != Json::Array))
     return *why = "its entry has no \"set\" with fields, or an \"unset\" that is no list", false;
   *out = std::string(base);
-  for (const auto& [path, v] : set->fields) {
-    std::string value;
-    if (!LuaValue(v, &value)) return *why = "the value for " + path + " cannot be written", false;
-    if (!Change(out, path, &value, why)) return *why = path + ": " + *why, false;
+  size_t brace = 0;
+  Table whole;
+  Scanner in{base};
+  if (!FindBlueprint(base, &brace) || !in.Read(brace, &whole)) return *why = "the game's file is no plain blueprint", false;
+  const auto top = [](const std::string& path) { return path.substr(0, path.find('.')); };
+  for (size_t n = 0; n < set->fields.size();) {  // (the paths into one field stand together, and count together)
+    const std::string field = top(set->fields[n].first), before = *out;
+    size_t end = n;
+    while (end < set->fields.size() && top(set->fields[end].first) == field) ++end;
+    for (; n < end; ++n) {
+      const auto& [path, v] = set->fields[n];
+      std::string value;
+      if (!LuaValue(v, &value)) return *why = "the value for " + path + " cannot be written", false;
+      if (Change(out, path, &value, why)) continue;
+      if (!skipped) return *why = path + ": " + *why, false;
+      ++*skipped, *out = before, n = end - 1;
+    }
   }
   if (unset)
     for (const Json& path : unset->items) {
@@ -495,45 +529,90 @@ bool BuildStockBlueprint(std::string_view base, std::string_view recipe, std::st
   return Build(base, v, out, why);
 }
 
-std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed) {
+std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed, StockKind kind) {
+  const bool effects = kind != StockKind::Maps;
+  const auto t0 = std::chrono::steady_clock::now();
   std::vector<StockBuild> builds;
   int bad = 0;
-  for (const std::string& list : vfs.FindFiles("/maps", "stock_builds.json")) {
+  std::vector<std::string> lists;
+  if (!effects) lists = vfs.FindFiles("/maps", "stock_builds.json");
+  else if (vfs.Exists("/remastered/stock_builds.json")) lists = {"/remastered/stock_builds.json"};
+  for (const std::string& list : lists) {
     const std::string folder = list.substr(0, list.rfind('/') + 1);  // "/maps/setons_r/"
-    if (folder.find('/', 6) != folder.size() - 1) continue;          // (a map's own folder only, not one below it)
+    if (!effects && folder.find('/', 6) != folder.size() - 1) continue;  // (a map's own folder only, not one below it)
     const auto text = vfs.ReadFile(list);
     Json v;
     const Json* files = nullptr;
     if (!text || !ParseJson(*text, &v) || !(files = v.Find("files")) || files->type != Json::Object) {
-      Logf(LogLevel::Error, "moho64ui: %s cannot be read: the map's blueprints it names are not made", list.c_str());
+      Logf(LogLevel::Error, "moho64ui: %s cannot be read: the blueprints it names are not made", list.c_str());
       ++bad;
       continue;
     }
-    size_t made = 0, there = 0;
-    for (const auto& [name, recipe] : files->fields) {
+    size_t made = 0, there = 0, without = 0, skipped = 0, others = 0;
+    // (the effects are 2,400 files: made by up to eight threads, each file by itself; the maps' few by this one)
+    struct Made {
+      StockBuild build;
+      std::string why;
+      int skipped = 0;  // fields that do not fit the player's file
+      enum { Whole, There, Without, Bad } how = Bad;
+    };
+    std::vector<Made> results(files->fields.size());
+    const auto one = [&](size_t n) {
+      const auto& [name, recipe] = files->fields[n];
       const std::string path = Vfs::Normalize(folder + name);
       const Json* base = recipe.Find("base");
-      std::string why;
-      StockBuild b;
+      std::string& why = results[n].why;
+      StockBuild& b = results[n].build;
+      auto& how = results[n].how;
       b.path = path;
       if (path.compare(0, folder.size(), folder) != 0 || !EndsWith(path, ".bp")) {
-        why = "it is no blueprint of the map's folder";
+        why = "it is no blueprint of that folder";
       } else if (!all && vfs.Exists(path)) {
-        ++there;
-        continue;
+        how = Made::There;
       } else if (!base || base->type != Json::String || !EndsWith(Vfs::Normalize(base->text), ".bp")) {
         why = "its entry names no \"base\"";
+      } else if (const Json* faf = recipe.Find("faf"); (effects && !vfs.Exists(base->text)) || (kind == StockKind::EffectsPlain && faf && faf->type == Json::Bool && faf->text == "true")) {
+        how = Made::Without;  // (an effect FAF alone has, in a game without it)
       } else if (const auto own = vfs.ReadFile(base->text); !own) {
         why = "the game's files have no " + base->text;
-      } else if (Build(*own, recipe, &b.text, &why)) {
-        builds.push_back(std::move(b));
-        ++made;
-        continue;
+      } else if (Build(*own, recipe, &b.text, &why, effects ? &results[n].skipped : nullptr)) {
+        how = Made::Whole;
       }
+    };
+    std::atomic<size_t> next{0};
+    const auto work = [&] {
+      for (size_t n; (n = next++) < results.size();) {
+        try {
+          one(n);
+        } catch (const std::exception& e) {  // (memory: that file is not made, the start goes on)
+          results[n].how = Made::Bad;
+        }
+      }
+    };
+    std::vector<std::thread> threads;
+    if (results.size() > 200)
+      for (unsigned t = std::min(8u, std::max(1u, std::thread::hardware_concurrency() / 2)); t > 1; --t) {
+        try {
+          threads.emplace_back(work);
+        } catch (const std::exception&) {  // (no more threads to be had: the ones there do it)
+          break;
+        }
+      }
+    work();
+    for (std::thread& t : threads) t.join();
+    for (Made& r : results) {
+      skipped += r.skipped, others += r.skipped > 0;
+      made += r.how == Made::Whole, there += r.how == Made::There, without += r.how == Made::Without;
+      if (r.how == Made::Whole) builds.push_back(std::move(r.build));
+      if (r.how != Made::Bad) continue;
       ++bad;
-      Logf(LogLevel::Error, "moho64ui: the blueprint %s could not be made: %s", path.c_str(), why.c_str());
+      Logf(LogLevel::Error, "moho64ui: the blueprint %s could not be made: %s", r.build.path.c_str(), r.why.c_str());
     }
-    Logf(LogLevel::Info, "moho64ui: %s: %zu blueprints made from the game's own files, %zu are there as files", list.c_str(), made, there);
+    Logf(LogLevel::Info, "moho64ui: %s: %zu blueprints made from the game's own files, %zu are there as files, %zu not in this game; %.0f ms", list.c_str(),
+         made, there, without, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    if (skipped)
+      Logf(LogLevel::Warning, "moho64ui: %s: the game's files are not the ones these were made for: %zu fields in %zu blueprints stay as the game has them",
+           list.c_str(), skipped, others);
   }
   if (failed) *failed = bad;
   return builds;
@@ -541,7 +620,7 @@ std::vector<StockBuild> MakeStockBuilds(const Vfs& vfs, bool all, int* failed) {
 
 void MountStockBuilds(const std::vector<StockBuild>& builds, Vfs* vfs) {
   for (const StockBuild& b : builds)
-    if (!vfs->MountMemoryFile(b.path, b.text)) Logf(LogLevel::Info, "moho64ui: %s is there as a file: that one is used", b.path.c_str());
+    if (!vfs->MountMemoryFile(b.path, b.text, true)) Logf(LogLevel::Info, "moho64ui: %s is there as a file: that one is used", b.path.c_str());
 }
 
 }  // namespace moho::ui

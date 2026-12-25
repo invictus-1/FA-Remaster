@@ -12,6 +12,7 @@
 
 #include "core/trace.h"
 #include "app/window.h"
+#include "app/wait_notice.h"
 #include "app/frame_pace.h"
 #include "core/log.h"
 #include "maui/control.h"
@@ -286,6 +287,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     hooks.opened(window.Handle());
     window.Show();
   }
+  WaitNotice::LetGo();  // (the first start's notice, up to here)
   // (the window's title for the host's own word while no frame can be drawn: WindowHooks::title)
   if (hooks.title) hooks.title([&window](const std::string& title) { window.SetTitle(title.empty() ? std::string(kTitle) : title); });
   NoteWindowScreen(window);

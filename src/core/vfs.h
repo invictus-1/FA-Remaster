@@ -37,7 +37,8 @@ class Vfs {
   // disk, so programs running side by side each see their own. It takes its place in the search order as Mount
   // does: mounted before the init file's paths, it wins over a file of the same path in them, and the other files
   // of their folder stay visible. Returns false when an earlier search path already provides `vpath`.
-  bool MountMemoryFile(std::string_view vpath, std::string text);
+  // `quiet`: no line in the log (for thousands at once: the caller says their number).
+  bool MountMemoryFile(std::string_view vpath, std::string text, bool quiet = false);
   // Replace the bytes of a file MountMemoryFile mounted; false when `vpath` is no such file. Not while another
   // thread may read that file.
   bool SetMemoryFile(std::string_view vpath, std::string text);
