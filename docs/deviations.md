@@ -712,7 +712,11 @@ Computer players that play as their scripts say (always on; what each does was c
   choice is the same: 470,000 choices in seven matches of up to six computer players, none differs. An answer is kept for the beat it was
   worked out in, so with fewer questions it is now and then worked out a moment later in that beat, and a match does not run exactly as
   before; with the keeping switched off, both ways play the same match in all of 9,501 beats. All
-  scripts of a match of five computer players took 437 seconds up to minute 52, and 200 with this.
+  scripts of a match of five computer players took 437 seconds up to minute 52, and 171 with this.
+- An engineer without a job asks for one every five seconds; the game started this asking anew each time a group of its ended, often
+  twice, so one engineer had up to 230 of them side by side after half an hour, and finished buildings asked too, also when destroyed
+  (27,000 in all after 54 minutes). Six for each engineer are enough, and the dead do not ask. Not one: an asking that finds something
+  also takes an engineer from a lesser job. With six and with no limit side by side in 40 matches the two did equally well.
 
 Looked broken, and is not: the commander of a computer player stands idle for a third of a match and more. In 97 of 100 looks its
 manager is asking for work for him every five seconds and has none: so few jobs are written for him.

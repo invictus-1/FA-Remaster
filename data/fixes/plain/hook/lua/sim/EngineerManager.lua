@@ -4,7 +4,7 @@ do
     local Best = import('/lua/sim/BuilderManager.lua').BestJob
     local asked, made = EngineerManager.BuilderParamCheck, EngineerManager.GetEngineerPlatoonTemplate
     local kinds = {}      -- (a job's name -> the kind of engineer it is for; false: BuilderParamCheck is to say it)
-    function JobFits(manager, job, params)      -- (false only where BuilderParamCheck says no as well)
+    function JobFits(manager, job, params, taken)      -- (false only where BuilderParamCheck says no as well; taken: also a job that has its full number of groups)
         if manager.BuilderParamCheck ~= asked or manager.GetEngineerPlatoonTemplate ~= made then return true end      -- (a mod's own question)
         if params[1]:IsDead() then return false end
         local kind = kinds[job.BuilderName]
@@ -14,9 +14,35 @@ do
             kind = squad and squad[1] or false
             kinds[job.BuilderName] = kind
         end
-        return not kind or EntityCategoryContains(kind, params[1]) and job:CheckInstanceCount()
+        return not kind or EntityCategoryContains(kind, params[1]) and (taken or job:CheckInstanceCount())
     end
     EngineerManager.GetHighestBuilder = function(self, kind, params)
         return Best(self, kind, params, JobFits)
+    end
+end
+
+-- An engineer that finds no job asks again after five seconds. The game starts such a wait anew each time a group of its ends, and a group
+-- is often ended twice, so one engineer had up to 230 of them side by side after half an hour, each asking on its own; finished buildings
+-- are handed in as well and asked for good, also when destroyed. Six side by side are enough. (Not one: a wait that finds something also
+-- takes the engineer away from a lesser job or a plan broken off, and with one wait an engineer the computer players did a little worse in
+-- 24 duels against the old way; with six no difference.) The dead do not wait, nor does what is no engineer and no job on the list is for.
+do
+    local kMost = 6
+
+    local function Useful(manager, unit)
+        if EntityCategoryContains(categories.ENGINEER + categories.COMMAND + categories.SUBCOMMANDER, unit) then return true end
+        for _, job in manager.BuilderData.Any.Builders do
+            if JobFits(manager, job, {unit}, true) then return true end
+        end
+        return false
+    end
+
+    EngineerManager.EngineerWaiting = function(self, unit)
+        local waits = unit.WaitsForJob or 0
+        if waits >= kMost or unit:IsDead() or not Useful(self, unit) then return end
+        unit.WaitsForJob = waits + 1
+        WaitSeconds(5)
+        unit.WaitsForJob = unit.WaitsForJob - 1
+        self:AssignEngineerTask(unit)
     end
 end
