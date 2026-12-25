@@ -58,6 +58,12 @@ ForkThread(function()
         "//localhost/elsewhere/elsewhere.SCFASaveGame",
         "",
     }
+    -- (names no system can hold: no UTF-8, half a pair, longer than need be; and Windows' devices)
+    local bad = { "\255", "elsewhere\237\160\128", "\192\175", "\195", "\244\144\128\128", "NUL", "con", "Com1", "lpt9.elsewhere", "aux .x", "COM\194\185" }
+    for _, name in bad do
+        table.insert(paths, saves .. me .. "/" .. name .. ".SCFASaveGame")
+        table.insert(paths, saves .. name .. "/elsewhere.SCFASaveGame")
+    end
     for i, path in paths do
         check("no save as " .. path, Save(path), refused)
         if said == refused then check("no load of it", tostring(LoadSavedGame(path)), "false") end  -- (else it loads, and all begins again)
@@ -76,6 +82,18 @@ ForkThread(function()
         check("no word of " .. name[1] .. " / " .. name[2], GetSpecialFileInfo(name[1], name[2], "Replay"), false)
         RemoveSpecialFile(name[1], name[2], "Replay")
     end
+    for _, name in bad do
+        CopyCurrentReplay(me, name)
+        CopyCurrentReplay(name, "elsewhere")
+        check("nothing kept as a name of no file", GetSpecialFileInfo(me, name, "Replay"), false)
+        check("nor for such a profile", GetSpecialFileInfo(name, "elsewhere", "Replay"), false)
+        RemoveSpecialFile(me, name, "Replay")
+        RemoveProfileDirectories(name)
+        check("no such replay started", LaunchReplaySession(replays .. me .. "/" .. name .. ".SCFAReplay"), false)
+        check("no such settings file", (moho64ui_SettingsFile("read", "FA_Remastered_settings" .. name .. ".txt")), nil)
+        check("no such report", (moho64ui_ReportFile("open", "remaster_report_" .. name .. ".zip")), nil)
+    end
+    check("a name like a device's is one of a file", Save(GetSpecialFilePath(me, "Console 1", "SaveGame")), "true")
     check("a replay outside is not started", LaunchReplaySession(bait), false)
     for _, profile in { "", ".", "..", " ", ". .", me .. "/..", "../savegames", "..\\replays", "*", "C:", me .. ".", me .. " " } do RemoveProfileDirectories(profile) end
     check("the saved game is still there", GetSpecialFileInfo(me, "Own Files", "SaveGame") and true, true)

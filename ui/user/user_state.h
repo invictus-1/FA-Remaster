@@ -592,7 +592,8 @@ bool TestFileWritesAllowed();
 void RemoveTestHelpers(lua_State* L);
 // GetSpecialFiles, LaunchReplaySession and their kin: replays and saved games (special_files.cpp).
 void RegisterSpecialFileBindings(lua_State* L);
-// A name the player's folders may hold, as a profile or as a file: one part of a path and no more. The game's dialogs
+// A name the player's folders may hold, as a profile or as a file: one part of a path and no more, in UTF-8, no name of
+// a Windows device. The game's dialogs
 // let no other through (filepicker.IsFilenameInvalid).
 bool PlainFileName(const std::string& name);
 void InstallUnitCategoryFunctions(lua_State* L);
