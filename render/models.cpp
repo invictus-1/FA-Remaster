@@ -707,6 +707,10 @@ const Model* ModelCache::RemasteredWreck(const std::string& blueprintId) {
   sources[0].mesh = first;  // (its skeleton: the wreck's own, every vertex on its first bone)
   Model* m = models_.emplace(name, std::make_unique<Model>()).first->second.get();
   Build(m, name, id, sources, false, false, std::string(), false, id + "_wreck");
+  if (!m->ok) {  // [ownback] (its file is damaged: the unit's own model as its wreck, as for a unit without one of ours)
+    models_[name] = nullptr;
+    return nullptr;
+  }
   m->unitWreck = true;  // [scenlod]
   m->scale = 1;  // (its prop gives its size: the unit's UniformScale)
   m->lights.clear();
@@ -2324,6 +2328,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   // blueprint's for every level. It brings as many levels as it has files (<id>_lod0.scm, _lod1, ...),
   // whatever the blueprint lists. The scale stays the blueprint's.
   // the skeleton is that of the mesh the blueprint names, which is what the simulation poses ([spikes] its plan: PlanBuild)
+  const std::vector<LodSource> given = sources;  // [ownback] (for the game's own model, where ours cannot be read)
   BuildPlan plan = PlanBuild(base, std::move(sources), original, stem);
   const std::string& skeletonMesh = plan.skeletonMesh;
   std::optional<std::string> skeletonFile;
@@ -2596,6 +2601,18 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     if (!loaded) {
       // a missing coarser level is common: the finer ones then stand in
       if (i == 0 || there) fprintf(stderr, "render: model %s: mesh %s: %s\n", what.c_str(), s.mesh.c_str(), there ? error.c_str() : "file not found");
+      if (i == 0 && previewed && stem.empty()) {
+        // [ownback] (ui's request, 2026-12-24) one of our models whose finest level is damaged: the game's own in its place,
+        // not a red box. (Nothing of it is made yet but its bones, its lamps and its machinery, which go with it.)
+        fprintf(stderr, "render: model %s: the game's own model is drawn in its place\n", what.c_str());
+        const float scale = m->scale;
+        *m = Model{};
+        m->scale = scale;
+        lightsFrom_.erase(m);
+        meshNote.End();
+        Build(m, what, base, given, true, merged, faction, effect);
+        return;
+      }
       if (i == 0) return;
       continue;
     }
