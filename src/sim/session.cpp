@@ -291,26 +291,39 @@ bool SessionFromGameConfig(lua_State* L, int config, const LaunchParams& params,
       if (e > a) {
         // (each army's table stays on the stack; more armies than any game holds are refused: Sim::CreateArmies has the limit)
         if (armies.size() >= 200 || !lua_checkstack(L, 8)) return fail("too many extra armies");
+        // The whole table the original's launch makes: lobbyComm.lua's GetDefaultPlayerOptions (called at 0x52b9ba) with the
+        // name, the army and the two flags set. Its numbers are read by Sim::Create, which breaks off when one is missing
+        // ("get as int expected but got nil": seen 2026-12-25, a recording of ours played in the original), and a civilian
+        // army's faction is one past the last (Faction 5), its colour 1. (Ours had only the names, the flags and
+        // AIPersonality: such an army was UEF with colour 0.) AIPersonality is the empty string, not nil: M28 reads it for
+        // every brain that is not human.
         lua_newtable(L);
-        lua_pushstring(L, "PlayerName");
-        lua_pushstring(L, "civilian");
-        lua_settable(L, -3);
-        lua_pushstring(L, "ArmyName");
-        lua_pushstring(L, extra.substr(a, e - a).c_str());
-        lua_settable(L, -3);
-        lua_pushstring(L, "Civilian");
-        lua_pushboolean(L, 1);
-        lua_settable(L, -3);
-        lua_pushstring(L, "Human");
-        lua_pushboolean(L, 0);
-        lua_settable(L, -3);
-        // (the lobby makes the options of a civilian army from its defaults, lobbyComm.lua GetDefaultPlayerOptions:
-        // AIPersonality is the empty string there, not nil. M28 reads it for every brain that is not human: with nil
-        // its IsM28AIPersonality raised a script error for each civilian army of a headless session. Seen 2026-11-10
-        // in the parallel-order skirmish of the gate, x4.)
-        lua_pushstring(L, "AIPersonality");
-        lua_pushstring(L, "");
-        lua_settable(L, -3);
+        auto number = [&](const char* k, float v) {
+          lua_pushstring(L, k);
+          lua_pushnumber(L, v);
+          lua_settable(L, -3);
+        };
+        auto text = [&](const char* k, const char* v) {
+          lua_pushstring(L, k);
+          lua_pushstring(L, v);
+          lua_settable(L, -3);
+        };
+        auto flag = [&](const char* k, bool v) {
+          lua_pushstring(L, k);
+          lua_pushboolean(L, v);
+          lua_settable(L, -3);
+        };
+        number("Team", 1);
+        number("PlayerColor", 1);
+        number("ArmyColor", 1);
+        number("StartSpot", 1);
+        flag("Ready", false);
+        number("Faction", 5);
+        text("PlayerName", "civilian");
+        text("AIPersonality", "");
+        flag("Human", false);
+        flag("Civilian", true);
+        text("ArmyName", extra.substr(a, e - a).c_str());
         armies.push_back({-1, lua_gettop(L)});
       }
       a = e + 1;
