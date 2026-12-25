@@ -1741,6 +1741,13 @@ class WorldView : public Control {
         }
       }
       if (const uint32_t* pixels = UserState::From(L)->config().world->DrawMinimap(w, h, resources)) {
+        // What the map leaves of the minimap's rectangle is black (the original clears the whole of it to opaque black
+        // before the map is drawn: the first call of 0x7d2ea0, from Cartographic::Render 0x7d17c0).
+        Rect all;
+        GetRect(&all.x0, &all.y0, &all.x1, &all.y1);
+        const Rect rest[4] = {{all.x0, all.y0, all.x1, r.y0}, {all.x0, r.y1, all.x1, all.y1}, {all.x0, r.y0, r.x0, r.y1}, {r.x1, r.y0, all.x1, r.y1}};
+        for (const Rect& s : rest)
+          if (s.x1 - s.x0 >= 0.5f && s.y1 - s.y0 >= 0.5f) target.FillRect(s, 0xff000000u);
         target.DrawPixels(pixels, w, h, static_cast<int>(r.x0), static_cast<int>(r.y0));
         minimapW_ = w, minimapH_ = h;
       }

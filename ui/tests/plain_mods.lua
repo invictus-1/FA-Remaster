@@ -22,7 +22,7 @@ if (GetCommandLineArg("/phase", 1) or {})[1] == "game" then
         for _, mod in __active_mods or {} do on[mod.uid] = true end
         check("the interface mod chosen in the window is on in the game", on["test-mod-uim"], true)
         check("and its hook ran", rawget(import("/lua/ui/game/gamemain.lua"), "TestModWasHere"), true)
-        check("a mod not chosen is not", on["test-mod-exc"] or false, false)
+        check("an interface mod switched on and off again is not", on["test-mod-ui2"] or false, false)
         Finish()
     end)
     return
@@ -69,10 +69,11 @@ ForkThread(function()
 
     Mods.SetSelectedMods({})
     Open()
-    check("every mod that can be read is listed", (Row("aaa") and Row("req") and Row("con") and Row("exc") and Row("mis") and Row("rnd") and Row("bar") and Row("uim")) ~= nil, true)
+    check("every mod that can be read is listed", (Row("aaa") and Row("rn2") and Row("ui2") and Row("xne") and Row("req") and Row("con") and Row("exc") and Row("mis") and Row("rnd") and Row("bar") and Row("uim")) ~= nil, true)
+    check("(the files of the broken and the hidden one are there)", table.getn(DiskFindFiles("/mods/brk", "mod_info.lua")) + table.getn(DiskFindFiles("/mods/hid", "mod_info.lua")), 2)
     check("one whose file is broken is left out", Row("brk"), nil)
     check("a hidden one too", Row("hid"), nil)
-    check("one without a description says so", Row("bar").modInfo.description ~= nil, true)
+    check("one without a description says so", LOC(Row("bar").modInfo.description), LOC("<LOC uimod_0006>(No description)"))
     Click("aaa") Click("uim")
     check("two by a click each", On(), "aaa uim")
     Press("<LOC _Ok>")
@@ -131,7 +132,21 @@ ForkThread(function()
     check("an exclusive one kept is on the next time", On(), "exc")
     Click("exc") Answer(true)
     check("and can be switched off there", On(), "")
-    Click("uim")
+    -- an exclusive one that another needs: neither the pointer passing over it nor a "No" may cost it the next switch
+    for _, how in {"the pointer passes", "a No"} do
+        Click("exc") Answer(true)
+        if how == "a No" then Click("exc") Answer(false) else Row("exc"):HandleEvent({Type = "MouseMotion", Modifiers = {}}) end
+        buttons[LOC("<LOC _Yes>")] = nil
+        Click("xne")
+        Answer(true)
+        if buttons[LOC("<LOC _Yes>")] then Press("<LOC _Yes>") end
+        check("both on after " .. how, On(), "exc xne")
+        Click("xne")
+        if question then Answer(true) end
+        for _, uid in {"xne", "exc"} do if Row(uid).active then Click(uid) if question then Answer(true) end end end
+        check("and both off", On(), "")
+    end
+    Click("uim") Click("ui2") Click("ui2")
     Press("<LOC _Ok>")
     check("the choice for the game", Chosen(), "uim")
     Finish()
