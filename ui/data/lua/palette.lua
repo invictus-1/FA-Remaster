@@ -622,7 +622,8 @@ function ShowOption(e)
             end)
         end
         local Menu = main and import("/lua/ui/menus/main.lua")
-        if Menu and Menu.ButtonOptions then
+        -- (a screen of the menu's is up, the lobby: the menu's own way would bring the menu back over it when the options are left)
+        if Menu and Menu.ButtonOptions and not rawget(Menu, 'RemasterMenuAway') then
             Menu.ButtonOptions()
         else
             import("/lua/ui/dialogs/options.lua").CreateDialog(GetFrame(0))

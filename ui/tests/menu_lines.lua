@@ -52,6 +52,55 @@ ForkThread(function()
         if yes then yes:OnClick({Left = true}) end
         check(screen[1] .. " left: the lines are back", Until(function() return Reached() == 27 end, 5), true)
     end
+    local function Shown(text)
+        local up = false
+        GetFrame(0):ApplyFunction(function(c)
+            if not IsDestroyed(c) and c.label and c.OnClick and c.label.GetText and not c:IsHidden() and c.label:GetText() == LOC(text) then up = true end
+        end)
+        return up
+    end
+    -- the options reached from the command palette with the lobby up: the menu does not come back over the lobby
+    check("the menu is up", Shown("<LOC _Campaign>"), true)
+    main.ButtonSkirmish()
+    WaitSeconds(4)
+    check("the lobby is up", Shown("<LOC _Campaign>"), false)
+    import("/moho64ui/lua/palette.lua").ShowOption({tabKey = "video", optionKey = "fidelity", row = 1})
+    WaitSeconds(1)
+    local cancel
+    GetFrame(0):ApplyFunction(function(c)
+        if not IsDestroyed(c) and c.label and c.OnClick and c.label.GetText and not c:IsHidden() and c.label:GetText() == LOC("<LOC _Cancel>") then cancel = c end
+    end)
+    check("the options over the lobby", cancel ~= nil, true)
+    if cancel then cancel:OnClick({Left = true}) end
+    WaitSeconds(3)
+    check("the options left: no menu over the lobby", Shown("<LOC _Campaign>"), false)
+    check("... and no line", Reached(), 0)
+    local back
+    GetFrame(0):ApplyFunction(function(c)
+        if not IsDestroyed(c) and c.label and c.OnClick and c.label.GetText and not c:IsHidden() and c.label:GetText() == LOC("<LOC _Back>") then back = c end
+    end)
+    if back then back:OnClick({Left = true}) end
+    WaitSeconds(0.5)
+    local yes
+    GetFrame(0):ApplyFunction(function(c)
+        if not IsDestroyed(c) and c.label and c.OnClick and c.label.GetText and not c:IsHidden() and c.label:GetText() == LOC("<LOC _Yes>") then yes = c end
+    end)
+    if yes then yes:OnClick({Left = true}) end
+    check("the lobby left: the lines are back", Until(function() return Reached() == 27 end, 6), true)
+    WaitSeconds(3)
+    -- Escape as the menu goes away for a screen of its second step (Extras, Replay): by the moment the first menu comes back or the
+    -- screen comes all the same; the lines are there with the menu only
+    for _, wait in {0.3, 0.9} do
+        main.ButtonExtras()
+        WaitSeconds(5)
+        main.ButtonReplay()
+        WaitSeconds(wait)
+        moho64ui_Key(27)
+        WaitSeconds(6)
+        local menu = Shown("<LOC _Campaign>") or Shown("<LOC _Extras>")
+        check("Escape after " .. wait .. " s: the lines with the menu only (menu " .. tostring(menu) .. ")", Reached(), menu and 27 or 0)
+        if not menu then break end
+    end
     LOG("TEST done: " .. failed .. " failed")
     ExitApplication()
 end)

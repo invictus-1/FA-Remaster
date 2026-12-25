@@ -267,12 +267,14 @@ end
 
 function RemasterFollowMenu()
     RemasterMenuAway = false
-    local hide, show = MenuHide, MenuShow
+    local hide, show = rawget(getfenv(1), 'MenuHide'), rawget(getfenv(1), 'MenuShow')  -- (a first start without a profile has none yet)
     if type(hide) ~= 'function' or type(show) ~= 'function' then return false end
-    MenuHide = function(...)
-        RemasterMenuAway = true
-        RemasterMenuLines()
-        return hide(unpack(arg))
+    MenuHide = function(callback)
+        return hide(function()  -- (once it has slid out: Escape on the way stops it, and the menu stays)
+            RemasterMenuAway = true
+            RemasterMenuLines()
+            if callback then callback() end
+        end)
     end
     MenuShow = function(...)
         RemasterMenuAway = false
