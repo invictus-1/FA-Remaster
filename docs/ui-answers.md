@@ -18,6 +18,9 @@ What was seen, 2026-12-25, all by reading:
   not show it, `tasklist` and Win32_Process still do (02:55:57). That is how a process looks that was ended while its last thread cannot leave
   the kernel.
 
+- 03:39:31: gone from every list, by itself; nobody had ended it again. So the wait lasted between 3 and 47 minutes. Forty starts between 03:38 and
+  03:43, one after the other, all went as they should.
+
 What follows from it: the program's own code can hardly be the cause, the wait is not one of its own. It is not known when the wait began, before
 the end was sent or because of it. Not known either: which lock, and who holds it.
 
