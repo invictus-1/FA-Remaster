@@ -379,8 +379,12 @@ class MapCommands {
   std::vector<std::string> OwnProps() const;  // (their names)
   void ServeProp(const std::string& name);
   // The files of the player's own props that stand on the open map, for a copy in `folder` (one folder each): their paths and bytes.
-  bool OwnPropFiles(const std::string& folder, std::vector<std::pair<std::string, std::string>>* files, std::string* why) const;
+  // A copy of the map's that is another prop of the same name (made on another computer, or before one's own was made anew) is put aside first.
+  bool OwnPropFiles(const std::string& folder, std::vector<std::pair<std::string, std::string>>* files, std::string* why);
   void FetchOwnProps(const std::string& folder);
+  bool OtherProp(const std::string& theirs, const std::string& name) const;  // whether the files of the map's copy differ from one's own of that name
+  std::string PropsAside() const;                                            // (for a save's answer)
+  std::vector<std::string> propsAside_;                                      // the folders the last save put aside
   std::string Prop(const render::OverlayProp& p) const;
   bool ShowUnit(const render::JsonValue& v, std::string* why, std::string* json);  // [unitpage] (unit_show)
   void UnitShownNoMore(bool back);  // (`back`: the units and the view as they were before)

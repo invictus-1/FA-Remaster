@@ -389,7 +389,8 @@ bool MapCommands::TakeProp(const std::string& name) {
 bool MapCommands::OfOwnProp(const std::string& path, const std::string& name) { return path.starts_with(render::kOwnProps + name + "/"); }
 
 // The player's own props that stand on the open map, to be copied to it: `folder` gets one folder each.
-bool MapCommands::OwnPropFiles(const std::string& folder, std::vector<std::pair<std::string, std::string>>* out, std::string* why) const {
+bool MapCommands::OwnPropFiles(const std::string& folder, std::vector<std::pair<std::string, std::string>>* out, std::string* why) {
+  propsAside_.clear();
   std::set<std::string> used;
   for (const render::OverlayProp& p : ground_.props->placed)
     if (const std::string& kind = ground_.props->kinds[p.kind]; kind.starts_with(render::kOwnProps)) used.insert(kind.substr(std::strlen(render::kOwnProps), kind.rfind('/') - std::strlen(render::kOwnProps)));
@@ -407,9 +408,36 @@ bool MapCommands::OwnPropFiles(const std::string& folder, std::vector<std::pair<
       files.emplace_back(path.substr(path.rfind('/') + 1), std::move(*bytes));
     }
     if (files.empty()) return *why = "the files of your own prop " + name + " are not there", false;
+    if (OtherProp(folder + "/" + name, name)) {
+      std::error_code error;
+      std::filesystem::create_directories(std::filesystem::path(work_ + "/props_removed"), error);
+      const std::string base = work_ + "/props_removed/" + name + "_of_" + ground_.map;
+      std::string to = base;
+      for (int n = 2; std::filesystem::exists(std::filesystem::path(to), error); ++n) to = base + "_" + std::to_string(n);
+      std::filesystem::copy(std::filesystem::path(folder + "/" + name), std::filesystem::path(to), error);
+      if (error) return *why = "the map has another prop named " + name + ", and no copy of it could be put aside: " + error.message() + ". Nothing was saved", false;
+      std::printf("moho64map: the map's own %s was another one than yours: kept in %s\n", name.c_str(), to.c_str());
+      propsAside_.push_back(to);
+    }
     for (auto& [file, bytes] : files) out->emplace_back(folder + "/" + name + "/" + file, std::move(bytes));
   }
   return true;
+}
+
+bool MapCommands::OtherProp(const std::string& theirs, const std::string& name) const {
+  std::error_code no;
+  for (auto it = std::filesystem::directory_iterator(std::filesystem::path(theirs), no); !no && it != std::filesystem::directory_iterator(); it.increment(no)) {
+    const std::string file = it->path().filename().string(), mine = PropFolder() + "/" + name + "/" + file;
+    std::error_code gone;
+    if (std::filesystem::is_regular_file(std::filesystem::path(mine), gone) && ReadHost(theirs + "/" + file) != ReadHost(mine)) return true;
+  }
+  return false;
+}
+
+std::string MapCommands::PropsAside() const {
+  std::string out;
+  for (const std::string& folder : propsAside_) out += (out.empty() ? "" : ",") + Quoted(folder);
+  return out.empty() ? out : ",\"other_props_kept\":[" + out + "]";
 }
 
 // One that a map uses and the player's own list lacks (the map came from elsewhere): taken from the map's copy.
@@ -417,7 +445,11 @@ void MapCommands::FetchOwnProps(const std::string& folder) {
   std::error_code no;
   for (auto it = std::filesystem::directory_iterator(std::filesystem::path(folder), no); !no && it != std::filesystem::directory_iterator(); it.increment(no)) {
     const std::string name = it->path().filename().string();
-    if (!std::filesystem::exists(it->path() / (name + "_prop.bp"), no) || std::filesystem::exists(std::filesystem::path(PropFolder() + "/" + name), no)) continue;
+    if (!std::filesystem::exists(it->path() / (name + "_prop.bp"), no)) continue;
+    if (std::filesystem::exists(std::filesystem::path(PropFolder() + "/" + name), no)) {
+      if (OtherProp(folder + "/" + name, name)) std::printf("moho64map: this map has another prop named %s than yours: yours is shown, and a save keeps the map's in props_removed\n", name.c_str());
+      continue;
+    }
     if (std::none_of(ground_.props->kinds.begin(), ground_.props->kinds.end(), [&](const std::string& k) { return OfOwnProp(k, name); })) continue;
     std::filesystem::create_directories(std::filesystem::path(PropFolder()), no);
     std::filesystem::copy(it->path(), std::filesystem::path(PropFolder() + "/" + name), no);

@@ -355,7 +355,7 @@ class Decals {
 
   float glow = 2.5f;  // the modern look's brightness of a light on the ground (as Particles::glow)
   int drawn = 0;  // in the last Draw
-  int Count() const { return static_cast<int>(decals_.size() + marks_.size()) + settledCount_; }
+  int Count() const { return static_cast<int>(decals_.size() + marks_.size() + givenScars_.size()) + settledCount_; }  // (those given too: LaySettled lays them)
 
  private:
   struct Decal {

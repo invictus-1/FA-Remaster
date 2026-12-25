@@ -130,7 +130,9 @@ bool PlantRuns::Begin(const render::JsonValue& v, std::string* why) {
   if (name.size() > 40) name.resize(40);
   std::error_code no;
   const std::string base = name;
-  for (int n = 2; fs::exists(fs::path(work_ + "/props/" + name), no); ++n) {
+  // (nor that of one put aside: maps saved with it still have it under that name, and would be given the new one's files)
+  auto taken = [&] { return fs::exists(fs::path(work_ + "/props/" + name), no) || fs::exists(fs::path(work_ + "/props_removed/" + name), no); };
+  for (int n = 2; taken(); ++n) {
     if (n > 999) return *why = "there are too many of the name " + base, false;
     name = base + "_" + std::to_string(n);
   }

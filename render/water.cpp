@@ -1978,7 +1978,9 @@ Water::Kind Water::StandIn(const Kind& wanted) {
   if (standAt_ == standStamp_ && standWanted_ == wanted) return standTaken_;
   standAt_ = standStamp_, standWanted_ = standTaken_ = wanted;
   const gfx::Pipeline p = PipelineOf(wanted);
-  // (one that could not be made is ready too, and would draw nothing: then the nearest that could stays)
+  // (one that could not be made is ready too, and would draw nothing: then the nearest that could stays. Set once, so that the
+  // device says why and tries it a second time, as Decals::Usable does; after that setting it does nothing)
+  if (p && device_->PipelineReady(p) && !device_->PipelineMade(p)) device_->SetPipeline(p);
   if (!p || device_->PipelineMade(p)) return wanted;
   for (int without = 1; without < 64; ++without) {
     Kind k = wanted;
