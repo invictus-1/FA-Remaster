@@ -28,6 +28,11 @@ Beside the random `file_open Unexpected` of zig (0xC000000D from NtCreateFile, 1
 python.exe; the antivirus program ruled out on 2026-12-18): in both a fresh program of ours meets something odd in the kernel while others
 start or open files at the same time. That is a likeness, not a proof of one cause.
 
+Later the same morning, by the engine's tests: the two have nothing to do with each other. `file_open Unexpected` comes when many threads of ONE
+program open files relative to ONE shared folder handle, as zig does (13 failures in 1.22 million opens; none in 745,000 with a handle for each
+thread, none in 715,000 by CreateFileW with a full path, as the game opens its files). The standing start did not come again in 9,842 starts of
+`moho64` in pairs; its cause stays unknown. (`moho64ui` itself was not in that test.)
+
 To look at it (nothing of this has been done): two starts in the same second, many times over, with `--version` or another call that ends at once, counting
 those that stand; the same with python.exe; if one stands, its kernel stack (needs a tool and rights that are the user's to give).
 
