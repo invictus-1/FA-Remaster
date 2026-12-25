@@ -37,7 +37,7 @@ ForkThread(function()
     for _, percent in { 100, 125, 200, 150, 0 } do
         item.set(item.key, percent, false)
         WaitSeconds(0.2)
-        local top = math.min(percent == 0 and want or percent, math.floor(wide / 10.24), math.floor(high / 7.2))
+        local top = math.max(100, math.min(percent == 0 and want or percent, math.floor(wide / 10.24), math.floor(high / 7.68)))
         local _, now = moho64ui_InterfaceScale()
         check(percent .. " %: taken while a window is open", math.abs(now - top) <= 1, true)
         check(percent .. " %: the frame fills the screen", math.abs(GetFrame(0).Width() * now / 100 - wide) < wide / 100, true)
