@@ -5399,6 +5399,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
           break;
         }
     }
+    if (model && model->nothing) allHidden = true;  // [zerosize] (nothing drawn: no bar over it, no box in its place, nothing to point at)
     // [fogwar] (a remembered one: no bars at all - Chris in the original, 2026-11-03: a remembered enemy structure under the
     // fog shows no life bar, only its name and owner on hover; its work and its shield are not the army's to know either)
     const float health = photo ? photo->health : u.health, maxHealth = photo ? photo->maxHealth : u.maxHealth;
@@ -5683,7 +5684,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       lo.z = midZ + (lo.z - midZ) * sel.scaleZ, hi.z = midZ + (hi.z - midZ) * sel.scaleZ;
       pickBox = true, pickLo = lo, pickHi = hi;
     } else if (model && model->nothing) {
-      allHidden = true;  // [zerosize] (nothing drawn, nothing to point at)
+      // [zerosize] (no box either)
     } else {  // not known what it is, or its files cannot be read: a box in the army's colour
       auto byte = [](float v) { return static_cast<uint32_t>(Clamp(v, 0, 1) * 255.0f); };
       draw.Box(centre, {0.4f, 0.4f, 0.4f}, 0xff000000u | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x));
