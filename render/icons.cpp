@@ -307,7 +307,7 @@ const StrategicIcons::ShotKind* StrategicIcons::ShotFor(const std::string& path)
   for (const BpValue& category : bp["Categories"].items)
     if (category.kind == BpValue::String && category.string == "PROJECTILE") kind->shows = true;
   if (!kind->shows) return kind;
-  kind->square = static_cast<float>(bp["Display"]["StrategicIconSize"].NumberOr(1));
+  kind->square = static_cast<float>(std::clamp(bp["Display"]["StrategicIconSize"].NumberOr(1), 0.0, 64.0));  // (a mod's slip of a million would hold the minimap up)
   const std::string symbol = bp["StrategicIconName"].StringOr(std::string());
   if (symbol.empty()) return kind;
   kind->named = true;

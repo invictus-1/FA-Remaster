@@ -1921,6 +1921,7 @@ bool MapCommands::Recover(std::string* why) {
   }
   if (picture_->DeviceLost()) {
     skins_.clear();  // [unitpaint] (their textures went with the device)
+    hiddenFaces_.clear();  // [barrels] (and their buffers: a new model may stand where the old one stood)
     reopening_ = false;
     if (!picture_->RecoverDevice(why)) return false;
   }
@@ -5591,10 +5592,11 @@ bool MapCommands::Begin(double tick) {
   if (name == "overlay_save" && ground_.own) {  // [ownmap]
     if (!SaveOwn(&why)) return failed(why);
     ground_.saved = ground_.now;
-    return done("{\"file\":" + Quoted(OwnFolder() + "/" + ground_.map + "/" + ground_.map + ".scmap") + "}");
+    return done("{\"file\":" + Quoted(OwnFolder() + "/" + ground_.map + "/" + ground_.map + ".scmap") + PropsAside() + "}");
   }
   if (name == "overlay_save") {
     // [wholesave] All its files or none: each is written beside its old one first, and only once all are there put in its place.
+    propsAside_.clear();
     SaveSet files;
     const std::string file = OverlayFile(), heights = OverlayFile("heights.bin"), painted = OverlayFile("paint.bin"), props = OverlayFile("props.bin");
     std::string more = ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet);
@@ -5621,7 +5623,7 @@ bool MapCommands::Begin(double tick) {
       return failed(why.find("could not be put back") == std::string::npos ? "the overlay could not be written, and the files saved before are as they were: " + why : "the overlay could not be written: " + why);
     files.Keep();
     ground_.saved = ground_.now;
-    return done("{\"file\":" + Quoted(file) + (sculpted ? ",\"heights\":" + Quoted(heights) : std::string()) + "}");
+    return done("{\"file\":" + Quoted(file) + (sculpted ? ",\"heights\":" + Quoted(heights) : std::string()) + PropsAside() + "}");
   }
   if (name == "planet_set") {
     render::PlanetLight p = Yes(v["own"], false) ? render::PlanetLight() : ground_.planet;
