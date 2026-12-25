@@ -976,6 +976,7 @@ float Decals::ScarAlpha(const Decal& d, double now) const {
 
 // A decal as the shader draws it this frame (Draw's, and [settled] LaySettled's for the settled scars).
 bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, Visible* out) {
+  if (Unseen(d, now)) return false;
   const bool modernNormals = modernRelief && normalsModern_;  // [scars]
   const float reach = std::max(std::fabs(d.halfX), std::fabs(d.halfZ)) * 1.5f;
   // the ground under a decal may rise and fall across it: the box is tall for its width
@@ -1167,9 +1168,10 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
     snowClock_ = now;
     settled_ = true;
     // those whose time is over go
-    // (a battle scar only once it has faded out, as the most there may be asks; with battle scars off, at its time)
+    // (a battle scar only once it has faded out, as the most there may be asks; with battle scars off it is no longer shown
+    // from its time on (Show), but stays for when they are on again: an option tried in a game took the whole battle's)
     auto over = [&](const Decal& d) {
-      if (d.scar && battleScars) return d.scarGone > 0 && now >= d.scarGone;
+      if (d.scar) return battleScars && d.scarGone > 0 && now >= d.scarGone;
       return d.seconds > 0 && now - d.born >= static_cast<double>(d.seconds);
     };
     decals_.erase(std::remove_if(decals_.begin(), decals_.end(), over), decals_.end());
@@ -1415,10 +1417,10 @@ uint16_t Decals::ScarName(const std::string& texture) {
 
 void Decals::KeepScars(double now, std::vector<KeptScar>* out) const {
   out->clear();
-  if (!settleScars || !battleScars) return;
+  if (!settleScars) return;  // (battle scars off: those kept unseen too)
   auto keep = [&](const Decal& d, bool settled) {
     if (!d.scar || d.name >= scarNames_.size() || d.scarGone > 0) return;
-    if (!settled && d.born + static_cast<double>(d.seconds) > now) return;  // (not yet past its time: the effects lay it again)
+    if (d.born + static_cast<double>(d.seconds) > now) return;  // (not yet past its time, settled early or not: the effects lay it again)
     KeptScar k;
     k.texture = scarNames_[d.name];
     k.centre = d.centre;
@@ -1436,6 +1438,7 @@ void Decals::KeepScars(double now, std::vector<KeptScar>* out) const {
   for (const Decal& d : decals_) keep(d, false);
   for (const auto& entry : cells_)
     for (const Decal& d : entry.second.scars) keep(d, true);
+  out->insert(out->end(), givenScars_.begin(), givenScars_.end());  // (given and not laid yet: battle scars off since)
   // (in the order they were made: the settled ones' squares come in no order)
   std::stable_sort(out->begin(), out->end(), [](const KeptScar& a, const KeptScar& b) { return a.born < b.born; });
 }
@@ -1591,7 +1594,10 @@ void Decals::LaySettled(const View& view, const Camera& camera, gfx::Texture sce
     }
   settledVisible_.clear();
   settledDents_.clear();
-  if (!settleScars || !battleScars) {  // off: what had settled is back among the others (and goes as they go)
+  // (off: what had settled stays where it is, unseen, for when they are on again, and those given wait to be laid. Nearly all
+  // of it is past its time; one the most had settled sooner goes from sight with the rest)
+  if (!battleScars) return;
+  if (!settleScars) {  // off: what had settled is back among the others
     if (settledCount_) Unsettle(now);
     givenScars_.clear();
     return;

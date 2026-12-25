@@ -125,6 +125,12 @@ class LoadingDevice final : public gfx::Device {
   bool EndPipelineBatch(std::string* error) override;
   void BeginBackgroundPipelines() override;
   void EndBackgroundPipelines() override;
+  void BeginLaterPipelines() override;  // [firstwater]
+  void EndLaterPipelines() override;
+  void HurryPipeline(gfx::Pipeline pipeline) override {  // (also from a warm frame recorded on the loading thread: what it draws with is waited for)
+    if (std::this_thread::get_id() == frames_) real_->HurryPipeline(pipeline);
+    else Queue("HurryPipeline", [this, pipeline] { real_->HurryPipeline(pipeline); });
+  }
   // [lookswap] (the real device's, whose records are the frames' thread's: while the world is being opened on another, not yet)
   bool PipelineReady(gfx::Pipeline pipeline) override { return Direct() && !Recording() && real_->PipelineReady(pipeline); }
   bool PipelineMade(gfx::Pipeline pipeline) override { return Direct() && !Recording() && real_->PipelineMade(pipeline); }
@@ -269,6 +275,7 @@ class LoadingDevice final : public gfx::Device {
   bool framegenOwned_ = false;  // (the world's frame generation is the device's now)
   bool warming_ = false, skipping_ = false;  // (SetWarming; a warm frame's pipeline set last not made yet)
   int warmAsked_ = 0, warmMissed_ = 0;
+  bool later_ = false;  // [firstwater] (the loading thread's: it asks for pipelines for later)
   mutable std::mutex mutex_;
   std::condition_variable done_;
   struct Job {

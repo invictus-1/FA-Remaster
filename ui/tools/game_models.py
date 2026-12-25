@@ -479,6 +479,8 @@ def pack_unit(job):
         else:
             with open(src, "rb") as f:
                 data = f.read()
+        if data[:8] == MAGIC:
+            raise Bad(f"{unit}: {src if isinstance(src, str) else i} is such a part already")
         if not shape(data):  # (by its name alone a model: nothing the game could draw)
             out.append((i, None))
             continue

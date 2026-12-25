@@ -48,12 +48,24 @@ class Vfs {
   bool IsFolder(std::string_view vpath) const;
   std::optional<FileInfo> GetFileInfo(std::string_view vpath) const;
   std::optional<std::string> ReadFile(std::string_view vpath) const;
-  // Files of the host's own that begin with the 8 letters "FARPART1" are handed to `filler` by ReadFile, which gives what it makes of
-  // them (nothing: as if the file were not there). Set once, before other threads read; called from any of them.
+
+  // A file whose first eight bytes are kPartMark is only a part: what the packs hold of a file that is otherwise the game's
+  // own. ReadFile hands such a one to the filler and returns its answer (nothing: as if it could not be read); every other
+  // file, and every file while no filler is set, comes back as it is stored. Set once, before other threads read. The filler
+  // is called on whichever thread reads, several at a time, with no lock held: it may read through this Vfs itself (not its own
+  // path by ReadFile: that would not end), and what it keeps lies outside the game's block (core/sim_heap.h). A mod's or a
+  // map's file may begin with the mark too: its bytes are to be read as a stranger's. What maps a loose file by itself (wave
+  // banks, movies) does not come this way: no such file is to be stored as a part.
+  // GetFileInfo's size stays the stored file's.
+  static constexpr std::string_view kPartMark = "FARPART1";
   using Filler = std::function<std::optional<std::string>(const std::string& vpath, std::string bytes)>;
   void SetFiller(Filler filler) { filler_ = std::move(filler); }
-  // A model's file (.scm) from every search path that has it, the one ReadFile gives first. Nothing for files of other kinds.
-  std::vector<std::string> ReadEvery(std::string_view vpath) const;
+
+  // The file of this size and CRC-32 at `vpath` from whichever search path has it, those an earlier one hides too (a mod's
+  // own version of a file hides the game's). Of an archive's files the directory names both numbers: HasVersion reads none of
+  // them. ReadVersion checks the bytes it read and gives them as stored, never through the filler.
+  bool HasVersion(std::string_view vpath, uint64_t size, uint32_t crc) const;
+  std::optional<std::string> ReadVersion(std::string_view vpath, uint64_t size, uint32_t crc) const;
 
   // All files under `dir` (recursively) whose name matches `pattern`, sorted.
   std::vector<std::string> FindFiles(std::string_view dir, std::string_view pattern) const;
@@ -85,8 +97,8 @@ class Vfs {
   };
   std::vector<MountPoint> mounts_;
   std::map<std::string, FileRef> files_;  // first mount wins
+  std::map<std::string, std::vector<FileRef>> hidden_;  // the later mounts' files of a path that files_ holds, in their order
   std::set<std::string> dirs_;
-  std::multimap<std::string, FileRef> hidden_;  // models that an earlier mount hides (ReadEvery)
   Filler filler_;
 
   // A mod's folders are mounted while other threads may be reading (a menu's map opening behind the game's start): held
@@ -94,7 +106,17 @@ class Vfs {
   mutable std::shared_mutex listsMutex_;
 
   void AddFile(const std::string& vpath, FileRef ref);
-  std::optional<std::string> ReadRef(const FileRef& ref) const;
+
+  // Where a file's bytes lie, taken from the lists under their lock: read after it.
+  struct Place {
+    const ZipArchive* zip = nullptr;  // (an archive once mounted stays where it is: only the lists move)
+    uint32_t entry = 0;
+    std::string host;
+    std::optional<std::string> text;  // (a memory file's bytes)
+  };
+  Place PlaceOf(const FileRef& ref) const;  // the lock held
+  static std::optional<std::string> ReadPlace(Place& place);
+  std::vector<Place> VersionsOf(std::string_view vpath, uint64_t size) const;
 };
 
 }  // namespace moho

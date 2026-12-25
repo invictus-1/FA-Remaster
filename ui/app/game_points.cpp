@@ -4,26 +4,23 @@
 #include <zlib.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <set>
 #include <sstream>
-#include <system_error>
-#include <thread>
 #include <unordered_map>
 
 #include "core/hostfs.h"
 #include "core/log.h"
-#include "core/sim_heap.h"
 
 namespace moho::ui {
 
 namespace {
 
-constexpr std::string_view kMagic = "FARPART1";
+constexpr std::string_view kMagic = Vfs::kPartMark;
+constexpr uint64_t kMostPoints = 4000000, kMostBytes = 256u << 20;  // (any mod's file may begin so: what it may make us take)
 
 uint32_t Crc(std::string_view b) {
   return static_cast<uint32_t>(crc32(crc32(0, nullptr, 0), reinterpret_cast<const Bytef*>(b.data()), static_cast<uInt>(b.size())));
@@ -97,12 +94,6 @@ void MovePoint(uint32_t* p, const double* m) {
   }
 }
 
-std::string FromGame(const Vfs& vfs, const PointsBase& base) {
-  for (std::string& file : vfs.ReadEvery(base.path))
-    if (file.size() == base.size && Crc(file) == base.crc) return std::move(file);
-  return {};
-}
-
 }  // namespace
 
 std::optional<std::string> FillPoints(std::string_view made, const std::function<std::string(const PointsBase&)>& read, std::string* why) {
@@ -112,6 +103,7 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
   const uint32_t full = in.Next(), crc = in.Next(), bases = in.Next(), moves = in.Next();
   if (!in.ok || bases < 1 || bases > 64 || moves > 1024 || full > made.size()) return bad("damaged");
   std::vector<Base> files(bases);
+  uint64_t asked = 0;
   for (Base& f : files) {
     PointsBase base;
     base.size = in.Next(), base.crc = in.Next();
@@ -121,7 +113,7 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
     in.Bytes((4 - length % 4) % 4);
     for (Span* s : {&f.points, &f.bones, &f.triangles}) s->at = in.Next(), s->count = in.Next();
     f.wide = in.Next();
-    if (!in.ok || (f.wide != 2 && f.wide != 4)) return bad("damaged");
+    if (!in.ok || (f.wide != 2 && f.wide != 4) || (asked += base.size) > kMostBytes || !base.path.ends_with(".scm")) return bad("damaged");
     f.bytes = read(base);
     if (f.bytes.size() != base.size || base.size == 0) return bad("this game has no " + base.path + " like the one it was made with");
     if (!f.points.In(f.bytes.size(), kPoint * 4) || !f.bones.In(f.bytes.size(), kBone * 4) || !f.triangles.In(f.bytes.size(), f.wide * 3)) return bad("damaged");
@@ -140,7 +132,7 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
     std::memcpy(m.m, numbers.data(), sizeof m.m);
     all += files[m.base].points.count;
   }
-  if (all > 16000000) return bad("damaged");
+  if (all > kMostPoints) return bad("damaged");
   // every point it may lean on: the bases' own, one file after the other, then those of each move
   std::vector<uint32_t> theirs;
   theirs.reserve(static_cast<size_t>(all) * kPoint);
@@ -228,14 +220,15 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
 
 void FillPointsIn(Vfs* vfs) {
   vfs->SetFiller([vfs](const std::string& path, std::string made) -> std::optional<std::string> {
-    std::string why;
-    std::optional<std::string> whole = FillPoints(made, [vfs](const PointsBase& base) { return FromGame(*vfs, base); }, &why);
+    std::string why = "only models of ours are kept so";
+    std::optional<std::string> whole;
+    if (path.starts_with("/preview/") && path.ends_with(".scm"))
+      whole = FillPoints(made, [vfs](const PointsBase& b) { return vfs->ReadVersion(b.path, b.size, b.crc).value_or(std::string()); }, &why);
     if (!whole) {
       static std::mutex one;
       static std::set<std::string> told;
-      const simheap::Scope outside(-1);  // (a list that outlives the game: core/sim_heap.h)
       const std::lock_guard<std::mutex> lock(one);
-      if (told.insert(path).second) Logf(LogLevel::Warning, "moho64ui: the model %s cannot be put together: %s", path.c_str(), why.c_str());
+      if (told.size() < 1000 && told.insert(path).second) Logf(LogLevel::Warning, "moho64ui: %s cannot be put together: %s", path.c_str(), why.c_str());
     }
     return whole;
   });
@@ -244,12 +237,10 @@ void FillPointsIn(Vfs* vfs) {
 std::vector<std::string> UnitsWithoutPoints(const Vfs& vfs, const std::string& root) {
   struct Unit {
     std::string id;
-    std::vector<PointsBase> needs;
-    bool bad = false;
+    bool bad = false;  // (one it needs is not here)
   };
   std::vector<Unit> units;
-  std::map<std::string, std::pair<PointsBase, bool>> bases;  // each asked for once
-  const auto key = [](const PointsBase& b) { return b.path + " " + std::to_string(b.size) + " " + std::to_string(b.crc); };
+  std::map<std::string, bool> bases;  // each asked for once
   for (const std::string& name : hostfs::ListDirectory(root)) {
     const auto text = hostfs::ReadFile(root + "/" + name + "/export/moho64/game_points.txt");
     if (!text) continue;
@@ -263,36 +254,22 @@ std::vector<std::string> UnitsWithoutPoints(const Vfs& vfs, const std::string& r
         u.bad = u.bad || line.find_first_not_of(" \t\r") != std::string::npos;
         continue;
       }
-      bases.emplace(key(b), std::make_pair(b, false));
-      u.needs.push_back(std::move(b));
+      const auto [it, first] = bases.try_emplace(b.path + " " + std::to_string(b.size) + " " + std::to_string(b.crc), false);
+      if (first) it->second = vfs.HasVersion(b.path, b.size, b.crc);
+      u.bad = u.bad || !it->second;
     }
     units.push_back(std::move(u));
   }
-  std::vector<std::pair<PointsBase, bool>*> todo;
-  for (auto& [name, b] : bases) todo.push_back(&b);
-  std::atomic<size_t> next{0};
-  const auto work = [&] {
-    for (size_t i; (i = next++) < todo.size();) try {
-      todo[i]->second = !FromGame(vfs, todo[i]->first).empty();
-    } catch (const std::exception&) {
-    }
-  };
-  std::vector<std::thread> others;
-  for (unsigned n = std::min(8u, std::max(1u, std::thread::hardware_concurrency())); n > 1 && others.size() + 1 < todo.size(); --n) try {
-    others.emplace_back(work);
-  } catch (const std::system_error&) {
-    break;
-  }
-  work();
-  for (std::thread& t : others) t.join();
   std::vector<std::string> without;
+  std::string names;
   for (const Unit& u : units)
-    if (u.bad || !std::all_of(u.needs.begin(), u.needs.end(), [&](const PointsBase& b) { return bases.at(key(b)).second; })) without.push_back(u.id);
+    if (u.bad) without.push_back(u.id), names += " " + u.id;
+  const auto here = std::count_if(bases.begin(), bases.end(), [](const auto& b) { return b.second; });
   if (!units.empty())
-    Logf(LogLevel::Info, "moho64ui: %d units' models hold points of the game's own: %d of the game's files they need are here, %d are not; %d units left out", static_cast<int>(units.size()),
-         static_cast<int>(std::count_if(todo.begin(), todo.end(), [](const auto* b) { return b->second; })),
-         static_cast<int>(std::count_if(todo.begin(), todo.end(), [](const auto* b) { return !b->second; })), static_cast<int>(without.size()));
-  for (const std::string& id : without) Logf(LogLevel::Warning, "moho64ui: %s: this game lacks a model it is built on: the game's own is drawn", id.c_str());
+    Logf(LogLevel::Info, "moho64ui: %d units' models rest on the game's own: %d of its files they need are here, %d are not", static_cast<int>(units.size()), static_cast<int>(here),
+         static_cast<int>(static_cast<std::ptrdiff_t>(bases.size()) - here));
+  if (!without.empty())
+    Logf(LogLevel::Warning, "moho64ui: %d units not filled, the game's own models are drawn for them (this game's files are another version):%s", static_cast<int>(without.size()), names.c_str());
   return without;
 }
 

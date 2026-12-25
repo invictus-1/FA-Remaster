@@ -224,12 +224,21 @@ VOut VS(float2 corner : POSITION, uint instance : SV_InstanceID) {
   float2 at = node.xy + corner * node.z;
   float away = length(float3(at.x, surfaceColor.w, at.y) - cameraPosition);
   float2 cell = corner * cells;
-  cell -= frac(cell * 0.5) * 2 * saturate((away - gridLods[level].x) * gridLods[level].y);
-  cell -= frac(cell * 0.25) * 4 * saturate((away - gridLods[min(level + 1, 15)].x) * gridLods[min(level + 1, 15)].y);
+  float slide = saturate((away - gridLods[level].x) * gridLods[level].y);
+  cell -= frac(cell * 0.5) * 2 * slide;
+  // [seacrack] (the second slide by the distance of where the first has brought it: there the coarser neighbour has a vertex
+  // of its own, which slides by its own distance)
+  at = node.xy + cell * (node.z / cells);
+  away = length(float3(at.x, surfaceColor.w, at.y) - cameraPosition);
+  float slideOn = saturate((away - gridLods[min(level + 1, 15)].x) * gridLods[min(level + 1, 15)].y);
+  cell -= frac(cell * 0.25) * 4 * slideOn;
   float2 x0 = node.xy + cell * (node.z / cells);
   float share = OceanLiftShare(x0, surfaceColor.w, mapSize.xy, waterMap.SampleLevel(samplerLinearClamp, MirrorUv(x0 * mapSize.zw), 0).r);
   float3 d = 0;
-  [branch] if (share > 0) d = OceanDisplacement(x0, node.z / cells) * share;
+  // [seacrack] (the waves read as coarse as the grid is where the vertex stands, its slides counted: by the patch's own cells
+  // alone two patches of different sizes read their common edge at two levels of detail, and lay at two heights there: a
+  // hairline crack along the edge, the bare sea floor through it)
+  [branch] if (share > 0) d = OceanDisplacement(x0, node.z / cells * (1 + slide) * (1 + slideOn)) * share;
   // (where it is not lifted the sheet lies as high as the flat one does: the swell's crests, the run-up, the wet beach)
   float rise = kRise;
 #if SURF
@@ -366,6 +375,25 @@ float UnderAfloat(float2 xz) {
   }
   return under;
 }
+#if LOW_SHORE
+// [lowshore] The light's net on a shallow bed: how near `at` is to the edge between two cells whose middles wander (0..1).
+float BedCells(float2 at, float t) {
+  float2 cell = floor(at), in1 = at - cell;
+  float near1 = 9, near2 = 9;
+  for (int y = -1; y <= 1; ++y)
+    for (int x = -1; x <= 1; ++x) {
+      float2 o = float2(x, y);
+      float2 h = frac(sin(float2(dot(cell + o, float2(127.1, 311.7)), dot(cell + o, float2(269.5, 183.3)))) * 4375.85);
+      float2 to = o + 0.5 + 0.38 * sin(t + 6.2832 * h) - in1;
+      float d = dot(to, to);
+      if (d < near1) near2 = near1, near1 = d;
+      else near2 = min(near2, d);
+    }
+  float edge = saturate(1 - (sqrt(near2) - sqrt(near1)) * 2.6);
+  return edge * edge;
+}
+#endif
+
 // Whether what lies behind the water at `bed` goes up through the surface right there, as a hull's side does at its
 // waterline: the place straight above it, a hand's breadth over the water's level, is on what the eye sees there (the
 // scene about as far from the eye as that place). Over a float under the water it is open (the scene there lies
@@ -996,6 +1024,11 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float n2 = CloudNoise(float3(q * 1.3 - time * 0.25 + 7, time * 0.20 + 3));
   float net = pow(saturate(1 - abs(n1 - n2) * 5), 4);
   float netStrength = 0.6;
+#if LOW_SHORE
+  // [lowshore] (without World::waterDetail: a net of cells, as the light under waves makes, their edges bright and drifting, in
+  // place of one noise's level lines, which lay on the bed as loose scribbles)
+  [branch] if (shore.x <= 0.5) net = BedCells(q * 0.55 + (n1 - 0.5) * 0.9, time * 0.55), netStrength = 0.34;
+#endif
   [branch] if (shore.x > 0.5) {  // (World::waterDetail: a sharper net, a finer one over it, stronger)
     float n3 = CloudNoise(float3(q * 3.1 + time * 0.45 + 13, time * 0.35 + 5));
     float n4 = CloudNoise(float3(q * 3.1 - time * 0.40 + 29, time * 0.30 + 9));
@@ -1144,6 +1177,12 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     shoreLap = lerp(shoreLap, surfLook3.z, saturate(-min(within.x, within.y) / 16));
   }
   much *= shoreLap;
+#elif LOW_SHORE
+  // [lowshore] without the surf nothing brings white water to the shore: the even band along the waterline, and round what stands
+  // in the water, as a sheltered bay keeps it, in patches that come and go. (At its full strength it was a hard white line drawn
+  // round every river, rock and building's pad: what Low and Medium showed, the surf being off there)
+  float shoreLap = 0.16 + 0.42 * smoothstep(0.45, 0.8, CloudNoise(float3(xz * 0.22, time * 0.12)));
+  much *= shoreLap;
 #endif
   // (open water, away from every shore: only wisps of it are left, soft at their edges, on the
   // swell's crests and near the eye; from far up the sea is one blue - Chris, 2026-10-13: "too
@@ -1157,10 +1196,14 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #endif
   float foam = smoothstep(1.05 - much * 1.1 - 0.04 * open, 1.30 - much * 1.1 + 0.14 * open, lace + 0.42) * (0.55 + 0.45 * edge) * lerp(1, wisps, open);
   float fronts = pow(saturate(sin(deep * 20 - time * 1.5 + lace * 3.0) * 0.5 + 0.5), 5) * edge;
-#if SURF
+#if SURF || LOW_SHORE
   fronts *= shoreLap;  // [coast] (its fronts as well: the surf's waves run in there)
 #endif
   foam = saturate(foam + fronts * smoothstep(0.42, 0.66, lace) * 0.55 + crest * saturate(swell.x * 14 + 0.25));
+#if LOW_SHORE
+  // (between the patches none at all: what was left of it there stood as a row of dashes, a pixel each, along the waterline)
+  foam *= lerp(1, smoothstep(0.16, 0.32, shoreLap), edge);
+#endif
 #if RIPPLES
   foam = saturate(foam + rippleFoam * smoothstep(0.35, 0.7, lace) * 0.35);
   // [shipwaves] what ships leave white: a web of fine threads where the foam was made, closed while it is fresh, wider and
@@ -1700,6 +1743,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   // World::waterDetail.)
   std::string modern = std::string(ripples ? "#define RIPPLES 1\n" : "") + (winter ? "#define WINTER 1\n" : "") + (surf ? "#define SURF 1\n" : "") +
                        (surf && wet ? "#define SURF_WET 1\n" : "") +  // [shore]
+                       (!surf && !ocean && lowShore ? "#define LOW_SHORE 1\n" : "") +  // [lowshore]
                        (ocean ? "#define OCEAN 1\n" : "") +           // [ocean]
                        (ocean && lift ? "#define LIFT 1\n" : "") +    // [lift]
                        (ocean && foamGridBuilt_ ? "#define FOAM_GRID 1\n" : "") +  // [foamgrid] (PrepareOcean)
@@ -1784,31 +1828,51 @@ void Water::KeepClear() {
   // (one a frame, of those drawn with now that have none beside: also one wanted for the first time since)
   std::string why;
   bool one = false, refused = false;
-  auto want = [&](const gfx::Pipeline& drawn, gfx::Pipeline& beside, auto make) {
-    if (one || !drawn || beside) return;
+  // ([firstwater] `now`: drawn with now; the others are made after everything else, and the change does not wait for them)
+  auto want = [&](const gfx::Pipeline& there, gfx::Pipeline& beside, bool now, auto make) {
+    if (one || !there || beside) return;
     one = true;
     const int was = clearWaterBuilt_;
     const int wasLean = leanBuilt_;
     clearWaterBuilt_ = clearWater;  // (what ModernPipeline reads)
     leanBuilt_ = lean;              // [lean]
     device_->BeginBackgroundPipelines();
+    if (!now && aheadLater) device_->BeginLaterPipelines();
     beside = make();
+    if (!now && aheadLater) device_->EndLaterPipelines();
     device_->EndBackgroundPipelines();
     clearWaterBuilt_ = was;
     leanBuilt_ = wasLean;
     refused = !beside;
   };
-  want(modern_, beside_.modern, [&] { return ModernPipeline(false, &why); });
-  want(modernRipples_, beside_.ripples, [&] { return ModernPipeline(true, &why); });
-  for (int k = 0; k < 2; ++k) want(modernWinter_[k], beside_.winter[k], [&] { return ModernPipeline(k != 0, &why, true); });
-  for (int k = 0; k < 8; ++k) want(modernSurf_[k], beside_.surf[k], [&] { return ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, true, (k & 4) != 0); });
+  want(modern_, beside_.modern, true, [&] { return ModernPipeline(false, &why); });
+  want(modernRipples_, beside_.ripples, PlainNow(false), [&] { return ModernPipeline(true, &why); });
+  for (int k = 0; k < 2; ++k) want(modernWinter_[k], beside_.winter[k], PlainNow(true), [&] { return ModernPipeline(k != 0, &why, true); });
+  for (int k = 0; k < 8; ++k) want(modernSurf_[k], beside_.surf[k], SurfNow(k), [&] { return ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, true, (k & 4) != 0); });
   for (int k = 0; k < 32; ++k)
-    want(oceanPipes_[k], beside_.ocean[k], [&] { return ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, (k & 4) != 0, (k & 8) != 0, true, (k & 16) != 0); });
+    want(oceanPipes_[k], beside_.ocean[k], OceanNow(k), [&] { return ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, (k & 4) != 0, (k & 8) != 0, true, (k & 16) != 0); });
   if (one && !refused) return;
   bool ready = true, made = !refused;
-  EachBeside([&](gfx::Pipeline& p) { ready = ready && (!p || device_->PipelineReady(p)); });
+  auto eachNow = [&](auto f) {  // [firstwater]
+    f(beside_.modern);
+    if (PlainNow(false)) f(beside_.ripples);
+    if (PlainNow(true))
+      for (gfx::Pipeline& p : beside_.winter) f(p);
+    for (int k = 0; k < 8; ++k)
+      if (SurfNow(k)) f(beside_.surf[k]);
+    for (int k = 0; k < 32; ++k)
+      if (OceanNow(k)) f(beside_.ocean[k]);
+  };
+  auto eachWaited = [&](auto f) {
+    if (aheadLater) eachNow(f);
+    else EachBeside(f);
+  };
+  eachWaited([&](gfx::Pipeline& p) {  // (one asked for later and drawn with since: next)
+    ready = ready && (!p || device_->PipelineReady(p));
+    if (p) device_->HurryPipeline(p);
+  });
   if (!ready && !refused) return;
-  EachBeside([&](gfx::Pipeline& p) { made = made && (!p || device_->PipelineMade(p)); });
+  eachWaited([&](gfx::Pipeline& p) { made = made && (!p || device_->PipelineMade(p)); });
   if (!made) {
     fprintf(stderr, "render: the water cannot be drawn with its looks changed (--clear-water %d): left as it is\n", clearWater);
     clearRefused_ = ClearKey();
@@ -1891,6 +1955,45 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
   for (int k = 0; k < 32; ++k) drop(oceanPipes_[k]), oceanTried_[k] = false;
 }
 
+// [firstwater] A variant made ahead of its first use: with the picture's own at once (as ever), or, where another may stand in,
+// next on the device's own threads; the others after everything else.
+template <class F> gfx::Pipeline Water::Ahead(bool now, F make) {
+  if (!aheadLater || (now && !(standIns && shown_))) return make();
+  device_->BeginLaterPipelines();
+  const gfx::Pipeline p = make();
+  device_->EndLaterPipelines();
+  if (now && p) device_->HurryPipeline(p);
+  return p;
+}
+
+gfx::Pipeline Water::PipelineOf(const Kind& k) const {
+  if (k.oceanic) return oceanPipes_[KeyOf(k)];
+  if (k.surfing) return modernSurf_[(KeyOf(k) & 3) | (k.wet ? 4 : 0)];
+  return k.wintry ? modernWinter_[k.rippling ? 1 : 0] : k.rippling ? modernRipples_ : modern_;
+}
+
+// The nearest to `wanted` that is made: without the ripples of the units first, then without winter, the wet beach, the lift,
+// the surf, the ocean. None is made: `wanted`, which the frame then waits for (as it always did).
+Water::Kind Water::StandIn(const Kind& wanted) {
+  if (standAt_ == standStamp_ && standWanted_ == wanted) return standTaken_;
+  standAt_ = standStamp_, standWanted_ = standTaken_ = wanted;
+  const gfx::Pipeline p = PipelineOf(wanted);
+  // (one that could not be made is ready too, and would draw nothing: then the nearest that could stays)
+  if (!p || device_->PipelineMade(p)) return wanted;
+  for (int without = 1; without < 64; ++without) {
+    Kind k = wanted;
+    if (without & 1) k.rippling = false;
+    if (without & 2) k.wintry = false;
+    if (without & 4) k.wet = false;
+    if (without & 8) k.lifted = false;
+    if (without & 16) k.surfing = k.wet = false;
+    if (without & 32) k.oceanic = k.lifted = false;
+    const gfx::Pipeline other = PipelineOf(k);
+    if (other && device_->PipelineReady(other) && device_->PipelineMade(other)) return standTaken_ = k;
+  }
+  return wanted;
+}
+
 void Water::PrepareRipples() {
   if (!map_ || !map_->water.present || !modern_) return;
   KeepVariants();
@@ -1899,7 +2002,7 @@ void Water::PrepareRipples() {
   if (ripplesTried_) return;
   ripplesTried_ = true;
   std::string why;
-  modernRipples_ = ModernPipeline(true, &why);
+  modernRipples_ = Ahead(PlainNow(false), [&] { return ModernPipeline(true, &why); });
   if (!modernRipples_) fprintf(stderr, "render: the water cannot show ripples (%s)\n", why.c_str());
 }
 
@@ -1912,18 +2015,19 @@ void Water::PrepareSurf(bool ripples, bool winter, bool wet) {
     if (((k & 1) != 0 && !ripples) || ((k & 2) != 0 && !winter) || ((k & 4) != 0 && !wet) || surfTried_[k]) continue;
     surfTried_[k] = true;
     std::string why;
-    modernSurf_[k] = ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, true, (k & 4) != 0);
+    modernSurf_[k] = Ahead(SurfNow(k),
+                           [&] { return ModernPipeline((k & 1) != 0, &why, (k & 2) != 0, true, (k & 4) != 0); });
     if (!modernSurf_[k]) fprintf(stderr, "render: the water cannot show the surf (%s)\n", why.c_str());
   }
 }
 
 // [ocean] The ocean's variant of the modern water (key: 1 the ripples' field, 2 winter, 4 the surf, 8 the wet beach, [lift]
 // 16 lifted by the waves), made the first time it is wanted.
-gfx::Pipeline Water::OceanPipeline(int key) {
+gfx::Pipeline Water::OceanPipeline(int key, bool now) {
   if (!oceanTried_[key]) {
     oceanTried_[key] = true;
     std::string why;
-    oceanPipes_[key] = ModernPipeline((key & 1) != 0, &why, (key & 2) != 0, (key & 4) != 0, (key & 8) != 0, true, (key & 16) != 0);
+    oceanPipes_[key] = Ahead(now, [&] { return ModernPipeline((key & 1) != 0, &why, (key & 2) != 0, (key & 4) != 0, (key & 8) != 0, true, (key & 16) != 0); });
     if (!oceanPipes_[key]) fprintf(stderr, "render: the water cannot show the ocean (variant %d: %s)\n", key, why.c_str());
   }
   return oceanPipes_[key];
@@ -1947,9 +2051,10 @@ void Water::PrepareOcean(bool ripples, bool winter, bool surf, bool wet, bool li
   // [lift] lifted, or flat while the lift is off; [prebuild] with the lift on, the flat ones too: Draw takes them the frames
   // the lifted grid has no patch (Ocean::Lifted false: none of its patches placed), and Chris's second test froze 3.1 s an hour in, the
   // first such frame, for one of them (the driver 1.8 s of it))
+  // ([firstwater] never the wet beach without the surf: Draw asks for none, and its shader is the one without)
   for (int k = 0; k < 32; ++k) {
-    if (((k & 1) != 0 && !ripples) || ((k & 2) != 0 && !winter) || ((k & 4) != 0 && !surf) || ((k & 8) != 0 && !(surf && wet)) || ((k & 16) != 0 && !lift)) continue;
-    OceanPipeline(k);
+    if (((k & 1) != 0 && !ripples) || ((k & 2) != 0 && !winter) || ((k & 4) != 0 && !surf) || ((k & 8) != 0 && !((k & 4) != 0 && wet)) || ((k & 16) != 0 && !lift)) continue;
+    OceanPipeline(k, OceanNow(k));
   }
 }
 
@@ -1960,7 +2065,7 @@ void Water::PrepareWinter(bool ripples) {
   if (winterTried_[k]) return;
   winterTried_[k] = true;
   std::string why;
-  modernWinter_[k] = ModernPipeline(ripples, &why, true);
+  modernWinter_[k] = Ahead(PlainNow(true), [&] { return ModernPipeline(ripples, &why, true); });
   if (!modernWinter_[k]) fprintf(stderr, "render: the water cannot show winter (%s)\n", why.c_str());
 }
 
@@ -2074,27 +2179,35 @@ void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind
   }
   // with ripples on the water this frame (ripples.h): the modern water that reads their field
   if (modern && ripples.Active()) PrepareRipples();
-  const bool rippling = modern && ripples.Active() && modernRipples_;
+  bool rippling = modern && ripples.Active() && modernRipples_;
   // with snow lying (winter_water.h): the water's winter pipeline, with the ripples' field or without
-  const bool wintry = modern && view.constants.winterWater[0] > 0;
+  bool wintry = modern && view.constants.winterWater[0] > 0;
   if (wintry) PrepareWinter(rippling);
+  // [surf] with the surf on (surf.h): the water's surf pipeline of the same kind, its constants and its field
+  // ([shore] the wet beach's with World::waterDetail on: the view's shore.x)
+  bool wet = view.constants.shore[0] > 0.5f;
+  if (modern && surf.Active()) PrepareSurf(rippling, wintry, wet);
+  bool surfed = modern && surf.Active() && modernSurf_[(rippling ? 1 : 0) | (wintry ? 2 : 0) | (wet ? 4 : 0)];
+  // [ocean] with the ocean on (ocean.h): its variant of the same kind, its constants and its field
+  bool lifted = modern && ocean.Lifted();  // [lift]
+  bool oceaned = modern && ocean.Active() && OceanPipeline((rippling ? 1 : 0) | (wintry ? 2 : 0) | (surfed ? 4 : 0) | (surfed && wet ? 8 : 0) | (lifted ? 16 : 0), true);
+  if (modern) {  // [firstwater]
+    const Kind wanted{rippling, wintry, surfed, wet, oceaned, lifted};
+    if (oceaned || surfed || !(drawn.ocean || drawn.surf)) last_ = wanted;  // (not a side picture's, which has neither)
+    if (const gfx::Pipeline p = aheadLater ? PipelineOf(wanted) : gfx::Pipeline{}; p && !device_->PipelineReady(p)) device_->HurryPipeline(p);
+    const Kind k = standIns ? StandIn(wanted) : wanted;
+    rippling = k.rippling, wintry = k.wintry, surfed = k.surfing, wet = k.wet, oceaned = k.oceanic, lifted = k.lifted;
+  }
   const gfx::Pipeline winter = wintry ? modernWinter_[rippling ? 1 : 0] : gfx::Pipeline{};
   if (rippling) {
     std::memcpy(c.rippleArea, ripples.Area(), sizeof c.rippleArea);
     const float look[4] = {kRippleTilt, kRippleFoamSlope, kRippleWaterline, ripples.view};
     std::memcpy(c.rippleLook, look, sizeof look);
   }
-  // [surf] with the surf on (surf.h): the water's surf pipeline of the same kind, its constants and its field
-  // ([shore] the wet beach's with World::waterDetail on: the view's shore.x)
-  const bool wet = view.constants.shore[0] > 0.5f;
-  if (modern && surf.Active()) PrepareSurf(rippling, wintry, wet);
-  const gfx::Pipeline surfing = modern && surf.Active() ? modernSurf_[(rippling ? 1 : 0) | (wintry ? 2 : 0) | (wet ? 4 : 0)] : gfx::Pipeline{};
+  const gfx::Pipeline surfing = surfed ? modernSurf_[(rippling ? 1 : 0) | (wintry ? 2 : 0) | (wet ? 4 : 0)] : gfx::Pipeline{};
   if (surfing) surf.Constants(c.surfArea, c.surfLook, c.surfLook2, c.surfLook3);
-  // [ocean] with the ocean on (ocean.h): its variant of the same kind, its constants and its field
-  const bool lifted = modern && ocean.Lifted();  // [lift]
-  const gfx::Pipeline oceanic = modern && ocean.Active() ? OceanPipeline((rippling ? 1 : 0) | (wintry ? 2 : 0) | (surfing ? 4 : 0) | (surfing && wet ? 8 : 0) |
-                                                                         (lifted ? 16 : 0))
-                                                         : gfx::Pipeline{};
+  const gfx::Pipeline oceanic = oceaned ? oceanPipes_[(rippling ? 1 : 0) | (wintry ? 2 : 0) | (surfing ? 4 : 0) | (surfing && wet ? 8 : 0) | (lifted ? 16 : 0)]
+                                        : gfx::Pipeline{};
   device_->SetPipeline(oceanic ? oceanic : surfing ? surfing : winter ? winter : rippling ? modernRipples_ : modern ? modern_ : pipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &c, static_cast<uint32_t>(surfing ? sizeof c : rippling ? offsetof(WaterConstants, surfArea) : offsetof(WaterConstants, rippleArea)));

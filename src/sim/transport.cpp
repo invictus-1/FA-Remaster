@@ -23,6 +23,7 @@
 #include "sim/commands.h"
 #include "sim/entity_grid.h"
 #include "sim/enum_arg.h"
+#include "sim/formation.h"
 #include "sim/navigation.h"
 #include "sim/replay.h"
 #include "sim/sim.h"
@@ -1426,6 +1427,7 @@ void LinkMoveListener(UnitCommand* c, Unit* u, const std::shared_ptr<TransportTa
 }
 
 enum { kLoad = 1, kCall = 2, kUnload = 3 };
+enum { kAssist = 13, kAssistWalk = 14 };  // (AssistMove: TickAssist)
 
 // --- the transport's load (CUnitLoadUnits 0x624b70 / 0x625950) ---------------------------------
 
@@ -1513,6 +1515,9 @@ void LoadDoTask(Sim& sim, Unit* T, TransportTaskData& d) {
                             NavEventWakesCommandThread(u);  // (asked before the goal is gone)
           MotionStop(u);
           if (wake) sim.ResumeCommandThread(u);
+        } else if (State(T, US("AssistMoving")) && u->task && u->task->tdata &&
+                   u->task->tdata->kind == kAssistWalk) {
+          sim.ResumeCommandThread(u);  // (0x6257e6, navigator vt+0x14: woken with no abort; TickAssistWalk)
         }
       }
       d.cargo.clear();
@@ -3452,6 +3457,263 @@ void EndCallStaging(Sim& sim, Unit* u, TransportTaskData& d) {
   if (P && !P->dead && P->transport) RemovePickupUnit(sim, *P->transport, u, true);
 }
 
+// --- transports that carry the land units ordered with them (AssistMove, command 37) ----------------
+
+// The interface gives this order to air transports and land units selected together and told to unload at a place:
+// one command for all of them. The transports shuttle (CUnitAssistMoveTask 0x5f0bc0, its run 0x5f1950); the land units
+// walk to their places in the command's formation by a move task that lets a transport pick them up on the way (the
+// flag +0x91 of CUnitMoveTask, 0x6092fb).
+enum { kWalkStarts = 0, kWalks = 1, kWalkPickup = 2, kWalkWaits = 3 };  // the walker's states
+
+Vec3 AssistPlace(Sim& sim, Unit* u, const UnitCommand& c) {  // CUnitCommand::GetPosition 0x6e8a30, as a world point
+  Vec3 p;
+  if (!FormationGoal(sim, const_cast<UnitCommand&>(c), u, &p)) p = CmdPos(sim, c);
+  return CellPoint(u, p);
+}
+
+// What the order's target is, as the player gave it (a place, or the unit): the move tasks go anew only when the order
+// gets another target (the listener 0x618c40), not while a target unit moves.
+Vec3 AssistTarget(const UnitCommand& c) {
+  if (c.hasPos) return c.pos;
+  Vec3 k{0, -1e9f, 0};
+  std::memcpy(&k.x, &c.targetId, sizeof k.x);
+  return k;
+}
+
+// The transport's way to its own place (its place is kept in pickupPoint, which this task has no other use for: the
+// original's task keeps it from its ctor on, +0x34, also when its cargo has left the formation).
+void AssistGo(Sim& sim, Unit* T, TransportTaskData& d) {
+  if (CanFly(T)) {
+    FlyTo(sim, T, d, d.pickupPoint, 0);
+    return;
+  }
+  TaskMoveTaskWalk(sim, T, d.pickupPoint);
+  d.childMove = true;
+  SetState(T, US("Moving"), true);
+}
+
+float FlatDist(const Vec3& a, const Vec3& b) {
+  const float dx = a.x - b.x, dz = a.z - b.z;
+  return std::sqrt(dz * dz + dx * dx);
+}
+
+// 0x5f0e80: is it quicker by air? The unit's walk to its place against the flight to it and on to the place, 5
+// seconds for the landing and 4 more, or, for a transport on the ground near it, the unit's walk to the transport. A
+// unit with trouble getting to its goal is always carried.
+bool AssistQuicker(Sim& sim, Unit* T, Unit* u, const Vec3& place) {
+  if (State(u, US("ProblemGettingToGoal"))) return true;
+  const float fly = CanFly(T) ? GetAirBp(sim.L(), *T->blueprint).maxAirspeed : T->motion.bp->maxSpeed;
+  const float walk = u->motion.bp->maxSpeed;
+  if (fly < 0.001f || walk < 0.001f) return false;
+  const float toPlace = FlatDist(place, u->position), toUnit = FlatDist(u->position, T->position);
+  const float slow = 1.0f / walk;  // (0x5f0f81: the walk's times are products with this)
+  float air = (toUnit + toPlace) / fly + 5.0f;
+  if (T->layer != "Air" && toUnit <= TBp(u).guardScanRadius) air += slow * toUnit;
+  else air += 4.0f;
+  return slow * toPlace > air;
+}
+
+// 0x5f1060: the army's land units walking under this same order that the transport can take and that are quicker by
+// air; of these the ones around the unit that gains the most. *thinking: one of them still looks for its way
+// (PathFinding), so the transport asks again.
+std::vector<Unit*> AssistCargo(Sim& sim, Unit* T, bool* thinking) {
+  TransportObj& O = *T->transport;
+  const UnitCommand* c = Current(T);
+  *thinking = false;
+  std::vector<Unit*> found, out;
+  if (!c) return out;
+  const Unit* centre = nullptr;
+  float best = 0;
+  std::vector<Unit*> with(c->units.begin(), c->units.end());
+  std::sort(with.begin(), with.end(), [](const Unit* a, const Unit* b) { return a->id < b->id; });
+  for (Unit* u : with) {
+    if (u == T || u->army != T->army || !u->blueprint || !InCat(sim, u, "LAND") || !InCat(sim, u, "MOBILE")) continue;
+    if (!Alive(u) || u->beingBuilt || !u->motion.bp || !u->motion.bp->mobile() || Current(u) != c) continue;
+    if (u->transportedBy || u->parentId || FerryLinked(sim, u) || State(u, US("TransportLoading"))) continue;
+    // (ours: a unit whose pickup failed three times walks the rest, see TickAssistWalk)
+    if (!u->task || !u->task->tdata || u->task->tdata->kind != kAssistWalk || u->task->tdata->retries >= 3) continue;
+    if (!CanCarryUnit(sim, O, u) || !HasSpaceFor(sim, O, *u->blueprint)) continue;
+    if (State(u, US("PathFinding"))) {
+      *thinking = true;
+      continue;
+    }
+    const Vec3 place = AssistPlace(sim, u, *c);
+    const bool waits = u->task->state == kWalkWaits;
+    if (!waits && !AssistQuicker(sim, T, u, place)) continue;
+    found.push_back(u);
+    const float gain = FlatDist(place, u->position) - (waits ? 0.0f : FlatDist(T->position, u->position) * 0.33f);
+    if (gain > best) best = gain, centre = u;
+  }
+  if (!centre) return out;
+  // (ours: a unit whose pickup failed is fetched alone, where it stands. The spot between several can lie where none of
+  // them gets to, below a cliff for one, and it would be the same spot again)
+  const bool alone = centre->task->tdata->retries > 0;
+  for (Unit* u : found)
+    if (u == centre || (!alone && !u->task->tdata->retries && FlatDist(centre->position, u->position) < TBp(T).guardScanRadius))
+      out.push_back(u);
+  return out;
+}
+
+// 0x5e6530 (the transport's vt+0x84): places kept for units that are not aboard are free again
+void AssistFreePlaces(Sim& sim, Unit* T) {
+  auto& r = T->transport->reservations;
+  r.erase(std::remove_if(r.begin(), r.end(),
+                         [&](const TransportReservation& x) {
+                           const Unit* u = UnitRef(sim, x.cargo);
+                           return !u || u->transportedBy != EntityRef(T);
+                         }),
+          r.end());
+}
+
+int TickAssist(Sim& sim, Unit* T, BuildTask& t, TransportTaskData& d) {
+  const UnitCommand* c = Current(T);
+  if (!c) return kTaskDone;
+  if (!SameBits(d.goal, AssistTarget(*c))) {  // the player dragged the order's point (0x618c40)
+    d.goal = AssistTarget(*c);
+    d.pickupPoint = AssistPlace(sim, T, *c);
+    if (d.childMove) AssistGo(sim, T, d);
+    if (d.child && d.child->state == 0 && d.child->tdata->kind == kUnload) d.child->tdata->goal = d.pickupPoint;
+  }
+  if (RunChild(sim, T, t, d)) return kTaskRunning;
+  if (t.waitUntil > sim.tick()) return kTaskRunning;
+  switch (t.state) {
+    case 0:
+      t.state = 1;
+      t.waitUntil = sim.tick() + 2;  // (0x5f196e answers 3)
+      return kTaskRunning;
+    case 1: {  // 0x5f14e0: fetch, or carry, or done with it
+      bool thinking = false;
+      const std::vector<Unit*> cargo = AssistCargo(sim, T, &thinking);
+      if (!cargo.empty()) {
+        AssistFreePlaces(sim, T);
+        PushLoad(sim, T, d, cargo);
+      } else if (thinking) {
+        t.state = 0;
+      } else {
+        t.state = LoadedUnits(sim, T).empty() ? 3 : 2;
+      }
+      return kTaskRunning;
+    }
+    case 2: {  // 0x5f15d0: set them down in the middle of the places of those aboard, or at its own place
+      // (0x5f16bb..0x5f1709: the mean of their cells, in whole cells)
+      int n = 0, sx = 0, sz = 0;
+      for (Unit* u : LoadedUnits(sim, T)) {
+        if (u->dead || Current(u) != c) continue;
+        const Vec3 at = AssistPlace(sim, u, *c);
+        sx += static_cast<int>(at.x - Fp(u).sizeX * 0.5f), sz += static_cast<int>(at.z - Fp(u).sizeZ * 0.5f), ++n;
+      }
+      auto cd = std::make_shared<TransportTaskData>();
+      cd->kind = kUnload;
+      cd->goal = d.pickupPoint;
+      if (n) cd->goal = Vec3{sx / n + Fp(T).sizeX * 0.5f, d.pickupPoint.y, sz / n + Fp(T).sizeZ * 0.5f};
+      SetState(T, US("TransportUnloading"), true);
+      if (T->motion.hasGoal || CanFly(T)) MotionStop(T);  // (the unload task's ctor, as a ferry's)
+      PushChild(sim, d, cd, 0, "UnloadUnits");
+      t.state = 0;
+      return kTaskRunning;
+    }
+    case 3:  // 0x5f1920: nobody left: to its own place
+      AssistGo(sim, T, d);
+      t.state = 4;
+      return kTaskRunning;
+    default:
+      return kTaskDone;
+  }
+}
+
+// The walk or flight of a pushed move task, torn down with it (CUnitMoveTask's dtor 0x618700)
+void EndAssistMove(Sim& sim, Unit* u, TransportTaskData& d) {
+  if (!d.childMove) return;
+  d.childMove = false;
+  SetState(u, US("Moving"), false);
+  EndMoveTaskReservation(u);
+  if (!u->clearKeepsMove && !u->parentId && u->motion.bp && u->motion.bp->mobile()) MotionStop(u);
+}
+
+void EndAssist(Sim& sim, Unit* T, TransportTaskData& d) {
+  EndChild(sim, T, d);
+  EndAssistMove(sim, T, d);
+  // 0x5f0d40: whoever is aboard forgets their orders, and the places kept for the others are free
+  SetState(T, US("AssistMoving"), false);
+  if (!T->transport) return;
+  for (Unit* u : LoadedUnits(sim, T))
+    if (!u->dead) ForgetUnitCommands(u);
+  AssistFreePlaces(sim, T);
+}
+
+// The land unit's side: CUnitMoveTask::TaskTick 0x618a70 with the flag +0x91. The transport's load gives it the link
+// (unit+0x4c8) and wakes its thread (0x6257e6, with no abort: it walks on); the move task then leaves its navigator and
+// pushes CUnitCallTransport (0x618b74), and is over when that is.
+// Ours, on purpose:
+// - when the pickup comes to nothing (the transport was shot down on its way, or gave up), the unit walks on to its
+//   place, and may be fetched again (three pickups at most). The original's order ends there and the unit stands.
+// - a unit whose way ends far from its place (no way there by land) waits for a transport of the order that can take
+//   it, for as long as there is one. In the original it is left behind unless its turn came while it still walked.
+bool AssistCarrierLeft(Sim& sim, Unit* u, const UnitCommand& c) {
+  for (Unit* T : c.units)
+    if (T != u && Alive(T) && T->transport && Current(T) == &c && T->task && T->task->tdata &&
+        T->task->tdata->kind == kAssist && CanCarryUnit(sim, *T->transport, u))
+      return true;
+  return false;
+}
+
+int TickAssistWalk(Sim& sim, Unit* u, BuildTask& t, TransportTaskData& d) {
+  const UnitCommand* c = Current(u);
+  if (!c) return kTaskDone;
+  constexpr float kFar = 20;
+  if ((t.state == kWalks || t.state == kWalkWaits) && !d.child) {
+    Unit* F = UnitRef(sim, u->ferryUnit);
+    if (F && !u->parentId && InCat(sim, F, "TRANSPORTATION")) {
+      d.childMove = false;  // (Moving stays: the pickup's own walk takes over)
+      auto cd = std::make_shared<TransportTaskData>();
+      cd->kind = kCall;
+      cd->transport = EntityRef(F);
+      SetState(u, US("TransportLoading"), true);
+      PushChild(sim, d, cd, 0, "CallTransport");
+      t.state = kWalkPickup;
+      AttackerUnpackStop(sim, u);  // (one that waited may have deployed; the pickup's walk is a move task, 0x5ffe81)
+      return kTaskRunning;
+    }
+  }
+  const bool dragged = (d.childMove || t.state == kWalkWaits) && !SameBits(d.goal, AssistTarget(*c));  // (0x618c40)
+  if (!dragged) {
+    // (ours: the transport was given another order before the pickup began. The original's unit waits for it to load
+    // again, with its own orders held up, 0x5ffd0e..0x5ffd88)
+    if (t.state == kWalkPickup && d.child && d.child->state == 0 && sim.tick() > d.childFrom) {
+      const Unit* F = UnitRef(sim, u->ferryUnit);
+      if (!F || !State(F, US("TransportLoading"))) EndChild(sim, u, d);
+      if (t.ended || Current(u) != c) {
+        u->headAgain = true;  // (as RunChild)
+        return kTaskRunning;
+      }
+    }
+    if (RunChild(sim, u, t, d)) return kTaskRunning;
+    if (t.state == kWalks || t.state == kWalkWaits) {
+      if (d.retries >= 3 || FlatDist(u->position, AssistPlace(sim, u, *c)) <= kFar || !AssistCarrierLeft(sim, u, *c)) return kTaskDone;
+      t.state = kWalkWaits;
+      return kTaskRunning;
+    }
+    if (t.state == kWalkPickup) {
+      u->ferryUnit = 0;
+      if (u->parentId || u->transportedBy) return kTaskDone;
+      ++d.retries;
+    }
+  }
+  d.goal = AssistTarget(*c);
+  TaskMoveTaskWalk(sim, u, AssistPlace(sim, u, *c));
+  d.childMove = true;
+  SetState(u, US("Moving"), true);
+  t.state = kWalks;
+  AttackerUnpackStop(sim, u);  // (the move task's ctor, 0x618638..0x618699: a deployed unit packs up; may call scripts)
+  return kTaskRunning;
+}
+
+void EndAssistWalk(Sim& sim, Unit* u, TransportTaskData& d) {
+  EndChild(sim, u, d);
+  EndAssistMove(sim, u, d);
+  u->ferryUnit = 0;  // (0x61877c)
+}
+
 int TickTask(Sim& sim, Unit* u, BuildTask& t, const BuildTask* owner) {
   if (!t.tdata) return kTaskFailed;
   TransportTaskData& d = *t.tdata;
@@ -3468,6 +3730,8 @@ int TickTask(Sim& sim, Unit* u, BuildTask& t, const BuildTask* owner) {
     case kPod: return TickPod(sim, u, t, d);
     case kCallTeleport: return TickCallTeleport(sim, u, t, d);
     case kCallStaging: return TickCallStaging(sim, u, t, d);
+    case kAssist: return u->transport ? TickAssist(sim, u, t, d) : kTaskFailed;
+    case kAssistWalk: return TickAssistWalk(sim, u, t, d);
     default: return kTaskFailed;
   }
 }
@@ -3684,6 +3948,28 @@ BuildTask* StartTransportTask(Sim& sim, Unit* u, const UnitCommand& c) {
     // order audit D3.6; before, ours stopped only when a goal was set)
     if (u->motion.bp && u->motion.bp->mobile()) MotionStop(u);
     t->order = "UnloadUnits";
+  } else if (c.type == CommandType::AssistMove) {
+    // DispatchTask 0x609000: the order's units are its transports (TRANSPORTATION) and the others that are MOBILE and
+    // LAND; without one of each there is no task. A transport shuttles, any other unit walks.
+    bool carriers = false, walkers = false;
+    for (Unit* o : c.units) {
+      if (!Alive(o)) continue;
+      if (InCat(sim, o, "TRANSPORTATION")) carriers = true;
+      else if (InCat(sim, o, "MOBILE") && InCat(sim, o, "LAND")) walkers = true;
+    }
+    if (!carriers || !walkers || !u->motion.bp || !u->motion.bp->mobile()) return nullptr;
+    if (InCat(sim, u, "TRANSPORTATION")) {
+      if (!u->transport) return nullptr;
+      d->kind = kAssist;
+      d->goal = AssistTarget(c);
+      d->pickupPoint = AssistPlace(sim, u, c);
+      SetState(u, US("AssistMoving"), true);
+      SetState(u, US("HoldingPattern"), false);  // (left on by a load that was called off: no unit would come aboard, 0x5ffd3a)
+      t->order = "AssistMove";
+    } else {
+      d->kind = kAssistWalk;
+      t->order = "AssistMoveWalk";
+    }
   } else {
     return nullptr;
   }
@@ -3776,6 +4062,8 @@ void EndTransportTask(Sim& sim, Unit* u, BuildTask& t, bool success) {
     case kPod: EndPod(sim, u, t, d); break;
     case kCallTeleport: EndCallTeleport(sim, u, d); break;
     case kCallStaging: EndCallStaging(sim, u, d); break;
+    case kAssist: EndAssist(sim, u, d); break;
+    case kAssistWalk: EndAssistWalk(sim, u, d); break;
     default: break;
   }
 }
@@ -4467,6 +4755,13 @@ void RetargetUnloadMoves(Sim& sim, UnitCommand& c) {
       if (dbg)
         Logf(LogLevel::Info, "retarget %u ferry %x unload unit %x to %.3f %.3f", sim.tick(), c.id, u->id, p.x, p.z);
       LandingMove(sim, u, p, false);
+      AirTakeGoalNow(sim, u);
+      continue;
+    }
+    if (c.type == CommandType::AssistMove) {
+      // (TickAssist's unload child: 0x5f179a gives it no command, so its landing move links the queue's head as well)
+      if (u->commands.empty() || u->commands.front().get() != &c || d.kind != kUnload || !d.moving) continue;
+      LandingMove(sim, u, AssistPlace(sim, u, c), false);
       AirTakeGoalNow(sim, u);
       continue;
     }

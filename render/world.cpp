@@ -1993,18 +1993,31 @@ gfx::Texture World::SnowProps() {
 std::vector<SnowProp> World::SnowPropList(int* trees) const {
   std::vector<SnowProp> list;
   *trees = 0;
-  for (const PlacedProp& p : props_) {
-    if (!p.model || (!p.model->lods.empty() && p.model->lods[0].stream)) continue;
+  auto lay = [&](const PlacedProp& p) {
+    if (!p.model || (!p.model->lods.empty() && p.model->lods[0].stream)) return;
     const float sx = Length(Vec3{p.world.m[0][0], p.world.m[1][0], p.world.m[2][0]});
     const float sy = Length(Vec3{p.world.m[0][1], p.world.m[1][1], p.world.m[2][1]});
     const float sz = Length(Vec3{p.world.m[0][2], p.world.m[1][2], p.world.m[2][2]});
     const float height = p.model->boundsMax.y * sy;
-    if (height < 0.25f) continue;
+    if (height < 0.25f) return;
     const float radius = 0.5f * std::max((p.model->boundsMax.x - p.model->boundsMin.x) * sx, (p.model->boundsMax.z - p.model->boundsMin.z) * sz);
     const bool tree = !p.model->lods.empty() && p.model->lods[0].sway > 0 && (p.model->boundsMax.y - p.model->boundsMin.y) * sy >= 1.5f;
     *trees += tree ? 1 : 0;
     list.push_back({p.world.m[0][3], p.world.m[2][3], height, tree ? radius : radius * 0.8f, tree});
+  };
+  for (const PlacedProp& p : props_) lay(p);
+  // (and the trees the game has made of the groups a battle broke up, those that stand: the group itself is gone. Without
+  // them the snow that first lies after the battle, or its shelter made again, took the ground under them for open ground.
+  // In the order of their ids, so that the sums are the same whenever it is made)
+  std::vector<std::pair<uint32_t, const PlacedProp*>> standing;
+  for (const auto& made : madeProps_) {
+    const PlacedProp& p = made.second;
+    if (p.wreck || !p.model || p.model->lods.empty() || p.model->lods[0].sway <= 0) continue;
+    const float up = Length(Vec3{p.world.m[0][1], p.world.m[1][1], p.world.m[2][1]});
+    if (up > 0 && p.world.m[1][1] > 0.85f * up) standing.push_back({made.first, &p});
   }
+  std::sort(standing.begin(), standing.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (const auto& s : standing) lay(*s.second);
   return list;
 }
 
@@ -2490,6 +2503,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     }
     if (!LeanSettings()) leanRefused_ = false;
     if (look == Look::Modern && haveMap_ && !sidePicture && !photoTiled) water.KeepLooks();  // [lookswap]
+    if (look == Look::Modern) water.drawn = {oceanWaves, surf, winterWater && snowLying > 0, waterDetail, oceanLift};  // [firstwater] (before the Prepares, here and below)
     if (ripplesOn) water.PrepareRipples();
     // (winter water's pipeline made while the option is on, before the first snow needs it)
     if (winterWater && look == Look::Modern && haveMap_ && map.water.present) water.PrepareWinter(ripplesOn);
@@ -6366,7 +6380,10 @@ void World::Render() {
       trackField.Draw(weatherOn ? snow : 0, weatherOn ? rain : 0, terrain.GroundKinds());
     }
   } else if (!extraView) {
-    if (!sidePicture) trackField.Draw(0, 0, {});  // (off: nothing kept meanwhile)
+    if (!sidePicture) {  // (off: nothing pressed; what lies there fades on, if ever it was on)
+      const bool weatherOn = timeOfDay >= 0;
+      trackField.Draw(weatherOn ? snow : 0, weatherOn ? rain : 0, trackField.Ready() ? terrain.GroundKinds() : gfx::Texture{});
+    }
     if (haveMap_) tracks.Draw(tracksCovering_, snowLying <= 0 || look != Look::Modern || timeOfDay < 0);
   }
   tracksCovering_ = 0;

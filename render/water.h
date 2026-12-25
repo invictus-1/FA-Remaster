@@ -41,7 +41,7 @@ class Water {
   // each frame the option is on): making them takes a quarter of a second, better at the first frame than in the
   // middle of a game at its first splash.
   void PrepareRipples();
-  void KeepLooks() { KeepVariants(true); }  // [lookswap] (World::Begin, each frame of the modern look: a look switched in a game comes in here)
+  void KeepLooks() { KeepVariants(true), ++standStamp_; }  // [lookswap] (World::Begin, each frame of the modern look: a look switched in a game comes in here)
   // The water's winter pipelines (winter_water.h; World::winterWater), made now if they are not yet (World::Begin, each
   // frame the option is on, so that the first snow brings no pause): `ripples` the one that also reads the ripples'
   // field. The water draws with them while the view's winterWater.x is above 0 (snow lies).
@@ -55,6 +55,11 @@ class Water {
   // shallows came up bright again and the water looked lifted off the beach). False: the bed as before (viewer
   // --no-shore-soak).
   bool shoreSoak = true;
+  // [lowshore] Without the surf (World::surf off: the Low and Medium presets, Weather Effects off): the water's own foam along a
+  // shore as thin as a sheltered bay's, in patches, and the light's net on a shallow bed made of cells (water.cpp). False: the hard white
+  // line round everything and the loose scribbles, as before. Built in: set it before a map is loaded (viewer --low-shore 0 for the old
+  // one). On since 2026-12-24 (Chris: "Yes softer shore").
+  bool lowShore = true;
   // [seamirror] The mirror WITHOUT ray tracing made stronger (a card like the GTX 1080: seen low over the sea the water
   // barely mirrors cliffs and rocks; water.cpp says how, at marchAlone). ON by default (Chris, 2026-11-17: "Yes, default
   // on", on the picture of it beside the old mirror and the rays'): from a low eye its level and its flicker match the
@@ -118,6 +123,18 @@ class Water {
   // first time the options on now may want it (World::Begin, each frame the option is on).
   Ocean ocean;
   void PrepareOcean(bool ripples, bool winter, bool surf, bool wet, bool lift);
+  // [firstwater] The first start: NVIDIA's Vulkan driver takes 5 to 20 s for each of these variants, up to 36 of them, and the
+  // loading screen waited for all. `drawn`: what the picture shows now (World::Begin, before the Prepares), by which the ones
+  // it draws are told from those only made ahead (gfx.h, BeginLaterPipelines: made after everything else, nobody waits).
+  struct Drawn {
+    bool ocean = false, surf = false, snow = false, wet = false, lift = false;
+  } drawn;
+  // `standIns` (WorldPicture: a window's frames, never a photo's or a test's): a variant wanted that is not made yet does not
+  // hold the frame: the nearest one that is made is drawn until then.
+  bool standIns = false;
+  // `aheadLater` (WorldPicture, before the map is opened: the game): the variants not drawn now made after everything else.
+  // False (the viewer): each when it is asked for, as ever, so that the shader tour leaves none out of what is shipped.
+  bool aheadLater = false;
 
   // `map` must stay alive while the water is used. Maps without water load fine and draw nothing.
   bool Load(const MapData* map, std::string* error);
@@ -197,7 +214,32 @@ class Water {
   // [ocean] (by 1 the ripples' field, 2 winter, 4 the surf, 8 the wet beach, [lift] 16 lifted; each made the first time wanted)
   gfx::Pipeline oceanPipes_[32];
   bool oceanTried_[32] = {};
-  gfx::Pipeline OceanPipeline(int key);
+  gfx::Pipeline OceanPipeline(int key, bool now);
+  // [firstwater] (what the modern water draws with, and its pipeline; a pipeline made ahead, `now`: wanted by the picture now)
+  struct Kind {
+    bool rippling = false, wintry = false, surfing = false, wet = false, oceanic = false, lifted = false;
+    bool operator==(const Kind&) const = default;
+  };
+  gfx::Pipeline PipelineOf(const Kind& k) const;
+  static int KeyOf(const Kind& k) {  // (oceanPipes_')
+    return (k.rippling ? 1 : 0) | (k.wintry ? 2 : 0) | (k.surfing ? 4 : 0) | (k.surfing && k.wet ? 8 : 0) | (k.lifted ? 16 : 0);
+  }
+  Kind last_;  // (what the frame drawn last wanted: DrawWith)
+  Kind StandIn(const Kind& wanted);
+  template <class F> gfx::Pipeline Ahead(bool now, F make);
+  // (whether the picture draws with this variant now: `k` as modernSurf_'s and oceanPipes_' keys)
+  // ([firstwater] or did in the last frame: without the surf where its field is empty, flat where no patch of the grid lies)
+  bool OceanNow(int k) const {
+    if (last_.oceanic && k == KeyOf(last_)) return true;
+    return drawn.ocean && ((k & 2) != 0) == drawn.snow && ((k & 4) != 0) == drawn.surf && ((k & 8) != 0) == (drawn.surf && drawn.wet) && ((k & 16) != 0) == drawn.lift;
+  }
+  bool SurfNow(int k) const {
+    if (last_.surfing && !last_.oceanic && k == ((KeyOf(last_) & 3) | (last_.wet ? 4 : 0))) return true;
+    return !drawn.ocean && drawn.surf && ((k & 2) != 0) == drawn.snow && ((k & 4) != 0) == drawn.wet;
+  }
+  bool PlainNow(bool winter) const { return !drawn.ocean && !drawn.surf && drawn.snow == winter; }
+  int standStamp_ = 0, standAt_ = -1;  // (one choice a frame: the water may be drawn in strips)
+  Kind standWanted_, standTaken_;
   gfx::Buffer vertices_;
   gfx::Texture waterMap_, waves_[4], sky_;
   gfx::Texture ground_;  // [floatfoam] (SetGround)
