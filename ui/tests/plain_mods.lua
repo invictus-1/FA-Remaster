@@ -73,6 +73,12 @@ ForkThread(function()
     check("(the files of the broken and the hidden one are there)", table.getn(DiskFindFiles("/mods/brk", "mod_info.lua")) + table.getn(DiskFindFiles("/mods/hid", "mod_info.lua")), 2)
     check("one whose file is broken is left out", Row("brk"), nil)
     check("a hidden one too", Row("hid"), nil)
+    local offered = 0  -- (our M28AI, and our fix for BlackOps FAF: Unleashed)
+    for _, uid in {'0d29f3a8-74a8-4458-ad1e-a1609bca6973', 'e32a0838-5cd0-416a-8b73-bf22e9b8fb1f'} do
+        local mod = import("/lua/mods.lua").AllMods()[uid]
+        if mod and mod.selectable then offered = offered + 1 end
+    end
+    check("what needs FAF is not offered", offered, 0)
     check("one without a description says so", LOC(Row("bar").modInfo.description), LOC("<LOC uimod_0006>(No description)"))
     Click("aaa") Click("uim")
     check("two by a click each", On(), "aaa uim")
