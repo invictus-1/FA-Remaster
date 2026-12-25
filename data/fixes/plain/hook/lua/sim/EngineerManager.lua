@@ -2,10 +2,10 @@
 -- FA Remastered, the engine's script fixes for the game's files without FAF: an engineer's next job, see BuilderManager.lua beside this.
 do
     local Best = import('/lua/sim/BuilderManager.lua').BestJob
-    local asked = EngineerManager.BuilderParamCheck
+    local asked, made = EngineerManager.BuilderParamCheck, EngineerManager.GetEngineerPlatoonTemplate
     local kinds = {}      -- (a job's name -> the kind of engineer it is for; false: BuilderParamCheck is to say it)
     function JobFits(manager, job, params)      -- (false only where BuilderParamCheck says no as well)
-        if manager.BuilderParamCheck ~= asked then return true end      -- (a mod's own question)
+        if manager.BuilderParamCheck ~= asked or manager.GetEngineerPlatoonTemplate ~= made then return true end      -- (a mod's own question)
         if params[1]:IsDead() then return false end
         local kind = kinds[job.BuilderName]
         if kind == nil then

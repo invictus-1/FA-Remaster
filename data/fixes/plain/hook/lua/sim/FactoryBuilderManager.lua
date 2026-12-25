@@ -2,9 +2,9 @@
 -- FA Remastered, the engine's script fixes for the game's files without FAF: a factory's next job, see BuilderManager.lua beside this.
 do
     local Best = import('/lua/sim/BuilderManager.lua').BestJob
-    local asked = FactoryBuilderManager.BuilderParamCheck
+    local asked, made = FactoryBuilderManager.BuilderParamCheck, FactoryBuilderManager.GetFactoryTemplate
     function JobFits(manager, job, params)      -- (false only where BuilderParamCheck says no as well)
-        if manager.BuilderParamCheck ~= asked then return true end      -- (a mod's own question)
+        if manager.BuilderParamCheck ~= asked or manager.GetFactoryTemplate ~= made then return true end      -- (a mod's own question)
         local template = PlatoonTemplates[job:GetPlatoonTemplate()]
         local faction = manager:GetFactoryFaction(params[1])
         if not template or not template.FactionSquads or not faction then return true end
