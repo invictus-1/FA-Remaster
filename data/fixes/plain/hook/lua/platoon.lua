@@ -47,7 +47,23 @@ do
         return self:AttackForceAI()
     end
 
-    for _, name in {'MergeWithNearbyPlatoons', 'ManagerEngineerAssistAI', 'ReturnToBaseAI'} do Platoon.__spec[name] = Platoon[name] end
+    -- An engineer handed over to the main base got no job there and stood for the rest of the match, counted as one of that base's
+    -- engineers. The new base looks for one a second later now. (Not through the usual end of a group: that would give an engineer who
+    -- still stands far off back to the base it came from.) If the main base is lost, the group just ends.
+    local transfer = Platoon.TransferAI
+    function Platoon:TransferAI()
+        local place = self.PlatoonData and self.PlatoonData.LocationType
+        if not place or not self:GetBrain().BuilderManagers[place] then return self:PlatoonDisband() end
+        local unit = self:GetPlatoonUnits()[1]
+        transfer(self)
+        if not unit or unit:IsDead() then return end
+        unit.BuilderManagerData.EngineerManager:DelayAssign(unit)
+        self:GetBrain():AssignUnitsToPlatoon('ArmyPool', {unit}, 'Unassigned', 'None')
+        unit.PlatoonHandle = nil
+        self:PlatoonDisband()
+    end
+
+    for _, name in {'MergeWithNearbyPlatoons', 'ManagerEngineerAssistAI', 'ReturnToBaseAI', 'TransferAI'} do Platoon.__spec[name] = Platoon[name] end
 end
 
 -- The list of a group's units is made anew only when somebody joins it or is moved: one that died and is gone stayed in it, and many a
