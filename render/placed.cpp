@@ -147,7 +147,7 @@ void PlacedMeshes::Draw(const View& view, const std::vector<PlacedMesh>& meshes,
     const Mat4& w = t.world;
     const float rows[12] = {w.m[0][0], w.m[0][1], w.m[0][2], w.m[0][3], w.m[1][0], w.m[1][1], w.m[1][2], w.m[1][3], w.m[2][0], w.m[2][1], w.m[2][2], w.m[2][3]};
     const float params[4] = {1, 1.6f * night, 2, t.kind == 4 ? depthPull : 0.0f};
-    DrawOne(t.kind == 4 ? feedback4_ : feedback3_, view, t.model->lods[0], rows, params, &bound);
+    DrawOne(t.kind == 4 ? feedback4_ : feedback3_, view, t.model->lods[t.model->lods[0].vertices || t.model->lods.size() < 2 ? 0 : 1], rows, params, &bound);
   }
   for (const PlacedMesh& p : meshes) {
     if (p.hidden || !Flat(p.shader)) continue;

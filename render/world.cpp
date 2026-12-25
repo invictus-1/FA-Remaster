@@ -6104,6 +6104,7 @@ void World::PrepareAhead() {
     }
     textures.StreamStep(streamShort_);
   }
+  if (!sidePicture) models.FineStep(photo);  // [meshstream]
   if (!readAhead || !haveMap_ || sidePicture) return;
   if (aheadRoomFrames_++ % 60 == 0) {  // (room on the card for what is made ahead: aheadRoom_)
     uint64_t budget = 0, used = 0;

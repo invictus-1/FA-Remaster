@@ -619,10 +619,13 @@ static int StreamingSide(int option) {  // [req102] (the side a world takes, 0: 
   return side;
 }
 
-static void StreamingFromEnvironment(TextureCache* textures, int option) {
+static void StreamingFromEnvironment(TextureCache* textures, ModelCache* models, int option) {
   const int side = StreamingSide(option);
   textures->streaming = side > 0;
   if (side > 0) textures->streamLow = std::max(side, 64);  // (a floor: smaller first sizes would all be wanted at once)
+  // [meshstream] the finest meshes with it (MOHO64_MESH_STREAMING=0, 1: apart, for checks)
+  static const char* const apart = std::getenv("MOHO64_MESH_STREAMING");
+  models->fineLater = apart && *apart ? std::atoi(apart) != 0 : side > 0;
 }
 
 static double SteadySeconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -783,7 +786,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   m.world = std::make_unique<World>(m.device.get(), vfs);
   m.world->water.aheadLater = true;  // [firstwater]
   m.world->textures.detail = m.textureDetail;
-  StreamingFromEnvironment(&m.world->textures, m.textureStreaming);  // [texstream] [streamon]
+  StreamingFromEnvironment(&m.world->textures, &m.world->models, m.textureStreaming);  // [texstream] [streamon]
   m.world->season = m.season;  // [seasons] (taken in as the map opens)
   m.world->mapOverlay = m.mapOverlay;
   m.world->planetWeather = m.planetWeather;
@@ -818,7 +821,7 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
     World& w = *l->world;
     w.water.aheadLater = true;  // [firstwater]
     w.textures.detail = detail;
-    StreamingFromEnvironment(&w.textures, streamOption);  // [texstream] [streamon]
+    StreamingFromEnvironment(&w.textures, &w.models, streamOption);  // [texstream] [streamon]
     w.season = season;
     w.mapOverlay = overlay;
     w.legacyCampaign = legacy;  // [legacycampaign] (as it was when the map was begun)

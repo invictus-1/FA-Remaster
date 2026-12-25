@@ -2840,8 +2840,12 @@ void MeshRenderer::Consider(const Cull& c, Entry& e, const View& view, bool shad
         ++level;
       }
     }
+    if (FineMesh* fine = lods[0].fine.get()) {  // [meshstream] (wanted a little before it is drawn, and the next one until it is there)
+      if (level == 0 || (level == 1 && !shadowPass && !sizes.empty() && sized * 0.75f * std::sqrt(detail) * 1.5f >= sizes[0]))
+        if (!fine->wanted.load(std::memory_order_relaxed)) fine->wanted.store(true, std::memory_order_relaxed);
+    }
     e.levelNow[shadowPass ? 1 : 0] = static_cast<uint8_t>(level);
-    const ModelLod* lod = &lods[level];
+    const ModelLod* lod = &lods[level == 0 && lods[0].fine && !lods[0].vertices ? 1 : level];  // ([meshstream] the band goes by what was chosen)
     // ([glitches] a see-through ghost: its solid levels, in the see-through pass)
     if (lod->hidden || ((c.flags & kGhost) ? lod->glass : lod->glass != glass)) return;
     if (lod->stream && divertStream) return;  // [stream] (the streams' own pass draws it: stream_water.h)
