@@ -65,6 +65,8 @@ hunted one by one, only where they risk nothing; the time goes to the large piec
 | renderer | One kept shadow map of the whole surround | cannot work: a tree is 1-2 texels |
 | renderer | wearkinds (be78af41) | six runs a side overlap: no gain |
 | renderer | "The props' models take 2.16 s of the load" | one slow run; usual 0.3-0.4 s |
+| renderer | Vulkan's first start: the water's shaders with other compiler options (12-24) | dropped: nothing outside the 5 to 11 s by which two equal runs differ |
+| renderer | Vulkan's first start: never two pipelines of one pixel shader at once (12-24) | dropped, slower: 41 and 52 s against 29 and 43; a second map 51 and 48 against 22 and 25. What helped (main ea8344ef): only the water the map shows is waited for, 60 / 51 s -> 32 to 46 s |
 
 **Engine** (the sim: one beat of the two-hour M28x8 game; items chosen by the profile, biggest share first; after
 batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and paths 8 %, commands 6 %, destroy + sync 5 %;
