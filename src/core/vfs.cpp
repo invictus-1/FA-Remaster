@@ -19,7 +19,10 @@ std::string Vfs::Normalize(std::string_view path) {
 }
 
 void Vfs::AddFile(const std::string& vpath, FileRef ref) {
-  if (files_.count(vpath)) return;  // an earlier search path already provides it
+  if (files_.count(vpath)) {  // an earlier search path already provides it
+    hidden_[vpath].push_back(std::move(ref));
+    return;
+  }
   files_.emplace(vpath, std::move(ref));
   // Register parent directories.
   size_t p = vpath.rfind('/');
@@ -174,21 +177,69 @@ std::optional<Vfs::FileInfo> Vfs::GetFileInfo(std::string_view vpath) const {
 
 std::optional<std::string> Vfs::ReadFile(std::string_view vpath) const {
   const std::string p = Normalize(vpath);
-  const ZipArchive* zip = nullptr;  // (an archive once mounted stays where it is: only the lists move)
-  uint32_t entry = 0;
-  std::string host;
+  Place place;
   {
     const std::shared_lock<std::shared_mutex> lock(listsMutex_);
     auto it = files_.find(p);
     if (it == files_.end()) return std::nullopt;
-    const MountPoint& m = mounts_[it->second.mount];
-    if (m.memory) return m.text;
-    zip = m.zip.get();
-    entry = it->second.entry;
-    if (!zip) host = m.hostPath + "/" + it->second.relHost;
+    place = PlaceOf(it->second);
   }
-  if (zip) return zip->Read(zip->Entries()[entry]);
-  return hostfs::ReadFile(host);
+  auto bytes = ReadPlace(place);
+  if (filler_ && bytes && bytes->compare(0, kPartMark.size(), kPartMark) == 0) return filler_(p, std::move(*bytes));
+  return bytes;
+}
+
+Vfs::Place Vfs::PlaceOf(const FileRef& ref) const {
+  const MountPoint& m = mounts_[ref.mount];
+  Place place;
+  if (m.memory) {
+    place.text = m.text;
+    return place;
+  }
+  place.zip = m.zip.get();
+  place.entry = ref.entry;
+  if (!place.zip) place.host = m.hostPath + "/" + ref.relHost;
+  return place;
+}
+
+std::optional<std::string> Vfs::ReadPlace(Place& place) {
+  if (place.text) return std::move(place.text);
+  if (place.zip) return place.zip->Read(place.zip->Entries()[place.entry]);
+  return hostfs::ReadFile(place.host);
+}
+
+std::vector<Vfs::Place> Vfs::VersionsOf(std::string_view vpath, uint64_t size) const {
+  std::vector<Place> places;
+  const std::string p = Normalize(vpath);
+  const std::shared_lock<std::shared_mutex> lock(listsMutex_);
+  auto it = files_.find(p);
+  if (it == files_.end()) return places;
+  if (it->second.size == size) places.push_back(PlaceOf(it->second));
+  if (auto more = hidden_.find(p); more != hidden_.end())
+    for (const FileRef& ref : more->second)
+      if (ref.size == size) places.push_back(PlaceOf(ref));
+  return places;
+}
+
+bool Vfs::HasVersion(std::string_view vpath, uint64_t size, uint32_t crc) const {
+  for (Place& place : VersionsOf(vpath, size)) {
+    if (place.zip) {
+      if (place.zip->Entries()[place.entry].crc == crc) return true;
+      continue;
+    }
+    const auto bytes = ReadPlace(place);
+    if (bytes && bytes->size() == size && ZipArchive::Crc32(*bytes) == crc) return true;
+  }
+  return false;
+}
+
+std::optional<std::string> Vfs::ReadVersion(std::string_view vpath, uint64_t size, uint32_t crc) const {
+  for (Place& place : VersionsOf(vpath, size)) {
+    if (place.zip && place.zip->Entries()[place.entry].crc != crc) continue;
+    auto bytes = ReadPlace(place);
+    if (bytes && bytes->size() == size && ZipArchive::Crc32(*bytes) == crc) return bytes;
+  }
+  return std::nullopt;
 }
 
 std::vector<std::string> Vfs::FindFiles(std::string_view dir, std::string_view pattern) const {
