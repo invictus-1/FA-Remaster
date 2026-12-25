@@ -86,5 +86,8 @@ int NewGameVersion();
 void SetNewGameVersion(int version);
 // The mounted files are the plain game's: no FAF among them (its /lua/version.lua is not there).
 bool PlainGameFiles(const Vfs& vfs);
+// Of a set of files without FAF: whether its scripts are the original game's (six large files by their length), not those
+// of a mod that brings a whole set of its own. The plain repairs are for the original's scripts alone.
+bool OriginalScripts(const Vfs& vfs);
 
 }  // namespace moho

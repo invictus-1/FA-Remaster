@@ -203,6 +203,20 @@ void SetNewGameVersion(int version) {
 
 bool PlainGameFiles(const Vfs& vfs) { return !vfs.Exists("/lua/version.lua"); }
 
+// A mod that brings a whole set of scripts of its own in the place of the game's (issue 33) has no /lua/version.lua either,
+// but none of the functions the plain repairs wrap need be there: they are joined to the original's scripts alone. Known
+// by the length of six of its large files (Steam's copy), a tenth more or less: another shop's copy or a file edited by
+// hand is still the original, so four of the six are enough. (LOUD's are a third shorter to seven times as long.)
+bool OriginalScripts(const Vfs& vfs) {
+  static constexpr std::pair<const char*, size_t> kFiles[] = {
+      {"/lua/ai/aiutilities.lua", 68275}, {"/lua/aibrain.lua", 169471}, {"/lua/defaultunits.lua", 65968},
+      {"/lua/platoon.lua", 130780}, {"/lua/scenarioframework.lua", 68018}, {"/lua/ai/aibehaviors.lua", 52562}};
+  int same = 0;
+  for (const auto& [path, size] : kFiles)
+    if (const auto text = vfs.ReadFile(path); text && text->size() > size - size / 10 && text->size() < size + size / 10) ++same;
+  return same >= 4;
+}
+
 std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::string* error) {
   Reader r{data};
   ReplayHeader h;
