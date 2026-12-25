@@ -9,6 +9,7 @@
 #include "core/log.h"
 #include "maui/control.h"
 #include "maui/host_call.h"
+#include "maui/ui_scale.h"
 #include "script/script_state.h"
 #include "user/bindings.h"
 #include "user/user_state.h"
@@ -131,7 +132,9 @@ int UiManager::CreateRootFrames(lua_State* L, const std::vector<std::pair<int, i
 
 void UiManager::Resize(int head, int width, int height) {
   if (head < 0) return;
-  if (sizes_.size() <= static_cast<size_t>(head)) sizes_.resize(static_cast<size_t>(head) + 1, {0, 0});
+  if (sizes_.size() <= static_cast<size_t>(head)) sizes_.resize(static_cast<size_t>(head) + 1, {0, 0}), pixels_.resize(sizes_.size(), {0, 0});
+  pixels_[static_cast<size_t>(head)] = {width, height};
+  TakeHeadSize(head, width, height, &width, &height);  // (from here in units)
   sizes_[static_cast<size_t>(head)] = {width, height};
   if (Frame* f = GetFrame(head)) {
     f->left.Set(0.0f);
@@ -147,6 +150,7 @@ void UiManager::OnResize(lua_State* L, int head, int width, int height) {
     return;
   }
   Resize(head, width, height);
+  width = this->width(head), height = this->height(head);  // (the scripts' units)
   const int top = lua_gettop(L);
   lua_pushcfunction(L, ScriptTraceback);
   lua_getglobal(L, "import");
@@ -171,6 +175,23 @@ Frame* UiManager::GetFrame(int head) const {
 }
 
 void UiManager::Update(lua_State* L, float seconds) {
+  // Another size of the interface asked for: as if every head's window had changed its size.
+  if (scaleTaken_ != InterfaceScaleAsked()) {
+    const bool first = scaleTaken_ < 0;
+    scaleTaken_ = InterfaceScaleAsked();
+    for (size_t head = 0; head < frames_.size() && head < pixels_.size(); ++head) {
+      const std::pair<int, int> units = sizes_[head], size = pixels_[head];
+      int w = 0, h = 0;
+      TakeHeadSize(static_cast<int>(head), size.first, size.second, &w, &h);
+      if (first && w == units.first && h == units.second) continue;
+      const HeadScale s = ScaleOfHead(static_cast<int>(head));
+      if (static_cast<int>(head) == mouseHead && units.first > 0 && units.second > 0)  // (the mouse has not moved on the screen)
+        mouseX *= static_cast<float>(w) / static_cast<float>(units.first), mouseY *= static_cast<float>(h) / static_cast<float>(units.second);
+      OnResize(L, static_cast<int>(head), size.first, size.second);
+      Logf(LogLevel::Info, "moho64ui: the interface's size on screen %d: %.0f %% (%dx%d units on %dx%d pixels)", static_cast<int>(head) + 1,
+           s.y * 100, w, h, size.first, size.second);
+    }
+  }
   for (Frame* f : frames_) f->Update(L, seconds);
 }
 
@@ -220,6 +241,8 @@ class AlphaScaledTarget : public DrawTarget {
   AlphaScaledTarget(DrawTarget& to, float factor) : to_(to), factor_(factor) {}
   int Width() const override { return to_.Width(); }
   int Height() const override { return to_.Height(); }
+  float ScaleX() const override { return to_.ScaleX(); }
+  float ScaleY() const override { return to_.ScaleY(); }
   void SetClip(const Rect& r) override { to_.SetClip(r); }
   void ClearClip() override { to_.ClearClip(); }
   void FillRect(const Rect& dst, uint32_t color) override { to_.FillRect(dst, Scaled(color)); }
@@ -241,6 +264,53 @@ class AlphaScaledTarget : public DrawTarget {
   DrawTarget& to_;
   float factor_;
 };
+
+// The interface made larger (maui/ui_scale.h): what the controls draw in units, on a target of pixels. Every edge goes
+// to a whole pixel, so that parts laid side by side in whole units stay side by side.
+class LargerTarget : public DrawTarget {
+ public:
+  LargerTarget(DrawTarget& to, const HeadScale& s, int width, int height) : to_(to), s_(s), width_(width), height_(height) {}
+  int Width() const override { return width_; }
+  int Height() const override { return height_; }
+  float ScaleX() const override { return s_.x; }
+  float ScaleY() const override { return s_.y; }
+  void SetClip(const Rect& r) override { to_.SetClip(Pixels(r)); }
+  void ClearClip() override { to_.ClearClip(); }
+  void FillRect(const Rect& dst, uint32_t color) override { to_.FillRect(Pixels(dst), color); }
+  void DrawImage(const Image& image, const Rect& src, const Rect& dst, uint32_t color) override {
+    to_.DrawImage(image, src, Pixels(dst), color);
+  }
+  void DrawImageTiled(const Image& image, const Rect& src, const Rect& dst, uint32_t color) override {
+    const float tw = src.x1 - src.x0, th = src.y1 - src.y0;
+    if (!image.valid() || !(tw > 0) || !(th > 0) || !(dst.x1 > dst.x0) || !(dst.y1 > dst.y0)) return;
+    // (the target repeats a picture at its own size: here each repeat is its own call, the last ones cut; a picture one
+    // texel wide or high is the same everywhere that way: stretched)
+    const float stepX = tw <= 1 ? dst.x1 - dst.x0 : tw, stepY = th <= 1 ? dst.y1 - dst.y0 : th;
+    if ((dst.x1 - dst.x0) / stepX * ((dst.y1 - dst.y0) / stepY) > 20000) return to_.DrawImage(image, src, Pixels(dst), color);
+    for (float y = dst.y0; y < dst.y1; y += stepY)
+      for (float x = dst.x0; x < dst.x1; x += stepX) {
+        const float x1 = std::min(x + stepX, dst.x1), y1 = std::min(y + stepY, dst.y1);
+        const Rect part{src.x0, src.y0, src.x0 + tw * (x1 - x) / stepX, src.y0 + th * (y1 - y) / stepY};
+        to_.DrawImage(image, part, Pixels({x, y, x1, y1}), color);
+      }
+  }
+  void DrawGlyph(const GlyphMask& glyph, int x, int y, uint32_t color) override { to_.DrawGlyph(glyph, x, y, color); }  // (pixels)
+  // (whoever makes a block of pixels for the interface makes it for its real size: PixelSpan)
+  void DrawPixels(const uint32_t* pixels, int width, int height, int x, int y) override {
+    to_.DrawPixels(pixels, width, height, ToPixels(static_cast<float>(x), s_.x), ToPixels(static_cast<float>(y), s_.y));
+  }
+  bool Blank() const override { return to_.Blank(); }
+  void DropBelow() override { to_.DropBelow(); }
+
+ private:
+  Rect Pixels(const Rect& r) const {
+    auto at = [](float v, float s) { return std::floor(v * s + 0.5f); };
+    return {at(r.x0, s_.x), at(r.y0, s_.y), at(r.x1, s_.x), at(r.y1, s_.y)};
+  }
+  DrawTarget& to_;
+  const HeadScale s_;
+  const int width_, height_;
+};
 }  // namespace
 
 void UiManager::Render(lua_State* L, DrawTarget& target, int head) {
@@ -252,6 +322,10 @@ void UiManager::Render(lua_State* L, DrawTarget& target, int head) {
     ~HeadDrawn() { at = was; }
   } headDrawn{renderingHead, renderingHead};
   renderingHead = head;
+  if (const HeadScale& s = ScaleOfHead(head); s.on() && target.ScaleX() == 1 && target.ScaleY() == 1 && target.Width() == pixelWidth(head)) {
+    LargerTarget larger(target, s, width(head), height(head));
+    return Render(L, larger, head);
+  }
   if (controlsAlpha != 1.0f) {
     AlphaScaledTarget scaled(target, controlsAlpha);
     const float keep = controlsAlpha;
@@ -612,22 +686,45 @@ int l_Describe(lua_State* L) {
   return 1;
 }
 
+// moho64ui_InterfaceScale([percent]): ours. The interface's size for the player's option (without FAF): 100 .. 300, 0 by
+// the window's height; taken at the next frame. Returns the size asked for and the one the first head has, in percent.
+int l_InterfaceScale(lua_State* L) {
+  if (lua_gettop(L) >= 1) {
+    const double percent = luaL_checknumber(L, 1);
+    InterfaceScaleAsked() = !(percent > 0) ? 0.0f : static_cast<float>(std::clamp(percent, 100.0, 300.0) / 100.0);
+  }
+  lua_pushnumber(L, std::lround(InterfaceScaleAsked() * 100));
+  lua_pushnumber(L, std::lround(ScaleOfHead(0).y * 100));
+  return 2;
+}
+
+// moho64ui_WindowPixels([head]) -> the width and height of a head's window in pixels: its root frame's, or more with the
+// interface made larger. Ours.
+int l_WindowPixels(lua_State* L) {
+  const UiManager& ui = UserState::From(L)->ui();
+  const int head = static_cast<int>(luaL_optnumber(L, 1, 0));
+  lua_pushnumber(L, ui.pixelWidth(head));
+  lua_pushnumber(L, ui.pixelHeight(head));
+  return 2;
+}
+
 // moho64ui_PixelAt(x, y [, head]): not an engine function of the original. The host's own function for tests:
 // the head's controls (the first head's without `head`) drawn now over a clear picture (no world, no mouse pointer),
 // and the colour of the pixel at (x, y) as "aarrggbb"; nil outside the head.
 int l_PixelAt(lua_State* L) {
   UiManager& ui = UserState::From(L)->ui();
-  const int x = static_cast<int>(luaL_checknumber(L, 1)), y = static_cast<int>(luaL_checknumber(L, 2));
   const int head = static_cast<int>(luaL_optnumber(L, 3, 0));
-  if (x < 0 || y < 0 || x >= ui.width(head) || y >= ui.height(head)) {
+  const HeadScale& s = ScaleOfHead(head);  // (the place in the scripts' units)
+  const int x = static_cast<int>(static_cast<float>(luaL_checknumber(L, 1)) * s.x), y = static_cast<int>(static_cast<float>(luaL_checknumber(L, 2)) * s.y);
+  if (x < 0 || y < 0 || x >= ui.pixelWidth(head) || y >= ui.pixelHeight(head)) {
     lua_pushnil(L);
     return 1;
   }
-  SoftwareTarget target(ui.width(head), ui.height(head));
+  SoftwareTarget target(ui.pixelWidth(head), ui.pixelHeight(head));
   target.Clear(0);
   ui.Render(L, target, head);
   char buf[16];
-  std::snprintf(buf, sizeof buf, "%08x", target.pixels()[static_cast<size_t>(y) * static_cast<size_t>(ui.width(head)) + static_cast<size_t>(x)]);
+  std::snprintf(buf, sizeof buf, "%08x", target.pixels()[static_cast<size_t>(y) * static_cast<size_t>(ui.pixelWidth(head)) + static_cast<size_t>(x)]);
   lua_pushstring(L, buf);
   return 1;
 }
@@ -643,7 +740,7 @@ int l_InterfacePng(lua_State* L) {
     lua_pushboolean(L, 0);
     return 1;
   }
-  SoftwareTarget target(ui.width(head), ui.height(head));
+  SoftwareTarget target(ui.pixelWidth(head), ui.pixelHeight(head));
   target.Clear(0xff000000u);
   ui.Render(L, target, head);
   lua_pushboolean(L, target.SavePng(file));
@@ -655,6 +752,8 @@ int l_InterfacePng(lua_State* L) {
 void RegisterFrameBindings(lua_State* L) {
   SetGlobal(L, "InternalCreateFrame", l_InternalCreateFrame);
   SetGlobal(L, "GetFrame", l_GetFrame);
+  SetGlobal(L, "moho64ui_InterfaceScale", l_InterfaceScale);
+  SetGlobal(L, "moho64ui_WindowPixels", l_WindowPixels);
   SetGlobal(L, "GetNumRootFrames", l_GetNumRootFrames);
   SetGlobal(L, "ClearFrame", l_ClearFrame);
   SetMethod(L, "CMauiFrame", "GetTopmostDepth", l_Frame_GetTopmostDepth);

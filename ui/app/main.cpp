@@ -60,6 +60,7 @@
 #include "maui/control.h"
 #include "maui/host_call.h"
 #include "maui/texture_info.h"
+#include "maui/ui_scale.h"
 #ifdef MOHO64UI_WORLD_PICTURE
 #include "render/cinematic.h"  // (the read-back backdrop: Dense Branch Shields, the Lighting Prototype)
 #include "render/remasters.h"
@@ -1515,8 +1516,8 @@ int main(int argc, char** argv) {
   ui::UserState* shown = front.get();
   // The heads' sizes the state shown has now, for the states made next (a window may have been resized).
   auto takeHeadSizes = [&]() {
-    cfg.width = shown->ui().width(), cfg.height = shown->ui().height();
-    if (cfg.heads >= 2 && shown->ui().width(1) > 0) cfg.head1Width = shown->ui().width(1), cfg.head1Height = shown->ui().height(1);
+    cfg.width = shown->ui().pixelWidth(), cfg.height = shown->ui().pixelHeight();
+    if (cfg.heads >= 2 && shown->ui().pixelWidth(1) > 0) cfg.head1Width = shown->ui().pixelWidth(1), cfg.head1Height = shown->ui().pixelHeight(1);
   };
   // (the old front end stays shown when a new one does not come up: its preferences are older than the game's, which
   // are on the disk by then, and must not be written over them at the program's end)
@@ -2230,7 +2231,8 @@ int main(int argc, char** argv) {
   for (const auto& line : session.Status()) Logf(LogLevel::Info, "moho64ui: session: %s", line.c_str());
   if (dumpUi) shown->ui().Dump();
   if (!screenshot.empty()) {  // draw the head once and save the picture
-    ui::SoftwareTarget target(width, height);
+    const int shotW = shown->ui().pixelWidth(), shotH = shown->ui().pixelHeight();  // (a window may have been resized)
+    ui::SoftwareTarget target(shotW > 0 ? shotW : width, shotH > 0 ? shotH : height);
     if (backdrop && !game && !backdrop->Direct()) {  // the background's first picture takes a moment: ask for it, then wait
       shown->ui().Render(shown->L(), target, 0);
       backdrop->WaitUntilReady(30.0);
@@ -2245,7 +2247,8 @@ int main(int argc, char** argv) {
       if (ui::CurrentCursor(shown->L(), &texture, &hotX, &hotY, &hidden) && !hidden && !texture.empty()) {
         const ui::Image& image = ui::LoadTexture(&vfs, texture);
         if (image.valid()) {
-          float x = shown->ui().mouseX - static_cast<float>(hotX), y = shown->ui().mouseY - static_cast<float>(hotY);
+          const ui::HeadScale& s = ui::ScaleOfHead(0);
+          float x = shown->ui().mouseX * s.x - static_cast<float>(hotX), y = shown->ui().mouseY * s.y - static_cast<float>(hotY);
           target.DrawImage(image, {0, 0, static_cast<float>(image.width), static_cast<float>(image.height)},
                            {x, y, x + static_cast<float>(image.width), y + static_cast<float>(image.height)}, 0xffffffffu);
         }

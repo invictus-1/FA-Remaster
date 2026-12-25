@@ -20,6 +20,7 @@
 #include "draw/recorder.h"
 #include "maui/input.h"
 #include "maui/font.h"
+#include "maui/ui_scale.h"
 #include "script/script_state.h"
 #include "user/events.h"
 #include "user/lua_sample.h"
@@ -214,14 +215,21 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   Window::Callbacks cb;
   // (hooks.held: the window holds its picture; the state shown gets no input, and a resize only makes the target anew)
   bool holding = false, resizeOwed = false, resizeOwed1 = false;
+  // A mouse event in the interface's own units (maui/ui_scale.h).
+  auto inUnits = [](UiEvent e) {
+    const HeadScale& s = ScaleOfHead(e.head);
+    // (whole units, as a script expects of the mouse; a held pointer's steps keep their fractions)
+    if (s.on()) e.x = std::floor(e.x / s.x), e.y = std::floor(e.y / s.y), e.stepX /= s.x, e.stepY /= s.y;
+    return e;
+  };
   cb.mouseMove = [&](const UiEvent& e) {
-    if (!holding) MouseMove(current().L(), current().ui(), e);
+    if (!holding) MouseMove(current().L(), current().ui(), inUnits(e));
   };
   cb.mouseButton = [&](const UiEvent& e, bool pressed, bool dbl) {
-    if (!holding) MouseButton(current().L(), current().ui(), e, pressed, dbl);
+    if (!holding) MouseButton(current().L(), current().ui(), inUnits(e), pressed, dbl);
   };
   cb.mouseWheel = [&](const UiEvent& e) {
-    if (!holding) MouseWheel(current().L(), current().ui(), e);
+    if (!holding) MouseWheel(current().L(), current().ui(), inUnits(e));
   };
   cb.key = [&](const UiEvent& e) { return !holding && KeyEvent(current().L(), current().ui(), e); };
   cb.focus = [&](bool inFront) {
@@ -312,9 +320,9 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   long long drawn2 = 0, frames2 = 0;  // (frames shown with it on, and those it was drawn in: the log's line at the end)
   if (startMode.heads >= 2 && startMode.secondWidth > 0 && startMode.secondHeight > 0) {
     Window::Callbacks cb1;
-    auto onHead1 = [](UiEvent e) {
+    auto onHead1 = [inUnits](UiEvent e) {
       e.head = 1;
-      return e;
+      return inUnits(e);
     };
     cb1.mouseMove = [&, onHead1](const UiEvent& e) {
       if (!holding) MouseMove(current().L(), current().ui(), onHead1(e));
@@ -542,9 +550,9 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
         heldShown = holding = false;
         std::vector<uint32_t>().swap(heldCopy);
         hostDrawn = IntRect{0, 0, target->Width(), target->Height()};
-        if (resizeOwed && (current().ui().width() != target->Width() || current().ui().height() != target->Height()))
+        if (resizeOwed && (current().ui().pixelWidth() != target->Width() || current().ui().pixelHeight() != target->Height()))
           current().ui().Resize(target->Width(), target->Height());
-        if (resizeOwed1 && target1 && (current().ui().width(1) != target1->Width() || current().ui().height(1) != target1->Height()))
+        if (resizeOwed1 && target1 && (current().ui().pixelWidth(1) != target1->Width() || current().ui().pixelHeight(1) != target1->Height()))
           current().ui().Resize(1, target1->Width(), target1->Height());
         resizeOwed = resizeOwed1 = false;
         painter1.Invalidate();
@@ -585,9 +593,9 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
         UiEvent at;
         if (window2 && window2->PointerPlace(&at)) {  // (first: an owned window lies over its owner)
           at.head = 1;
-          PointerStands(current().L(), current().ui(), at);
+          PointerStands(current().L(), current().ui(), inUnits(at));
         } else if (window.PointerPlace(&at)) {
-          PointerStands(current().L(), current().ui(), at);
+          PointerStands(current().L(), current().ui(), inUnits(at));
         }
       }
       window.LockMouse(LockCursor().on);       // the player's "Lock Fullscreen Cursor To Window"

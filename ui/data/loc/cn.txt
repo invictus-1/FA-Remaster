@@ -2048,3 +2048,9 @@ tr: 绘制游戏画面的显卡，适用于有多块显卡的电脑。自动：�
 
 en: You can choose the card yourself: Options, Remastered, Graphics Card. It applies from the next start.
 tr: 您可以自己选择显卡：选项 > 重制版 > 显卡。下次启动时生效。
+
+en: Interface Size
+tr: 界面大小
+
+en: How large the menus, panels and texts are. Automatic: larger on screens of 1440 lines and more. The original game drew them equally small on every screen.
+tr: 菜单、面板和文字的大小。自动：在 1440 行及以上的屏幕上更大。原版游戏在任何屏幕上都显示得同样小。

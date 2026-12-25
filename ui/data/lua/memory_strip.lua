@@ -41,8 +41,10 @@ function Choice(set)
     local rays = on('remaster_ray_tracing', false)
     if rawget(_G, 'moho64ui_RayTracingSupported') and moho64ui_RayTracingSupported() == false then rays = false end
     local frame = GetFrame(0)
+    local width, height = frame and frame.Width() or 1920, frame and frame.Height() or 1080
+    if rawget(_G, 'moho64ui_WindowPixels') then width, height = moho64ui_WindowPixels(0) end  -- (a larger interface has a smaller frame)
     return {
-        width = frame and frame.Width() or 1920, height = frame and frame.Height() or 1080,
+        width = width, height = height,
         upscale = num('remaster_upscale', 1), temporalUpscale = fsr3, frameGeneration = fg, samples = samples,
         textureDetail = num('texture_level', 1), rayTracing = rays,
         shadowSize = shadow <= 0 and 0 or shadow == 1 and 1024 or shadow == 2 and 2048 or 4096,  -- (game_session.cpp's)

@@ -9,6 +9,7 @@
 
 #include "core/log.h"
 #include "core/vfs.h"
+#include "maui/ui_scale.h"
 
 #ifdef MOHO64UI_WORLD_PICTURE
 #include "render/world.h"
@@ -85,7 +86,8 @@ const uint32_t* Backdrop::Latest(int width, int height) {
 // window shows, has no need of), after half a second unasked again from black over a second and a
 // half (its pictures come in from black when the menu comes back).
 int Backdrop::Show(float x0, float y0, float x1, float y1) {
-  (void)x0, (void)x1;
+  const HeadScale& s = ScaleOfHead(0);  // (in pixels from here)
+  if (s.on()) x0 = std::round(x0 * s.x), x1 = std::round(x1 * s.x), y0 = std::round(y0 * s.y), y1 = std::round(y1 * s.y);
   using Clock = std::chrono::steady_clock;
   const auto now = Clock::now();
   if (!everShown_) {
