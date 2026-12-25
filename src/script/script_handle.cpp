@@ -55,12 +55,8 @@ void BindObject(lua_State* L, int idx, ScriptObject* obj) {
     // The object whose own table this was lets go of its box: the collector frees it, and the object's end would write
     // there (a script that calls two base classes' __init on one table). Not where the table is a script's copy of
     // another object's: that box belongs to the other table still.
-    void** old = nullptr;
-    if (lua_getmetatable(L, -1)) {  // (a box of ours, not something a script put there)
-      if (IsObjectHandleMeta(L, -1)) old = static_cast<void**>(lua_touserdata(L, -2));
-      lua_pop(L, 1);
-    }
-    ScriptObject* before = old ? static_cast<ScriptObject*>(*old) : nullptr;
+    void** old = static_cast<void**>(lua_touserdata(L, -1));
+    ScriptObject* before = static_cast<ScriptObject*>(*old);
     if (before && before->box_ == old && before->ref_ != LUA_NOREF) {
       lua_rawgeti(L, LUA_REGISTRYINDEX, before->ref_);
       if (lua_rawequal(L, -1, idx)) *old = nullptr, before->box_ = nullptr;

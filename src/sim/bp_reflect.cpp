@@ -225,7 +225,7 @@ void PushSound(lua_State* L, int t) {
 // them to the user side). The original's function was not read: the order of the results is the script's.
 int l_GetCueBank(lua_State* L) {
   std::string cue, bank;
-  if (lua_type(L, 1) == LUA_TUSERDATA) {
+  if (lua_gpg_udatasize(L, 1) == sizeof(int32_t)) {  // (a sound handle; the empty names for any other userdata)
     const int32_t id = *static_cast<const int32_t*>(lua_touserdata(L, 1));
     const std::vector<SoundParams>& sounds = Sounds(L);
     if (id >= 0 && static_cast<size_t>(id) < sounds.size()) {

@@ -200,7 +200,8 @@ LUA_API int   lua_gpg_setn (lua_State *L, int idx, int n, int sizesref);
 ** table field "_c_object" with the pre-interned key (engine objects' handles). */
 LUA_API void *lua_getextra (lua_State *L, int i);
 LUA_API void  lua_setextra (lua_State *L, int i, void *p);
-LUA_API void  lua_rawgetcobject (lua_State *L, int idx);
+LUA_API void  lua_rawgetcobject (lua_State *L, int idx);  /* (nil where the field is no engine object's box) */
+LUA_API size_t lua_gpg_udatasize (lua_State *L, int idx);
 LUA_API void  lua_pushcobjectkey (lua_State *L);
 LUA_API void  lua_newtablesized (lua_State *L, int narray, int lnhash);
 LUA_API void  lua_newtable (lua_State *L);
