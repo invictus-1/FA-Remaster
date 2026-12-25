@@ -5,9 +5,10 @@
 #include <cctype>
 #include <filesystem>
 #include <iterator>
-#include <set>
+#include <map>
 
 #include "core/hostfs.h"
+#include "core/zip.h"
 
 namespace moho::ui {
 namespace {
@@ -305,44 +306,55 @@ std::string FafFilesProblem(const std::string& faf) {
 
 namespace {
 
-// The packed files of a folder with this ending, in small letters, without it.
-std::set<std::string> PackedFiles(const std::string& folder, const std::string& ending) {
-  std::set<std::string> out;
+// The packed files of a folder with this ending: their names in small letters, without it, and where each lies.
+std::map<std::string, std::string> PackedFiles(const std::string& folder, const std::string& ending) {
+  std::map<std::string, std::string> out;
   for (const std::string& name : hostfs::ListDirectory(folder)) {
     const std::string lower = hostfs::ToLower(name);
     if (lower.size() > ending.size() && lower.compare(lower.size() - ending.size(), ending.size(), ending) == 0)
-      out.insert(lower.substr(0, lower.size() - ending.size()));
+      out.emplace(lower.substr(0, lower.size() - ending.size()), folder + "/" + name);
   }
   return out;
+}
+
+// What is wrong with one of them: `file` is not there, or is there and cannot be opened (a download cut short); "" for none.
+std::string Fault(const std::map<std::string, std::string>& there, const std::string& name, const std::string& file) {
+  const auto at = there.find(name);
+  if (at == there.end()) return file;
+  return moho::ZipArchive::Open(hostfs::Resolve(at->second)) ? "" : file + " (damaged)";
 }
 
 }  // namespace
 
 std::vector<std::string> MissingGameFiles(const std::string& game, bool withFaf) {
-  const std::set<std::string> there = PackedFiles(game + "/gamedata", ".scd");
+  const std::map<std::string, std::string> there = PackedFiles(game + "/gamedata", ".scd");
   std::vector<std::string> out;
   if (there.empty()) return out;
+  auto look = [&](const std::string& name) {
+    if (const std::string fault = Fault(there, name, name + ".scd"); !fault.empty()) out.push_back(fault);
+  };
   // (ambience.scd and skins.scd are empty; editor.scd, mods.scd and objects.scd hold nothing a match asks for)
-  for (const char* name : {"effects", "env", "meshes", "projectiles", "props", "textures", "units"})
-    if (!there.count(name)) out.push_back(std::string(name) + ".scd");
+  for (const char* name : {"effects", "env", "meshes", "projectiles", "props", "textures", "units"}) look(name);
   if (withFaf) return out;
-  for (const char* name : {"lua", "mohodata", "moholua", "schook"})  // (FAF has its own of these)
-    if (!there.count(name)) out.push_back(std::string(name) + ".scd");
+  for (const char* name : {"lua", "mohodata", "moholua", "schook"}) look(name);  // (FAF has its own of these)
   // (the texts: one language is enough, whichever)
-  const auto language = there.lower_bound("loc_");
-  if (language == there.end() || language->compare(0, 4, "loc_") != 0) out.push_back("loc_US.scd");
+  std::string texts = "loc_US.scd";
+  for (auto it = there.lower_bound("loc_"); it != there.end() && it->first.rfind("loc_", 0) == 0 && !texts.empty(); ++it)
+    texts = Fault(there, it->first, it->second.substr(it->second.find_last_of('/') + 1));
+  if (!texts.empty()) out.push_back(texts);
   return out;
 }
 
 std::vector<std::string> MissingFafFiles(const std::string& faf) {
-  const std::set<std::string> there = PackedFiles(faf + "/gamedata", ".nx2");
+  const std::map<std::string, std::string> there = PackedFiles(faf + "/gamedata", ".nx2");
   std::vector<std::string> out;
   const auto init = hostfs::ReadFile(faf + "/bin/init_faf.lua");
   if (there.empty() || !init) return out;
   const std::string named = hostfs::ToLower(*init);
   for (const char* name : {"effects", "env", "lua", "meshes", "projectiles", "textures", "units"}) {
     const std::string file = std::string(name) + ".nx2";
-    if (!there.count(name) && named.find('"' + file + '"') != std::string::npos) out.push_back(file);
+    if (named.find('"' + file + '"') == std::string::npos) continue;
+    if (const std::string fault = Fault(there, name, file); !fault.empty()) out.push_back(fault);
   }
   return out;
 }
