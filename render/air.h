@@ -52,6 +52,11 @@ class Air {
   // The look, all changeable between frames.
   int across = 160, deep = 64;         // the volume's cells across the picture and along the depth
   float nearest = 1, farthest = 4000;  // world units from the eye the volume holds
+  // [airreach] (terrain's request 14, the ring of squares in the sea) And never less than the eye's height times this: over a map of
+  // 40 km and more, from far up, the ground at the picture's sides lay beyond the volume, whose cells there end at no ground: a circle of
+  // the volume's own squares in the sea. 1.75 holds what a picture of 21:9 shows from straight above (1.53); below 2286 up nothing
+  // changes, so not on a map of 20 km. 0: as before (viewer --air-reach 0).
+  float farthestPerHeight = 1.75f;
   // [airjitter] The view's matrix without the temporal upscaler's jitter (World: Motion::Now() while FSR 3 brings the frame
   // up; null: the view's own). The cells are laid out without the jitter, so last frame's are found without it too (read
   // through the jittered matrix, each frame's history was shifted by a new part of a pixel; measured, it changed little).

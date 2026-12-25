@@ -2465,12 +2465,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (camera.cinematic) c.skyExtra[3] = 1;
     const bool soft = beyondLand || softEdge;
     if (soft) distantLand.SetView(&c);  // (beyondland) the soft edge (beyond_land.h)
-    if (soft && !beyondLand) std::fill(std::begin(c.beyondSea), std::end(c.beyondSea), 0.0f);  // [softedge] (the edge alone: the far sea belongs to the far land)
+    if (soft && !beyondLand) c.beyondSea[0] = 0;  // [softedge] (the edge alone: the far sea belongs to the far land)
     // [edgeband] past a sculpted surround's edge the dimming comes in over a short band (surroundEdgeBand), so that
     // where units cannot go reads from the game's height: over the soft edge's own 60 units nothing told the two apart
     if (soft && sculpted && surroundEdgeBand > 0) c.beyondLand[1] = std::max(surroundEdgeBand, 0.01f);
     // [edgesea] the water's surface over a band of its own (never narrower than the land's)
     if (soft && sculpted && surroundEdgeBandWater > 0) c.beyondMore[0] = std::max(surroundEdgeBandWater, c.beyondLand[1]);
+    if (soft && !sculpted && stockEdgeBandWater > 0 && surroundEdgeBandWater > 0 && map.water.present)  // [stockedge]
+      c.beyondMore[0] = std::max(std::min(stockEdgeBandWater * static_cast<float>(std::max(map.width, map.height)), terrain.beyondReach * 0.8f), c.beyondLand[1]);
     if (sculpted) c.beyondMore[1] = std::clamp(surroundFarForm, 0.0f, 1.0f);  // [farform]
   }
   // [finemetal] (on every map and without one, the land beyond the map on or off: it is the units' own; until 12-10 it

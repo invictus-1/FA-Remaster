@@ -317,6 +317,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
   // the bank it has wetted: darker, a little glossy
   float wet = saturate(1 + inside / kWetBank);
+  float outside = OutsideMap(i.world);  // [streamfar] (its wet bank too is gone where the land is lost in the distance)
+  if (outside > 0) wet *= 1 - smoothstep(0, 1, saturate(outside * beyond.z));
   wet *= wet;
   float3 up = float3(0, 1, 0);
   float shadow = SunShadow(i.world, up) * CloudShadow(i.world);
@@ -508,6 +510,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   [branch] if (grain > 0.008) glint = SoftGlint(dot(R, sunDirection), 500, grain, 0.008, 0.15, 0.006);  // (closer in exactly as before)
   color += sunLight * (glint * 0.9 * shadow * (1 - foam));
   color = ThroughAirTo(color, i.world);
+  color = BeyondScenery(color, i.world);  // [streamfar] past the map's edge dimmed and lost in the distance with its land
   [branch] if (streamLook.w > 0.5) {  // (a view for checking: its depth; or its speed, white water and what it meets)
     if (streamLook.w < 1.5) return float4(saturate(bedDepth * 2.5).xxx * share, share);
     if (streamLook.w < 2.5) return float4(saturate(speed / 2.4), foam, max(meet, wake), 1);
@@ -554,6 +557,8 @@ float4 SeepPS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float wet = stain * saturate(0.3 + lerp(streaks, blotches, saturate(abs(n.y) * 1.5 - 0.4)) * 1.1) * saturate(1 - l.y / kOutletAbove) *
               saturate((l.y + kOutletBelow) / 0.6) * saturate((l.z + back) / 0.4) * saturate((kOutletAhead - l.z) / 0.6) * saturate((wide - abs(l.x)) / 0.25);
   wet = saturate(wet * 1.3);
+  float outside = OutsideMap(p);  // [streamfar]
+  if (outside > 0) wet *= 1 - smoothstep(0, 1, saturate(outside * beyond.z));
   float3 R = reflect(toPixel, n);
   R.y = max(R.y, 0.02);
   R = normalize(R);
@@ -653,6 +658,7 @@ float4 WhitePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #endif
   float3 lamps = SmallLights(i.world, up, -toPixel, float3(0.5, 0.5, 0.5), float3(0.04, 0.04, 0.04), 0.0016, 0.1, saturate(-toPixel.y) + 1e-4);
   float3 color = ThroughAirTo((light + lamps) * 0.85 * float3(0.9, 0.94, 0.95) + lamps * 0.35, i.world);
+  color = BeyondScenery(color, i.world);  // [streamfar]
   if (streamLook.w > 0.5) a = 0;  // (the views for checking show the water alone)
   return float4(color * a, a);
 }

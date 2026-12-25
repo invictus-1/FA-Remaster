@@ -479,7 +479,7 @@ void Air::Build(View* view, const Camera& camera, gfx::Texture sunShadows, gfx::
     return;
   }
   if (!Size(view->width, view->height)) return;
-  const float closest = std::max(nearest, 0.05f), farthestNow = std::max(farthest, closest * 2);
+  const float closest = std::max(nearest, 0.05f), farthestNow = std::max({farthest, closest * 2, camera.Eye().y * farthestPerHeight});
   AirConstants k = {};
   Vec3 right, up, back;
   camera.Axes(&right, &up, &back);
