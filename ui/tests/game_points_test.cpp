@@ -51,28 +51,29 @@ int main(int argc, char** argv) {
     for (const int n : got) right += n;
     Check("read by eight threads at once", right == 160);
   }
-  {  // damaged ones: refused, never read past their end
-    const std::string good = Slurp(dir + "/" + cases[0].first);
+  for (const auto& [made, whole] : cases) {  // damaged ones: refused, never read past their end (cases with moves and without)
+    const std::string good = Slurp(dir + "/" + made);
     const auto read = [&](const ui::PointsBase& b) {
       return vfs.ReadVersion(b.path, b.size, b.crc).value_or(std::string());
     };
     std::string why;
-    Check("the whole one", ui::FillPoints(good, read, &why).has_value());
+    const std::string want = Slurp(dir + "/" + whole);
+    Check(made + ", damaged: the whole one", ui::FillPoints(good, read, &why).has_value());
     int taken = 0;
     for (size_t n = 0; n < good.size(); n += 1 + n / 60) taken += ui::FillPoints(std::string_view(good).substr(0, n), read, &why).has_value();
     Check("cut short anywhere: refused", taken == 0);
     uint32_t seed = 7;
-    for (int i = 0; i < 6000; ++i) {
+    for (int i = 0; i < 2000; ++i) {
       std::string b = good;
       seed = seed * 1664525 + 1013904223;
-      const size_t at = 8 + (i % 2 ? (seed >> 8) % 200 : (seed >> 8) % (b.size() - 12));
+      const size_t at = 8 + (i % 2 ? (seed >> 8) % 900 : (seed >> 8) % (b.size() - 12));
       const uint32_t v = i % 3 == 0 ? 0xFFFFFFFFu : i % 3 == 1 ? seed : 0x7FFFFFFFu;
       if (std::memcmp(&b[at], &v, 4) == 0) continue;
       std::memcpy(&b[at], &v, 4);
       const auto got = ui::FillPoints(b, read, &why);
-      taken += got && *got != Slurp(dir + "/" + cases[0].second);  // (a number nobody uses may be changed: the file is still right)
+      taken += got && *got != want;  // (a number nobody uses may be changed: the file is still right)
     }
-    Check("numbers changed at 6,000 places: refused or still right", taken == 0);
+    Check("numbers changed at 2,000 places: refused or still right", taken == 0);
   }
   const auto a = ui::UnitsWithoutPoints(vfs, dir + "/root"), b = ui::UnitsWithoutPoints(faf, dir + "/root"), c = ui::UnitsWithoutPoints(none, dir + "/root");
   Check("a unit whose models are here stays, one that needs another is left out, one with a broken list too", a == b && a == std::vector<std::string>{"bad1", "lack1"});

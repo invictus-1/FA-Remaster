@@ -9,7 +9,7 @@ A unit's `.scm` in a pack holds only what is ours. `package.py` holds every mode
 against the game's models of the same unit, read from the installed game as it packs, and takes three things out:
 
 - points that lie on a point of the game's (nearer than 1/20,000 of the model's size), and points of a part of the game's that was moved,
-  turned or sized as a whole (`--moves FILE`, or `GAME_MOVES.json` in the folder that is packed: per unit the game's file and 12 numbers);
+  turned or sized as a whole (`--moves FILE`, or `_faf_moves.json` in the folder that is packed: per unit the game's file and 12 numbers);
 - the rest of every bone that the game's skeleton has under the same name;
 - triangles whose three corners make a triangle of the game's.
 

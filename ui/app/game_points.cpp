@@ -12,6 +12,7 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "core/fpenv.h"
 #include "core/hostfs.h"
 #include "core/log.h"
 
@@ -20,7 +21,7 @@ namespace moho::ui {
 namespace {
 
 constexpr std::string_view kMagic = Vfs::kPartMark;
-constexpr uint64_t kMostPoints = 4000000, kMostBytes = 256u << 20;  // (any mod's file may begin so: what it may make us take)
+constexpr uint64_t kMostPoints = 2000000, kMostBytes = 256u << 20;  // (any mod's file may begin so: what it may make us take)
 
 uint32_t Crc(std::string_view b) {
   return static_cast<uint32_t>(crc32(crc32(0, nullptr, 0), reinterpret_cast<const Bytef*>(b.data()), static_cast<uInt>(b.size())));
@@ -145,6 +146,7 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
     return had;
   };
   for (const Base& f : files) add(f, kPoint, f.points, &theirs);
+  const SimFpScope arithmetic;  // (a driver may have left this thread rounding otherwise: the bits would be others)
   for (const Move& m : moving)
     for (size_t r = add(files[m.base], kPoint, {files[m.base].points.at + m.points.at * kPoint * 4, m.points.count}, &theirs); r < theirs.size(); r += kPoint) MovePoint(&theirs[r], m.m);
   std::vector<uint32_t> bones;
@@ -225,8 +227,12 @@ void FillPointsIn(Vfs* vfs) {
   vfs->SetFiller([vfs](const std::string& path, std::string made) -> std::optional<std::string> {
     std::string why = "only models of ours are kept so";
     std::optional<std::string> whole;
-    if (path.starts_with("/preview/") && path.ends_with(".scm"))
-      whole = FillPoints(made, [vfs](const PointsBase& b) { return vfs->ReadVersion(b.path, b.size, b.crc).value_or(std::string()); }, &why);
+    try {
+      if (path.starts_with("/preview/") && path.ends_with(".scm"))
+        whole = FillPoints(made, [vfs](const PointsBase& b) { return vfs->ReadVersion(b.path, b.size, b.crc).value_or(std::string()); }, &why);
+    } catch (const std::exception& e) {  // (no memory: the readers' threads have nobody who would catch it)
+      why = e.what();
+    }
     if (!whole) {
       static std::mutex one;
       static std::set<std::string> told;
@@ -241,6 +247,7 @@ std::vector<std::string> UnitsWithoutPoints(const Vfs& vfs, const std::string& r
   struct Unit {
     std::string id;
     bool bad = false;  // (one it needs is not here)
+    bool known = false;  // (this game has at least a file of the name of one of them)
   };
   std::vector<Unit> units;
   std::map<std::string, bool> bases;  // each asked for once
@@ -253,26 +260,32 @@ std::vector<std::string> UnitsWithoutPoints(const Vfs& vfs, const std::string& r
     for (std::string line; std::getline(lines, line);) {
       std::istringstream parts(line);
       PointsBase b;
-      if (!(parts >> b.size >> b.crc >> b.path)) {
+      if (!(parts >> b.size >> b.crc) || !std::getline(parts >> std::ws, b.path) || b.path.empty()) {
         u.bad = u.bad || line.find_first_not_of(" \t\r") != std::string::npos;
         continue;
       }
       const auto [it, first] = bases.try_emplace(b.path + " " + std::to_string(b.size) + " " + std::to_string(b.crc), false);
       if (first) it->second = vfs.HasVersion(b.path, b.size, b.crc);
       u.bad = u.bad || !it->second;
+      u.known = u.known || it->second || vfs.Exists(b.path);
     }
     units.push_back(std::move(u));
   }
   std::vector<std::string> without;
   std::string names;
+  int other = 0, unknown = 0;
   for (const Unit& u : units)
-    if (u.bad) without.push_back(u.id), names += " " + u.id;
+    if (u.bad) {
+      without.push_back(u.id);
+      if (u.known) ++other, names += " " + u.id;
+      else ++unknown;
+    }
   const auto here = std::count_if(bases.begin(), bases.end(), [](const auto& b) { return b.second; });
   if (!units.empty())
     Logf(LogLevel::Info, "moho64ui: %d units' models rest on the game's own: %d of its files they need are here, %d are not", static_cast<int>(units.size()), static_cast<int>(here),
          static_cast<int>(static_cast<std::ptrdiff_t>(bases.size()) - here));
-  if (!without.empty())
-    Logf(LogLevel::Warning, "moho64ui: %d units not filled, the game's own models are drawn for them (this game's files are another version):%s", static_cast<int>(without.size()), names.c_str());
+  if (unknown) Logf(LogLevel::Info, "moho64ui: %d units are left out, this game has none of the name (FAF's own, without FAF)", unknown);
+  if (other) Logf(LogLevel::Warning, "moho64ui: %d units not filled, the game's own models are drawn for them (this game's files are another version):%s", other, names.c_str());
   return without;
 }
 

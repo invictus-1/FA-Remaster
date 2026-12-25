@@ -111,7 +111,7 @@ def _on(b, o, only=None, group=None):
     with np.errstate(invalid="ignore"):
         pa, po = a[:, :3].copy().view("<f4").astype(np.float64), o[:, :3].copy().view("<f4").astype(np.float64)
     if not np.isfinite(po).all():
-        return on, mask
+        raise Bad("a model of the game's with places that are no numbers")
     pa[~np.isfinite(pa).all(axis=1)] = 1e30
     if only is not None:
         pa[~only] = 1e30
@@ -138,29 +138,24 @@ def _on(b, o, only=None, group=None):
     return on, mask
 
 
-def _bones(b):
-    at, n = shape(b)[1]
-    out = {}
-    for i in range(n):
-        name = struct.unpack_from("<i", b, at + i * 108 + 92)[0]
-        if 0 <= name < len(b):
-            out.setdefault(b[name:name + 80].split(b"\0")[0].lower(), i)
-    return out
-
-
-def bones_on(b, base):
+def bones_on(b, bases):
+    """For each bone (its base or -1, its place there, the mask of the words that are that bone's too). Not by the name: a model
+    may have two bones of one name, or the game's under another. The most alike of all the bases' is taken."""
     np = _np()
-    (at, n), (bat, bn) = shape(b)[1], shape(base)[1]
-    on, mask = np.full(n, -1, np.int64), np.zeros(n, np.uint32)
-    names = _bones(base)
-    for name, i in _bones(b).items():
-        j = names.get(name)
-        if j is None:
-            continue
-        same = _alike(_records(b, at + i * 108, 1, BONE), _records(base, bat + j * 108, 1, BONE), 23, 1e-4)[0]
-        if same.any():
-            on[i], mask[i] = j, int((same * (1 << np.arange(BONE, dtype=np.int64))).sum())
-    return on, mask
+    at, n = shape(b)[1]
+    where, on, mask, best = np.full(n, -1, np.int64), np.full(n, -1, np.int64), np.zeros(n, np.uint32), np.zeros(n, np.int64)
+    mine = _records(b, at, n, BONE)
+    for k, base in enumerate(bases):
+        bat, bn = shape(base)[1]
+        theirs = _records(base, bat, bn, BONE)
+        for i in range(n if bn else 0):
+            same = _alike(np.repeat(mine[i:i + 1], bn, axis=0), theirs, 23, 1e-4)
+            score = same[:, :23].sum(axis=1)
+            j = int(score.argmax())
+            if score[j] > best[i]:
+                where[i], on[i], best[i] = k, j, score[j]
+                mask[i] = int((same[j] * (1 << np.arange(BONE, dtype=np.int64))).sum())
+    return where, on, mask
 
 
 def triangles(b):
@@ -200,6 +195,8 @@ def move_of(m):
     np = _np()
     m = np.asarray(m, np.float64).reshape(3, 4)
     size = abs(np.linalg.det(m[:, :3])) ** (1 / 3)
+    if not np.isfinite(m).all() or not 1e-6 < size < 1e6:
+        raise Bad("a move that flattens the part or is none")
     return [float(x) for x in m.ravel()] + [float(x) for x in (m[:, :3] / size).ravel()]
 
 
@@ -228,17 +225,20 @@ def part(data, bases, moves=()):
     mine = shape(data)
     if not mine:
         raise Bad("no .scm file")
-    bases = [(p.lower(), b) for p, b in bases if shape(b)]
+    bases = [(p.lower(), b) for p, b in bases]
+    if odd := [p for p, b in bases if not shape(b)]:
+        raise Bad(f"{odd[0]} is no model")
     n, bn = mine[0][1], mine[1][1]
     points, pmask, bones, bmask = np.zeros(n, np.int64), np.zeros(n, np.uint32), np.zeros(bn, np.int64), np.zeros(bn, np.uint32)
     use = []  # (base, move or None, on, mask, bones on, mask)
-    done, bdone = np.zeros(n, bool), np.zeros(bn, bool)
+    done = np.zeros(n, bool)
+    bwhere, bplaces, bm = bones_on(data, [b for _, b in bases])
     for k, (p, b) in enumerate(bases):
-        (on, mask), (bon, bm) = points_on(data, b), bones_on(data, b)
-        on, bon = np.where(done, -1, on), np.where(bdone, -1, bon)
+        on, mask = points_on(data, b)
+        on, bon = np.where(done, -1, on), np.where(bwhere == k, bplaces, -1)
         if (on >= 0).any() or (bon >= 0).any():
             use.append((k, None, on, mask, bon, bm))
-            done, bdone = done | (on >= 0), bdone | (bon >= 0)
+            done |= on >= 0
     lay = []  # (every move's points one after the other, looked through at once: a factory has hundreds of moves)
     for path, m in moves:
         k = next((k for k, (p, b) in enumerate(bases) if p == path.lower()), None)
@@ -246,7 +246,6 @@ def part(data, bases, moves=()):
             raise Bad(f"a part moved from {path}, which is not among the bases")
         m = move_of(m)
         lay.append((k, m, moved(_records(bases[k][1], *shape(bases[k][1])[0], POINT), m)))
-    lay = [z for z in lay if len(z[2]) and np.isfinite(z[2][:, :3].copy().view("<f4")).all()]
     if lay and not done.all():
         start = np.cumsum([0] + [len(z[2]) for z in lay])
         group = np.repeat(np.arange(len(lay)), np.diff(start))
@@ -267,6 +266,9 @@ def part(data, bases, moves=()):
             c = _corners(bases[k][1])
             t = np.nonzero(((c >= low) & (c < high)).all(axis=1))[0]
             moving.append((order.index(k), m, low, high - low, *((int(t[0]), int(t[-1] - t[0]) + 1) if len(t) else (0, 0))))
+    all_ = sum(shape(b)[0][1] for _, b in taken) + sum(z[3] for z in moving)
+    if len(taken) > 64 or len(moving) > 1024 or all_ > 2000000 or sum(len(b) for _, b in taken) > 256 << 20:  # (what the program takes)
+        raise Bad(f"{len(taken)} models of the game's, {len(moving)} moves, {all_} points: more than the program takes")
     place, bplace, sizes = {}, {}, [shape(b) for _, b in taken]
     before = 0
     for x, (_, count) in enumerate(z[0] for z in sizes):
@@ -414,16 +416,78 @@ def whole(made, read):
     return bytes(out)
 
 
+def _own(data):
+    """(the file as it lies in what ships, which of its points lean on nothing, which of its bones); both None for a whole file."""
+    np = _np()
+    if data[:8] != MAGIC:
+        return data, None, None
+    full, _, _, moves, at = _head(data)
+    at += 188 * moves
+    out = []
+    for _ in range(2):
+        n = struct.unpack_from("<I", data, at + 4)[0]
+        out.append(np.frombuffer(data, "<u4", n, at + 8) == 0)
+        at += 8 + 8 * n
+    return data[len(data) - full:], *out
+
+
+def _keys(rec):
+    """A number of 64 bits for each place (three words) that is no plain one: none of its numbers 0, not all of them 64ths."""
+    np = _np()
+    with np.errstate(all="ignore"):
+        f = rec[:, :3].copy().view("<f4").astype(np.float64)
+        good = np.isfinite(f).all(axis=1) & (np.abs(f) > 1e-3).all(axis=1) & (f * 64 != np.floor(f * 64)).any(axis=1)
+        w = rec[:, :3].astype(np.uint64)
+        k = w[:, 0] * np.uint64(0x9E3779B97F4A7C15) ^ w[:, 1] * np.uint64(0xC2B2AE3D27D4EB4F)
+        k = (k ^ k >> np.uint64(29)) * np.uint64(0xBF58476D1CE4E5B9) ^ w[:, 2] * np.uint64(0x165667B19E3779F9)
+    return k, good
+
+
+_EVERY = {}
+
+
+def every_place(files, but=()):
+    """The places of all the models `files` = [(archive, name)] that none of the models `but` has, as numbers, rising: for a check
+    that shares nothing with part()."""
+    np = _np()
+    key = tuple(files), tuple(but)
+    if key not in _EVERY:
+        out = [np.zeros(0, np.uint64)]
+        for a, n in files:
+            b = _read(a, n)
+            if shape(b):
+                k, good = _keys(_records(b, *shape(b)[0], POINT))
+                out.append(np.unique(k[good]))
+        _EVERY[key] = np.setdiff1d(np.concatenate(out), every_place(but), assume_unique=False) if but else np.unique(np.concatenate(out))
+    return _EVERY[key]
+
+
+def exact_in(data, places):
+    """How many points of a file as it ships stand to the bit where one of `places` does."""
+    np = _np()
+    data, ours, _ = _own(data)
+    if not shape(data) or not len(places):
+        return 0
+    k, good = _keys(_records(data, *shape(data)[0], POINT))
+    if ours is not None:
+        good &= ours
+    k = k[good]
+    return int((places[np.minimum(np.searchsorted(places, k), len(places) - 1)] == k).sum())
+
+
+def rests_in(data, bases):
+    """How many bones of a file as it ships have the whole rest of a bone of the game's."""
+    data, _, ours = _own(data)
+    if not shape(data):
+        return 0
+    theirs = {bytes(r) for _, b in bases for r in _records(b, *shape(b)[1], BONE)[:, :23].copy()}
+    return sum(bytes(r) in theirs for i, r in enumerate(_records(data, *shape(data)[1], BONE)[:, :23].copy()) if ours is None or ours[i])
+
+
 def left_in(data, bases):
     """How many points of a file as it ships lie on a point of the game's: what a pack must hold none of."""
     np = _np()
-    ours = None
-    if data[:8] == MAGIC:  # (a point that leans on the game's stands there as a difference, mostly 0: no place)
-        full, _, _, moves, at = _head(data)
-        at += 188 * moves
-        n = struct.unpack_from("<I", data, at + 4)[0]
-        ours = np.frombuffer(data, "<u4", n, at + 8) == 0
-        data = data[len(data) - full:]
+    data, ours, _ = _own(data)  # (a point that leans on the game's stands there as a difference, mostly 0: no place)
     if not shape(data):
         return 0
     hit = np.zeros(shape(data)[0][1], bool)
@@ -499,11 +563,11 @@ def _read(archive, name):
 
 def pack_unit(job):
     """A unit's models as they ship: (unit, [(its place in the list, the file or None: as it is)], the bases, how many points of
-    FAF's own versions are left in them)."""
-    unit, files, bases, moves, faf = job
+    FAF's own versions are left in them, how many moves no file used)."""
+    unit, files, bases, moves, faf, all_game, all_faf = job
     bases = [(p, _read(a, n)) for p, a, n in bases]
     fafs = [(p, _read(a, n)) for p, a, n in faf]
-    out, needs, left = [], set(), 0
+    out, needs, left, used = [], set(), 0, set()
     for i, src in files:
         if isinstance(src, bytes):
             data = src
@@ -512,13 +576,24 @@ def pack_unit(job):
                 data = f.read()
         if data[:8] == MAGIC:
             raise Bad(f"{unit}: {src if isinstance(src, str) else i} is such a part already")
+        if data[:4] == b"MODL" and not shape(data):
+            raise Bad(f"{unit}: {src if isinstance(src, str) else i}: its header is wrong")
         if not shape(data):  # (by its name alone a model: nothing the game could draw)
             out.append((i, None))
             continue
         made = part(data, bases, moves)
         if left_in(made or data, bases):
             raise Bad(f"{unit}: points of the game's are left in it")
+        if n := exact_in(made or data, every_place(all_game)):
+            raise Bad(f"{unit}: {n} points of {src if isinstance(src, str) else i} stand to the bit where one of the game's models has one")
+        if rests_in(made or data, bases):
+            raise Bad(f"{unit}: the rest of a bone of the game's is left in it")
+        if made:
+            _, _, there, k, at = _head(made)
+            for z in range(k):
+                x, *m = struct.unpack_from("<I16x12d", made, at + 188 * z)
+                used.add((there[x][0], tuple(m)))
         out.append((i, made))
         needs.update(bases_of(made) if made else [])
-        left += left_in(made or data, fafs) if fafs else 0
-    return unit, out, sorted(needs), left
+        left += max(left_in(made or data, fafs) if fafs else 0, exact_in(made or data, every_place(all_faf, all_game)))
+    return unit, out, sorted(needs), left, sum((p.lower(), tuple(m)) not in used for p, m in moves)
