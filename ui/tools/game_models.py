@@ -10,7 +10,9 @@ triangle of the game's a number into the game's. whole(part, read) puts it toget
     the whole file's length, its CRC-32, how many bases, how many moves
     each base:  length, CRC-32, the path's length, the path (filled up with zeros to a multiple of 4);
                 where its points begin and how many they are, the same of its bones, of its triangles, the bytes of an index
-    each move:  the number of the base, then 21 numbers of 64 bits: 12 for a place (three rows of four), 9 for a direction
+    each move:  the number of the base; the first of its points that are moved and how many, the same of its triangles (a part of
+                the base alone: a factory has some seventy moves); then 21 numbers of 64 bits: 12 for a place (three rows of
+                four), 9 for a direction
     points:     where they begin in the whole file (17 words each) and how many; for each a number (0 none, else 1 + the place among
                 the points of all the bases and then of all the moved bases, one after the other), then for each a mask
                 (bit n set: word n is the base's plus what stands in the file, modulo 2 to the 32nd)
@@ -52,8 +54,8 @@ def _records(b, at, count, words):
     return _np().frombuffer(b, "<u4", count * words, at).reshape(-1, words)
 
 
-def _pairs(ours, theirs, t):
-    """(i, j) of every ours[i] and theirs[j] no farther apart than `t` in each direction and in all."""
+def _pairs(ours, theirs, t, each=None):
+    """(i, j) of every ours[i] and theirs[j] no farther apart than `t` in each direction and in all (`each`: a t for each of theirs)."""
     np = _np()
     cell, low = 4.0 * t, theirs.min(axis=0) - 8 * t
     inside = np.nonzero(((ours > low) & (ours < theirs.max(axis=0) + 8 * t)).all(axis=1))[0]
@@ -80,7 +82,7 @@ def _pairs(ours, theirs, t):
         return np.zeros(0, np.int64), np.zeros(0, np.int64)
     both = np.unique(np.concatenate(found))
     i, j = both // len(theirs), both % len(theirs)
-    near = ((ours[i] - theirs[j]) ** 2).sum(axis=1) <= t * t
+    near = ((ours[i] - theirs[j]) ** 2).sum(axis=1) <= (t if each is None else each[j]) ** 2
     return inside[i[near]], j[near]
 
 
@@ -99,7 +101,8 @@ def points_on(b, base):
     return _on(b, _records(base, *shape(base)[0], POINT))
 
 
-def _on(b, o, only=None):
+def _on(b, o, only=None, group=None):
+    """`only`: the points of `b` still looked for. `group`: a number for each of `o`, rising: a point goes to the first group that has it."""
     np = _np()
     a = _records(b, *shape(b)[0], POINT)
     on, mask = np.full(len(a), -1, np.int64), np.zeros(len(a), np.uint32)
@@ -112,9 +115,20 @@ def _on(b, o, only=None):
     pa[~np.isfinite(pa).all(axis=1)] = 1e30
     if only is not None:
         pa[~only] = 1e30
-    i, j = _pairs(pa, po, max(float(np.ptp(po, axis=0).max()) * NEAR, 1e-9))
+    if group is None:
+        near = np.full(len(po), max(float(np.ptp(po, axis=0).max()) * NEAR, 1e-9))
+    else:
+        first = np.nonzero(np.diff(group, prepend=-1))[0]
+        size = (np.maximum.reduceat(po, first) - np.minimum.reduceat(po, first)).max(axis=1)
+        near = np.maximum(np.repeat(size, np.diff(np.append(first, len(po)))) * NEAR, 1e-9)
+    i, j = _pairs(pa, po, float(near.max()), near)
     if not len(i):
         return on, mask
+    if group is not None:
+        least = np.full(len(a), np.iinfo(np.int64).max)
+        np.minimum.at(least, i, group[j])
+        keep = group[j] == least[i]
+        i, j = i[keep], j[keep]
     same = _alike(a[i], o[j], 16, 1e-3)
     same[:, :3] = True
     best = np.lexsort((j, -same.sum(axis=1), i))  # (of several at one place the one most alike)
@@ -225,30 +239,42 @@ def part(data, bases, moves=()):
         if (on >= 0).any() or (bon >= 0).any():
             use.append((k, None, on, mask, bon, bm))
             done, bdone = done | (on >= 0), bdone | (bon >= 0)
+    lay = []  # (every move's points one after the other, looked through at once: a factory has hundreds of moves)
     for path, m in moves:
-        if done.all():
-            break
         k = next((k for k, (p, b) in enumerate(bases) if p == path.lower()), None)
         if k is None:
             raise Bad(f"a part moved from {path}, which is not among the bases")
         m = move_of(m)
-        on, mask = _on(data, moved(_records(bases[k][1], *shape(bases[k][1])[0], POINT), m), ~done)
-        if (on >= 0).any():
-            use.append((k, m, on, mask, None, None))
-            done = done | (on >= 0)
+        lay.append((k, m, moved(_records(bases[k][1], *shape(bases[k][1])[0], POINT), m)))
+    lay = [z for z in lay if len(z[2]) and np.isfinite(z[2][:, :3].copy().view("<f4")).all()]
+    if lay and not done.all():
+        start = np.cumsum([0] + [len(z[2]) for z in lay])
+        group = np.repeat(np.arange(len(lay)), np.diff(start))
+        on, mask = _on(data, np.concatenate([z[2] for z in lay]), ~done, group)
+        of = np.where(on >= 0, group[np.maximum(on, 0)], -1)
+        for g in np.unique(of[of >= 0]):
+            use.append((lay[g][0], lay[g][1], np.where(of == g, on - start[g], -1), mask, None, None))
+        done |= on >= 0
     if not use:
         return None
     order = [k for k in range(len(bases)) if any(u[0] == k for u in use)]
     taken = [bases[k] for k in order]
-    moving = [(order.index(k), m) for k, m, *_ in use if m]
+    moving = []
+    for k, m, on, *_ in use:
+        if m:  # (of a moved base only from the first to the last point used, and the triangles between those)
+            hit = on[on >= 0]
+            low, high = int(hit.min()), int(hit.max()) + 1
+            c = _corners(bases[k][1])
+            t = np.nonzero(((c >= low) & (c < high)).all(axis=1))[0]
+            moving.append((order.index(k), m, low, high - low, *((int(t[0]), int(t[-1] - t[0]) + 1) if len(t) else (0, 0))))
     place, bplace, sizes = {}, {}, [shape(b) for _, b in taken]
     before = 0
     for x, (_, count) in enumerate(z[0] for z in sizes):
         place[(x, None)] = before
         before += count
-    for y, (x, _) in enumerate(moving):
-        place[(x, y)] = before
-        before += sizes[x][0][1]
+    for y, (x, _, low, n_moved, *_) in enumerate(moving):
+        place[(x, y)] = before - low
+        before += n_moved
     before = 0
     for x, (_, count) in enumerate(z[1] for z in sizes):
         bplace[x] = before
@@ -265,8 +291,8 @@ def part(data, bases, moves=()):
     for path, b in taken:
         name = path.encode("utf-8")
         head.append(struct.pack("<3I", len(b), zlib.crc32(b), len(name)) + name + bytes(-len(name) % 4) + struct.pack("<7I", *shape(b)[0], *shape(b)[1], *triangles(b)))
-    for x, m in moving:
-        head.append(struct.pack("<I21d", x, *m))
+    for x, m, *part_ in moving:
+        head.append(struct.pack("<5I21d", x, *part_, *m))
     head.append(struct.pack("<2I", *mine[0]) + points.astype("<u4").tobytes() + pmask.astype("<u4").tobytes())
     head.append(struct.pack("<2I", *mine[1]) + bones.astype("<u4").tobytes() + bmask.astype("<u4").tobytes())
     out = bytearray(data)
@@ -300,15 +326,16 @@ def part(data, bases, moves=()):
 
 def _all_points(files, moving):
     own = [_records(b, *shape(b)[0], POINT) for b in files]
-    return _np().concatenate(own + [moved(own[x], m) for x, m in moving])
+    return _np().concatenate(own + [moved(own[x][low:low + n], m) for x, m, low, n, *_ in moving])
 
 
 def _all_corners(files, moving):
     np = _np()
     own, out, before = [_corners(b) for b in files], [], 0
-    for x in list(range(len(files))) + [x for x, _ in moving]:
-        n = shape(files[x])[0][1]
-        out.append(np.where((own[x] < n).all(axis=1)[:, None], own[x] + before, 1 << 40))
+    parts = [(x, 0, shape(b)[0][1], 0, len(own[x])) for x, b in enumerate(files)] + [(x, *rest) for x, _, *rest in moving]
+    for x, low, n, t, tn in parts:
+        c = own[x][t:t + tn] - low
+        out.append(np.where(((c >= 0) & (c < n)).all(axis=1)[:, None], c + before, 1 << 40))
         before += n
     return np.concatenate(out) if out else np.zeros((0, 3), np.int64)
 
@@ -364,9 +391,9 @@ def whole(made, read):
         raise Bad(f"no {bases[files.index(None)][0]} of that kind")
     moving = []
     for _ in range(moves):
-        x, *m = struct.unpack_from("<I21d", made, at)
-        moving.append((x, m))
-        at += 172
+        x, low, n, t, tn, *m = struct.unpack_from("<5I21d", made, at)
+        moving.append((x, m, low, n, t, tn))
+        at += 188
     out = bytearray(made[len(made) - full:])
     theirs = _all_points(files, moving)
     kept = None
@@ -389,16 +416,20 @@ def whole(made, read):
 
 def left_in(data, bases):
     """How many points of a file as it ships lie on a point of the game's: what a pack must hold none of."""
-    if data[:8] == MAGIC:
-        full = struct.unpack_from("<I", data, 8)[0]
+    np = _np()
+    ours = None
+    if data[:8] == MAGIC:  # (a point that leans on the game's stands there as a difference, mostly 0: no place)
+        full, _, _, moves, at = _head(data)
+        at += 188 * moves
+        n = struct.unpack_from("<I", data, at + 4)[0]
+        ours = np.frombuffer(data, "<u4", n, at + 8) == 0
         data = data[len(data) - full:]
     if not shape(data):
         return 0
-    np = _np()
     hit = np.zeros(shape(data)[0][1], bool)
     for _, b in bases:
         if shape(b):
-            hit |= points_on(data, b)[0] >= 0
+            hit |= _on(data, _records(b, *shape(b)[0], POINT), ours)[0] >= 0
     return int(hit.sum())
 
 

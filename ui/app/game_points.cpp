@@ -120,6 +120,7 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
   }
   struct Move {
     uint32_t base;
+    Span points, triangles;  // the part of the base's that is moved: `at` is a number here, not a place in the file
     double m[21];
   };
   std::vector<Move> moving(moves);
@@ -127,10 +128,11 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
   for (const Base& f : files) all += f.points.count;
   for (Move& m : moving) {
     m.base = in.Next();
+    for (Span* s : {&m.points, &m.triangles}) s->at = in.Next(), s->count = in.Next();
     const std::string_view numbers = in.Bytes(sizeof m.m);
-    if (!in.ok || m.base >= bases) return bad("damaged");
+    if (!in.ok || m.base >= bases || !m.points.In(files[m.base].points.count, 1) || !m.triangles.In(files[m.base].triangles.count, 1)) return bad("damaged");
     std::memcpy(m.m, numbers.data(), sizeof m.m);
-    all += files[m.base].points.count;
+    all += m.points.count;
   }
   if (all > kMostPoints) return bad("damaged");
   // every point it may lean on: the bases' own, one file after the other, then those of each move
@@ -144,7 +146,7 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
   };
   for (const Base& f : files) add(f, kPoint, f.points, &theirs);
   for (const Move& m : moving)
-    for (size_t r = add(files[m.base], kPoint, files[m.base].points, &theirs); r < theirs.size(); r += kPoint) MovePoint(&theirs[r], m.m);
+    for (size_t r = add(files[m.base], kPoint, {files[m.base].points.at + m.points.at * kPoint * 4, m.points.count}, &theirs); r < theirs.size(); r += kPoint) MovePoint(&theirs[r], m.m);
   std::vector<uint32_t> bones;
   for (const Base& f : files) add(f, kBone, f.bones, &bones);
 
@@ -186,16 +188,17 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
       }
     struct Part {
       const Base* f;
-      uint64_t points, triangles;  // how many come before its own
+      Span own, tris;              // which of the base's
+      uint64_t points, triangles;  // how many come before them
     };
     std::vector<Part> parts;
     uint64_t points = 0, triangles = 0;
-    const auto part = [&](const Base& f) {
-      parts.push_back({&f, points, triangles});
-      points += f.points.count, triangles += f.triangles.count;
+    const auto part = [&](const Base& f, const Span& own, const Span& of) {
+      parts.push_back({&f, own, of, points, triangles});
+      points += own.count, triangles += of.count;
     };
-    for (const Base& f : files) part(f);
-    for (const Move& m : moving) part(files[m.base]);
+    for (const Base& f : files) part(f, {0, f.points.count}, {0, f.triangles.count});
+    for (const Move& m : moving) part(files[m.base], m.points, m.triangles);
     static constexpr uint8_t kOrders[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}};
     for (size_t i = 0; i < tris.count; ++i) {
       const uint32_t ref = Word(refs.data() + i * 4);
@@ -204,9 +207,9 @@ std::optional<std::string> FillPoints(std::string_view made, const std::function
       if (t >= triangles) return bad("damaged");
       const Part& p = *std::prev(std::upper_bound(parts.begin(), parts.end(), t, [](uint64_t v, const Part& q) { return v < q.triangles; }));
       for (uint32_t c = 0; c < 3; ++c) {
-        const uint32_t corner = Index(p.f->bytes.data() + p.f->triangles.at + ((t - p.triangles) * 3 + kOrders[(ref - 1) % 6][c]) * p.f->wide, p.f->wide);
-        if (corner >= p.f->points.count) return bad("damaged");
-        const uint32_t base = first[place[static_cast<size_t>(p.points + corner)]];
+        const uint32_t corner = Index(p.f->bytes.data() + p.f->triangles.at + ((p.tris.at + t - p.triangles) * 3 + kOrders[(ref - 1) % 6][c]) * p.f->wide, p.f->wide);
+        if (corner < p.own.at || corner - p.own.at >= p.own.count) return bad("damaged");
+        const uint32_t base = first[place[static_cast<size_t>(p.points + corner - p.own.at)]];
         if (base == kNone) return bad("damaged");
         char* at = out.data() + tris.at + (i * 3 + c) * wide;
         const uint32_t v = Index(at, wide) + base;
