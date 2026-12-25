@@ -97,7 +97,7 @@ ForkThread(function()
         WaitSeconds(wait)
         moho64ui_Key(27)
         WaitSeconds(6)
-        local menu = Shown("<LOC _Campaign>") or Shown("<LOC _Extras>")
+        local menu = Shown("<LOC _Campaign>") or Shown("<LOC _Extras>") or Shown("<LOC _Back>")  -- (its first or its second step)
         check("Escape after " .. wait .. " s: the lines with the menu only (menu " .. tostring(menu) .. ")", Reached(), menu and 27 or 0)
         if not menu then break end
     end
