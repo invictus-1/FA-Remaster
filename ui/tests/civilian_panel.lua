@@ -39,15 +39,17 @@ ForkThread(function()
         for _, k in {'massProduced', 'massRequested', 'massConsumed', 'energyProduced', 'energyRequested', 'energyConsumed', 'kills', 'shieldRatio',
                          'tacticalSiloMaxStorageCount', 'nukeSiloMaxStorageCount'} do told[k] = 0 end
         for faction = 3, 5 do  -- (the last one, the civilians' 4, and 5: a neutral army's)
-            local game = GetArmiesTable
+            local game, asked = GetArmiesTable, false
             rawset(_G, 'GetArmiesTable', function()
                 local all = game()
                 all.armiesTable[civilian].faction = faction
+                asked = true
                 return all
             end)
             local ok, err = pcall(panel.UpdateWindow, told)
             rawset(_G, 'GetArmiesTable', game)
             check("a civilian's unit under the mouse, faction " .. faction, ok or tostring(err), true)
+            check("(the panel asked for the army)", asked, true)
         end
         note("the civilians' faction in this game", GetArmiesTable().armiesTable[civilian].faction)
     end
