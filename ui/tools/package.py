@@ -995,8 +995,35 @@ def select_files(a):
             fail(f"no MODS.json at {mods_path} (--mods-json names it): without it the remasters of other people's mods and of "
                  "the private faction in this folder cannot be told apart")
         refused = mods_json_units(mj)
-        entries, ids, shared = unit_entries(src, arc_root, only, refused, notes)
+        here = only
+        if only and kind == "units-faf" and getattr(a, "faf_from", None):  # (the others may lie in the second folder)
+            here = [o for o in only if os.path.isdir(os.path.join(src, o))]
+        entries, ids, shared = unit_entries(src, arc_root, here, refused, notes) if here or not only else ([], [], [])
+        # (a unit that FAF alone has goes to FAF's players only, Chris 2026-10-21: out of the ordinary unit packs; the
+        # pack units-faf takes it from the same folder, --faf-from, before an older state of it in its own)
+        if kind == "units":
+            theirs = {n for n in ids if the_game_models(a).only_faf(n)}
+            if theirs:
+                notes.append(f"left out {len(theirs)} unit(s) that only FAF has, which go into the pack units-faf: {', '.join(sorted(theirs))}")
+                entries = [e for e in entries if e[1].split("/")[1] not in theirs]
+                ids = [n for n in ids if n not in theirs]
+        elif getattr(a, "faf_from", None):
+            work = os.path.abspath(a.faf_from)
+            work_json = read_mods_json(os.path.join(os.path.dirname(work), "work_mods", "MODS.json"))
+            if work_json is None:
+                fail(f"--faf-from {work}: no work_mods/MODS.json beside it")
+            more, more_ids, _ = unit_entries(work, arc_root, None, mods_json_units(work_json), [])
+            theirs = {n for n in more_ids if the_game_models(a).only_faf(n) and (not only or n.lower() in {o.lower() for o in only})}
+            low = {n.lower() for n in theirs}
+            notes.append(f"{len(theirs)} of FAF's units taken from {os.path.basename(work)}: {', '.join(sorted(theirs))}")
+            entries = [e for e in entries if e[1].split("/")[1].lower() not in low] + [e for e in more if e[1].split("/")[1] in theirs]
+            ids = sorted([n for n in ids if n.lower() not in low] + list(theirs))
+            lost = [o for o in only if o.lower() not in {n.lower() for n in ids + shared}]
+            if lost:
+                fail(f"--only names what is neither in {src} nor among FAF's units in {work}: {', '.join(lost)}")
         named = {u.upper() for u in mj.get("faf_base", {}).get("units", [])} if kind == "units-faf" else None
+        if named and getattr(a, "faf_from", None):
+            named |= {n.upper() for n in theirs}
         if named:  # (what lies in FAF's folder beside the units that Chris named does not go along)
             strange = [n for n in ids + shared if n.upper() not in named]
             notes += [f"left out {n}: MODS.json does not name it among FAF's own units" for n in strange]
@@ -1109,18 +1136,9 @@ _GAME_MODELS = {}
 GAME_POINTS = "game_points.txt"  # (which of the game's models a unit's need: ui/app/game_points.cpp)
 
 
-def game_points(entries, extra, a):
-    """The entries with every unit's models (.scm) without the points, bones and triangles that are the game's own: the program
-    adds them from the player's files (game_models.py); beside them a list of the game's models they need."""
-    import concurrent.futures as cf
+def the_game_models(a):
+    """The game's and FAF's models as they lie in the player's archives (game_models.py), read once."""
     import game_models, game_text
-    at = re.compile(r"[^/]+/([^/_][^/]*)/export/moho64/(.+\.scm)", re.I)
-    units = {}
-    for i, (src, arc) in enumerate(entries):
-        if m := at.fullmatch(arc):
-            units.setdefault(m[1], []).append((i, src))
-    if not units:
-        return entries
     game = getattr(a, "game", None)
     game = game if game and os.path.isdir(os.path.join(game, "gamedata")) else game_text.STEAM
     if game not in _GAME_MODELS:
@@ -1128,14 +1146,29 @@ def game_points(entries, extra, a):
             _GAME_MODELS[game] = game_models.Models(game, game_text.FAF)
         except OSError as e:
             fail(f"the pack's models cannot be held against the game's own ({e}); --game <Forged Alliance's folder>")
-    models = _GAME_MODELS[game]
+    return _GAME_MODELS[game]
+
+
+def game_points(entries, extra, a):
+    """The entries with every unit's models (.scm) without the points, bones and triangles that are the game's own: the program
+    adds them from the player's files (game_models.py); beside them a list of the game's models they need."""
+    import concurrent.futures as cf
+    import game_models
+    at = re.compile(r"[^/]+/([^/_][^/]*)/export/moho64/(.+\.scm)", re.I)
+    units = {}
+    for i, (src, arc) in enumerate(entries):
+        if m := at.fullmatch(arc):
+            units.setdefault(m[1], []).append((i, src))
+    if not units:
+        return entries
+    models = the_game_models(a)
     def model(src):
         with open(src, "rb") as f:
             return f.read(4) == b"MODL"
     strange = [u for u, files in units.items() if not models.known(u) and any(src[:4] == b"MODL" if isinstance(src, bytes) else model(src) for _, src in files)]
     if strange:  # (a mod's unit that MODS.json does not name: whose models it rests on nobody has looked at)
         fail(f"{len(strange)} folder(s) are no unit of the game's or of FAF's, and MODS.json does not name them: {', '.join(strange[:12])}")
-    own = os.path.join(getattr(a, "from") or "", "_faf_moves.json")
+    own = os.path.join(getattr(a, "faf_from", None) or getattr(a, "from") or "", "_faf_moves.json")
     path = getattr(a, "moves", None) or (own if os.path.isfile(own) else None)
     if not path and a.kind == "units" and not getattr(a, "no_moves", False) and any(models.known(u) and any(src[:4] == b"MODL" if isinstance(src, bytes) else model(src) for _, src in files) for u, files in units.items()):
         fail(f"no list of the game's parts that were moved: --moves FILE, or {own}; without it such parts would go out unseen (--no-moves: there are none)")
@@ -2264,7 +2297,7 @@ def pack_args(**kw):
     d = {"kind": "units", "from": None, "out": None, "name": None, "only": None, "except_": None, "files": None,
          "except_files": None, "faction": None, "mods_json": None, "format": 2, "workers": 1, "level": DEFLATE_LEVEL,
          "split_top": None, "hd_name": None, "group": None, "requires_pack": None, "made": None, "deflate": False,
-         "title": None, "label": None, "maps_unverified": False, "maps_instead": None, "game": None, "moves": None, "no_moves": False, "faf_points": False, "names_only": False}
+         "title": None, "label": None, "maps_unverified": False, "maps_instead": None, "game": None, "moves": None, "no_moves": False, "faf_points": False, "names_only": False, "faf_from": None}
     d.update(kw)
     return argparse.Namespace(**d)
 
@@ -2525,7 +2558,7 @@ def cmd_packset(a):
             plan.append((f"units-{f}", pack_args(kind="units", **{"from": units}, faction=f, **common), f"units-{f}-hd"))
     if a.units_faf:
         plan.append(("units-faf", pack_args(kind="units-faf", **{"from": os.path.abspath(a.units_faf)},
-                                            mods_json=a.mods_json_faf, **{k: v for k, v in common.items() if k != "mods_json"}),
+                                            mods_json=a.mods_json_faf, faf_from=units, **{k: v for k, v in common.items() if k != "mods_json"}),
                      "units-faf-hd"))
     chosen = {name: select_files(args) for name, args, _ in plan if name.startswith(("shared", "maps-", "ground-setons"))}
     if new:
@@ -2626,6 +2659,7 @@ def main():
                    "same name (visuals/maps_pack_masks)")
     p.add_argument("--game", help="the installed Forged Alliance whose maps the surrounds are held against (game_in_maps.py; default: Steam's own place)")
     p.add_argument("--moves", help="units: the list of parts of the game's models that were moved as a whole (default: <from>/_faf_moves.json, if it is there)")
+    p.add_argument("--faf-from", help="units-faf: visuals/work too: its units that only FAF has (kind units leaves them out)")
     p.add_argument("--no-moves", action="store_true", help="units: there is no such list, and none of the models holds such a part")
     p.add_argument("--faf-points", action="store_true", help="units: pack a unit too whose model holds points that only FAF's version of the game's model has")
     p = sub.add_parser("packset", help="build today's whole set of packs under fixed names")
