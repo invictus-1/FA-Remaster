@@ -717,6 +717,9 @@ const Model* ModelCache::RemasteredWreck(const std::string& blueprintId) {
     return nullptr;
   }
   m->unitWreck = true;  // [scenlod]
+  // (it lies in the pose its unit died in: by the size the unit is drawn at, the simulation's word before the file's, as Unit)
+  const auto look = display_.find(id);
+  m->poseScale = look == display_.end() ? scale : look->second.scale > 0 ? look->second.scale : 1;
   m->scale = 1;  // (its prop gives its size: the unit's UniformScale)
   m->lights.clear();
   for (ModelLod& lod : m->lods) lod.sway = 0;
@@ -952,7 +955,7 @@ const Model* ModelCache::Wreck(const Model* of, bool ownScale) {
   auto it = kept.find(of);
   if (it != kept.end()) return it->second.get();
   auto wreck = std::make_unique<Model>(*of);  // (the same buffers and textures)
-  if (!ownScale) wreck->scale = 1;
+  if (!ownScale) wreck->poseScale = of->scale, wreck->scale = 1;
   wreck->unitWreck = !ownScale;  // [scenlod] (a unit's; a burnt tree keeps its own size)
   wreck->lights.clear();
   for (ModelLod& lod : wreck->lods) {
