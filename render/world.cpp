@@ -274,6 +274,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       return false;
     }
     std::string why;
+    if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of before its heights are)
+    surroundEarly_ = false;
     if (!LoadMap(*file, &map, &why)) {
       *error = "map " + mapPath + ": " + why;
       return false;
@@ -343,7 +345,6 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     if (!propLooksGiven.by.empty()) SetPropLooks(propLooksGiven);  // [texedit] (the season's props are known now)
     if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels, terrain.finerRidges = false;  // ([ridges] as asked for)
     distantLand.Forget(map, mapPath);  // (beyondland: read from this map as opened; the land far off made when it is wanted)
-    if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of first)
     surround.Forget();                 // (surround: looked for when it is first wanted)
     water.ocean.outside.heights = {};  // [seastrip] (its picture is gone with it: Begin says the new one)
     water.ocean.outside.scale = 0;
@@ -2419,6 +2420,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     TakeSurroundAhead();
     surroundTried_ = true;
   }
+  surroundEarly_ = false;
   c.planetWater[3] = planet.glare;  // [planet] (in the map's own light too)
   terrain.beyondReach = 0;
   terrain.beyondCopies = true;
@@ -3566,9 +3568,11 @@ void World::TakeSurroundAhead() {
 }
 
 void World::SurroundBeforeHeights(bool edge) {
-  if (!surroundAhead_.valid()) return;
-  TakeSurroundAhead();
-  surroundTried_ = !edge;
+  if (surroundAhead_.valid()) {
+    TakeSurroundAhead();
+    surroundTried_ = surroundEarly_ = true;
+  }
+  if (edge && surroundEarly_) surroundTried_ = false;
 }
 
 // (surround) The map before is gone: its surround's scenery with it (their groups emptied; looked for again when wanted).

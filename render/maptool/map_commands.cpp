@@ -3934,7 +3934,7 @@ bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::stri
     if (const std::string file = PaintFile(unit, name); !written.contains(file) && std::filesystem::exists(std::filesystem::path(file), error)) {
       const std::string aside = AsideName(file, ".before");
       if (!aside.empty()) std::filesystem::rename(std::filesystem::path(file), std::filesystem::path(aside), error);
-      if (aside.empty() || error) std::fprintf(stderr, "moho64map: paint: %s is of an earlier save and could not be put aside: %s\n", file.c_str(), error.message().c_str());
+      if (aside.empty() || error) std::fprintf(stderr, "moho64map: paint: %s is of an earlier save and could not be put aside: %s\n", file.c_str(), error ? error.message().c_str() : "no name for it");
     }
   paintSaved_[unit] = PaintOf(unit);
   *json = "{\"saved\":" + Quoted(to) + ",\"pictures\":[" + files + "],\"strokes\":" + std::to_string(paint.strokes.size()) + left + "}";
