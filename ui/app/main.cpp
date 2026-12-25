@@ -1643,7 +1643,7 @@ int main(int argc, char** argv) {
         gameCfg.bootScript = "/lua/SessionInit.lua";
         gameCfg.launchSession = nullptr;
         gameCfg.launchNetworkSession = nullptr;
-        gameCfg.launchReplay = nullptr;  // (a replay starts from the front end)
+        gameCfg.launchReplay = [&session](lua_State* L, const std::string& file, std::string* why) { return session.AskReplay(L, file, why); };
         linkNetwork(gameCfg);
         session.prepareInterface = [&prepared, &vfs, makeGameState, gameCfg](Sim* sim, const std::vector<std::string>& uids,
                                                                              const std::string& sessionMods) {
@@ -1729,7 +1729,7 @@ int main(int argc, char** argv) {
     gameCfg.modUids = session.modUids();
     gameCfg.launchSession = nullptr;
     gameCfg.launchNetworkSession = nullptr;
-    gameCfg.launchReplay = nullptr;  // (a replay starts from the front end)
+    gameCfg.launchReplay = [&session](lua_State* L, const std::string& file, std::string* why) { return session.AskReplay(L, file, why); };
     gameCfg.liveSim = session.sim();
     linkNetwork(gameCfg);
     gameCfg.waitForBeat = [&session]() { session.WaitForWorker(); };

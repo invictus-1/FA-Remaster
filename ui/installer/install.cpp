@@ -414,7 +414,11 @@ constexpr uint64_t kMaxFilteredFile = 1ull << 30;
 const char* const kPackJsonFields[] = {"format", "name", "kind", "root", "made", "commit", "commit_date", "file_count", "bytes",
                                        "compression", "deflate_level", "filters", "group", "requires", "textures", "hd_pack",
                                        "full_bytes", "base", "units", "shared", "faction", "checked", "maps", "left_out", "mods",
-                                       "files", "except_files", "product", "date", "source", "note", "notes", "count", "title", "label"};
+                                       "files", "except_files", "product", "date", "source", "note", "notes", "count", "title", "label",
+                                       // (what the packer checked or left to be made on the player's PC: for a reader of the pack)
+                                       "game_models", "game_moves", "effect_pictures", "effect_builds", "stock_builds",
+                                       "game_ground_checked", "maps_licence_checked", "maps_stock_heights", "maps_stock_data",
+                                       "maps_stock_skeleton", "lab_only"};
 
 // Reads and checks a pack as ui/tools/package.py `pack` writes it and `unpack` (install_zip, the reference) reads it:
 // pack.json ("fapack 1" or "fapack 2", a known kind whose "root" is the kind's folder, a name usable as a file name,

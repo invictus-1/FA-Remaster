@@ -315,6 +315,8 @@ class GameSession {
   // that the player watches (SessionIsReplay; the focus army none), and its command stream gives
   // the orders, beat by beat. False with the reason when it cannot start.
   bool LaunchReplay(lua_State* L, const std::string& file, std::string* why);
+  bool ReplayReady(lua_State* L, const std::string& file, std::optional<std::string>* data, std::optional<ReplayHeader>* header,
+                   std::string* why);
   bool playingReplay() const { return play_ != nullptr; }
   // The replay timeline's host side (ours: user/replay_timeline.h) while a replay plays, for its interface; nullptr
   // otherwise. The replay's length is its stream's Advances, counted when it opens; the moments are looked for on a
@@ -340,6 +342,11 @@ class GameSession {
   // and the replay runs ahead to ten seconds before it, as a forward jump of its timeline does.
   bool AskWatchMoment(uint32_t tick, const std::string& name, std::string* why);
   std::string TakeWatchReplay();
+  // LaunchReplaySession out of a running game ("Restart Replay" and "Load Replay" in the menu of a replay watched; the
+  // original's 0x876e50 asks for no front end either): the file, its map and its mods are looked at while the game still
+  // runs, false with the reason when the replay could not start; then the host is asked to leave the game for it, on
+  // AskWatchMoment's way, without a moment.
+  bool AskReplay(lua_State* L, const std::string& file, std::string* why);
   // How the host mounted the game, for the scan's own copy (--init, --folder; the maps are replayMaps), and where the
   // scan stops (0: at the replay's end; --scan-ticks, for tests).
   std::string scanInit;

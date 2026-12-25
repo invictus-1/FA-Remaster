@@ -1761,6 +1761,17 @@ bool GameSession::AskWatchMoment(uint32_t tick, const std::string& name, std::st
 
 std::string GameSession::TakeWatchReplay() { return std::move(watch_.file); }
 
+bool GameSession::AskReplay(lua_State* L, const std::string& file, std::string* why) {
+  if (!sim_ || Loading()) return *why = "no game runs", false;
+  if (net_) return *why = "a network game runs", false;  // (no menu offers it there; a mod's script leaves nobody's game)
+  if (!ReplayReady(L, file, nullptr, nullptr, why)) return false;
+  watch_ = WatchMoment{};
+  watch_.file = file;
+  Logf(LogLevel::Info, "moho64ui: a replay is asked for in the running game: %s", hostfs::DisplayPath(file).c_str());
+  RequestSessionWatch();
+  return true;
+}
+
 void GameSession::SeekReached() {
   if (!seekTo_ || seekBack_ || !sim_ || BeatRunning()) return;
   if (sim_->tick() < seekTo_ && !(play_ && play_->AtEnd())) return;
@@ -2604,22 +2615,32 @@ std::string ReplayCannotStart(lua_State* L, const Vfs& vfs, const ReplayHeader& 
 }
 }  // namespace
 
+// The replay's file, its header, its map and its mods: false with the reason when it cannot start. `data` and `header` may
+// be null (a replay only asked for).
+bool GameSession::ReplayReady(lua_State* L, const std::string& file, std::optional<std::string>* data, std::optional<ReplayHeader>* header,
+                              std::string* why) {
+  otherFiles_.clear();
+  auto read = hostfs::ReadFile(file);
+  if (!read) return *why = "cannot read " + file, false;
+  auto h = ReadReplayHeader(*read, why);
+  if (!h) return false;
+  if (otherFiles_ = OtherFiles(*vfs_, *h); !otherFiles_.empty()) return *why = "the replay cannot start: " + OtherFilesText(otherFiles_), false;
+  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h, &otherFiles_); !cannot.empty())
+    return *why = "the replay cannot start: " + cannot, false;
+  if (data) *data = std::move(read);
+  if (header) *header = std::move(h);
+  return true;
+}
+
 bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::string* why) {
   if (sim_ || Loading()) {
     *why = "a session is running already";
     return false;
   }
-  otherFiles_.clear();
-  auto data = hostfs::ReadFile(file);
-  if (!data) {
-    *why = "cannot read " + file;
-    return false;
-  }
-  auto h = ReadReplayHeader(*data, why);
-  if (!h) return false;
-  if (otherFiles_ = OtherFiles(*vfs_, *h); !otherFiles_.empty()) return *why = "the replay cannot start: " + OtherFilesText(otherFiles_), false;
-  if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h, &otherFiles_); !cannot.empty()) {
-    *why = "the replay cannot start: " + cannot;
+  std::optional<std::string> data;
+  std::optional<ReplayHeader> h;
+  if (!ReplayReady(L, file, &data, &h, why)) {
+    watch_ = WatchMoment{};  // (a moment asked for in this replay is not the next one's)
     return false;
   }
   SessionDescription session;
@@ -2690,6 +2711,9 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   lastWasNetwork_ = false;
   noTable_ = false;
   playFile_ = file;  // (its .gfp beside it is compared with: OpenProofCompare)
+  // (what "Restart Replay" launches: the Replay dialog notes it, but not a replay the program was started with, from
+  // FAF's client or by a double click; there the button ended in a script error)
+  SetFrontEndText("replay_filename", file);
   Logf(LogLevel::Info, "moho64ui: playing the replay %s (%zu bytes, %zu armies)", file.c_str(), playData_.size(), h->armies.size());
   return true;
 }
