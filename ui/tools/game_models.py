@@ -497,6 +497,20 @@ def left_in(data, bases):
     return int(hit.sum())
 
 
+def same_in(data, bases):
+    """How many points of a file as it ships lie on one of `bases` and have its place in the texture too: no chance."""
+    np = _np()
+    data, ours, _ = _own(data)
+    if not shape(data):
+        return 0
+    hit = np.zeros(shape(data)[0][1], bool)
+    for _, b in bases:
+        if shape(b):
+            on, mask = _on(data, _records(b, *shape(b)[0], POINT), ours)
+            hit |= (on >= 0) & (mask >> 12 & 3 == 3)
+    return int(hit.sum())
+
+
 _ZIPS = {}
 
 
@@ -562,8 +576,8 @@ def _read(archive, name):
 
 
 def pack_unit(job):
-    """A unit's models as they ship: (unit, [(its place in the list, the file or None: as it is)], the bases, how many points of
-    FAF's own versions are left in them, how many moves no file used)."""
+    """A unit's models as they ship: (unit, [(its place in the list, the file or None: as it is)], the bases, how many points that
+    only FAF's version of the unit has are left in them, how many moves no file used)."""
     unit, files, bases, moves, faf, all_game, all_faf = job
     bases = [(p, _read(a, n)) for p, a, n in bases]
     fafs = [(p, _read(a, n)) for p, a, n in faf]
@@ -595,5 +609,6 @@ def pack_unit(job):
                 used.add((there[x][0], tuple(m)))
         out.append((i, made))
         needs.update(bases_of(made) if made else [])
-        left += max(left_in(made or data, fafs) if fafs else 0, exact_in(made or data, every_place(all_faf, all_game)))
+        # (one that only lies near one of FAF's is chance: a few in a hundred thousand do)
+        left += max(same_in(made or data, fafs) if fafs else 0, exact_in(made or data, every_place(all_faf, all_game)))
     return unit, out, sorted(needs), left, sum((p.lower(), tuple(m)) not in used for p, m in moves)

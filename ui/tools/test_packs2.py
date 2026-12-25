@@ -1406,7 +1406,21 @@ def test_game_points(top):
     check(code == 0 and gm._head(b)[3] == 1 and gm.whole(b, read) == files["UEL0201_lod2.scm"] and int(np.abs(where).max()) < 4096 and gm._head(plain)[3] == 0,
           "models: a part of the game's turned and sized as a whole goes as that move")
     put(moves, json.dumps([{"u": "UEL0201", "moves": [{"to": "", "frm": "fa:" + path[1:], "m": k} for k in (turn, [1, 0, 0, 9 * size, 0, 1, 0, 0, 0, 0, 1, 0])]}]).encode())
-    check("used, 1 unit(s): UEL0201 1 of 2" in packed("--moves", moves)[1], "models: a move that no file of the unit used is named")
+    check("moves of the list" not in packed("--moves", moves)[1], "models: one of a unit's two moves used: nothing said")
+    put(moves, json.dumps([{"u": "UEL0201", "moves": [{"to": "", "frm": "fa:" + path[1:], "m": [1, 0, 0, 9 * size, 0, 1, 0, 0, 0, 0, 1, 0]}]}]).encode())
+    check("used, 1 unit(s): UEL0201 1 of 1" in packed("--moves", moves)[1], "models: a list of which no file of the unit used a move is named")
+    # FAF's own version of a model of the game's (read from this PC's FAF, now): its new points must not go out unseen
+    theirs_too = [(p, *models.faf[p]) for p in sorted(models.faf) if p.startswith("/units/ueb0101/") and p in models.game]
+    if theirs_too:
+        top_faf = os.path.join(top, "points_faf")
+        for p, a, name in theirs_too:
+            put(os.path.join(top_faf, "UEB0101", "export", "moho64", os.path.basename(p)), gm._read(a, name))
+        put(os.path.join(top, "points_faf_mods", "MODS.json"), b'{"mods": {}}')
+        job = ["pack", "--kind", "units", "--from", top_faf, "--mods-json", os.path.join(top, "points_faf_mods", "MODS.json"), "--out", out, "--made", MADE, "--no-moves"]
+        code, text = pkg(*job)
+        check(code != 0 and "only FAF's version" in text and "UEB0101" in text, "models: points that only FAF's version has: refused")
+        code, text = pkg(*job, "--faf-points")
+        check(code == 0 and "WARNING" in text, "models: with --faf-points they go, with a warning")
     odd = os.path.join(m, "UEL0201_lod3.scm")
 
     def with_odd(data):  # (the unit with a fourth model)

@@ -51,7 +51,8 @@ int main(int argc, char** argv) {
     for (const int n : got) right += n;
     Check("read by eight threads at once", right == 160);
   }
-  for (const auto& [made, whole] : cases) {  // damaged ones: refused, never read past their end (cases with moves and without)
+  for (const auto& [made, whole] : cases) {  // damaged ones: refused or the right file, and no crash (cases with moves and without; that nothing is
+                                             // read past an end is seen only by a build with -fsanitize=address,undefined)
     const std::string good = Slurp(dir + "/" + made);
     const auto read = [&](const ui::PointsBase& b) {
       return vfs.ReadVersion(b.path, b.size, b.crc).value_or(std::string());
