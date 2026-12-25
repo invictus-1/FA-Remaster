@@ -539,6 +539,11 @@ class Models:
         """Whether the game or FAF has a unit or a projectile of this name."""
         return any(p.split("/")[2] == unit.lower() for t in (self.game, self.faf) for p in t if p.startswith(("/units/", "/projectiles/")))
 
+    def only_faf(self, unit):
+        """Whether FAF has a unit of this name and the game itself does not: without FAF nothing would ever draw it."""
+        at = f"/units/{unit.lower()}/"
+        return any(p.startswith(at) for p in self.faf) and not any(p.startswith(at) for p in self.game)
+
     def of(self, unit, more=()):
         """[(path, archive, name)] a unit's models may lean on: the game's own of the unit, the nearest level first; FAF's only
         for a unit the game does not have; then `more` of the game's."""

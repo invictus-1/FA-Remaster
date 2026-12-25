@@ -1061,6 +1061,9 @@ def test_new_maps(work, mods, maps):
 
 def test_packset_and_fetch(work, mods, maps):
     faf = os.path.join(mods, "faf_base")
+    # (units that FAF alone has, beside the game's own in visuals/work: one has an older state in faf_base)
+    unit(work, "ZEB9501", seed=110)
+    unit(work, "DRLK005", textures=False, seed=111)
     # (a campaign map's look: side files for the map the player has; and a candidate folder, which no pack takes)
     put(os.path.join(maps, "x1ca_002", "look.json"), b"{}")
     put(os.path.join(maps, "x1ca_002", "LICENCES.json"), json.dumps({"files": {
@@ -1099,6 +1102,15 @@ def test_packset_and_fetch(work, mods, maps):
     check([f["path"] for f in ui_files] == ["units/_ui/export/moho64/loading/cybran_load.dds"] and not any("reduced" in f for f in ui_files)
           and not any(f["path"].split("/")[1] == "_ui" for f in shl_hd["files"]),
           "packset: the interface's pictures (_ui) in shared, whole (one level: nothing of them in shared-hd)")
+    _, fl = listing(os.path.join(sout, "units-faf.fapack"))
+    of = sorted({f["path"].split("/")[1] for f in fl["files"]})
+    sums = {f["path"]: f["sha256"] for f in fl["files"]}
+    mine = os.path.join("export", "moho64", "ZEB9501_lod0.scm")
+    check(of == ["DRLK005", "ZEB9501"] and sums["units-faf/ZEB9501/export/moho64/ZEB9501_lod0.scm"] == sha_file(os.path.join(work, "ZEB9501", mine)) !=
+          sha_file(os.path.join(faf, "ZEB9501", mine)), f"packset: FAF's own units in units-faf, visuals/work's state before the older one ({of})")
+    strays = [n for n in sorted(os.listdir(sout)) if n.startswith("units-") and not n.startswith("units-faf") and n.endswith(".fapack")
+              and any(f["path"].split("/")[1] in of for f in listing(os.path.join(sout, n))[1]["files"])]
+    check(not strays, f"packset: and in no other pack ({strays})")
     mi, ml = listing(os.path.join(sout, "maps-setons_r.fapack"))
     check(mi["kind"] == "maps" and "hd_pack" not in mi and not any("reduced" in f for f in ml["files"]), "packset: the map whole (no split)")
     ci, cl = listing(os.path.join(sout, "maps-campaign.fapack"))
