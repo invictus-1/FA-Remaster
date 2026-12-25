@@ -33,3 +33,35 @@ function GetSelectedMods()
     end
     return kept
 end
+
+-- What a mod needs, what of it is not here, and what does not go with it. (The game's own followed two mods that need
+-- each other round and round until the script stopped: neither could be switched on.)
+function GetDependencies(uid)
+    local all = AllMods()
+    local requires, missing, conflicts = {}, {}, {}
+    local open, seen = {uid}, {[uid] = true}
+    while open[1] do
+        local at = table.remove(open)
+        local mod = all[at]
+        if mod then
+            for _, other in mod.conflicts or {} do
+                if all[other] then conflicts[other] = true end
+            end
+            for other, info in all do
+                for _, named in info.conflicts or {} do
+                    if named == at and other ~= at then conflicts[other] = true end
+                end
+            end
+            for _, need in mod.requires or {} do
+                if not all[need] then
+                    missing[need] = true
+                elseif not seen[need] then
+                    seen[need], requires[need] = true, true
+                    table.insert(open, need)
+                end
+            end
+        end
+    end
+    local function Some(t) if next(t) ~= nil then return t end end
+    return {requires = Some(requires), missing = Some(missing), conflicts = Some(conflicts)}
+end
