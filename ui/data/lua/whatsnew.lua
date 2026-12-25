@@ -20,6 +20,8 @@ Entries = {
         "Closing the window during a game asks first, as in the original, and the end of a game is announced again.",
         "New: Options, Remastered, Graphics Card: on a PC with more than one graphics card you can now say which one draws the game.",
         "New: without FAF, Options, Interface, Interface Size draws menus, panels and texts larger on large screens.",
+        "Fixed: without FAF, the replay of a campaign mission went another way than the mission you had played. Replays you already have are right now too.",
+        "Without FAF, computer players upgrade their commander, and the Aeon can build the Paragon.",
         "Fixed: Restart Replay and Load Replay in the menu of a replay did nothing.",
         "If files of the game or of FAF are missing, FA Remastered now names them at the start and says how to get them back.",
         "Fixed: several quick clicks on a unit in a build queue, or clicks while the game is paused, counted only once.",
