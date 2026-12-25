@@ -1143,6 +1143,12 @@ float4 Shade(VOut i, bool front) {
       metallic = spec.r;
       roughness = spec.g;
       emission = base * spec.b * 1.5;
+#ifdef SERA_OWN_NIGHT
+      // [seranight] a remastered Seraphim unit's glowing lines (a tenth of its pale hull) with the night's dimming too, as the
+      // game's have it below ([seraphnight]): undimmed they are white outlines at night and the army's colour is lost
+      // (a third of room: by day the picture's exposure moves a little too, and there nothing may change)
+      if (faction == 3 && falling.w > 0) emission *= pow(saturate(falling.w * 1.35), SERA_OWN_NIGHT);
+#endif
     } else if (kind.z < 0.5) {
       occlusion = 1;
       if (faction == 1) {
@@ -1927,6 +1933,13 @@ bool MeshRenderer::Init(std::string* error) {
     ApplyCinematic(s, CinematicPart::kUnits);  // [cinematic] (nothing when off)
   for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
     ApplySetonsAstraMisc(s, AstraMiscPart::kModels, astraMap);  // [setonsastra] (nothing when off)
+  // [seranight] (a trial, until Chris has seen it: MOHO64_SERA_NIGHT=<power of the night's dimming>, 1 as the game's textures have it)
+  if (const char* night = getenv("MOHO64_SERA_NIGHT"); night && atof(night) > 0) {
+    char define[64];
+    snprintf(define, sizeof define, "#define SERA_OWN_NIGHT %.3f\n", std::clamp(atof(night), 0.05, 8.0));
+    for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
+      s->insert(0, define);
+  }
   finishOf_.clear();  // [m1finish] (the overlay's prop finishes: their blocks in all of these or in none; nothing without them)
   finishesIn_ = false;
   if (finishes.Any()) {

@@ -1405,7 +1405,7 @@ float4 PS(VOut i) : SV_Target {
   float4 c = Ground(i);
 #ifdef BEYOND_BAND
   // [stockedge] past the map's edge the sea's floor dims over the water's own wide band, as the surround's does ([bedband])
-  if (beyondMore.x > 0 && beyondSea.x > 0.5) bedBand = lerp(beyondLand.y, beyondMore.x, smoothstep(0, 2, beyondSea.y - i.world.y));
+  if (beyondMore.x > 0 && beyondSea.y > 0) bedBand = lerp(beyondLand.y, beyondMore.x, smoothstep(0, 2, beyondSea.y - i.world.y));
 #endif
   return float4(BeyondMap(c.rgb, i.world), c.a);
 }
