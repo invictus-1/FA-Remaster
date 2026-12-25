@@ -2614,7 +2614,7 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   const double megapixels = static_cast<double>(device->Width()) * static_cast<double>(device->Height()) / 1e6;
   // [req102] (the interface's request 102, its choice of 2026-12-18: the advice by the same truth as the Options' memory
   // strip, EstimateCardMemory) what a late game NEEDS at 1440p (3.69 megapixels) by texture detail, without what World makes
-  // ahead (a cache: it fills the room the budget leaves; without streaming some 290 MB more), with texture streaming at 512
+  // ahead (a cache: it fills the room the budget leaves), with texture streaming at 512
   // and without: SETONS_R's eight armies at beat 9000, an 8 GB card imitated, the most over 200 frames, read-ahead off
   // (2026-12-21, _scratch/render/t1221/vram): High near 6710 / far 6497 without, 5320 / 4192 with (the larger taken); Medium near
   // 3219 / 2978; Low near 2364 / 2359. (Before: the most WITH what is made ahead, 7800 / 5300 / 3350, which on a card of 8 GB is
@@ -2623,7 +2623,7 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   // [newlooks] (measured without the looks of 2026-12-22, which take more at 1440p: the light of effects 21 MB, and the deep clouds,
   // where the Atmosphere is on (High and Ultra), 86; at other sizes by EstimateCardMemory's: 6 and 17 a megapixel)
   // [models1224] (2026-12-24, with the Aeon's and the Seraphim's models in and, streaming, the finest ones on demand, the larger of near and
-  // far: 5536, 3172, 2518; without 10779, 4775, 3235; those looks' 107 in them)
+  // far: 5536, 3172, 2518; without 10779, 4775, 3235; those looks' 107 in them, of which Low, without the clouds, keeps 21)
   const double kFull = (streaming ? 5429 : 10672) + 107, kMedium = (streaming ? 3065 : 4668) + 107, kLow = (streaming ? 2411 : 3128) + 21;
   constexpr double kRaysMore = 200, kPerMegapixel = 125 + 22;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
   const double more = (megapixels - 3.69) * kPerMegapixel, moreLow = (megapixels - 3.69) * (kPerMegapixel - 16);  // (kLow: without the clouds)
@@ -2745,8 +2745,8 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
 //    3235 near; streaming with every model whole: 6096 / 5237, 3816 / 3612, 3161 / 3176; streaming as it is since ([meshstream]): 5536 /
 //    4568, 3172, 2518 near (far taken less by as much as before). With it, near, no streaming: 13247, 6543, 5972; streaming: 6811, 4900, 3933
 //    (High far 172 more on top than near). The card's count less the log's of textures rose by 610 at every setting since the 21st, 107
-//    of it the new looks: the models, 506 more in the world's part; what [meshstream] saves, 554 / 704, 644, 643, taken from it where
-//    streaming is on. The other parts found right beside it: MSAA 4 -> 1 -162 (156 told), frame generation +330 (323), rays +210, +213
+//    of it the new looks: the models, 506 in the world's part; what [meshstream] saves (554 / 704, 644, 643 against the same build without it), taken from it
+//    where streaming is on: a game whose player has been close to every kind gets that back, up to the whole. The other parts found right beside it: MSAA 4 -> 1 -162 (156 told), frame generation +330 (323), rays +210, +213
 //    (200). THE NUMBERS BELOW ARE THESE. High without streaming is past an 8 GB card by itself.
 // With the numbers of their day every m_9000 run of the morning and every run of the afternoon came within 10 % (most within
 // 2 %), but for the 24 GB one (above); with [vram1221]'s, its own runs do, the older ones no longer all. The game's size: only Large is measured; Small and Medium give the parts that grow with the game (textures, made

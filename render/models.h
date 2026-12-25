@@ -211,7 +211,7 @@ struct FineMesh {
   std::vector<ModelBone> bones;
   std::atomic<bool> wanted{false};  // (set by the threads that choose levels, taken by FineStep)
   // (the frames' thread alone:)
-  bool there = false, asked = false;
+  bool there = false, asked = false, told = false;  // (told: that it could not be made, once)
   size_t bytes = 0;
   uint64_t again = 0;  // (after a failure: not asked for before that frame)
 };

@@ -1673,8 +1673,9 @@ void ModelCache::FineStep(bool settle) {
       if (!vertices || !indices) {  // (the next level goes on being drawn)
         if (vertices) device_->Destroy(vertices);
         if (indices) device_->Destroy(indices);
+        f->told = true;
         f->again = fineFrame_ + 600;  // (tried again after some seconds: the card may have been out of room)
-        fprintf(stderr, "render: mesh %s: %s\n", f->mesh.c_str(), scm->ok ? "the device refused the mesh" : scm->error.c_str());
+        if (!f->told) fprintf(stderr, "render: mesh %s: %s\n", f->mesh.c_str(), scm->ok ? "the device refused the mesh" : scm->error.c_str());
         continue;
       }
       f->there = true;

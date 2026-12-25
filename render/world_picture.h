@@ -668,8 +668,8 @@ class WorldPicture {
     bool surround = true;             // the land outside the map (the map's edge "beyond", World::mapSurround; a map with one)
     // [vram101] (the interface's request 101) texture streaming, as SetTextureStreaming: the side its small copies are made at;
     // 0 or less: off (SetTextureStreaming's -1, "as the environment says", is NOT read here: pass the player's value; the
-    // game's default is on at 512). It shrinks the "textures" part (the units' textures, the only ones streamed) and
-    // "made_ahead"; the other parts stay. Measured at 512 (2026-12-21); another side gives 512's figures, still measured,
+    // game's default is on at 512). It shrinks the "textures" part (the units' textures, the only ones streamed),
+    // "made_ahead" and, [meshstream], "world" (the units' finest models); the other parts stay. Measured at 512 (2026-12-24); another side gives 512's figures, still measured,
     // with what streaming saves at 512 added to marginMB.
     int textureStreaming = 0;
     // What a game will want later made ahead (World::readAhead). NOT a player's choice: always on in a game (the viewer's
