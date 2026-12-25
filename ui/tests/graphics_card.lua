@@ -53,14 +53,14 @@ end
 
 ForkThread(function()
     WaitSeconds(0.5)
-    local two = "auto = Automatic (Card One), 1:a Card One = Card One, 1:b Card Two = Card Two, 1:e Card Two = Card Two (2)"
+    local two = "auto = Automatic, 1:a Card One = Card One, 1:b Card Two = Card Two, 1:e Card Two = Card Two (2)"
     check("the default", item.default, 'auto')
     if case == "none" then
         check("what is offered: no card that cannot be used, not the processor itself", Offered(), two)
         optionslogic.Apply(true)
         check("nothing asked for", moho64ui_Looks().card, "")
         local text, combo = Row()
-        check("the row shows Automatic and its card", text, "Automatic (Card One)")
+        check("the row shows Automatic", text, "Automatic")
         check("four choices", combo and table.getsize(combo.keyMap), 4)
         optionslogic.SetValue(KEY, "1:b Card Two")
         ClickOK()
@@ -80,8 +80,8 @@ ForkThread(function()
     elseif case == "gone" then
         Keep("9:z My Old Card")
         optionslogic.Apply(true)
-        check("the card that is gone stays a choice, said to be gone", Offered(), two .. ", 9:z My Old Card = My Old Card (not found, automatic)")
-        check("the row shows it", (Row()), "My Old Card (not found, automatic)")
+        check("the card that is gone stays a choice, said to be gone", Offered(), two .. ", 9:z My Old Card = Not found: My Old Card")
+        check("the row shows it", (Row()), "Not found: My Old Card")
         ClickOK()
         WaitSeconds(0.3)
         check("and OK keeps it", Kept(), "9:z My Old Card")
@@ -90,8 +90,8 @@ ForkThread(function()
             check("a kept " .. type(odd) .. " does no harm", Offered(), two)
         end
     elseif case == "one" then
-        check("a PC with one card", Offered(), "auto = Automatic (Card One), 1:a Card One = Card One")
-        check("the row", (Row()), "Automatic (Card One)")
+        check("a PC with one card", Offered(), "auto = Automatic, 1:a Card One = Card One")
+        check("the row", (Row()), "Automatic")
         ClickOK()
     else
         check("a case is named (-- /cardcase none|kept|gone|one)", case, "none")

@@ -116,7 +116,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text, "8 Water")
-    check("77 rows: Go to Section, 8 headers, 68 options", table.getn(items), 77)
+    check("78 rows: Go to Section, 8 headers, 69 options", table.getn(items), 78)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -125,7 +125,7 @@ do
     end
     if not remaster.remaster_preset then table.insert(missing, 'remaster_preset') end
     check("every key a preset level sets is on the preset's tab", table.concat(missing, " "), "")
-    -- the seven of Display & Performance (Texture Streaming since 2026-12-18) are exactly the ones no level touches
+    -- the eight of Display & Performance (Graphics Card since 2026-12-24) are exactly the ones no level touches
     local before, touched, inSection = {}, {}, false
     for i = 1, table.getn(items) do
         if items[i].type == 'header' then
@@ -137,7 +137,7 @@ do
             end
         end
     end
-    check("Display & Performance: seven, none set by a preset level", table.getn(before) .. " [" .. table.concat(touched, " ") .. "]", "7 []")
+    check("Display & Performance: eight, none set by a preset level", table.getn(before) .. " [" .. table.concat(touched, " ") .. "]", "8 []")
     local seen, twice = {}, {}
     for _, tabKey in O.optionsOrder do
         for _, item in O.options[tabKey].items do

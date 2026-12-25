@@ -224,27 +224,25 @@ function RemasterTemporalStates(row)
 end
 
 -- The choices of Graphics Card, worked out when they are read (the program lists the cards on a thread; the main menu begins
--- it): Automatic with the card it takes, every card that can be used, and a kept one that is not in this PC any more, which
+-- it): Automatic, every card that can be used, and a kept one that is not in this PC any more, which
 -- stays the player's choice until he makes another.
 function RemasterCardStates()
     return setmetatable({}, {
         __index = function(t, k)
             if k ~= 'states' then return nil end
             local cards = rawget(_G, 'moho64ui_GraphicsCards') and moho64ui_GraphicsCards(true) or {}
-            local out, seen, names, taken = { { text = "Automatic", key = 'auto' } }, {}, {}, nil
+            local out, seen, names = { { text = "Automatic", key = 'auto' } }, {}, {}
             for _, card in cards do
-                if card.automatic then taken = card.name end
                 if card.usable and card.kind ~= 3 and not seen[card.key] then
                     seen[card.key] = true
                     names[card.name] = (names[card.name] or 0) + 1
                     table.insert(out, { text = names[card.name] > 1 and card.name .. " (" .. names[card.name] .. ")" or card.name, key = card.key })
                 end
             end
-            if taken then out[1].text = string.format(LOC("Automatic (%s)"), taken) end
             local kept = (import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}).remaster_graphics_card
             if type(kept) == 'string' and kept ~= 'auto' and not seen[kept] then
                 local _, _, name = string.find(kept, "^%S+%s+(.+)$")
-                table.insert(out, { text = string.format(LOC("%s (not found, automatic)"), name or kept), key = kept })
+                table.insert(out, { text = string.format(LOC("Not found: %s"), name or kept), key = kept })
             end
             return out
         end,
@@ -348,7 +346,7 @@ local looks = {
     {
         title = "Graphics Card",
         key = 'remaster_graphics_card',
-        tip = "The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest. Applies from the next start of FA Remastered.",
+        tip = "The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest, also when the chosen card is not found. Applies from the next start of FA Remastered.",
         type = 'toggle',
         default = 'auto',
         set = Look("remaster_graphics_card"),

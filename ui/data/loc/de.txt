@@ -2040,11 +2040,8 @@ tr: Grafikkarte
 en: Automatic
 tr: Automatisch
 
-en: Automatic (%s)
-tr: Automatisch (%s)
+en: Not found: %s
+tr: Nicht gefunden: %s
 
-en: %s (not found, automatic)
-tr: %s (nicht gefunden, automatisch)
-
-en: The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest. Applies from the next start of FA Remastered.
-tr: Die Grafikkarte, die das Spiel zeichnet, für einen PC mit mehr als einer. Automatisch nimmt die schnellste. Gilt ab dem nächsten Start von FA Remastered.
+en: The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest, also when the chosen card is not found. Applies from the next start of FA Remastered.
+tr: Die Grafikkarte, die das Spiel zeichnet, für einen PC mit mehr als einer. Automatisch nimmt die schnellste, auch wenn die gewählte Karte nicht gefunden wird. Gilt ab dem nächsten Start von FA Remastered.

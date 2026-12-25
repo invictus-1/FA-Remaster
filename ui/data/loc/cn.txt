@@ -2040,11 +2040,8 @@ tr: 显卡
 en: Automatic
 tr: 自动
 
-en: Automatic (%s)
-tr: 自动（%s）
+en: Not found: %s
+tr: 未找到：%s
 
-en: %s (not found, automatic)
-tr: %s（未找到，自动）
-
-en: The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest. Applies from the next start of FA Remastered.
-tr: 绘制游戏画面的显卡，适用于有多块显卡的电脑。自动：使用最快的一块。下次启动 FA Remastered 时生效。
+en: The graphics card that draws the game, for a PC with more than one. Automatic takes the fastest, also when the chosen card is not found. Applies from the next start of FA Remastered.
+tr: 绘制游戏画面的显卡，适用于有多块显卡的电脑。自动：使用最快的一块；找不到所选显卡时也是如此。下次启动 FA Remastered 时生效。
