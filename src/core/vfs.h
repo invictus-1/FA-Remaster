@@ -4,6 +4,7 @@
 // hold the same virtual file, the one mounted first wins.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -47,6 +48,12 @@ class Vfs {
   bool IsFolder(std::string_view vpath) const;
   std::optional<FileInfo> GetFileInfo(std::string_view vpath) const;
   std::optional<std::string> ReadFile(std::string_view vpath) const;
+  // Files of the host's own that begin with the 8 letters "FARPART1" are handed to `filler` by ReadFile, which gives what it makes of
+  // them (nothing: as if the file were not there). Set once, before other threads read; called from any of them.
+  using Filler = std::function<std::optional<std::string>(const std::string& vpath, std::string bytes)>;
+  void SetFiller(Filler filler) { filler_ = std::move(filler); }
+  // A model's file (.scm) from every search path that has it, the one ReadFile gives first. Nothing for files of other kinds.
+  std::vector<std::string> ReadEvery(std::string_view vpath) const;
 
   // All files under `dir` (recursively) whose name matches `pattern`, sorted.
   std::vector<std::string> FindFiles(std::string_view dir, std::string_view pattern) const;
@@ -79,12 +86,15 @@ class Vfs {
   std::vector<MountPoint> mounts_;
   std::map<std::string, FileRef> files_;  // first mount wins
   std::set<std::string> dirs_;
+  std::multimap<std::string, FileRef> hidden_;  // models that an earlier mount hides (ReadEvery)
+  Filler filler_;
 
   // A mod's folders are mounted while other threads may be reading (a menu's map opening behind the game's start): held
   // shared round every look into the three lists above, alone round every change of them, never round the reading itself.
   mutable std::shared_mutex listsMutex_;
 
   void AddFile(const std::string& vpath, FileRef ref);
+  std::optional<std::string> ReadRef(const FileRef& ref) const;
 };
 
 }  // namespace moho

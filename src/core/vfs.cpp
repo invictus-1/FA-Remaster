@@ -19,7 +19,10 @@ std::string Vfs::Normalize(std::string_view path) {
 }
 
 void Vfs::AddFile(const std::string& vpath, FileRef ref) {
-  if (files_.count(vpath)) return;  // an earlier search path already provides it
+  if (files_.count(vpath)) {  // an earlier search path already provides it
+    if (vpath.ends_with(".scm")) hidden_.emplace(vpath, std::move(ref));
+    return;
+  }
   files_.emplace(vpath, std::move(ref));
   // Register parent directories.
   size_t p = vpath.rfind('/');
@@ -174,20 +177,43 @@ std::optional<Vfs::FileInfo> Vfs::GetFileInfo(std::string_view vpath) const {
 
 std::optional<std::string> Vfs::ReadFile(std::string_view vpath) const {
   const std::string p = Normalize(vpath);
-  const ZipArchive* zip = nullptr;  // (an archive once mounted stays where it is: only the lists move)
-  uint32_t entry = 0;
-  std::string host;
+  FileRef ref;
   {
     const std::shared_lock<std::shared_mutex> lock(listsMutex_);
     auto it = files_.find(p);
     if (it == files_.end()) return std::nullopt;
-    const MountPoint& m = mounts_[it->second.mount];
+    ref = it->second;
+  }
+  std::optional<std::string> bytes = ReadRef(ref);
+  if (filler_ && bytes && bytes->starts_with("FARPART1")) return filler_(p, std::move(*bytes));
+  return bytes;
+}
+
+std::vector<std::string> Vfs::ReadEvery(std::string_view vpath) const {
+  const std::string p = Normalize(vpath);
+  std::vector<FileRef> refs;
+  if (p.ends_with(".scm")) {
+    const std::shared_lock<std::shared_mutex> lock(listsMutex_);
+    if (auto it = files_.find(p); it != files_.end()) refs.push_back(it->second);
+    for (auto [it, end] = hidden_.equal_range(p); it != end; ++it) refs.push_back(it->second);
+  }
+  std::vector<std::string> out;
+  for (const FileRef& ref : refs)
+    if (std::optional<std::string> bytes = ReadRef(ref)) out.push_back(std::move(*bytes));
+  return out;
+}
+
+std::optional<std::string> Vfs::ReadRef(const FileRef& ref) const {
+  const ZipArchive* zip = nullptr;  // (an archive once mounted stays where it is: only the lists move)
+  std::string host;
+  {
+    const std::shared_lock<std::shared_mutex> lock(listsMutex_);
+    const MountPoint& m = mounts_[ref.mount];
     if (m.memory) return m.text;
     zip = m.zip.get();
-    entry = it->second.entry;
-    if (!zip) host = m.hostPath + "/" + it->second.relHost;
+    if (!zip) host = m.hostPath + "/" + ref.relHost;
   }
-  if (zip) return zip->Read(zip->Entries()[entry]);
+  if (zip) return zip->Read(zip->Entries()[ref.entry]);
   return hostfs::ReadFile(host);
 }
 

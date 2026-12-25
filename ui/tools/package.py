@@ -1096,6 +1096,8 @@ def select_files(a):
     entries = stock_builds(entries, extra, roots)
     maps_licences(entries, getattr(a, "maps_unverified", False), extra, roots)
     game_ground_check(entries, extra, getattr(a, "game", None))
+    if kind in ("units", "units-faf") and not getattr(a, "names_only", False):
+        entries = game_points(entries, extra, a)
     entries = game_text_check(entries, extra, getattr(a, "game", None))
     if not entries:
         fail("no files to pack")
@@ -1103,6 +1105,65 @@ def select_files(a):
 
 
 _GAME_TEXT = {}
+_GAME_MODELS = {}
+GAME_POINTS = "game_points.txt"  # (which of the game's models a unit's need: ui/app/game_points.cpp)
+
+
+def game_points(entries, extra, a):
+    """The entries with every unit's models (.scm) without the points, bones and triangles that are the game's own: the program
+    adds them from the player's files (game_models.py); beside them a list of the game's models they need."""
+    import concurrent.futures as cf
+    import game_models, game_text
+    at = re.compile(r"[^/]+/([^/_][^/]*)/export/moho64/(.+\.scm)", re.I)
+    units = {}
+    for i, (src, arc) in enumerate(entries):
+        if m := at.fullmatch(arc):
+            units.setdefault(m[1], []).append((i, src))
+    if not units:
+        return entries
+    game = getattr(a, "game", None)
+    game = game if game and os.path.isdir(os.path.join(game, "gamedata")) else game_text.STEAM
+    if game not in _GAME_MODELS:
+        try:
+            _GAME_MODELS[game] = game_models.Models(game, game_text.FAF)
+        except OSError as e:
+            fail(f"the pack's models cannot be held against the game's own ({e}); --game <Forged Alliance's folder>")
+    models = _GAME_MODELS[game]
+    def model(src):
+        with open(src, "rb") as f:
+            return f.read(4) == b"MODL"
+    strange = [u for u, files in units.items() if not models.known(u) and any(src[:4] == b"MODL" if isinstance(src, bytes) else model(src) for _, src in files)]
+    if strange:  # (a mod's unit that MODS.json does not name: whose models it rests on nobody has looked at)
+        fail(f"{len(strange)} folder(s) are no unit of the game's or of FAF's, and MODS.json does not name them: {', '.join(strange[:12])}")
+    own = os.path.join(getattr(a, "from") or "", "GAME_MOVES.json")
+    path = getattr(a, "moves", None) or (own if os.path.isfile(own) else None)
+    moves = game_models.moves_of(path) if path else {}
+    jobs = []
+    for u, files in units.items():
+        mv = moves.get(u.lower(), [])
+        faf = [(p, *models.faf[p]) for p in sorted(models.faf) if p.startswith(f"/units/{u.lower()}/") and p in models.game]
+        jobs.append((u, files, models.of(u, [p for p, _ in mv]), mv, faf))
+    entries, n, left, t0 = list(entries), 0, {}, time.time()
+    with cf.ProcessPoolExecutor(max(1, min(int(getattr(a, "workers", 1) or 1), 16))) as pool:
+        try:
+            for u, out, needs, faf_left in pool.map(game_models.pack_unit, jobs):
+                for i, made in out:
+                    if made:
+                        entries[i] = (made, entries[i][1])
+                        n += 1
+                if needs:
+                    top = entries[out[0][0]][1].split("/export/moho64/")[0]
+                    entries.append(("".join(f"{size} {crc} {path}\n" for path, size, crc in needs).encode("utf-8"), f"{top}/export/moho64/{GAME_POINTS}"))
+                if faf_left:
+                    left[u] = faf_left
+        except game_models.Bad as e:
+            fail(f"a model cannot be taken apart: {e}")
+    extra["game_models"] = n
+    say(f"models: {n} of {sum(map(len, units.values()))} without the game's own points, which the player's files give ({time.time() - t0:.0f} s)")
+    if left:
+        say(f"WARNING: {len(left)} unit(s) hold points that only FAF's version of the model has: " + ", ".join(f"{u} {k}" for u, k in left.items()))
+    return entries
+
 
 
 def game_text_check(entries, extra, game):
@@ -2184,7 +2245,7 @@ def pack_args(**kw):
     d = {"kind": "units", "from": None, "out": None, "name": None, "only": None, "except_": None, "files": None,
          "except_files": None, "faction": None, "mods_json": None, "format": 2, "workers": 1, "level": DEFLATE_LEVEL,
          "split_top": None, "hd_name": None, "group": None, "requires_pack": None, "made": None, "deflate": False,
-         "title": None, "label": None, "maps_unverified": False, "maps_instead": None, "game": None}
+         "title": None, "label": None, "maps_unverified": False, "maps_instead": None, "game": None, "moves": None, "names_only": False}
     d.update(kw)
     return argparse.Namespace(**d)
 
@@ -2391,11 +2452,11 @@ def cmd_packset(a):
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     made = a.made or now_text()
-    common = {"made": made, "workers": a.workers, "level": a.level, "mods_json": a.mods_json, "maps_unverified": a.maps_unverified, "game": a.game}
+    common = {"made": made, "workers": a.workers, "level": a.level, "mods_json": a.mods_json, "maps_unverified": a.maps_unverified, "game": a.game, "moves": a.moves}
     units = os.path.abspath(a.units)
     t_all = time.time()
     say(f"packset {made}: units {units}, units-faf {a.units_faf}, maps {a.maps} -> {out}, {a.workers} workers")
-    _, _, _, extra = select_files(pack_args(kind="units", **{"from": units}, mods_json=a.mods_json, maps_unverified=a.maps_unverified, game=a.game))
+    _, _, _, extra = select_files(pack_args(kind="units", **{"from": units}, mods_json=a.mods_json, maps_unverified=a.maps_unverified, game=a.game, names_only=True))
     by_faction = {}
     for u in extra["units"]:
         by_faction.setdefault(faction_of(u), []).append(u)
@@ -2545,6 +2606,7 @@ def main():
     p.add_argument("--maps-instead", help="maps: a folder of <map>/<file>: these go into the pack in place of the map's own of the "
                    "same name (visuals/maps_pack_masks)")
     p.add_argument("--game", help="the installed Forged Alliance whose maps the surrounds are held against (game_in_maps.py; default: Steam's own place)")
+    p.add_argument("--moves", help="units: the list of parts of the game's models that were moved as a whole (default: <from>/GAME_MOVES.json, if it is there)")
     p = sub.add_parser("packset", help="build today's whole set of packs under fixed names")
     p.add_argument("--units", required=True, help="visuals/work")
     p.add_argument("--units-faf", help="visuals/work_mods/faf_base (kind units-faf)")
@@ -2558,6 +2620,7 @@ def main():
     p.add_argument("--maps-instead", help="as pack's, for the campaign's maps (visuals/maps_pack_masks)")
     p.add_argument("--new-maps", help="the terrain tool's maps: a folder with maps/ and _terrain/ (packs maps-setons_new and ground-setons_new)")
     p.add_argument("--game", help="as pack's")
+    p.add_argument("--moves", help="as pack's")
     p.add_argument("--maps-unverified", action="store_true", help="as pack's: _maps without its licence check, for the lab only")
     p = sub.add_parser("unpack", help="install art packs into an installed folder, in the order given (a base, then its hd pack)")
     p.add_argument("--pack", required=True, nargs="+")
