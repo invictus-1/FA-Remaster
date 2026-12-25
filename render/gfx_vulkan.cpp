@@ -222,7 +222,9 @@ PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
 #undef VK_DECLARE
 
 bool LoadLoader(std::string* error) {
-  if (vkGetInstanceProcAddr) return true;
+  static std::mutex lock;  // [cardlist] (VulkanCards may be asked on another thread than the one making a device)
+  std::lock_guard<std::mutex> hold(lock);
+  if (vkGetInstanceProcAddr && vkCreateInstance) return true;
 #if defined(_WIN32)
   HMODULE lib = LoadLibraryExA("vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);  // (the loader lives in System32: no planted copy beside the exe)
   if (lib) vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(reinterpret_cast<void*>(GetProcAddress(lib, "vkGetInstanceProcAddr")));
@@ -1628,8 +1630,9 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     }
   };
   int taken = -1;
-  bool nvk = false;
+  bool nvk = false, byWish = false;
   std::vector<std::string> seen, why;
+  std::vector<uint64_t> kinds;  // [cardlist] (maker and number of those before)
   for (VkPhysicalDevice card : cards) {
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(card, &p);
@@ -1644,6 +1647,9 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
              driver.driverInfo, VK_API_VERSION_MAJOR(p.apiVersion), VK_API_VERSION_MINOR(p.apiVersion), VK_API_VERSION_PATCH(p.apiVersion));
     seen.push_back(line);
     why.push_back("");
+    const uint64_t numbers = uint64_t{p.vendorID} << 32 | p.deviceID;
+    const bool wished = !desc.wantedCard.empty() && SameCard(desc.wantedCard, CardKey(p.vendorID, p.deviceID, static_cast<int>(std::count(kinds.begin(), kinds.end(), numbers)), p.deviceName));
+    kinds.push_back(numbers);
     if (p.apiVersion < VK_API_VERSION_1_3 &&
         (p.apiVersion < VK_API_VERSION_1_2 || !deviceOffers(card, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) ||
          !deviceOffers(card, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME))) {
@@ -1662,9 +1668,10 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
       vkGetPhysicalDeviceSurfaceSupportKHR(card, i, surface_, &present);
       if (!(fam[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !present) continue;
       shows = true;
-      const int score = rank(p.deviceType);
+      const int score = wished ? 100 : rank(p.deviceType);  // [cardlist] (the player's choice before every rank)
       if (score > bestScore) {
         bestScore = score;
+        byWish = wished;
         physical_ = card;
         queueFamily_ = i;
         props_ = p;
@@ -1682,7 +1689,9 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   cardsSeen_.clear();
   for (size_t i = 0; i < seen.size(); ++i)
     cardsSeen_.push_back("Vulkan card " + std::to_string(i + 1) + " of " + std::to_string(seen.size()) + ": " + seen[i] + ": " +
-                         (static_cast<int>(i) == taken ? "TAKEN" : !why[i].empty() ? "not taken, " + why[i] : "not taken, a better one is there"));
+                         (static_cast<int>(i) == taken ? byWish ? "TAKEN, as asked for" : "TAKEN" : !why[i].empty() ? "not taken, " + why[i] : byWish ? "not taken, another was asked for" : "not taken, a better one is there"));
+  if (!desc.wantedCard.empty() && !byWish)
+    cardsSeen_.push_back("Vulkan: the card asked for (" + desc.wantedCard + ") is not in this computer or cannot be used: the card is chosen automatically");
   static bool told = false;  // (once a run, and before anything else can go wrong: the picture's device may be made several times)
   if (!told || !physical_)
     for (const std::string& line : cardsSeen_) printf("render: %s\n", line.c_str());
@@ -1705,6 +1714,7 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   }
 #endif
   concern_ = props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 1 : props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU && !passedCard_.empty() ? 2 : nvk ? 3 : 0;
+  if (byWish && concern_ != 3) concern_ = 0;  // [cardlist] (the player's own choice needs no warning)
   VkPhysicalDeviceMemoryProperties memoryProps;
   vkGetPhysicalDeviceMemoryProperties(physical_, &memoryProps);
 
@@ -6379,6 +6389,98 @@ void VulkanDevice::PresentExtras() {
 }
 
 }  // namespace
+
+// [cardlist] (gfx.h, Device::Cards) Asked of an instance of its own, whose functions are fetched into places of their own: a device may
+// be drawing meanwhile with the ones above. The order and the ranks are VulkanDevice::Init's.
+std::vector<Card> VulkanCards() {
+  std::vector<Card> cards;
+  if (!LoadLoader(nullptr)) return cards;
+  std::vector<const char*> extensions;
+  {
+    uint32_t n = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> have(n);
+    vkEnumerateInstanceExtensionProperties(nullptr, &n, have.data());
+    for (const VkExtensionProperties& e : have)
+      if (std::strcmp(e.extensionName, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) == 0) extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+  }
+  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+  app.pApplicationName = "FA Remastered";
+  app.pEngineName = "moho64";
+  app.apiVersion = VK_API_VERSION_1_3;
+  VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+  ici.pApplicationInfo = &app;
+  ici.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+  ici.ppEnabledExtensionNames = extensions.data();
+  if (!extensions.empty()) ici.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+  VkInstance instance = VK_NULL_HANDLE;
+  if (vkCreateInstance(&ici, nullptr, &instance) != VK_SUCCESS) return cards;
+#define VK_OWN(name) const auto own_##name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name));
+  VK_OWN(vkDestroyInstance)
+  VK_OWN(vkEnumeratePhysicalDevices)
+  VK_OWN(vkGetPhysicalDeviceProperties)
+  VK_OWN(vkGetPhysicalDeviceProperties2)
+  VK_OWN(vkGetPhysicalDeviceQueueFamilyProperties)
+  VK_OWN(vkEnumerateDeviceExtensionProperties)
+#undef VK_OWN
+  uint32_t count = 0;
+  own_vkEnumeratePhysicalDevices(instance, &count, nullptr);
+  std::vector<VkPhysicalDevice> found(count);
+  own_vkEnumeratePhysicalDevices(instance, &count, found.data());
+  found.resize(count);
+  std::vector<uint64_t> kinds;
+  int best = -1, bestRank = -1;
+  for (VkPhysicalDevice card : found) {
+    VkPhysicalDeviceProperties p;
+    own_vkGetPhysicalDeviceProperties(card, &p);
+    Card c;
+    c.name = p.deviceName;
+    const uint64_t numbers = uint64_t{p.vendorID} << 32 | p.deviceID;
+    c.key = CardKey(p.vendorID, p.deviceID, static_cast<int>(std::count(kinds.begin(), kinds.end(), numbers)), c.name);
+    kinds.push_back(numbers);
+    if (p.apiVersion >= VK_API_VERSION_1_2 && own_vkGetPhysicalDeviceProperties2) {
+      VkPhysicalDeviceDriverProperties driver{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+      VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+      p2.pNext = &driver;
+      own_vkGetPhysicalDeviceProperties2(card, &p2);
+      c.driver = std::string(driver.driverName) + (driver.driverInfo[0] ? " " : "") + driver.driverInfo;
+    }
+    int rank = 1;
+    switch (p.deviceType) {
+      case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: c.kind = 1, rank = 4; break;
+      case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: c.kind = 2, rank = 3; break;
+      case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: rank = 2; break;
+      case VK_PHYSICAL_DEVICE_TYPE_CPU: c.kind = 3, rank = 0; break;
+      default: break;
+    }
+    uint32_t n = 0;
+    own_vkEnumerateDeviceExtensionProperties(card, nullptr, &n, nullptr);
+    std::vector<VkExtensionProperties> have(n);
+    own_vkEnumerateDeviceExtensionProperties(card, nullptr, &n, have.data());
+    auto offers = [&](const char* name) {
+      for (const VkExtensionProperties& e : have)
+        if (std::strcmp(e.extensionName, name) == 0) return true;
+      return false;
+    };
+    uint32_t families = 0;
+    own_vkGetPhysicalDeviceQueueFamilyProperties(card, &families, nullptr);
+    std::vector<VkQueueFamilyProperties> fam(families);
+    own_vkGetPhysicalDeviceQueueFamilyProperties(card, &families, fam.data());
+    bool draws = false;
+    for (const VkQueueFamilyProperties& f : fam) draws = draws || (f.queueFlags & VK_QUEUE_GRAPHICS_BIT);
+    if (p.apiVersion < VK_API_VERSION_1_3 && (p.apiVersion < VK_API_VERSION_1_2 || !offers(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) || !offers(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)))
+      c.why = "its Vulkan driver is too old";
+    else if (!draws || !offers(VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+      c.why = "it cannot show a picture";
+    else
+      c.usable = true;
+    if (c.usable && rank > bestRank) bestRank = rank, best = static_cast<int>(cards.size());
+    cards.push_back(std::move(c));
+  }
+  if (best >= 0) cards[static_cast<size_t>(best)].automatic = true;
+  own_vkDestroyInstance(instance, nullptr);
+  return cards;
+}
 
 // (Device::Create, gfx.cpp, calls it: on Windows when asked for, elsewhere always)
 std::unique_ptr<Device> CreateVulkanDevice(const DeviceDesc& desc, std::string* error) {

@@ -714,7 +714,26 @@ class WorldPicture {
   // For the Options' memory strip where no picture exists yet (the menu with its background off). 0 where it cannot
   // be told this way (not Windows): use CardMemory().totalMB once a picture is open. No imitation (SetCardImitation)
   // is counted in: this is the card itself.
+  // ([cardlist] SetWantedCard's card, where one is asked for and can be used.)
   static double AdapterMemoryMB();
+  // [cardlist] (Chris, 2026-12-24: "Is there a way to force main gpu so that players don't run into the same issue or have a option?")
+  // The graphics cards to choose from, for Direct3D 12 or for Vulkan, WITHOUT a picture or a device (gfx::Device::Cards): any thread. The
+  // first call for a backend takes some tenths of a second (the drivers are loaded), so ask it early on a thread of its own; the answer
+  // is kept for the run.
+  struct CardChoice {
+    std::string key;         // what to keep in the player's settings and give to SetWantedCard ("10de:2684 NVIDIA GeForce RTX 4090")
+    std::string name;        // for the menu
+    std::string driver;      // (Vulkan: its driver's name and version, which tells two entries of one card apart; else empty)
+    int kind = 0;            // 0 not known, 1 a card of its own, 2 graphics built into the processor, 3 the processor itself (software; far too slow to play on)
+    bool usable = false;
+    std::string why;         // where not usable
+    bool automatic = false;  // the one taken without a wish
+  };
+  static std::vector<CardChoice> Cards(bool vulkan);
+  // The card for every device made from now on, by its `key`; empty (as at first): chosen automatically. For the whole program: set it
+  // once at its start, before the first picture is opened; a change counts from the next start. A key of the other backend's list is
+  // good too (the numbers are the same). A card that is gone, unusable or gives no device: chosen automatically, with a line in the log.
+  static void SetWantedCard(const std::string& key);
   // The texture detail setting (TextureCache::detail): 0 all sizes (as at first), 1 the largest left out
   // (half width and height, a quarter of the memory), 2 the two largest. Before Open: it applies to what
   // the next Open loads. The sun's shadows' detail is the world's `shadowSize` (world()->shadowSize).

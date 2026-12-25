@@ -155,6 +155,40 @@ std::atomic<bool> gDeviceLostHere{false};
 // that state is not sound: measured in the viewer (its own device held while the picture made a new one), the new device
 // took none of the kept pipelines (0x887e0001) and hung within a few frames of a game (DXGI_ERROR_DEVICE_HUNG, three
 // times of three; with the old one let go of first, neither). So Init makes no device while a lost one is held.
+// [cardlist] The adapters as the system lists them, the fastest first (each once), with their keys (gfx.h, Card).
+struct ListedAdapter {
+  Com<IDXGIAdapter1> adapter;
+  DXGI_ADAPTER_DESC1 desc = {};
+  std::string name, key;
+};
+std::vector<ListedAdapter> ListAdapters(IDXGIFactory6* factory) {
+  std::vector<ListedAdapter> all;
+  for (UINT i = 0;; ++i) {
+    ListedAdapter l;
+    if (FAILED(factory->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(l.adapter.Put())))) break;
+    if (FAILED(l.adapter->GetDesc1(&l.desc))) continue;
+    int same = 0;
+    bool listed = false;
+    for (const ListedAdapter& had : all) {
+      listed = listed || (had.desc.AdapterLuid.LowPart == l.desc.AdapterLuid.LowPart && had.desc.AdapterLuid.HighPart == l.desc.AdapterLuid.HighPart);
+      same += had.desc.VendorId == l.desc.VendorId && had.desc.DeviceId == l.desc.DeviceId;
+    }
+    if (listed) continue;
+    char name[256];
+    const int n = WideCharToMultiByte(CP_UTF8, 0, l.desc.Description, -1, name, sizeof name, nullptr, nullptr);
+    l.name = n > 0 ? name : "";
+    l.key = CardKey(l.desc.VendorId, l.desc.DeviceId, same, l.name);
+    all.push_back(std::move(l));
+  }
+  return all;
+}
+// The one asked for, where it is there and can do Direct3D 12; else none.
+Com<IDXGIAdapter1> WantedAdapter(IDXGIFactory6* factory, const std::string& key) {
+  for (ListedAdapter& l : ListAdapters(factory))
+    if (SameCard(key, l.key) && SUCCEEDED(D3D12CreateDevice(l.adapter.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) return std::move(l.adapter);
+  return {};
+}
+
 std::mutex gDevicesLock;
 std::vector<ID3D12Device*> gDevices;
 
@@ -416,6 +450,10 @@ class D3D12Device final : public Device {
     return cardMemory_ > 0 ? cardMemory_ : adapter3_ && SUCCEEDED(adapter3_->GetDesc1(&d)) ? OwnMemory(d) : 0;
   }
   int CardKind() override { return cardKind_; }  // [cardkind]
+  int CardConcern(std::string* taken, std::string* passed) override {  // [cardlist] (the player's own choice needs no warning)
+    *taken = adapterName_, passed->clear();
+    return cardKind_ == 3 && !byWish_ ? 1 : 0;
+  }
   // (graphics in the processor call only the part the BIOS sets aside their own, often 128 MB, and use the computer's as well)
   uint64_t OwnMemory(const DXGI_ADAPTER_DESC1& d) const { return static_cast<uint64_t>(d.DedicatedVideoMemory) + (cardKind_ == 2 ? static_cast<uint64_t>(d.SharedSystemMemory) : 0); }
   void TakeTimes(std::vector<std::pair<const char*, double>>* out) override;
@@ -698,6 +736,7 @@ class D3D12Device final : public Device {
 
   Com<IDXGIFactory4> factory_;
   Com<IDXGIAdapter3> adapter3_;  // (what the system counts of the card's memory this program uses)
+  bool byWish_ = false;  // [cardlist] (the player asked for this card)
   int cardKind_ = 0;             // [cardkind]
   Com<ID3D12Device> device_;
   D3D12PipelineStore pipelineStore_;  // [hitches] the driver's pipelines kept from run to run (gfx_d3d12_pipelines.h)
@@ -1105,7 +1144,13 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
   Com<IDXGIAdapter1> adapter;
   Com<IDXGIFactory6> factory6;
   if (SUCCEEDED(factory_->QueryInterface(IID_PPV_ARGS(factory6.Put())))) {
-    for (UINT i = 0;; ++i) {
+    if (!desc.wantedCard.empty()) {  // [cardlist] (the player's choice first, the software one too if it is asked for by its key)
+      adapter = WantedAdapter(factory6.Get(), desc.wantedCard);
+      byWish_ = static_cast<bool>(adapter);
+      printf("render: Direct3D 12: the card asked for (%s) %s\n", desc.wantedCard.c_str(),
+             byWish_ ? "is taken" : "is not in this computer or cannot do Direct3D 12: the card is chosen automatically");
+    }
+    for (UINT i = 0; !adapter; ++i) {
       Com<IDXGIAdapter1> a;
       if (factory6->EnumAdapterByGpuPreference(i, wanted, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
       DXGI_ADAPTER_DESC1 d;
@@ -5003,16 +5048,21 @@ void D3D12Device::ShowExtras(bool present) {
 // [vram] (gfx.h, Device::AdapterMemory) The adapter D3D12Device::Init would pick, by the same walk, and its dedicated
 // memory; for one with little of its own a device is made for a moment, to ask whether it is built into the processor (it then uses the
 // computer's memory too, which is counted with it).
-uint64_t D3D12AdapterMemory() {
+uint64_t D3D12AdapterMemory(const std::string& wantedCard) {
   Com<IDXGIFactory1> factory;
   if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.Put())))) return 0;
   Com<IDXGIFactory6> factory6;
   if (FAILED(factory->QueryInterface(IID_PPV_ARGS(factory6.Put())))) return 0;
+  Com<IDXGIAdapter1> wished;  // [cardlist]
+  if (!wantedCard.empty()) wished = WantedAdapter(factory6.Get(), wantedCard);
   for (UINT i = 0;; ++i) {
     Com<IDXGIAdapter1> a;
-    if (factory6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND) break;
+    if (wished && i == 0)
+      a = wished;
+    else if (factory6->EnumAdapterByGpuPreference(wished ? i - 1 : i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(a.Put())) == DXGI_ERROR_NOT_FOUND)
+      break;
     DXGI_ADAPTER_DESC1 d;
-    if (FAILED(a->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+    if (FAILED(a->GetDesc1(&d)) || ((d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && !(wished && i == 0))) continue;
     // ([cardkind] a small one may be graphics in the processor, whose memory is the computer's too, as D3D12Device::OwnMemory: only a
     // device says so)
     Com<ID3D12Device> device;
@@ -5023,6 +5073,31 @@ uint64_t D3D12AdapterMemory() {
     return static_cast<uint64_t>(d.DedicatedVideoMemory) + (shared ? static_cast<uint64_t>(d.SharedSystemMemory) : 0);
   }
   return 0;
+}
+
+// [cardlist] (gfx.h, Device::Cards)
+std::vector<Card> D3D12Cards() {
+  std::vector<Card> cards;
+  Com<IDXGIFactory1> factory;
+  Com<IDXGIFactory6> factory6;
+  if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.Put()))) || FAILED(factory->QueryInterface(IID_PPV_ARGS(factory6.Put())))) return cards;
+  bool automatic = false;
+  for (const ListedAdapter& l : ListAdapters(factory6.Get())) {
+    Card c;
+    c.key = l.key, c.name = l.name;
+    const bool software = (l.desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+    Com<ID3D12Device> device;
+    c.usable = SUCCEEDED(D3D12CreateDevice(l.adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(device.Put())));
+    D3D12_FEATURE_DATA_ARCHITECTURE built = {};
+    if (software)
+      c.kind = 3;
+    else if (c.usable && SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &built, sizeof built)))
+      c.kind = built.UMA ? 2 : 1;
+    if (!c.usable) c.why = "it or its driver cannot do Direct3D 12";
+    if (c.usable && !software && !automatic) c.automatic = automatic = true;
+    cards.push_back(std::move(c));
+  }
+  return cards;
 }
 
 std::unique_ptr<Device> CreateD3D12Device(const DeviceDesc& desc, std::string* error) {

@@ -277,7 +277,29 @@ struct DeviceDesc {
   // What is really used (MemoryInUse) is not changed: it is what an 8 GB card would have to hold.
   bool noRayTracing = false;
   int cardMemoryMB = 0;
+  // [cardlist] (Chris, 2026-12-24: "Is there a way to force main gpu ... or have a option?") The card the player asked for, by a
+  // Card's `key` (Device::Cards); empty: chosen automatically. A card that is not there, cannot be used or gives no device: chosen
+  // automatically as well, with a line in the log (Device::Create); never no picture because of it.
+  std::string wantedCard;
 };
+
+// [cardlist] One graphics card as the system names it, for a choice in a menu (Device::Cards).
+struct Card {
+  // What a choice is kept by (DeviceDesc::wantedCard): its maker's and its own number as four hexadecimal digits each, "#2" and so on
+  // for a second one of the same kind, then a blank and its name ("10de:2684 NVIDIA GeForce RTX 4090"). Only what stands before the
+  // blank is compared: the numbers are the same in Direct3D 12 and Vulkan, whatever place the card has in the list and however a driver
+  // spells its name.
+  std::string key;
+  std::string name;
+  std::string driver;      // (Vulkan: the driver's name and version; else empty)
+  int kind = 0;            // as Device::CardKind: 0 not known, 1 a card of its own, 2 graphics in the processor, 3 the processor itself (software)
+  bool usable = false;     // a device can be made on it, as far as can be told without a window
+  std::string why;         // where not usable: why, in words
+  bool automatic = false;  // the one taken when none is asked for (as far as can be told without a window)
+};
+// (the backends') A Card's key; `same`: how many cards of the same numbers came before it in the list. And whether two keys mean one card.
+std::string CardKey(uint32_t vendor, uint32_t device, int same, const std::string& name);
+bool SameCard(const std::string& a, const std::string& b);
 
 // [nodxc] (Chris, 2026-11-09, the review's A4; the interface's request 51) Whether the shader compiler every device needs
 // is there: Microsoft's DXC, dxcompiler.dll, loaded from beside the program and from nowhere else (Linux and macOS: the
@@ -701,7 +723,12 @@ class Device {
   // 0 where it cannot be told this way (not Windows; no such adapter): then CardMemory() once a device is there. On a
   // machine with one card Vulkan's device is on the same one; with two it picks by its own order (a card of its own
   // before graphics in the processor), which agrees with the system's wherever that puts the faster card first.
-  static uint64_t AdapterMemory();
+  // [cardlist] `wantedCard`: that card's, where it is there and can be used, as a device with DeviceDesc::wantedCard would take it.
+  static uint64_t AdapterMemory(const std::string& wantedCard = {});
+  // [cardlist] The cards this backend could draw on, in the system's order; none needs a window or a picture. The system is asked at the
+  // first call for a backend and the answer kept for the run (a device is made for a moment on each card, or an instance: some tenths
+  // of a second, so not on a thread that draws); any thread.
+  static std::vector<Card> Cards(DeviceDesc::Backend backend);
   // [mcrec] A pass's draws recorded on several threads at once (Recorder above). Within a pass (after BeginFrame or
   // BeginPass, before the next pass, Resolve or Dispatch), BeginParallel(n) hands out n recorders (n from 1 to
   // ParallelRecorders()), each set up as the device is set now (its drawing pipeline, constants, textures, shader buffers,

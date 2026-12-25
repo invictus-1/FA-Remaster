@@ -648,6 +648,18 @@ static double PhotoBudgetNow(gfx::Device* device, double perPixel, uint64_t* car
 
 WorldPicture::WorldPicture() : impl_(std::make_unique<Impl>()) {}
 
+namespace {  // [cardlist] (one for the program: SetWantedCard)
+std::mutex gWantedCardLock;
+std::string gWantedCard;
+std::string WantedCard() {
+  std::lock_guard<std::mutex> hold(gWantedCardLock);
+  return gWantedCard;
+}
+}  // namespace
+void WorldPicture::SetWantedCard(const std::string& key) {
+  std::lock_guard<std::mutex> hold(gWantedCardLock);
+  gWantedCard = key;
+}
 void WorldPicture::SetVulkan(bool on) { impl_->vulkan = on; }
 void WorldPicture::SetDebug(bool on) { impl_->debug = on; }
 void WorldPicture::SetShaderCache(const std::string& folder) { impl_->shaderCache = folder; }
@@ -670,6 +682,7 @@ bool WorldPicture::Impl::MakeDevice(std::string* error) {
   dd.shaderCache = m.shaderCache;
   dd.noRayTracing = m.noRayTracing;  // [gtx1080] (SetCardImitation)
   dd.cardMemoryMB = m.cardMemoryMB;
+  dd.wantedCard = WantedCard();  // [cardlist]
   if (m.HostShows()) {  // (the host's window: the picture is shown there, at its size)
     dd.window = m.hostWindow;
     dd.display = m.hostDisplay;
@@ -2780,7 +2793,14 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
 }
 
 // [vram] (world_picture.h)
-double WorldPicture::AdapterMemoryMB() { return static_cast<double>(gfx::Device::AdapterMemory()) / (1024.0 * 1024.0); }
+double WorldPicture::AdapterMemoryMB() { return static_cast<double>(gfx::Device::AdapterMemory(WantedCard())) / (1024.0 * 1024.0); }
+
+std::vector<WorldPicture::CardChoice> WorldPicture::Cards(bool vulkan) {  // [cardlist]
+  std::vector<CardChoice> choices;
+  for (const gfx::Card& c : gfx::Device::Cards(vulkan ? gfx::DeviceDesc::Backend::Vulkan : gfx::DeviceDesc::Backend::Direct3D12))
+    choices.push_back({c.key, c.name, c.driver, c.kind, c.usable, c.why, c.automatic});
+  return choices;
+}
 
 // [vram] (world_picture.h)
 WorldPicture::CardMemoryNow WorldPicture::CardMemory() const {

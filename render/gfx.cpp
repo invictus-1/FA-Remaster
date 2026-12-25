@@ -1,6 +1,8 @@
 // What gfx.h's backends share: format sizes, and the choice of backend.
 #include "gfx.h"
 
+#include <mutex>
+
 #include "gfx_vulkan_dxc.h"  // [nodxc] (DxcLoad)
 
 #include <cstdio>   // [cardlog] (PrintReport)
@@ -108,13 +110,46 @@ Buffer Device::FinishBuffer(std::unique_ptr<Prepared> prepared) {
 std::unique_ptr<Device> CreateVulkanDevice(const DeviceDesc& desc, std::string* error);  // gfx_vulkan.cpp
 #if defined(_WIN32)
 std::unique_ptr<Device> CreateD3D12Device(const DeviceDesc& desc, std::string* error);  // gfx_d3d12.cpp
-uint64_t D3D12AdapterMemory();  // gfx_d3d12.cpp ([vram])
+uint64_t D3D12AdapterMemory(const std::string& wantedCard);  // gfx_d3d12.cpp ([vram])
+std::vector<Card> D3D12Cards();                              // gfx_d3d12.cpp ([cardlist])
 #endif
+std::vector<Card> VulkanCards();  // gfx_vulkan.cpp ([cardlist])
 
-uint64_t Device::AdapterMemory() {  // [vram] (gfx.h)
+// [cardlist] (gfx.h)
+std::string CardKey(uint32_t vendor, uint32_t device, int same, const std::string& name) {
+  char numbers[48];
+  if (same > 0)
+    snprintf(numbers, sizeof numbers, "%04x:%04x#%d ", vendor, device, same + 1);
+  else
+    snprintf(numbers, sizeof numbers, "%04x:%04x ", vendor, device);
+  return numbers + name;
+}
+bool SameCard(const std::string& a, const std::string& b) {
+  const std::string x = a.substr(0, a.find(' ')), y = b.substr(0, b.find(' '));
+  return !x.empty() && x == y;
+}
+std::vector<Card> Device::Cards(DeviceDesc::Backend backend) {
+  static std::mutex lock;
+  static std::vector<Card> kept[2];
+  static bool asked[2] = {};
+  const int which = backend == DeviceDesc::Backend::Vulkan ? 1 : 0;
+  std::lock_guard<std::mutex> hold(lock);
+  if (!asked[which]) {
+    asked[which] = true;
 #if defined(_WIN32)
-  return D3D12AdapterMemory();
+    kept[which] = which == 1 ? VulkanCards() : D3D12Cards();
 #else
+    if (which == 1) kept[which] = VulkanCards();
+#endif
+  }
+  return kept[which];
+}
+
+uint64_t Device::AdapterMemory(const std::string& wantedCard) {  // [vram] (gfx.h)
+#if defined(_WIN32)
+  return D3D12AdapterMemory(wantedCard);
+#else
+  (void)wantedCard;
   return 0;
 #endif
 }
@@ -243,10 +278,21 @@ std::unique_ptr<Device> Device::Create(const DeviceDesc& desc, std::string* erro
     if (error) *error = missing;
     return nullptr;
   }
+  auto make = [error](const DeviceDesc& d) {
 #if defined(_WIN32)
-  if (desc.backend == DeviceDesc::Backend::Direct3D12) return CreateD3D12Device(desc, error);
+    if (d.backend == DeviceDesc::Backend::Direct3D12) return CreateD3D12Device(d, error);
 #endif
-  return CreateVulkanDevice(desc, error);
+    return CreateVulkanDevice(d, error);
+  };
+  std::unique_ptr<Device> device = make(desc);
+  if (!device && !desc.wantedCard.empty()) {  // [cardlist] (the card asked for is there and gives no device: any other rather than no picture)
+    printf("render: the card asked for (%s) gives no device (%s): the card is chosen automatically\n", desc.wantedCard.c_str(), error ? error->c_str() : "no reason given");
+    DeviceDesc any = desc;
+    any.wantedCard.clear();
+    if (error) error->clear();
+    device = make(any);
+  }
+  return device;
 }
 
 }  // namespace render::gfx
