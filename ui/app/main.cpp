@@ -23,6 +23,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -875,16 +876,20 @@ int main(int argc, char** argv) {
   // (their pictures that begin with one of the game's own: made at the first start, then kept: app/stock_pictures.h)
   {
     std::unique_ptr<ui::WaitNotice> notice;
-    const ui::StockPictures pictures =
+    const auto began = std::chrono::steady_clock::now();
+    ui::StockPictures pictures =
         ui::MakeStockPictures(vfs, BelowFolder("LOCAL_APPDATA", "FA Remastered/effect pictures"), fafData, [&](int done, int all) {
-          if (!windowed || all < 40) return;  // (a few after an update of the game: no window for a second's work)
+          // (a second's work, a few after an update or the links between the two ways to play: no window for that)
+          if (!windowed || all < 40 || (!notice && (std::chrono::steady_clock::now() - began < std::chrono::milliseconds(1500) || done * 10 > all * 8))) return;
           if (!notice)
             notice = std::make_unique<ui::WaitNotice>("FA Remastered", "Preparing the remastered effects from your game's own files.",
-                                                      "This happens once and takes up to a minute.");
+                                                      "This happens once. The next start is quick again.");
           notice->Share(static_cast<float>(done) / static_cast<float>(all));
         });
     if (!pictures.folder.empty() && !vfs.Mount(pictures.folder, "/remastered"))
       Logf(LogLevel::Warning, "moho64ui: the effects' pictures in %s could not be mounted", hostfs::DisplayPath(pictures.folder).c_str());
+    for (auto& [path, bytes] : pictures.unsaved) vfs.MountMemoryFile(path, std::exchange(bytes, {}), true);
+    if (notice) ui::WaitNotice::Keep(std::move(notice));
   }
 #endif
   // The remastered interface pictures (ours: the factions' loading screens, Chris 2026-12-04; docs/ui-options-layout.md, "Loading Screens"):

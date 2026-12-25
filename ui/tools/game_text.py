@@ -285,9 +285,12 @@ def picture_recipes(folder, entries, inner):
     try:
         with open(os.path.join(folder, "FROM_GAME.txt"), encoding="utf-8-sig") as f:
             for line in f:
-                path = line.split("|")[0].strip().replace("\\", "/")
-                if path and not path.startswith("#"):
-                    listed.add(re.sub(r"^.*export/moho64/", "", path).lower())
+                words = line.split("|")[0].split()
+                if words and not words[0].startswith("#"):
+                    path = re.sub(r"^(.*export/moho64/|(\./|/)+)", "", words[0].replace("\\", "/").lower())
+                    listed.add(path)
+                    if not path.endswith(".dds"):
+                        problems.append(f"FROM_GAME.txt: {words[0]}: not the path of a picture (.dds)")
     except OSError:
         return entries, {}, [f"no {folder}/FROM_GAME.txt: it names the pictures that begin with one of the game's own (an empty file: none)"]
     made = {}
@@ -301,6 +304,8 @@ def picture_recipes(folder, entries, inner):
             problems.append(f"{arc}: begins with a picture of the game's own, and stock_pictures.json does not say how to make it")
         elif rel not in made:
             kept.append((src, arc))
+    every = {(inner(arc) or "").lower() for _, arc in entries}
+    problems += [f"FROM_GAME.txt: {p}: no such picture in {folder}, and no recipe for it" for p in sorted(listed) if p not in every and p not in made]
     there = {(inner(arc) or "").lower() for _, arc in kept}
     for name, recipe in made.items():  # (pictures of our own that go into others: they must be in the pack)
         for ours in {v for step in recipe.get("steps", []) for v in step if isinstance(v, str) and v.lower().endswith(".dds")}:

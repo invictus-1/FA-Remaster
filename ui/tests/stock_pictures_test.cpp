@@ -124,8 +124,10 @@ int main(int argc, char** argv) {
     fs::copy_file(fs::path(work) / "b/plain/textures/beam.dds", fs::path(work) / "b/plain/textures/old.dds");
     std::ofstream(fs::path(work) / "b/plain/textures/mine.dds", std::ios::binary) << "DDS mine";
     fs::resize_file(fs::path(work) / "b/plain/textures/tint.dds", 40);
+    const fs::path half = fs::path(work) / "b/plain/textures/hue.dds";  // (cut behind its head)
+    if (fs::exists(half)) fs::resize_file(half, fs::file_size(half) / 2);
     const auto b = ui::MakeStockPictures(v, work + "/b", false, nullptr);
-    Check("one cut short is made again, the rest kept", b.made == 1 && b.kept == kAll - 1);
+    Check("two cut short are made again, the rest kept", b.made == 2 && b.kept == kAll - 2);
     Check("an old one of ours goes, a file that is not ours stays", !fs::exists(fs::path(work) / "b/plain/textures/old.dds") && fs::exists(fs::path(work) / "b/plain/textures/mine.dds"));
   }
   {  // recipes and files that are wrong: only their own picture is missing
@@ -158,7 +160,45 @@ int main(int argc, char** argv) {
     game(&v, listOf(""));
     std::ofstream(fs::path(work) / "wall") << "x";
     const auto a = ui::MakeStockPictures(v, work + "/wall", false, nullptr);
-    Check("nowhere to write: all fail, the start goes on", a.made == 0 && a.failed == kAll);
+    bool whole = a.unsaved.size() == static_cast<size_t>(kAll);
+    for (const auto& [path, bytes] : a.unsaved) {
+      render::DdsImage im;
+      std::string why;
+      whole = whole && path.rfind("/remastered/textures/", 0) == 0 && render::ParseDds(bytes, &im, &why);
+    }
+    Check("nowhere to write: all made and handed over in memory", a.made == kAll && a.failed == 0 && a.folder.empty() && whole);
+  }
+  {  // every step on pictures of odd sizes: made or refused, never more than that
+    static const int kSizes[][2] = {{1, 1}, {1, 64}, {64, 1}, {2, 2}, {4, 1}, {3, 5}, {7, 7}, {8, 8}, {9, 33}, {33, 9}, {512, 4}, {100, 60}};
+    Vfs v;
+    std::string list = "{\"pictures\":{";
+    for (const auto& s : kSizes) {
+      const std::string size = std::to_string(s[0]) + "x" + std::to_string(s[1]);
+      cards::Picture p = Blob(s[0], s[1]);
+      if (s[0] == 9) std::fill(p.v.begin(), p.v.end(), 0.0f);  // (black and empty)
+      v.MountMemoryFile("/game/" + size + ".dds", Dds(p, "rgba8", 20));
+      for (const Step& k : kSteps)
+        if (std::string(k.name).rfind("scorch", 0) != 0 || s[0] == 7 || s[0] == 9)
+          for (const char* sizes : {"[]", "[\"weighed\"]", "[\"held\",0.7]", "[\"game\",1.18,4]"})
+            list += std::string("\"textures/") + size + k.name + std::to_string(static_cast<int>(sizes[2])) + std::to_string(std::string(sizes).size()) + ".dds\":{\"from\":\"/game/" + size + ".dds\",\"format\":\"" + k.format +
+                    "\",\"mips\":12,\"sizes\":" + sizes + ",\"steps\":" + k.steps + "},";
+    }
+    list.back() = '}';
+    v.MountMemoryFile("/remastered/maker/field.dds", Dds(blob, "rgba8", 1));
+    v.MountMemoryFile("/remastered/stock_pictures.json", list + "}");
+    const auto a = ui::MakeStockPictures(v, work + "/odd", false, nullptr);
+    std::printf("     odd sizes: made %d, refused %d\n", a.made, a.failed);
+    Check("odd sizes: some made, the others refused, none left out", a.made > 200 && a.failed > 50 && a.without == 0);
+  }
+  {  // what a start ended in the middle leaves
+    Vfs v;
+    game(&v, listOf("", "0.8"));
+    const fs::path old = fs::path(work) / "b/plain/textures/beam.dds.123.new", fresh = fs::path(work) / "b/plain/textures/beam.dds.124.new";
+    std::ofstream(old) << "DDS";
+    std::ofstream(fresh) << "DDS";
+    fs::last_write_time(old, fs::file_time_type::clock::now() - std::chrono::hours(3));
+    ui::MakeStockPictures(v, work + "/b", false, nullptr);
+    Check("an old half written file goes, one just begun stays", !fs::exists(old) && fs::exists(fresh));
   }
   std::printf("stock_pictures_test: %d failed\n", g_bad);
   return g_bad != 0;

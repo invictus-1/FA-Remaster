@@ -1279,6 +1279,17 @@ def test_game_text(top):
     put(os.path.join(work, "_effects", "FROM_GAME.txt"), b"textures/particles/GLOW.dds | the game's glow, larger\n")
     code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
     check(code != 0 and "glow.dds" in text and "spark.dds" not in text, "refused: a picture of the game's reworked, with no word on how to make it")
+    for line in (b"/textures/particles/glow.dds   the game's glow", b"./Textures\\Particles\\glow.dds\tthe game's", b"D:\\fx\\_effects\\Export\\moho64\\textures\\particles\\glow.dds"):
+        put(os.path.join(work, "_effects", "FROM_GAME.txt"), line + b"\n")
+        code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
+        check(code != 0 and "glow.dds: begins with" in text, f"refused as well, written so: {line.decode()}")
+    for line in (b"textures/particles/glow", b"textures/particles/glwo.dds"):
+        put(os.path.join(work, "_effects", "FROM_GAME.txt"), line + b"\n")
+        code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
+        check(code != 0 and line.decode() + ":" in text, f"refused: a line that names no picture there is: {line.decode()}")
+    put(os.path.join(work, "_effects", "FROM_GAME.txt"), b"textures/particles/glow.dds\n")
+    code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--files", "*/glow.dds", "--out", out, "--made", MADE)
+    check(code != 0 and "glow.dds: begins with" in text, "refused: the game's picture in a pack of pictures alone")
     put(ours_too, b'{"pictures": {"textures/particles/glow.dds": {"from": "/textures/particles/glow.dds", "steps": [["match"]]}}}')
     code, text = pkg("pack", "--kind", "units", "--from", work, "--only", "_effects", "--out", out, "--made", MADE)
     listed = {f["path"].split("/moho64/")[-1] for f in listing(out)[1]["files"]} if code == 0 else set()

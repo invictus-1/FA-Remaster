@@ -89,6 +89,7 @@ Seen g_seen;  // (one notice at a time)
 }  // namespace
 
 WaitNotice::WaitNotice(const std::string& title, const std::string& line1, const std::string& line2) : s_(new State) {
+  SetProcessDPIAware();  // (as Window::Create does: before the first window, else it no longer counts)
   HINSTANCE self = GetModuleHandleW(nullptr);
   WNDCLASSEXW c{};
   c.cbSize = sizeof c, c.lpfnWndProc = Proc, c.hInstance = self, c.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32514)), c.lpszClassName = kClass;
@@ -105,7 +106,8 @@ WaitNotice::WaitNotice(const std::string& title, const std::string& line1, const
   const int w = r.right - r.left, h = r.bottom - r.top;
   s_->window = CreateWindowExW(WS_EX_APPWINDOW, kClass, Wide(title).c_str(), style, (GetSystemMetrics(SM_CXSCREEN) - w) / 2,
                                (GetSystemMetrics(SM_CYSCREEN) - h) / 2, w, h, nullptr, nullptr, self, &g_seen);
-  if (s_->window) ShowWindow(s_->window, SW_SHOW);
+  // (not by ShowWindow: the first call of a program obeys "start minimized", which is meant for the game's window)
+  if (s_->window) SetWindowPos(s_->window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW), SetForegroundWindow(s_->window);
   Share(0);
 }
 
@@ -135,6 +137,8 @@ struct WaitNotice::State {
 
 WaitNotice::WaitNotice(const std::string& title, const std::string& line1, const std::string& line2) : s_(new State) {
   s_->line[0] = line1, s_->line[1] = line2;
+  SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");  // (as window_sdl.cpp does before the same call)
+  SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
   s_->video = SDL_InitSubSystem(SDL_INIT_VIDEO);
   if (s_->video && !SDL_CreateWindowAndRenderer(title.c_str(), 640, 118, 0, &s_->window, &s_->renderer)) s_->window = nullptr, s_->renderer = nullptr;
   Share(0);
@@ -168,5 +172,17 @@ WaitNotice::~WaitNotice() {}
 void WaitNotice::Share(float) {}
 
 #endif
+
+namespace {
+std::unique_ptr<WaitNotice> g_kept;
+}
+void WaitNotice::Keep(std::unique_ptr<WaitNotice> notice) {
+#if defined(_WIN32) && !defined(MOHO64UI_SDL)
+  g_kept = std::move(notice);
+#else
+  notice.reset();  // (SDL tells of all windows in one queue: gone before the game's own is made)
+#endif
+}
+void WaitNotice::LetGo() { g_kept.reset(); }
 
 }  // namespace moho::ui

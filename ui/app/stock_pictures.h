@@ -21,6 +21,8 @@
 #pragma once
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "core/vfs.h"
 
@@ -28,6 +30,7 @@ namespace moho::ui {
 
 struct StockPictures {
   std::string folder;  // to be mounted at /remastered; empty when there is nothing to mount
+  std::vector<std::pair<std::string, std::string>> unsaved;  // made but not written (a full disk): path and bytes, to be mounted from memory
   int made = 0, kept = 0, there = 0, without = 0, failed = 0;
 };
 

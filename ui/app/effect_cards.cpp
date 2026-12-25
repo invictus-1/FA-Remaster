@@ -476,7 +476,7 @@ Picture Ramp(const Picture& a) {
 Picture Smaller(const Picture& a, int most) {
   if (a.h <= most) return a;
   const float f = static_cast<float>(a.h) / static_cast<float>(most);
-  Picture out(static_cast<int>(std::lround(static_cast<float>(a.w) / f)), most);
+  Picture out(std::max(1, static_cast<int>(std::lround(static_cast<float>(a.w) / f))), most);
   for (int y = 0; y < out.h; ++y)
     for (int x = 0; x < out.w; ++x) {
       Sample(a, (static_cast<float>(x) + 0.5f) * f - 0.5f, (static_cast<float>(y) + 0.5f) * f - 0.5f, false, out.At(x, y));
@@ -656,7 +656,7 @@ void Strand(Picture* p, const Strands& s, uint32_t seed) {
         }
       }
   } else {
-    const int big = std::max(w, h) * 2, rows = big / 20, columns = big / 2;
+    const int big = std::max(w, h) * 2, rows = std::max(1, big / 20), columns = big / 2;
     for (int half = 0; half < (s.halves ? 2 : 1); ++half) {
       Chance chance(seed + static_cast<uint32_t>(half));
       Plane grid(static_cast<size_t>(rows) * columns);
@@ -713,6 +713,7 @@ void Recolour(Picture* p, const Hue& c) {
       if (s > 0.05f) h2 += std::clamp(c.keep * away, -c.limit, c.limit), h2 -= std::floor(h2);
       s2 = std::min(1.0f, s * c.satExtra * c.satGain);
     }
+    h2 -= std::floor(h2);
     const float bright = v * (1 - (1 - c.valueGain) * std::min(1.0f, s2 / std::max(c.sat, 1e-6f)));
     const float x = h2 * 6, part = x - std::floor(x), low = bright * (1 - s2), down = bright * (1 - s2 * part), up = bright * (1 - s2 * (1 - part));
     const float to[6][3] = {{bright, up, low}, {down, bright, low}, {low, bright, up}, {low, down, bright}, {up, low, bright}, {bright, low, down}};
@@ -797,7 +798,10 @@ Picture Trail(const Picture& a, uint32_t seed) {
         bead[static_cast<size_t>(y)] += (d < 0 ? std::exp(d / 9) : Glow(d, 4.5f)) * bright;
       }
     }
-    for (float& x : wide) x = std::sqrt(-2 * std::log(1 - chance.Even())) * std::cos(2 * kPi * chance.Even());
+    for (float& x : wide) {
+      const float far = std::sqrt(-2 * std::log(1 - chance.Even()));  // (two statements: the order of the two numbers is fixed)
+      x = far * std::cos(2 * kPi * chance.Even());
+    }
     const float slow = static_cast<float>(rows) / 18;
     Blur(&wide, rows, 1, slow, Edge::Reflect, true, false);
     for (int y = 0; y < rows; ++y) {

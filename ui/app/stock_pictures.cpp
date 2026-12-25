@@ -28,6 +28,7 @@ using render::JsonValue;
 
 constexpr const char* kList = "/remastered/stock_pictures.json";
 constexpr uint64_t kMaker = 1;  // (raised when a step's result changes: every picture is made anew)
+constexpr size_t kSizeAt = 56;  // behind the mark: the file's length
 constexpr size_t kMarkAt = 32;  // the header's eleven spare numbers: our mark and the key
 
 fs::path Host(const std::string& path) { return fs::path(std::u8string(path.begin(), path.end())); }
@@ -57,18 +58,28 @@ std::string MarkOf(uint64_t key) {
   return mark;
 }
 
-bool HasMark(const std::string& file, const std::string& mark) {
-  std::ifstream in(Host(file), std::ios::binary);
+// Our mark, and the file as long as it was when it was written (the four bytes behind the mark say so).
+bool HasMark(const fs::path& file, const std::string& mark, bool whole) {
+  std::ifstream in(file, std::ios::binary);
   char head[kMarkAt + 32] = {};
-  return in.read(head, sizeof head) && std::memcmp(head, "DDS ", 4) == 0 && std::memcmp(head + kMarkAt, mark.data(), mark.size()) == 0;
+  if (!in.read(head, sizeof head) || std::memcmp(head, "DDS ", 4) != 0 || std::memcmp(head + kMarkAt, mark.data(), mark.size()) != 0) return false;
+  uint32_t size = 0;
+  std::memcpy(&size, head + kSizeAt, 4);
+  std::error_code ec;
+  return !whole || (fs::file_size(file, ec) == size && !ec);
+}
+bool HasMark(const std::string& file, const std::string& mark) { return HasMark(Host(file), mark, true); }
+
+// Beside a file, for what is not whole yet: "<the file>.<a number>.new".
+fs::path Beside(const std::string& file) {
+  return Host(file + "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count() % 1000000007) + ".new");
 }
 
 // Written beside and put in its place whole, so that a start cut off leaves no half a picture.
 bool Keep(const std::string& file, const std::string& bytes) {
   std::error_code ec;
   fs::create_directories(Host(file).parent_path(), ec);
-  const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-  const fs::path beside = Host(file + "." + std::to_string(stamp % 1000000007) + ".new");
+  const fs::path beside = Beside(file);
   {
     std::ofstream out(beside, std::ios::binary);
     if (!out.write(bytes.data(), static_cast<std::streamsize>(bytes.size())) || !out.flush()) {
@@ -88,7 +99,7 @@ bool Read(const std::string& file, cards::Picture* p, cards::Sizes* sizes, std::
   render::DdsImage image;
   std::vector<uint8_t> pixels;
   if (!render::ParseDds(file, &image, why)) return false;
-  if (image.width < 1 || image.height < 1 || image.width > 4096 || image.height > 4096 || !render::DecodeRgba(image, 0, &pixels))
+  if (image.width < 1 || image.height < 1 || image.width > 2048 || image.height > 2048 || !render::DecodeRgba(image, 0, &pixels))
     return *why = "the picture is of a kind that is not read here", false;
   *p = cards::FromBytes(pixels.data(), image.width, image.height);
   if (!sizes) return true;
@@ -110,9 +121,12 @@ void Named(const JsonValue& recipe, std::set<std::string>* names) {
       if (v.kind == JsonValue::String && v.text.size() > 4 && v.text.compare(v.text.size() - 4, 4, ".dds") == 0) names->insert(v.text);
 }
 
-// The marks on the ground take ~300 MB each while they are drawn: no more than three threads draw them.
+// The marks on the ground take ~300 MB each while they are drawn, and so does any picture as large: no more than three threads draw them.
 constexpr unsigned kLargeAtOnce = 3;
-bool Large(const JsonValue& recipe) {
+bool Large(const JsonValue& recipe, const std::string& file) {
+  uint32_t side[2] = {};  // (a DDS header: height, width)
+  if (file.size() > 20) std::memcpy(side, file.data() + 12, sizeof side);
+  if (side[0] > 600 || side[1] > 600) return true;
   for (const JsonValue& step : recipe["steps"].items)
     if (!step.items.empty() && step.items[0].StringOr("").rfind("scorch", 0) == 0) return true;
   return false;
@@ -135,9 +149,12 @@ bool Draw(const Vfs& vfs, const std::string& own, const JsonValue& recipe, uint3
   if (steps.kind != JsonValue::Array || steps.items.empty()) return *why = "its recipe has no steps", false;
   for (const JsonValue& step : steps.items) {
     const std::string what = step.items.empty() ? std::string() : step.items[0].StringOr("");
-    const auto number = [&](size_t n, double fallback) { return static_cast<float>(step.items.size() > n ? step.items[n].NumberOr(fallback) : fallback); };
+    const auto number = [&](size_t n, double fallback) { return static_cast<float>(step.items.size() > n ? std::clamp(step.items[n].NumberOr(fallback), -1e4, 1e4) : fallback); };
     const auto text = [&](size_t n) { return step.items.size() > n ? step.items[n].StringOr("") : std::string(); };
     const int side = std::clamp(static_cast<int>(number(1, 256)), 4, 2048);
+    // (what looks at a point's neighbours or at rows and columns wants some of them; the game's own have at least 8 a side there)
+    static const std::set<std::string> kAnySize = {"enlarge", "size", "times", "ramp", "tint", "hue", "alpha", "match", "matchcolour", "merge", "relief"};
+    if (!kAnySize.count(what) && (p.w < 8 || p.h < 8)) return *why = "the game's picture is too small for this recipe", false;
     if (what == "enlarge") {
       const int most = std::max(p.w, p.h), times = most <= 64 ? 4 : most <= 256 ? 2 : 1;
       if (times > 1) p = cards::Enlarge(p, times, number(1, 0) != 0);
@@ -236,14 +253,15 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
     std::string name, why;
     const JsonValue* recipe = nullptr;
     bool large = false;
-    std::string mark;
+    std::string mark, unsaved;
     enum { Todo, Made, Kept, There, Without, Failed } how = Failed;
   };
   std::vector<Job> jobs;
+  std::set<std::string> names;
   for (const auto& [name, recipe] : list["pictures"].members) {
     Job j;
-    j.name = Vfs::Normalize("/" + name).substr(1), j.recipe = &recipe, j.large = Large(recipe);
-    jobs.push_back(std::move(j));
+    j.name = Vfs::Normalize("/" + name).substr(1), j.recipe = &recipe;
+    if (names.insert(j.name).second) jobs.push_back(std::move(j));  // (two that differ in capitals alone: the first)
   }
   std::atomic<int> done{0};
   // Runs `one` for every job of `which` on up to `most` threads, this thread telling the progress meanwhile.
@@ -315,6 +333,7 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
       Named(*j.recipe, &names);
       for (const std::string& name : names) key = key * 31 + makers.at(name);
       j.mark = MarkOf(key);
+      j.large = Large(*j.recipe, *own);
       j.how = HasMark(folder + "/" + j.name, j.mark) ? Job::Kept : Job::Todo;
     }
   });
@@ -331,8 +350,14 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
         fs::create_directories(Host(to).parent_path(), ec);
         fs::remove(Host(to), ec);
         fs::create_hard_link(Host(twin), Host(to), ec);
-        if (ec) fs::copy_file(Host(twin), Host(to), ec);
-        if (!ec) {
+        if (ec) {  // (a disk without such links: a copy, put in its place whole)
+          const fs::path beside = Beside(to);
+          fs::copy_file(Host(twin), beside, ec);
+          if (!ec) fs::rename(beside, Host(to), ec);
+          std::error_code e;
+          if (ec) fs::remove(beside, e);
+        }
+        if (!ec || HasMark(to, j.mark)) {
           j.how = Job::Made;
           return;
         }
@@ -340,35 +365,51 @@ StockPictures MakeStockPictures(const Vfs& vfs, const std::string& store, bool f
       const std::string from = (*j.recipe)["from"].StringOr("");
       const auto own = vfs.ReadFile(from);
       uint32_t seed = 0;
-      for (const char c : fs::path(from).stem().string()) seed += static_cast<uint8_t>(c);
-      seed = static_cast<uint32_t>((*j.recipe)["seed"].NumberOr(seed));
+      const size_t slash = from.find_last_of("/\\"), dot = from.rfind('.');
+      for (size_t i = slash == std::string::npos ? 0 : slash + 1; i < std::min(dot, from.size()); ++i) seed += static_cast<uint8_t>(from[i]);
+      seed = static_cast<uint32_t>(std::clamp((*j.recipe)["seed"].NumberOr(seed), 0.0, 4294967295.0));
       j.how = Job::Failed;
       if (!own || !Draw(vfs, *own, *j.recipe, seed, &file, &j.why)) return;
       file.replace(kMarkAt, j.mark.size(), j.mark);
-      if (Keep(to, file)) j.how = Job::Made;
-      else j.why = "it could not be written to " + hostfs::DisplayPath(to) + " (is the disk full?)";
+      const uint32_t size = static_cast<uint32_t>(file.size());
+      std::memcpy(&file[kSizeAt], &size, 4);
+      j.how = Job::Made;
+      if (!Keep(to, file) && !HasMark(to, j.mark)) j.unsaved = std::move(file);  // (a full disk: from memory for this run, made again at the next start)
     });
   }
   int told = 0;
-  std::set<std::string> ours;
-  for (const Job& j : jobs) {
+  std::set<std::string> ours, others;
+  for (Job& j : jobs) {
     result.made += j.how == Job::Made, result.kept += j.how == Job::Kept, result.there += j.how == Job::There;
     result.without += j.how == Job::Without, result.failed += j.how == Job::Failed;
-    if (j.how == Job::Made || j.how == Job::Kept) ours.insert(j.name);
+    if (!j.unsaved.empty()) result.unsaved.emplace_back("/remastered/" + j.name, std::move(j.unsaved));
+    else if (j.how == Job::Made || j.how == Job::Kept) ours.insert(j.name);
+    else if (j.how == Job::There || j.how == Job::Without) others.insert(j.name);  // (not used now; another copy of the program may)
     if (j.how == Job::Failed && ++told <= 8) Logf(LogLevel::Error, "moho64ui: the effects' picture %s could not be made: %s", j.name.c_str(), j.why.c_str());
   }
   // (one kept from an earlier version that no recipe names any more, or whose game's picture changed and could not be made
-  // anew, would be taken for the effects' own: it goes. Only files below our folder that bear our mark.)
+  // anew, would be taken for the effects' own: it goes. Only files below our folder that bear our mark, and what a start
+  // that was ended in the middle left half written: "<a picture>.dds.<number>.new", an hour old or more.)
   std::error_code ec;
-  for (fs::recursive_directory_iterator it(Host(folder), ec), end; !ec && it != end; it.increment(ec)) {
+  for (fs::recursive_directory_iterator it(Host(folder), ec), end; !ec && it != end; it.increment(ec)) try {
     std::error_code e;
     if (!it->is_regular_file(e)) continue;
-    const std::u8string rel = it->path().lexically_relative(Host(folder)).generic_u8string(), whole = it->path().generic_u8string();
-    if (!ours.count(std::string(rel.begin(), rel.end())) && HasMark(std::string(whole.begin(), whole.end()), "FA Remastered   ")) fs::remove(it->path(), e);
+    const auto name = it->path().filename().u8string();
+    if (name.size() > 4 && name.ends_with(u8".new") && name.find(u8".dds.") != std::u8string::npos) {
+      if (const auto when = it->last_write_time(e); !e && fs::file_time_type::clock::now() - when > std::chrono::hours(1)) fs::remove(it->path(), e);
+      continue;
+    }
+    const std::u8string rel8 = it->path().lexically_relative(Host(folder)).generic_u8string();
+    const std::string rel(rel8.begin(), rel8.end());
+    if (!ours.count(rel) && !others.count(rel) && HasMark(it->path(), "FA Remastered   ", false)) fs::remove(it->path(), e);
+  } catch (const std::exception&) {  // (a name that is no text: not one of ours)
   }
   Logf(LogLevel::Info, "moho64ui: %s: %d pictures of the effects made from the game's own, %d kept from before, %d are there as files, %d not in this game, "
        "%d failed; %.2f s (%.2f s to look)", kList, result.made, result.kept, result.there, result.without, result.failed, passed(), looked);
-  if (result.made + result.kept > 0) result.folder = folder;
+  if (!result.unsaved.empty())
+    Logf(LogLevel::Warning, "moho64ui: %d of them could not be written to %s (is the disk full?): they are kept in memory for this run and made again at the next start",
+         static_cast<int>(result.unsaved.size()), hostfs::DisplayPath(folder).c_str());
+  if (!ours.empty()) result.folder = folder;
   return result;
 }
 

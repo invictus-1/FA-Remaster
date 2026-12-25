@@ -1110,7 +1110,7 @@ def game_text_check(entries, extra, game):
     STOCK_BUILDS.json in their place (the program makes the files on the player's PC); then no text of the pack may be
     mostly a file of the game's, of any kind (game_text.py)."""
     import game_text
-    if all(os.path.splitext(arc)[1].lower() in game_text.PICTURES for _, arc in entries):
+    if all(os.path.splitext(arc)[1].lower() in game_text.PICTURES and "/_effects/" not in f"/{arc}".lower() for _, arc in entries):
         return entries
     game = game if game and os.path.isdir(os.path.join(game, "gamedata")) else game_text.STEAM  # (--game may be a folder of maps alone)
     if game not in _GAME_TEXT:
