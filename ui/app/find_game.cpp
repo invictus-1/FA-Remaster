@@ -318,10 +318,11 @@ std::map<std::string, std::string> PackedFiles(const std::string& folder, const 
 }
 
 // What is wrong with one of them: `file` is not there, or is there and cannot be opened (a download cut short); "" for none.
+// (a folder of that name, a packed file unpacked by hand, is taken as it is)
 std::string Fault(const std::map<std::string, std::string>& there, const std::string& name, const std::string& file) {
   const auto at = there.find(name);
   if (at == there.end()) return file;
-  return moho::ZipArchive::Open(hostfs::Resolve(at->second)) ? "" : file + " (damaged)";
+  return hostfs::IsDirectory(at->second) || moho::ZipArchive::Open(hostfs::Resolve(at->second)) ? "" : file + " (damaged)";
 }
 
 }  // namespace

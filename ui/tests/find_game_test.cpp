@@ -203,6 +203,9 @@ int main(int argc, char** argv) {
     Check("the only language damaged", text(ui::MissingGameFiles(game, false)) == "loc_DE.SCD (damaged) ", text(ui::MissingGameFiles(game, false)));
     Write(game + "/gamedata/loc_US.scd", packed);
     Check("another one is whole", ui::MissingGameFiles(game, false).empty(), text(ui::MissingGameFiles(game, false)));
+    Write(home + "/unpacked/gamedata/units.scd/units/one.txt", "x");
+    Check("a folder of a packed file's name is taken", text(ui::MissingGameFiles(home + "/unpacked", true)).find("units") == std::string::npos,
+          text(ui::MissingGameFiles(home + "/unpacked", true)));
     Write(home + "/few/gamedata/units.scd", packed);
     for (const char* name : {"effects", "env", "meshes", "projectiles", "props", "textures"}) Write(home + "/few/gamedata/" + name + ".scd", packed);
     Check("with FAF its own scripts do", ui::MissingGameFiles(home + "/few", true).empty(), text(ui::MissingGameFiles(home + "/few", true)));
