@@ -554,15 +554,19 @@ changes its owner is tested as before. Tested: a second Cybran builder over the 
 
 ### 25. FAF's own computer players build at the place the engine found (2026-12-25)
 
-- **The fault:** FAF's own computer players (`rush` and its kin) open with a scripted order of buildings, `CommanderInitialBOAI`
-  in `platoon.lua`. Their `GetBuildLocation` (`aiutilities.lua` line 3526) takes the third number of a place for its z, but a
-  place is {x, z, distance} and an entry of the base templates may be {x, z} alone. The backup for a power stall (platoon.lua
-  4878) meets that whenever it finds a place: a script error, the opening ends, the commander stays `Initializing` and stands.
-  With an entry of three numbers the z is lost instead. The original (FAF 3840) shows the same error in the same recording.
-- **What we do:** `data/fixes/hook/lua/AI/aiutilities.lua` answers this one case (relative, not beside a building) with x and z.
+- **The fault:** FAF's own computer players (rush, adaptive, tech and the rest) open with a scripted order of buildings,
+  `CommanderInitialBOAI` in `platoon.lua`. It asks `GetBuildLocation` (`aiutilities.lua`) for each place, which breaks off in two cases;
+  the opening ends with it, and the commander stands `Initializing` for about five minutes:
+  - Line 3526 takes the third number of a place for its z. A place is {x, z}, and an entry of the default base templates has no third
+    number: the backup for a power stall (platoon.lua 4878) meets that whenever it finds a place. (With an entry of three the z is
+    lost instead.) The original (FAF 3840) shows the same error in the same recording.
+  - Line 3464 asks for the blueprint of nothing where the lobby's restrictions leave no building of the kind asked for ("no air").
+- **What we do:** `data/fixes/hook/lua/AI/aiutilities.lua` answers "no place" where there is nothing to build, which every caller
+  looks for, and the one case (relative, not beside a building) itself, with x and z. Every other goes to FAF's function.
 - **Seen:** six rush players on Seton's, seeds 7, 11 and 23: the commander of start 3 idle for 315, 285 and 315 of the first 363
   seconds, with the hook 10, 90 and 110; its army at 7 minutes 56, 64 and 61 units, with the hook 89, 95 and 79 (the other five
-  83 to 120 either way). No script error left.
+  82 to 120 either way). With "no air", seed 7: four of the six commanders idle for 305 to 320 of the first 420 seconds, rush,
+  adaptive and tech alike (45 to 49 units with rush at 7 minutes); with the hook none, and no script error (95 to 105).
 
 ## Looked broken, left alone
 
