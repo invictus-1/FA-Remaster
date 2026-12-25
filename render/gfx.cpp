@@ -107,9 +107,9 @@ Buffer Device::FinishBuffer(std::unique_ptr<Prepared> prepared) {
   return kept ? CreateBuffer(kept->desc) : Buffer{};
 }
 
-std::unique_ptr<Device> CreateVulkanDevice(const DeviceDesc& desc, std::string* error);  // gfx_vulkan.cpp
+std::unique_ptr<Device> CreateVulkanDevice(const DeviceDesc& desc, std::string* error, bool* asAsked);  // gfx_vulkan.cpp ([cardlist] asAsked: it was to be on desc.wantedCard, made or not)
 #if defined(_WIN32)
-std::unique_ptr<Device> CreateD3D12Device(const DeviceDesc& desc, std::string* error);  // gfx_d3d12.cpp
+std::unique_ptr<Device> CreateD3D12Device(const DeviceDesc& desc, std::string* error, bool* asAsked);  // gfx_d3d12.cpp
 uint64_t D3D12AdapterMemory(const std::string& wantedCard);  // gfx_d3d12.cpp ([vram])
 std::vector<Card> D3D12Cards();                              // gfx_d3d12.cpp ([cardlist])
 #endif
@@ -124,18 +124,17 @@ std::string CardKey(uint32_t vendor, uint32_t device, int same, const std::strin
     snprintf(numbers, sizeof numbers, "%04x:%04x ", vendor, device);
   return numbers + name;
 }
-bool SameCard(const std::string& a, const std::string& b) {
-  const std::string x = a.substr(0, a.find(' ')), y = b.substr(0, b.find(' '));
-  return !x.empty() && x == y;
+int CardFit(const std::string& wanted, const std::string& key) {
+  const std::string x = wanted.substr(0, wanted.find(' ')), y = key.substr(0, key.find(' '));
+  if (x.empty()) return 0;
+  return x == y ? 2 : x.substr(0, x.find('#')) == y.substr(0, y.find('#')) ? 1 : 0;
 }
 std::vector<Card> Device::Cards(DeviceDesc::Backend backend) {
-  static std::mutex lock;
+  static std::mutex locks[2];  // (each its own: a list that is there does not wait for the other backend's)
   static std::vector<Card> kept[2];
-  static bool asked[2] = {};
   const int which = backend == DeviceDesc::Backend::Vulkan ? 1 : 0;
-  std::lock_guard<std::mutex> hold(lock);
-  if (!asked[which]) {
-    asked[which] = true;
+  std::lock_guard<std::mutex> hold(locks[which]);
+  if (kept[which].empty()) {  // (an empty answer is not kept: asked again)
 #if defined(_WIN32)
     kept[which] = which == 1 ? VulkanCards() : D3D12Cards();
 #else
@@ -278,14 +277,15 @@ std::unique_ptr<Device> Device::Create(const DeviceDesc& desc, std::string* erro
     if (error) *error = missing;
     return nullptr;
   }
-  auto make = [error](const DeviceDesc& d) {
+  bool asAsked = false;
+  auto make = [error, &asAsked](const DeviceDesc& d) {
 #if defined(_WIN32)
-    if (d.backend == DeviceDesc::Backend::Direct3D12) return CreateD3D12Device(d, error);
+    if (d.backend == DeviceDesc::Backend::Direct3D12) return CreateD3D12Device(d, error, &asAsked);
 #endif
-    return CreateVulkanDevice(d, error);
+    return CreateVulkanDevice(d, error, &asAsked);
   };
   std::unique_ptr<Device> device = make(desc);
-  if (!device && !desc.wantedCard.empty()) {  // [cardlist] (the card asked for is there and gives no device: any other rather than no picture)
+  if (!device && asAsked && !desc.wantedOnly) {  // [cardlist] (the card asked for is there and gives no device: any other rather than no picture)
     printf("render: the card asked for (%s) gives no device (%s): the card is chosen automatically\n", desc.wantedCard.c_str(), error ? error->c_str() : "no reason given");
     DeviceDesc any = desc;
     any.wantedCard.clear();

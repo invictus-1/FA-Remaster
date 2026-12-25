@@ -731,8 +731,10 @@ class WorldPicture {
   };
   static std::vector<CardChoice> Cards(bool vulkan);
   // The card for every device made from now on, by its `key`; empty (as at first): chosen automatically. For the whole program: set it
-  // once at its start, before the first picture is opened; a change counts from the next start. A key of the other backend's list is
-  // good too (the numbers are the same). A card that is gone, unusable or gives no device: chosen automatically, with a line in the log.
+  // once at its start, before the first picture is opened, and leave it: a player's change counts from the next start (set while a
+  // picture is open it would take hold when a lost device is made again). A key of the other backend's list is good too (the numbers are
+  // the same; of two equal cards it may be the other one). A card that is gone, unusable or gives no device: chosen automatically, with a
+  // line in the log. After a driver's reset the card asked for is waited for up to seven seconds before another is taken.
   static void SetWantedCard(const std::string& key);
   // The texture detail setting (TextureCache::detail): 0 all sizes (as at first), 1 the largest left out
   // (half width and height, a quarter of the memory), 2 the two largest. Before Open: it applies to what

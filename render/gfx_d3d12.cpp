@@ -149,12 +149,6 @@ void ComplainPlain(const char* what, HRESULT hr) { Complain(what, hr); }
 // pipelines' file with care, D3D12PipelineStore::Open).
 std::atomic<bool> gDeviceLostHere{false};
 
-// [devicelost] Direct3D's device under every device of this program alive now (one entry for each of ours). Direct3D 12
-// keeps ONE device a card for the whole program: two of ours on one card are the same device underneath, and lost
-// together. A new one made while another of ours still holds the lost one is a second Direct3D device beside it, and
-// that state is not sound: measured in the viewer (its own device held while the picture made a new one), the new device
-// took none of the kept pipelines (0x887e0001) and hung within a few frames of a game (DXGI_ERROR_DEVICE_HUNG, three
-// times of three; with the old one let go of first, neither). So Init makes no device while a lost one is held.
 // [cardlist] The adapters as the system lists them, the fastest first (each once), with their keys (gfx.h, Card).
 struct ListedAdapter {
   Com<IDXGIAdapter1> adapter;
@@ -182,13 +176,21 @@ std::vector<ListedAdapter> ListAdapters(IDXGIFactory6* factory) {
   }
   return all;
 }
-// The one asked for, where it is there and can do Direct3D 12; else none.
+// The one asked for, where it is there and can do Direct3D 12 (that very entry, else one of the same numbers); else none.
 Com<IDXGIAdapter1> WantedAdapter(IDXGIFactory6* factory, const std::string& key) {
-  for (ListedAdapter& l : ListAdapters(factory))
-    if (SameCard(key, l.key) && SUCCEEDED(D3D12CreateDevice(l.adapter.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) return std::move(l.adapter);
+  std::vector<ListedAdapter> all = ListAdapters(factory);
+  for (const int fit : {2, 1})
+   for (ListedAdapter& l : all)
+    if (CardFit(key, l.key) == fit && SUCCEEDED(D3D12CreateDevice(l.adapter.Get(), D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr))) return std::move(l.adapter);
   return {};
 }
 
+// [devicelost] Direct3D's device under every device of this program alive now (one entry for each of ours). Direct3D 12
+// keeps ONE device a card for the whole program: two of ours on one card are the same device underneath, and lost
+// together. A new one made while another of ours still holds the lost one is a second Direct3D device beside it, and
+// that state is not sound: measured in the viewer (its own device held while the picture made a new one), the new device
+// took none of the kept pipelines (0x887e0001) and hung within a few frames of a game (DXGI_ERROR_DEVICE_HUNG, three
+// times of three; with the old one let go of first, neither). So Init makes no device while a lost one is held.
 std::mutex gDevicesLock;
 std::vector<ID3D12Device*> gDevices;
 
@@ -450,6 +452,7 @@ class D3D12Device final : public Device {
     return cardMemory_ > 0 ? cardMemory_ : adapter3_ && SUCCEEDED(adapter3_->GetDesc1(&d)) ? OwnMemory(d) : 0;
   }
   int CardKind() override { return cardKind_; }  // [cardkind]
+  bool AsAsked() override { return byWish_; }  // [cardlist]
   int CardConcern(std::string* taken, std::string* passed) override {  // [cardlist] (the player's own choice needs no warning)
     *taken = adapterName_, passed->clear();
     return cardKind_ == 3 && !byWish_ ? 1 : 0;
@@ -1143,10 +1146,16 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
   const DXGI_GPU_PREFERENCE wanted = builtin && *builtin == '1' ? DXGI_GPU_PREFERENCE_MINIMUM_POWER : DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
   Com<IDXGIAdapter1> adapter;
   Com<IDXGIFactory6> factory6;
-  if (SUCCEEDED(factory_->QueryInterface(IID_PPV_ARGS(factory6.Put())))) {
+  if (FAILED(factory_->QueryInterface(IID_PPV_ARGS(factory6.Put())))) {
+    if (!desc.wantedCard.empty()) printf("render: Direct3D 12: this Windows cannot list its cards by speed: the card asked for (%s) is not looked for\n", desc.wantedCard.c_str());
+  } else {
     if (!desc.wantedCard.empty()) {  // [cardlist] (the player's choice first, the software one too if it is asked for by its key)
       adapter = WantedAdapter(factory6.Get(), desc.wantedCard);
       byWish_ = static_cast<bool>(adapter);
+      if (!byWish_ && desc.wantedOnly) {
+        if (error) *error = "Direct3D 12: the card asked for (" + desc.wantedCard + ") is not there";
+        return false;
+      }
       printf("render: Direct3D 12: the card asked for (%s) %s\n", desc.wantedCard.c_str(),
              byWish_ ? "is taken" : "is not in this computer or cannot do Direct3D 12: the card is chosen automatically");
     }
@@ -5100,9 +5109,11 @@ std::vector<Card> D3D12Cards() {
   return cards;
 }
 
-std::unique_ptr<Device> CreateD3D12Device(const DeviceDesc& desc, std::string* error) {
+std::unique_ptr<Device> CreateD3D12Device(const DeviceDesc& desc, std::string* error, bool* asAsked) {
   auto d = std::make_unique<D3D12Device>();
-  if (!d->Init(desc, error)) return nullptr;
+  const bool made = d->Init(desc, error);
+  *asAsked = d->AsAsked();
+  if (!made) return nullptr;
   return d;
 }
 

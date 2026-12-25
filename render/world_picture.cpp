@@ -565,6 +565,7 @@ struct WorldPicture::Impl {
       float loadDay = -1;
     } behind;
   } recovery;
+  bool asAsked = false, waitForAsked = false;  // [cardlist] the last device was on the card asked for; that card or none for now (RecoverDevice)
   bool MakeDevice(std::string* error);    // (the device on the picture's window, and the picture's own pipelines)
   void LetGoForRecovery();                // (a recovery's first half: `recovery` filled, the device and all on it let go of)
   bool Lost() const { return recovery.pending || (device && device->Lost()); }
@@ -683,6 +684,7 @@ bool WorldPicture::Impl::MakeDevice(std::string* error) {
   dd.noRayTracing = m.noRayTracing;  // [gtx1080] (SetCardImitation)
   dd.cardMemoryMB = m.cardMemoryMB;
   dd.wantedCard = WantedCard();  // [cardlist]
+  dd.wantedOnly = m.waitForAsked;
   if (m.HostShows()) {  // (the host's window: the picture is shown there, at its size)
     dd.window = m.hostWindow;
     dd.display = m.hostDisplay;
@@ -714,6 +716,7 @@ bool WorldPicture::Impl::MakeDevice(std::string* error) {
   }
   m.device = gfx::Device::Create(dd, error);
   if (!m.device) return false;
+  m.asAsked = m.device->AsAsked();  // [cardlist]
   // [cardlog] the device's report, once for each device made (a recovered one's again): "render: card: ..." on stdout (in the
   // host's log file once the host takes the program's stdout into it: gfx.h, PrintReport)
   printf("render: the picture's device: %s on %s, %dx%d\n", m.device->BackendName(), m.device->AdapterName().c_str(), m.device->Width(),
@@ -1214,7 +1217,10 @@ bool WorldPicture::RecoverDevice(std::string* error) {
   for (;;) {
     ++n.deviceTries;
     std::string problem;
-    if (m.MakeDevice(&problem) && m.device && !m.device->Lost()) {
+    m.waitForAsked = m.asAsked && SteadySeconds() - t0 < 7;  // [cardlist] (the card asked for may be back a moment later than the other one: no hop to that at once)
+    const bool again = m.MakeDevice(&problem);
+    m.waitForAsked = false;
+    if (again && m.device && !m.device->Lost()) {
       // [speedtest] (a result stays only where it is the same card with the same driver still)
       if (!m.cardSpeedText.empty() && !m.cardSpeed.FromText(m.cardSpeedText, m.CardName())) m.cardSpeed = {}, m.cardSpeedText.clear();
       break;

@@ -740,6 +740,7 @@ class VulkanDevice final : public Device {
            : props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU ? 3 : 0;
 #endif
   }
+  bool AsAsked() override { return byWish_; }  // [cardlist]
   int CardConcern(std::string* taken, std::string* passed) override {  // [cardpick]
     *taken = adapterName_, *passed = passedCard_;
     return concern_;
@@ -892,6 +893,7 @@ class VulkanDevice final : public Device {
   std::vector<std::string> cardsSeen_;  // [cardpick] each card the system names, and why it was taken or not
   std::string passedCard_;              // [cardpick] a card of its own that could not be taken
   int concern_ = 0;                     // [cardpick] CardConcern
+  bool byWish_ = false;                 // [cardlist] (the player asked for this card)
   std::string adapterName_, shaderCache_;
   // [hitches] The driver's pipelines kept from run to run (pipelines-vulkan.bin beside the compiled shaders): measured on an
   // RTX 4090 (2026-10-20), a large pipeline took 2.5 to 3.5 s the first time a new build of the program made it (the
@@ -1648,7 +1650,7 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
     seen.push_back(line);
     why.push_back("");
     const uint64_t numbers = uint64_t{p.vendorID} << 32 | p.deviceID;
-    const bool wished = !desc.wantedCard.empty() && SameCard(desc.wantedCard, CardKey(p.vendorID, p.deviceID, static_cast<int>(std::count(kinds.begin(), kinds.end(), numbers)), p.deviceName));
+    const int wished = CardFit(desc.wantedCard, CardKey(p.vendorID, p.deviceID, static_cast<int>(std::count(kinds.begin(), kinds.end(), numbers)), p.deviceName));
     kinds.push_back(numbers);
     if (p.apiVersion < VK_API_VERSION_1_3 &&
         (p.apiVersion < VK_API_VERSION_1_2 || !deviceOffers(card, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) ||
@@ -1668,10 +1670,10 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
       vkGetPhysicalDeviceSurfaceSupportKHR(card, i, surface_, &present);
       if (!(fam[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !present) continue;
       shows = true;
-      const int score = wished ? 100 : rank(p.deviceType);  // [cardlist] (the player's choice before every rank)
+      const int score = wished ? 100 + wished : rank(p.deviceType);  // [cardlist] (the player's choice before every rank)
       if (score > bestScore) {
         bestScore = score;
-        byWish = wished;
+        byWish = wished > 0;
         physical_ = card;
         queueFamily_ = i;
         props_ = p;
@@ -1685,6 +1687,11 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
       why.back() = "it cannot show a picture in this window (another card runs the screen, and its driver does not pass pictures on)";
       if (p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU && passedCard_.empty()) passedCard_ = p.deviceName;
     }
+  }
+  byWish_ = byWish;  // [cardlist]
+  if (desc.wantedOnly && !desc.wantedCard.empty() && !byWish) {
+    if (error) *error = "Vulkan: the card asked for (" + desc.wantedCard + ") is not there";
+    return false;
   }
   cardsSeen_.clear();
   for (size_t i = 0; i < seen.size(); ++i)
@@ -6483,9 +6490,11 @@ std::vector<Card> VulkanCards() {
 }
 
 // (Device::Create, gfx.cpp, calls it: on Windows when asked for, elsewhere always)
-std::unique_ptr<Device> CreateVulkanDevice(const DeviceDesc& desc, std::string* error) {
+std::unique_ptr<Device> CreateVulkanDevice(const DeviceDesc& desc, std::string* error, bool* asAsked) {
   auto d = std::make_unique<VulkanDevice>();
-  if (!d->Init(desc, error)) return nullptr;
+  const bool made = d->Init(desc, error);
+  *asAsked = d->AsAsked();
+  if (!made) return nullptr;
   return d;
 }
 

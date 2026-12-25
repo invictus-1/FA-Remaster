@@ -2780,6 +2780,14 @@ int main(int argc, char** argv) {
   if (opt.setonsRun77) setonsAstraLight = true;  // [setons77] her SETONS_R light
   if (opt.setonsOurs) setonsAstraMap = false;     // [setonsdefault] our SETONS_R map look, for comparisons
   if (opt.legacyCampaign) legacyCampaignLook = true;  // [legacycampaign]
+  WorldPicture::SetWantedCard(opt.wantedCard);  // [cardlist]
+  if (opt.listCards) {
+    for (const bool vulkan : {false, true})
+      for (const WorldPicture::CardChoice& c : WorldPicture::Cards(vulkan))
+        printf("render: %s card: %s%s%s; kind %d; %s%s%s\n", vulkan ? "Vulkan" : "Direct3D 12", c.key.c_str(), c.driver.empty() ? "" : "; ", c.driver.c_str(), c.kind,
+               c.usable ? "usable" : "not usable: ", c.why.c_str(), c.automatic ? "; AUTOMATIC" : "");
+    return 0;
+  }
   if (opt.cardEstimate) {  // [vram] --card-estimate: WorldPicture::EstimateCardMemory for this run's own settings, printed; no window
     WorldPicture::CardMemoryChoice c;
     c.width = opt.width;
@@ -2816,14 +2824,6 @@ int main(int argc, char** argv) {
     printf("render: card estimate: the sum %.0f MB, +- %.0f MB\n", e.totalMB, e.marginMB);
     // (WorldPicture::AdapterMemoryMB: the card's own memory with no device made; 0: cannot be told this way)
     printf("render: card estimate: this machine's card, asked without a device: %.0f MB\n", WorldPicture::AdapterMemoryMB());
-    return 0;
-  }
-  WorldPicture::SetWantedCard(opt.wantedCard);  // [cardlist]
-  if (opt.listCards) {
-    for (const bool vulkan : {false, true})
-      for (const WorldPicture::CardChoice& c : WorldPicture::Cards(vulkan))
-        printf("render: %s card: %s%s%s; kind %d; %s%s%s\n", vulkan ? "Vulkan" : "Direct3D 12", c.key.c_str(), c.driver.empty() ? "" : "; ", c.driver.c_str(), c.kind,
-               c.usable ? "usable" : "not usable: ", c.why.c_str(), c.automatic ? "; AUTOMATIC" : "");
     return 0;
   }
   setvbuf(stdout, nullptr, _IONBF, 0);  // messages appear in order with stderr's, and survive a crash
