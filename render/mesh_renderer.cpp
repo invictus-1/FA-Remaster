@@ -2357,8 +2357,16 @@ void MeshRenderer::BuildRows(Entry* entry, float* rows) {
   const size_t ownFrom = entry->model->machinery ? std::min(entry->model->machinery->simBones, bones.size()) : bones.size();
   thread_local std::vector<unsigned char> hiddenHere;  // (per bone: hidden, its vertices at no size at hiddenAt)
   thread_local std::vector<Vec3> hiddenAt;
-  if (ownFrom < bones.size()) hiddenHere.assign(bones.size(), 0), hiddenAt.resize(bones.size());
+  // [ownbones] ... and where nothing poses them they move with the bone they ride on. The machinery poses them only on a unit
+  // that is finished and in sight (Machinery::PoseUnit): on one that dies, on a wreck that keeps its unit's pose and on a
+  // building remembered under the fog they stood where they rest while the simulation had moved the part they are on (the
+  // Fatboy's road wheels in two rows beside its hull: ui, 2026-12-25). A bone at rest on its parent has its parent's row.
+  thread_local std::vector<float> rowsHere;  // (each bone's row as written: the buffer itself is slow to read back)
+  if (ownFrom < bones.size()) hiddenHere.assign(bones.size(), 0), hiddenAt.resize(bones.size()), rowsHere.resize(bones.size() * 12);
   size_t ia = 0, ib = 0;
+  const auto keep = [&](size_t i, const float* row) {  // [ownbones]
+    if (ownFrom < bones.size()) std::copy(row, row + 12, rowsHere.data() + i * 12);
+  };
   for (size_t i = 0; i < bones.size(); ++i, out += 12) {
     while (ia < pose.nowCount && pose.now[ia].bone < i) ++ia;
     while (ib < pose.nextCount && pose.next[ib].bone < i) ++ib;
@@ -2385,7 +2393,10 @@ void MeshRenderer::BuildRows(Entry* entry, float* rows) {
     }
     if (!a && !b) {  // at rest: nothing to do to its vertices
       const float identity[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
-      std::copy(identity, identity + 12, out);
+      const bool rides = i >= ownFrom && rest.parent >= 0 && static_cast<size_t>(rest.parent) < i;  // [ownbones] (with its parent)
+      const float* row = rides ? rowsHere.data() + static_cast<size_t>(rest.parent) * 12 : identity;
+      std::copy(row, row + 12, out);
+      keep(i, row);
       continue;
     }
     auto place = [&](const FrameBone* f) { return f ? Vec3{f->position[0], f->position[1], f->position[2]} * toModel : rest.position; };
@@ -2402,8 +2413,11 @@ void MeshRenderer::BuildRows(Entry* entry, float* rows) {
             Mat4::FromTRS({}, Conjugate(rest.rotation)) * Mat4::Translation(rest.position * -1.0f);
       }
     }
+    float row[12];
     for (int r = 0; r < 3; ++r)
-      for (int c = 0; c < 4; ++c) out[r * 4 + c] = m.m[r][c];
+      for (int c = 0; c < 4; ++c) row[r * 4 + c] = m.m[r][c];
+    std::copy(row, row + 12, out);
+    keep(i, row);
   }
   // [machinery] how strongly each bone glows, after the rows (a model whose machinery has glows: kind13)
   if (entry->model->machinery && entry->model->machinery->glows) {
