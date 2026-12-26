@@ -6047,7 +6047,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     meshes.Add(model, at, f.army == 0xff || !teamed ? Vec3{1, 1, 1} : colorOf(f.army), 1, nullptr, nullptr, nullptr, (f.id + 1) | 0x80000000u);
   }
   if (meshes.domeFills.size() > MeshRenderer::kMostDomeFills) {  // [domecover] (the nearest first: they hide the others)
-    const Vec3 eye = placing.Eye();
+    const Vec3 eye = Placing().Eye();
     std::partial_sort(meshes.domeFills.begin(), meshes.domeFills.begin() + MeshRenderer::kMostDomeFills, meshes.domeFills.end(),
                       [&](const Vec4& a, const Vec4& b) { return Length(Vec3{a.x, a.y, a.z} - eye) < Length(Vec3{b.x, b.y, b.z} - eye); });
   }
