@@ -42,6 +42,10 @@ struct FrameUnit {
   // How far its work is (a build, an upgrade, an enhancement), 0..1; 0: none. And whether the
   // player has paused it.
   float workProgress = 0;
+  // [silobar] The simulation says it is at work on something (it builds, upgrades, takes an enhancement, makes a missile for its
+  // silo, repairs, captures or reclaims, or a factory it carries builds): workProgress is that work's, not the time a weapon
+  // takes to reload, which the scripts show in the same number. False where nothing says it (a recording).
+  bool atWork = false;
   // Its shield, when it carries one (a generator's bubble, a personal shield): whether it has one
   // at all, and how much of it is left, 0..1, as the shield's script last said (0 with a shield:
   // it is down or switched off).

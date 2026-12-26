@@ -5433,8 +5433,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
       const bool life = lifeBars && !kind->noLifeBar && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
       // (a firing cycle only on the unit under the mouse or selected: Chris, 2026-10-14, the Summit's
-      // reload bar "should only show if I put my cursor over it instead of at all times")
-      const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
+      // reload bar "should only show if I put my cursor over it instead of at all times"; [silobar] not what such a unit builds:
+      // a missile submarine's next missile and a carrier's aircraft show as every other unit's work does)
+      const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || u.atWork || isSelected || u.id == hover);
       if (life || work) {
         // (the size, height and place the unit's blueprint gives its life bar, in world units: the bar
         // lies that far from the unit's middle down the screen, along the ground)
