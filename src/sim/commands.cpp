@@ -584,7 +584,7 @@ struct PatrolData {
   Vec3 chaseAt{};          // (ours, PatrolStuck) where the unit last got on in its chase, and in which beat
   uint32_t chaseSince = 0;
   float chaseOff = 0;      // (ours, PatrolStrayed) how far from the leg the unit was when it took up its enemy
-  bool away = false;       // a chase took it too far; no new enemy until it is back near the leg
+  bool away = false;       // a chase took it too far; no new enemy until it is back
   bool wasStuck = false;   // an enemy of this leg was let go of because the unit got no nearer
 };
 const BuildTask* PatrolChildTask(const BuildTask& t) { return t.pdata ? t.pdata->child : nullptr; }
@@ -840,7 +840,8 @@ static bool PatrolStuck(const Sim& sim, Unit* u, PatrolData& p) {
 int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   PatrolData& p = *t.pdata;
   const bool leashed = sim.fixes && (t.type == CommandType::Patrol || t.type == CommandType::FormPatrol);
-  if (p.away && PatrolOff(u, p.box) <= PatrolLeash(u, p.box)) p.away = false;
+  // (or where it took the enemy up: the nearest place to a leg it cannot reach may lie beyond the leash)
+  if (p.away && PatrolOff(u, p.box) <= std::max(PatrolLeash(u, p.box), p.chaseOff)) p.away = false;
   const bool chase = leashed && p.child && p.child->adata && sim.tick() >= p.childFrom;
   const bool strayed = chase && p.child->state <= 3 && PatrolStrayed(u, p);
   const bool stuck = chase && PatrolStuck(sim, u, p);
@@ -1053,7 +1054,7 @@ void RetargetPatrolTasks(Sim& sim, UnitCommand& c) {
     PatrolSearchBox(sim, u, p);
     p.letGo.clear();
     p.wasStuck = p.away = false;
-    p.chaseOff = 0;
+    p.chaseOff = PatrolOff(u, p.box);
     BuildTask* ch = p.child;
     if (ch && ch->type == CommandType::Reclaim && !ch->pdata && !ch->gdata && !ch->adata) {
       const bool asleep = TaskThreadAsleepOnMove(u, ch);  // (asked before the event changes the child)
