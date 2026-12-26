@@ -21,6 +21,15 @@ UIUtil.CreateVertScrollbarFor = function(list, a, b, c, d)
     return bar
 end
 
+local boxes = {}
+local gameQuestion = UIUtil.QuickDialog
+UIUtil.QuickDialog = function(parent, text, a, b, c, d, e, f, g, h)
+    local box = gameQuestion(parent, text, a, b, c, d, e, f, g, h)
+    LOG("TEST note a question: " .. tostring(LOC(text)))
+    if box then table.insert(boxes, box) end
+    return box
+end
+
 local function Values(list) return { list:GetScrollValues("Vert") } end
 local function Longer(list)
     local v = Values(list)
@@ -46,31 +55,47 @@ local function Within(control, list)
     return false
 end
 
+-- Where a list stands: its first row in sight; a plain text list tells scripts nothing (the base class answers 0 to all),
+-- so there the row under the mouse, as it names it itself.
+local function Stand(list, px, py)
+    if not list.GetItemCount then return Values(list)[3] end
+    moho64ui_MouseMove(px, py)
+    if list.rowUnderMouse == -1 then moho64ui_MouseMove(px, py + 3) end  -- (between two rows)
+    return list.rowUnderMouse or -1
+end
+
 local function Turn(name, list)
     local longer = Longer(list)
+    if list.GetItemCount then
+        list:ShowMouseoverItem(true)
+        list.OnMouseoverItem = function(self, row) self.rowUnderMouse = row end
+    end
     local tried, down, up, step = 0, 0, 0, 0
-    local still = ""
+    local still, other = "", nil
     for _, x in { 0.1, 0.5, 0.9 } do
         for _, y in { 0.04, 0.35, 0.65, 0.96 } do
             local px = math.floor(list.Left() + list.Width() * x)
             local py = math.floor(list.Top() + list.Height() * y)
             moho64ui_MouseMove(px, py)
             -- (another window may lie over a part of it)
-            if Within(moho64ui_ControlAt(px, py), list) then
-                list:ScrollSetTop("Vert", list.GetItemCount and 0 or Values(list)[1])
-                local first = Values(list)[3]
+            local there = moho64ui_ControlAt(px, py)
+            if not Within(there, list) then other = there end
+            if Within(there, list) then
+                if list.GetItemCount then list:ScrollToTop() else list:ScrollSetTop("Vert", Values(list)[1]) end
+                local first = Stand(list, px, py)
                 tried = tried + 1
                 moho64ui_MouseWheel(px, py, -1)
-                local then_ = Values(list)[3]
+                local then_ = Stand(list, px, py)
                 step = math.max(step, then_ - first)
                 if then_ > first then down = down + 1 else still = still .. string.format(" %.0f%%/%.0f%%", x * 100, y * 100) end
                 moho64ui_MouseWheel(px, py, 1)
-                if then_ > first and Values(list)[3] < then_ then up = up + 1 end
+                if then_ > first and Stand(list, px, py) < then_ then up = up + 1 end
             end
         end
     end
     if tried == 0 then
-        LOG("TEST note " .. name .. ": nothing of it is in reach of the mouse")
+        LOG("TEST note " .. name .. ": nothing of it is in reach of the mouse; there is " .. tostring(other and other.GetName and other:GetName())
+            .. " in " .. tostring(other and other:GetParent() and other:GetParent():GetName()))
         return false
     end
     check(name .. longer .. ": the wheel towards the user", down .. " of " .. tried .. (still ~= "" and ", not at" .. still or ""), tried .. " of " .. tried)
@@ -97,6 +122,15 @@ local function Window(name, open, least, close, wait)
     if close then pcall(close) end
     if not IsDestroyed(parent) then parent:Destroy() end
     WaitSeconds(0.3)
+    -- (a window taken away without its own button may leave its hold on the mouse, or a question it asked)
+    for _, box in boxes do if not IsDestroyed(box) then box:Destroy() end end
+    boxes = {}
+    for _ = 1, 10 do
+        local held = GetInputCapture()
+        if not held then break end
+        LOG("TEST note " .. name .. ": the mouse was still held, let go")
+        RemoveInputCapture(held)
+    end
 end
 
 local plain = not DiskGetFileInfo("/lua/version.lua")
@@ -106,6 +140,7 @@ if GetCurrentUIState and GetCurrentUIState() == "game" then
     ForkThread(function()
         WaitSeconds(6)
         local objectives, log = import("/lua/ui/game/objectivedetail.lua"), import("/lua/ui/game/transmissionlog.lua")
+        objectives.SetupObjectiveDetail(import("/lua/ui/game/gamemain.lua").GetStatusCluster and import("/lua/ui/game/gamemain.lua").GetStatusCluster() or GetFrame(0))
         Window("Objectives", function() objectives.ToggleDisplay() end, 2, function() objectives.ToggleDisplay() end)
         -- (made with the game's interface, before this test: made once more)
         Window("Transmission log", function() log.CreateTransmissionLog() log.ToggleTransmissionLog() end, 1, function() log.ToggleTransmissionLog() end)
@@ -115,7 +150,7 @@ if GetCurrentUIState and GetCurrentUIState() == "game" then
 end
 
 ForkThread(function()
-    WaitSeconds(1)
+    WaitSeconds(5)  -- (the menu stands and has set its own answer to Escape)
     local Prefs = import("/lua/user/prefs.lua")
     if not Prefs.ProfilesExist() then Prefs.CreateProfile("Tester") end
 
@@ -134,13 +169,13 @@ ForkThread(function()
         Window("Mods", function(over) import("/lua/ui/dialogs/modmanager.lua").CreateDialog(over, false, function() end) end, 1)
         Window("Unit restrictions", function(over) import("/lua/ui/lobby/restrictedUnitsDlg.lua").CreateDialog(over, {}, function() end, function() end, true) end, 1)
     else
-        Window("Mods", function(over) import("/lua/ui/lobby/ModsManager.lua").CreateDialog(over, true, nil, function() end) end, 1)
+        Window("Mods", function(over) import("/lua/ui/lobby/ModsManager.lua").CreateDialog(over, true, {}, function() end) end, 1)
         Window("Unit manager", function(over)
             import("/lua/ui/lobby/UnitsManager.lua").CreateDialog(over, {}, function() end, function() end, true)
         end, 1, nil, 6)
     end
     Window("Map list", function(over)
-        import("/lua/ui/dialogs/mapselect.lua").CreateDialog(function() end, function() end, over, true, nil, {}, nil, nil)
+        import("/lua/ui/dialogs/mapselect.lua").CreateDialog(function() end, function() end, over, true, "", {}, {}, function() end)
     end, 2)
     Window("Key bindings", function() import("/lua/ui/dialogs/keybindings.lua").CreateUI() end, 1, function() moho64ui_Key(27) end)
     Window("Replays", function(over) import("/lua/ui/dialogs/replay.lua").CreateDialog(over, true, function() end) end, 1)
