@@ -25,6 +25,7 @@ class DebugDraw {
   void WideLine(Vec3 a, Vec3 b, uint32_t color, float pixels, float pull = 0);
   void Box(Vec3 center, Vec3 halfSize, uint32_t color);
   void Flush(const View& view);
+  bool Any() const { return !solidVertices_.empty() || !lineVertices_.empty() || !wide_lines_.empty() || !wideVertices_.empty(); }
 
  private:
   struct Vertex {
