@@ -3361,7 +3361,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
       }
       buildsPlates = builds && seraBuild && lod->buildMap && lod->faction == 3;  // [serabuild]
       if (buildsPlates) kind[40] = lod->buildPlates ? 2.0f : 1.0f, kind[41] = lod->buildReach * std::max(seraReach, 0.0f), kind[42] = seraTurn;
-      if (glass && lod->glass && (lod->shield || lod->impact)) {  // [domecover] (domeFillInfo, domeFills)
+      if (glass && lod->glass && (lod->shield || lod->impact) && (domesNearestOnly || !builds)) {  // [domecover] (domeFillInfo, domeFills)
         float more[32 + 4 + kMostDomeFills * 4];
         std::copy(kind, kind + 32, more);
         const size_t fills = domesNearestOnly ? std::min<size_t>(domeFills.size(), kMostDomeFills) : 0;
