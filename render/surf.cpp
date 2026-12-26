@@ -746,6 +746,7 @@ void Surf::Throw(const Puff& p) {
 
 void Surf::AddShip(uint32_t id, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation, float rise, float slopeX,
                    float slopeZ) {
+  const float sprayStrength = this->sprayStrength * bowSpray;  // [bowspray]
   if (!on_ || side_ || !model || !model->ok || blueprint.empty() || sprayStrength <= 0) return;
   if (std::fabs(position.y - level_) > 0.6f) return;  // (not on the water: under it, or in the air)
   const Kind& kind = KindOf(blueprint);

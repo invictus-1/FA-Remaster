@@ -446,6 +446,7 @@ float4 ShadowPS(VOut i) : SV_Target {
   MotionWarp(i);  // [motionblend]
   float4 c = Frame(i) * rampTexture.Sample(samplerLinearClamp, i.rampUv);
   c.a *= side;
+  if (options.z < 0.5) c.a *= 1 - cut.z;  // [wetdust] (what is thinned casts as much less shadow)
   float a = options.z > 0.5 && options.z < 1.5 ? dot(saturate(c.rgb), 1.0 / 3) : saturate(c.a);  // (darkening: what it takes)
   float tau = -log(1 - min(a, 0.95)) * lit.w;
   if (tau < 1e-3) discard;
@@ -878,6 +879,8 @@ const EmitterBlueprint* Particles::Blueprint(const std::string& path, const std:
     bp->status = name.rfind("/effects/emitters/light_", 0) == 0;  // [statuslights] (the game's signal lamps)
     bp->hoverExhaust = has("/cybran_hover_01_emit");  // [hoverglow] (the Cybran gunships' hover exhaust)
     bp->groundDust = (has("/emitters/tt_") || has("/emitters/tti_") || has("/emitters/dust_cloud_")) && !has("water");  // [dustnight]
+    bp->kickDust = has("/tt_") && has("_groundkickup") && !has("water") && !has("snowy");  // [wetdust]
+    bp->moveDust = bp->kickDust || (has("/tt_") && (has("_footfall") || has("_hover") || has("_landing") || has("_takeoff")) && !has("water") && !has("snowy"));
     bp->harbourFoam = (has("/water_idle_ripples_") || has("/tt_water02_seaidle")) && !has("gunship");  // [harbourfoam] (not the rings under a hovering gunship)
   }
   const std::string file = own ? FactionEffectFile(path, faction) : moho::Vfs::Normalize(EffectFile(*vfs_, path, remastered));
@@ -1861,7 +1864,9 @@ void Particles::DrawSets(const View& view, int pass, gfx::Texture behind, gfx::T
                                  bp.normalPath.empty() ? 0.0f : 1.0f, bp.refractionScale, bp.collideGround ? 1.0f : 0.0f,
                                  bp.motion && bp.frameBlend ? bp.motionStrength : 0.0f,  // [motionblend]
                                  fadeOver, cardRound ? 1.0f : 0.0f,                                             // [cardfade]
-                                 bp.harbourFoam ? 1 - std::clamp(harbourFoam, 0.0f, 1.0f) : 0.0f, 0,            // [harbourfoam]
+                                 bp.harbourFoam ? 1 - std::clamp(harbourFoam, 0.0f, 1.0f)
+                                 : bp.moveDust ? 1 - std::clamp(moveDust * (bp.kickDust ? kickDust : 1.0f), 0.0f, 1.0f) : 0.0f, 0,  // [wetdust]
+                                            // [harbourfoam]
                                  // (lit smoke: lit as a volume; the smoke's shadow: how much it casts)
                                  litSet && litNow ? 1.0f : 0.0f, smokeDensity, smokeSmallLights, shadow ? 1.0f : 0.0f,
                                  // (six-way frames turned upright in the smoke's shadow too, so that it has their shape)

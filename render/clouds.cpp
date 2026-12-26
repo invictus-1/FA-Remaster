@@ -632,7 +632,9 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
     zoomTried_ = true;
     marchZoom_ = MakeCloudZoomMarch(device_, std::string(gSceneSamples > 1 ? "#define MSAA 1\n" : "") + kViewShaderBlock + kShader);
   }
+  beforeNow_ = haveLast_ && zoomedNow_;  // [cloudsmear] (the frame before's clouds lay over the ground too)
   zoomedNow_ = zoom.on && (marchZoom_ || deepNow_) && camera.Eye().y > base - 40;
+  eyeWent_ = beforeNow_ ? Length(camera.Eye() - lastEye_) : 0;
   const CloudZoomMarchNumbers zoomNumbers = zoomedNow_ ? CloudZoomNumbers(zoom, base, camera, lastEye_, view.width, view.height) : CloudZoomMarchNumbers{};
   if (zoomedNow_ && !deepNow_) {  // the finer coverage picture round the camera that its march reads first (the coverage's own pass)
     if (!coverFine_) {
@@ -718,6 +720,7 @@ void Clouds::Build(const View& view, const Camera& camera, const SkyLight& sky, 
     f.left = stormLeft, f.up = up;
     f.storm = std::clamp(storm, 0.0f, 1.0f), f.cover01 = c.skyClouds[0];
     f.lastViewProj = lastViewProj_, f.lastEye = lastEye_, f.frame = frame_, f.restart = cut_;
+    f.steadyZoom = (steadyZoom & 1) != 0;
     if (!deepLook.Build(view, camera, f)) return;
     lastViewProj_ = unjittered ? *unjittered : c.viewProj;
     lastEye_ = camera.Eye();

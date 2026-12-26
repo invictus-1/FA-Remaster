@@ -27,7 +27,7 @@ struct AirConstants {
   float lastEye[4];    // xyz: last frame's eye; w: last frame's log(farthest / nearest)
   float light[4];      // x the sun's forward scattering, y the lamps', z the sun's light in the air, w the sky's
   float lastRange[4];  // x last frame's nearest distance; y the height the haze and dust thin above; z 1 / their scale height; w the share of a lamp's glow to all sides the air takes
-  float points[4];     // x the other small lights' (flashes, glows) light in the air; z [airsteady] 1: each cell from its own start, the sky's light by the cell's thickness (Air::steady); w [nightfog] Air::nightFog
+  float points[4];     // x the other small lights' (flashes, glows) light in the air; y [airrings] 1: Air::ringMend; z [airsteady] 1: each cell from its own start, the sky's light by the cell's thickness (Air::steady); w [nightfog] Air::nightFog
   float ground[4];     // (airfix) x the ground's height unit (0: no heights, nothing left out); y, z the map's width and height; w the water's level (-1e9: none)
 };
 
@@ -324,10 +324,36 @@ float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
     if (c.w > 1e-3) {
       float2 lastUv = c.xy / c.w * float2(0.5, -0.5) + 0.5;
       float lastT = log(max(length(middle - lastEye.xyz), lastRange.x) / lastRange.x) / lastEye.w;
+      float keeps = airAhead.w;
+      // [airrings] The cell a column meets the ground in holds the hazes that lie on it; as the eye rises or sinks the ground goes
+      // from one cell into the next, along a ring round the point under the eye, and there each took over last frame what the other
+      // had been: thin rings that ran over the sea while the camera zoomed (Chris's film of 2026-12-25). So, while the eye moves: the
+      // ground's cell takes only what the ground's cell held, by how alike the two stretches above the ground are; the cell before it
+      // nothing of the ground's.
+      [branch] if (airPoints.y > 0.5 && any(cameraPosition != lastEye.xyz)) {
+        float meetsAt = snap ? clearTo : -1;
+        [branch] if (clearTo >= t1 && id.z + 1 < uint(airCells.z)) {
+          float next = CellDistance((id.z + 2) / airCells.z), clear = AirOverGround(ray, t1, next);
+          if (clear < next) meetsAt = clear;
+        }
+        [branch] if (meetsAt > 0) {
+          float had = length(cameraPosition + ray * meetsAt - lastEye.xyz), held = lastT * airCells.z;
+          float met = floor(log(max(had, lastRange.x) / lastRange.x) / lastEye.w * airCells.z);  // (the ground's cell there last frame)
+          if (snap) {
+            had -= lastRange.x * exp(met / airCells.z * lastEye.w);
+            float has = clearTo - t0;
+            keeps *= floor(held) == met ? saturate(min(had, has) / max(max(had, has), 1e-4)) : 0;
+          } else if (held >= met) {
+            keeps = 0;
+          } else {
+            lastT = min(held, max(met - 0.5, 0.5)) / airCells.z;
+          }
+        }
+      }
       if (snap) lastT = (floor(lastT * airCells.z) + 0.5) / airCells.z;
       if (all(lastUv >= 0) && all(lastUv <= 1) && lastT <= 1) {
         float4 was = airSource.SampleLevel(samplerLinearClamp, float3(lastUv, lastT), 0);
-        if (all(isfinite(was))) now = lerp(now, was, airAhead.w);
+        if (all(isfinite(was))) now = lerp(now, was, keeps);
       }
     }
   }
@@ -511,6 +537,7 @@ void Air::Build(View* view, const Camera& camera, gfx::Texture sunShadows, gfx::
   const float most = steady ? static_cast<float>(std::clamp(places, 1, 16)) : 1.0f;
   k.cells[3] = std::max(haveLast_ ? (moving ? 2.0f : 1.0f) : 4.0f, most);
   if (haveLast_) k.ahead[3] = std::min(k.ahead[3], counted_ / (counted_ + (steady ? k.cells[3] : 1.0f)));
+  k.points[1] = ringMend ? 1.0f : 0.0f;  // [airrings]
   k.points[2] = steady ? 1.0f : 0.0f;
   k.points[3] = std::clamp(nightFog, 0.0f, 1.0f);  // [nightfog]
   k.cells[0] = static_cast<float>(width_);

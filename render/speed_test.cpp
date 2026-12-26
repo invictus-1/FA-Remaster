@@ -28,15 +28,20 @@ const char* const kNames[2] = {"speed test: sums", "speed test: memory"};
 
 // What the presets take on the card they were measured on, and that card's own result (CardSpeed::PresetMs): milliseconds =
 // fixed + a megapixel's times the megapixels drawn. All 0: not measured yet, PresetMs is then below 0.
-// [speedtable] Measured 12-15 on an RTX 4090 (driver 621.47), Direct3D 12: replay 42 late (beat 17,800), far up, all eight
-// armies, the card's typical frame of each preset (ui options.lua remasterPresets as t1213/presets.py sets them) at 1920x1080
-// and 2560x1440, one pass each, merges/r1d; the line through the two. Preset 0 (Off) is never advised (SuggestedPreset stops
-// at Low). The same card's speed test, five runs: sums 0.002137-0.002149 ms a round, memory 0.2147-0.2290 (the middles).
+// [speedtable] Measured 12-26 in the game on an RTX 4090, Direct3D 12, the presets as a new player gets them: the middle of five scenes
+// (a battle by the sea with 416 units, the whole map from far up, a base at night with its shields, the open sea in the rain, a battle
+// of 160 units), 1440p and 4K, whole and with FSR 3 at 0.67 (its own passes taken off); a line through each preset's. The dearest scene
+// takes up to a third more at 4K. Low was measured in the last scene alone and raised as Medium's middle is over its own (1.15).
+// Preset 0 (Off): 12-15, never advised (SuggestedPreset stops at Low). The same card's speed test, five runs on 12-15: sums
+// 0.002137-0.002149 ms a round, memory 0.2147-0.2290 (the middles).
 struct PresetCost {
   double fixed, perMegapixel;
 };
-constexpr PresetCost kPresets[5] = {{0.79, 0.304}, {0.41, 0.614}, {1.80, 0.831}, {3.13, 1.296}, {3.92, 1.798}};
+constexpr PresetCost kPresets[5] = {{0.79, 0.304}, {0.60, 0.820}, {1.70, 1.170}, {2.20, 1.600}, {2.60, 2.050}};
 constexpr double kMeasuredSums = 0.002145, kMeasuredMemory = 0.224697;
+// [fsradvice] FSR 3's own passes on the same card, milliseconds a megapixel of the window (12-26, eight runs at 1440p
+// and 4K: 0.108 to 0.126).
+constexpr double kFsr3PerMegapixel = 0.1115;
 
 const char kShader[] = R"hlsl(
 cbuffer Load : register(b1) {
@@ -93,14 +98,14 @@ struct Load {
 
 }  // namespace
 
-double CardSpeed::PresetMs(int preset, double megapixels) const {
+double CardSpeed::PresetMs(int preset, double megapixels, double fsr3Megapixels) const {
   if (!Known() || preset < 0 || preset > 4 || kMeasuredSums <= 0 || kMeasuredMemory <= 0) return -1;
   for (int p = 1; p < 5; ++p)  // (all or none: the advice goes down from one to the next)
     if (kPresets[p].perMegapixel <= 0) return -1;
   if (kPresets[preset].perMegapixel <= 0) return -1;
   // (how many times slower: the two kinds' middle - how much of a picture is either was not measured)
   const double slower = 0.5 * (sums / kMeasuredSums + memory / kMeasuredMemory);
-  return (kPresets[preset].fixed + kPresets[preset].perMegapixel * std::max(megapixels, 0.1)) * slower;
+  return (kPresets[preset].fixed + kPresets[preset].perMegapixel * std::max(megapixels, 0.1) + kFsr3PerMegapixel * std::max(fsr3Megapixels, 0.0)) * slower;
 }
 
 std::string CardSpeed::Text(const std::string& card) const {

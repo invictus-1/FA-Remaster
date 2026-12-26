@@ -52,6 +52,12 @@ class CloudZoom {
   // [mapedge] `below`: also where nothing solid stands under the horizon (Sky::cloudsBelowLater left them out there): the hairline
   // between the map and the land around it, and the water painted into it after the sky, showed through the clouds. The camera's.
   void Lay(const View& view, gfx::Texture clouds, gfx::Texture sceneDepth, const Camera* below = nullptr);
+  // [cloudsmear] Into the temporal upscaler's reactive mask (Post::Reactive's pass): where the clouds changed what lies under
+  // them since the frame before, found where that was then (`motion`, the scene's motion). The clouds are laid over the scene
+  // and leave no motion of their own, so in a zoom the upscaler carried their picture along with the ground's; the mask's own
+  // rule (a change of 0.2 from the scene without them) does not see a faint cloud over dark water. Nothing where the eye stands
+  // still (Clouds::EyeWent 0) or there is no frame before.
+  void DrawReactive(const View& view, const Clouds& clouds, gfx::Texture motion, gfx::Texture scene);
   // [zoomhitch] Lay's pipeline made now (World::PrepareAhead, on the device's own thread), not the first frame the eye
   // rises into the clouds (some 560-610 away on SETONS_R); once: after that it returns at once.
   void PrepareAhead();
@@ -90,7 +96,7 @@ class CloudZoom {
 
  private:
   gfx::Device* device_;
-  gfx::Pipeline pipeline_;
+  gfx::Pipeline pipeline_, reactive_;  // ([cloudsmear] reactive_: DrawReactive's)
   bool tried_ = false;
   float ownBase_ = -1;  // (sky) the clouds' own underside, kept the first time Place is asked
 };
