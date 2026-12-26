@@ -815,6 +815,15 @@ meant, the Czar as the one of X1CA_002 does it; always on, for the campaign is n
 - X1CA_006: the Order's cruisers come to a player with ships and more than 60, 40 or 20 aircraft, its destroyers for more than 8, 5
   or 3 ships (T2 and T3), not for more than 2, 5 or 10 of either: fewer cruisers than before, more destroyers on Hard; and its answer to battleships goes at the battleships, not at the experimentals again.
 
+From a player's report of 25 December (issue 15), always on:
+
+- The Scathis fires on sloping ground too: of 48 placed over a map 24 never fired (the barrel's end lay a few degrees short of the
+  arc). Its barrels no longer end up flat or in the ground after shots broken off (of 16, up to 6 after 12 minutes).
+- The heavy mobile artillery of the Aeon, UEF and Cybran fires where the ground falls 15 degrees or more toward its target: the barrel
+  stopped at 75 degrees over its own deck, and the gun held its target for good without a shot.
+- A computer player's base takes its own units only: an engineer of its that helped with an ally's building took that and all it
+  built later into the base, a human ally's too.
+
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
 
