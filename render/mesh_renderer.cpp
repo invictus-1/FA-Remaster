@@ -1557,7 +1557,7 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
     // stealthed unit's veil fainter still, its outline alone, the same shimmer. The shimmer is the world's (slow bands up the
     // body, bent by a second slow wave), so it does not swim with the camera, and steady at any frame rate.
     [branch] if (i.color.a > 1.1) {
-      float rim = pow(1 - facing, 2.5);
+      float rim = pow(saturate(1 - facing), 2.5);  // (a facing rounded past 1 gave no number)
       // [calmveil] (World::calmVeil; Add's `built` 1.46875; issue 15: a whole base under the crackle or the shimmer was restless
       // and hard to read at night) the veil of every faction as a faint steady edge in its colour, nothing running over the
       // body: only a very slow and weak breathing, nine seconds long, the same on all. No noise is worked out for it.
