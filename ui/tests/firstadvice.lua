@@ -139,7 +139,7 @@ ForkThread(function()
     local host = { pending = false, text = "", started = 0, given = false, compiled = 10, compiling = 1, presetNow = false, ms = -1, msNow = -1, preset = 4 }
     rawset(_G, 'moho64ui_SuggestedPreset', function(now, streaming, scale, fsr3)
         if scale and not host.older then  -- [fsr] (as if they were set)
-            host.asked = tostring(scale) .. " " .. tostring(fsr3)
+            host.asked = (scale and string.format("%.2f", scale) or "none") .. " " .. tostring(fsr3)
             return { preset = host.fsrPreset, texture_level = 0, shadow_quality = 3, reason = "made up", pending = false, card_ms = host.fsrMs, card_ms_now = host.fsrMs }
         end
         host.presetNow = now
@@ -245,7 +245,7 @@ ForkThread(function()
         for key, value in changes do c[key] = value end
         logic.SetCurrent(c)
     end
-    local function five(t) return three(t) .. " " .. tostring(t.remaster_upscale) .. " " .. tostring(t.remaster_temporal_upscale) end
+    local function five(t) return three(t) .. " " .. string.format("%.2f", t.remaster_upscale) .. " " .. tostring(t.remaster_temporal_upscale) end
     local function case(width, height, preset, ms, now, fsrPreset, fsrMs, changes)
         screen = { width, height }
         set(changes or {})
@@ -282,14 +282,14 @@ ForkThread(function()
     check("every line inside the box", wide <= b3.content.Width(), true)
     check("its three buttons side by side inside it", b3.content.Left() <= b3.use.Left() and b3.use.Right() <= b3.other.Left() and b3.other.Right() <= b3.keep.Left()
         and b3.keep.Right() <= b3.content.Right(), true)
-    check("Keep my settings", press("keep") .. " " .. five(options()), "kept false 4 0 3 1 0")
+    check("Keep my settings", press("keep") .. " " .. five(options()), "kept false 4 0 3 1.00 0")
     case(2560, 1440, 2, 15, 25, 4, 14)
     check("Use FSR 3: both rows, the looks as they were", press("use") .. " " .. five(options()), "used false 4 0 3 0.67 1")
     check("in force", moho64ui_Looks().temporalUpscale == true or moho64ui_Looks().temporalUpscale == 1, true)
     check("the first match's check is left to run", tostring(options().remaster_first_start_advice) .. " " .. tostring(options().remaster_first_start_check), "2 nil")
     case(2560, 1440, 2, 15, 25, 4, 14)
-    check("Lower settings: the preset, no FSR 3", press("other") .. " " .. five(options()), "used false 2 0 3 1 0")
-    for _, way in { { ENTER, "used false 4 0 3 0.67 1" }, { ESC, "kept false 4 0 3 1 0" } } do
+    check("Lower settings: the preset, no FSR 3", press("other") .. " " .. five(options()), "used false 2 0 3 1.00 0")
+    for _, way in { { ENTER, "used false 4 0 3 0.67 1" }, { ESC, "kept false 4 0 3 1.00 0" } } do
         case(2560, 1440, 2, 15, 25, 4, 14)
         moho64ui_Key(way[1])
         WaitFrames(3)
