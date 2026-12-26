@@ -766,6 +766,12 @@ Computer players that play as their scripts say (always on; what each does was c
 - An engineer that a base at sea hands over to the main base gets a job there. It got none and stood for the rest of the match. The next
   one is handed over when the first has arrived, is dead or two minutes have gone by (whether the main base is short of engineers is
   asked by who stands near it, so without that wait the base at sea sent off one after the other: 24 in two matches of an hour, now 5).
+- An engineer whose order came to nothing goes on with his list. Whoever he was to capture or reclaim was gone before he came, or the building
+  he was to help with was done: he stood for the rest of the match with the list in hand, since only a building order was looked after, and that
+  no longer once he was on his way. Idle for five to ten seconds he tries again now, and after the second time in vain the next thing. Counted
+  in matches of 25 minutes without FAF (engineer minutes in stands of a minute and more, waits for a transport among them): 415 -> 22 and 170 -> 11.
+- A balanced computer player's new base at an "Expansion Area" gets the small balanced plan. No plan answered for that place to him, and one was
+  drawn from all there are, harbours and main bases too: shipyards 138 away from a place whose circle is 100, and ships that never left.
 - A computer player's commander gets his upgrades (Chris, 2026-12-25). The game has the lists ready, two for each of three factions, but their
   priority was 0, and switched on as they were they would have done harm: "once" was noted in a list these players do not use, so that he
   would have gone through them again and again; one Cybran list asked for the UEF; the Aeon's beam wants the arm that the engineering suite
