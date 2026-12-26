@@ -1546,7 +1546,15 @@ void Effects::Update(double tick, const Frame& frame) {
   StepCounts counts;
   steppedAlone = 0;
   const int pieces = stepThreads == 1 ? 1 : stepThreads > 1 ? stepThreads : Jobs::Shared().Workers() + 1;
-  if (pieces <= 1 && byRows) {  // [fxtable]
+  if (pieces <= 1 && byRows == 2) {  // [fxtable] (checks) each looked up and stepped as before, in the rows' order
+    for (size_t i = 0; i < rests_.size(); ++i) {
+      const auto it = rests_[i].effect ? effects_.find(rests_[i].id) : effects_.end();
+      if (it == effects_.end()) continue;
+      StepOut out;
+      Step(it->first, it->second, frame, &counts, &out);
+      Finish(rests_[i].id, out);
+    }
+  } else if (pieces <= 1 && byRows) {  // [fxtable]
     for (size_t i = 0; i < rests_.size(); ++i) {
       Rest& r = rests_[i];
       if (!r.effect) continue;

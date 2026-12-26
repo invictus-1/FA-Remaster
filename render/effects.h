@@ -190,6 +190,7 @@ class Effects {
   // were made. 0 through the map, in its order, as before. The same frame but for what goes by who comes first, which was the
   // map's order, no order at all: beams that lie over each other, which of two equally strong glows a shot keeps, and what is
   // left out where a list is full or a square of the lights' grid too crowded.
+  // 2 (checks): as 0, but in the rows' order: the picture of 1 must be the same to the pixel.
   int byRows = 1;
   // [fxthreads] (checks) A number for all Update leaves behind: every kept effect's state in the table's order, the shots'
   // glows in theirs, the counts, the emitters, trails, beams and lights. Two runs that differ only in stepThreads give the
