@@ -666,6 +666,7 @@ class WorldPicture {
     bool atmosphere = true;           // SetAtmosphere (light in the air, the volumetric clouds, the sky from tables, ...)
     bool groundDetail = true;         // SetGroundDetail
     bool weatherEffects = true;       // SetWeatherEffects (the real ocean and the surf with them)
+    int realOcean = -1;               // [oceanown] SetRealOcean: -1 never set (with weatherEffects), 0 off, 1 on
     // [newlooks] SetNewLook's values: kDeepClouds (0 off, 1 on, 2 the cheaper step; counted with the atmosphere only), kEffectsLight
     int deepClouds = 1;
     bool effectsLight = true;
