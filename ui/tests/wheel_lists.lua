@@ -140,7 +140,7 @@ if GetCurrentUIState and GetCurrentUIState() == "game" then
     ForkThread(function()
         WaitSeconds(6)
         local objectives, log = import("/lua/ui/game/objectivedetail.lua"), import("/lua/ui/game/transmissionlog.lua")
-        objectives.SetupObjectiveDetail(import("/lua/ui/game/gamemain.lua").GetStatusCluster and import("/lua/ui/game/gamemain.lua").GetStatusCluster() or GetFrame(0))
+        objectives.SetupObjectiveDetail(GetFrame(0))  -- (as FAF does; the original's own scripts never open this window)
         Window("Objectives", function() objectives.ToggleDisplay() end, 2, function() objectives.ToggleDisplay() end)
         -- (made with the game's interface, before this test: made once more)
         Window("Transmission log", function() log.CreateTransmissionLog() log.ToggleTransmissionLog() end, 1, function() log.ToggleTransmissionLog() end)
