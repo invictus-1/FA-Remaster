@@ -1563,7 +1563,7 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
       // body: only a very slow and weak breathing, nine seconds long, the same on all. No noise is worked out for it.
       [branch] if (i.color.a > 1.45) {
         float edgeNight = look > 0.5 && falling.w > 0 ? pow(falling.w, 1.3) : 1;  // (as the crackle's: the armour is to read)
-        return float4(tint * (1.15 * edgeNight), saturate((0.03 + 0.36 * rim) * (0.94 + 0.06 * sin(time * 0.7))));
+        return float4(tint * (1.15 * edgeNight), saturate((0.01 + 0.4 * rim * sqrt(rim)) * (0.94 + 0.06 * sin(time * 0.7))));
       }
       float wave = sin(i.world.y * 7 - time * 2.2 + sin(i.world.x * 1.7 + i.world.z * 1.3 + time * 0.7) * 2.5) * 0.5 + 0.5;
       float shimmer = smoothstep(0.55, 1, wave);
