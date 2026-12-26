@@ -21,6 +21,18 @@ do
     local old = FactoryBuilderManager.AddFactory
     FactoryBuilderManager.AddFactory = function(self, unit)
         if unit:GetAIBrain() ~= self.Brain then return end
-        return old(self, unit)
+        -- (once in the list: an engineer who helps at a factory or mends it reports it as finished each time he stops, and it was
+        -- entered each time anew. After 32 minutes of a match one factory stood 292 times in a list of 901 with 16 different ones; the
+        -- base then counted it 292 times, against its limit of factories too, and every question to the list grew with it.)
+        local known = false
+        for _, factory in self.FactoryList do
+            if factory == unit then known = true end
+        end
+        if not known then return old(self, unit) end
+        -- (all else as it was: the factory is asked for its next job again. It is entered into a list that nobody reads.)
+        local list = self.FactoryList
+        self.FactoryList = {}
+        old(self, unit)
+        self.FactoryList = list
     end
 end
