@@ -316,6 +316,46 @@ std::optional<std::string> ReadFile(std::string_view path) {
   return data;
 }
 
+std::optional<std::vector<std::string>> ReadFileParts(std::string_view path, const std::vector<std::pair<uint64_t, uint64_t>>& parts,
+                                                      std::string_view unlessBegins) {
+  const std::string r = Resolve(path);
+  if (r.empty()) return std::nullopt;
+  FILE* f = std::fopen(r.c_str(), "rb");
+  if (!f) return std::nullopt;
+  const auto to = [f](uint64_t offset, int from) {
+#if defined(_WIN32)
+    return _fseeki64(f, static_cast<int64_t>(offset), from) == 0;
+#else
+    return fseeko(f, static_cast<off_t>(offset), from) == 0;
+#endif
+  };
+  // Exactly the bytes asked for, which the caller has made sure the file holds.
+  const auto read = [&](uint64_t offset, uint64_t size, std::string* out) {
+    out->resize(static_cast<size_t>(size));
+    return size == 0 || (to(offset, SEEK_SET) && std::fread(out->data(), 1, out->size(), f) == out->size());
+  };
+  std::vector<std::string> answers;
+  bool ok = to(0, SEEK_END);
+#if defined(_WIN32)
+  const int64_t end = ok ? _ftelli64(f) : -1;
+#else
+  const int64_t end = ok ? static_cast<int64_t>(ftello(f)) : -1;
+#endif
+  ok = end >= 0;
+  const uint64_t length = ok ? static_cast<uint64_t>(end) : 0;
+  if (ok && !unlessBegins.empty() && length >= unlessBegins.size()) {
+    std::string begins;
+    ok = read(0, unlessBegins.size(), &begins) && begins != unlessBegins;
+  }
+  for (size_t i = 0; ok && i < parts.size(); ++i) {
+    const auto [offset, size] = parts[i];
+    ok = read(offset, offset < length ? std::min(size, length - offset) : 0, &answers.emplace_back());
+  }
+  std::fclose(f);
+  if (!ok) return std::nullopt;
+  return answers;
+}
+
 fs::path ProgramFile() {
   std::error_code ec;
   fs::path exe;

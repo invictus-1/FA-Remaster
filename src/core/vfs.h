@@ -48,6 +48,10 @@ class Vfs {
   bool IsFolder(std::string_view vpath) const;
   std::optional<FileInfo> GetFileInfo(std::string_view vpath) const;
   std::optional<std::string> ReadFile(std::string_view vpath) const;
+  // Parts of a file, each an offset and a size: each answer is what ReadFile(vpath).substr(offset, size) gives (short at the
+  // end, empty from it on). Of a loose file only these bytes are read; a file in an archive or in memory, and one that is
+  // filled (below), is read whole once and the parts are cut out. Any thread, as ReadFile.
+  std::optional<std::vector<std::string>> ReadParts(std::string_view vpath, const std::vector<std::pair<uint64_t, uint64_t>>& parts) const;
 
   // A file whose first eight bytes are kPartMark is only a part: what the packs hold of a file that is otherwise the game's
   // own. ReadFile hands such a one to the filler and returns its answer (nothing: as if it could not be read); every other

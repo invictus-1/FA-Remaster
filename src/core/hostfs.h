@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace moho::hostfs {
@@ -54,6 +55,10 @@ std::vector<std::string> Glob(std::string_view pattern);
 bool WildcardMatch(std::string_view pattern, std::string_view name);
 
 std::optional<std::string> ReadFile(std::string_view path);
+// Parts of a file, each an offset and a size; nothing else of it is read. Each answer is what ReadFile(path).substr(offset,
+// size) gives: short at the file's end, empty from it on. With `unlessBegins` not empty: nothing for a file beginning so.
+std::optional<std::vector<std::string>> ReadFileParts(std::string_view path, const std::vector<std::pair<uint64_t, uint64_t>>& parts,
+                                                      std::string_view unlessBegins = {});
 // What was written to the file is on the disk when this returns, not in the system's memory: called before a new file is
 // renamed over a good one, so that a power cut leaves the one or the other.
 bool FlushToDisk(std::FILE* f);

@@ -568,6 +568,22 @@ changes its owner is tested as before. Tested: a second Cybran builder over the 
   82 to 120 either way). With "no air", seed 7: four of the six commanders idle for 305 to 320 of the first 420 seconds, rush,
   adaptive and tech alike (45 to 49 units with rush at 7 minutes); with the hook none, and no script error (95 to 105).
 
+### 26. A patrol lets go (2026-12-25)
+
+A unit on patrol that sees an enemy goes after it, and the original has a leash for that: farther than the blueprint's
+`AI.GuardReturnRadius` (50 unless it says otherwise) from where the fight began, it gives up. But only a unit that has its
+target in reach asks for it (`LeashOrInvisible` 0x5d8ad0); while it still runs after the target nothing limits the way,
+and a tank on patrol followed a scout across the map (a player's report, issue 15; in the test 262 units from its route).
+
+With the engine's fixes the chase ends when the unit is farther from its patrol's present leg than that radius, or than twice
+the radius in which it looks for enemies, whichever is larger; it then goes on with its patrol. Only a patrol (`Patrol`,
+`FormPatrol`): an attack-move, an attack order and a guard are as before, and a unit that has its target in reach and shoots keeps
+the original's leash until its gun loses the target. An enemy it cannot get near enough to
+shoot at (on a cliff, or beyond a wall and out of its gun's reach) held a patrol for the rest of the game; it is let go of after
+10 seconds without a step, the next such one on that leg after 3. The time a unit stands and shoots, is stunned or packs up does
+not count. An enemy let go of is not taken again on the same leg while it stays
+within 10 of where it was, so that a patrol does not run round a cliff and back for good. `src/sim/commands.cpp`, `PatrolStrayed`.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
@@ -802,6 +818,15 @@ meant, the Czar as the one of X1CA_002 does it; always on, for the campaign is n
   not every time the first one comes (20, 10 or 5). QAI's Czar and the aircraft it lets out attack after its first hit; the Czar stayed where it was.
 - X1CA_006: the Order's cruisers come to a player with ships and more than 60, 40 or 20 aircraft, its destroyers for more than 8, 5
   or 3 ships (T2 and T3), not for more than 2, 5 or 10 of either: fewer cruisers than before, more destroyers on Hard; and its answer to battleships goes at the battleships, not at the experimentals again.
+
+From a player's report of 25 December (issue 15), always on:
+
+- The Scathis fires on sloping ground too: of 48 placed over a map 24 never fired (the barrel's end lay a few degrees short of the
+  arc). Its barrels no longer end up flat or in the ground after shots broken off (of 16, up to 6 after 12 minutes).
+- The heavy mobile artillery of the Aeon, UEF and Cybran fires where the ground falls 15 degrees or more toward its target: the barrel
+  stopped at 75 degrees over its own deck, and the gun held its target for good without a shot.
+- A computer player's base takes its own units only: an engineer of its that helped with an ally's building took that and all it
+  built later into the base, a human ally's too. A building of another computer player's goes to that one's own base.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).

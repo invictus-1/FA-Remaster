@@ -997,6 +997,10 @@ std::string FixesHookFolder(bool plain) {
 // faults of their own (docs/deviations.md, "Without FAF"): data/fixes/plain/hook is joined instead.
 std::map<std::string, ScriptState::ExtraHook> FixesHooks(const Vfs* vfs) {
   std::map<std::string, ScriptState::ExtraHook> hooks;
+  if (PlainGameFiles(*vfs) && !OriginalScripts(*vfs)) {
+    Logf(LogLevel::Info, "moho64: the scripts are neither the original game's nor FAF's: the engine's script fixes are left out");
+    return hooks;
+  }
   const std::string root = FixesHookFolder(PlainGameFiles(*vfs));
   if (root.empty()) return hooks;  // (Sim::Start refuses a game with the fixes on and no folder)
   namespace fs = std::filesystem;

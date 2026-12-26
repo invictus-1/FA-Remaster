@@ -4039,6 +4039,7 @@ bool CommandPosGunValid(Sim& sim, const UnitCommand& c, Vec3* out) {
 // within GuardScanRadius of the unit (score = distance; no angle). The blip cache is read as the weapons
 // last built it (not refreshed here).
 float GuardScanRadiusOf(Unit* u) { return CB(u).guardScanRadius; }
+float GuardReturnRadiusOf(Unit* u) { return CB(u).guardReturnRadius; }
 static bool CatCacheCheck() {
   static const bool on = getenv("MOHO64_CATCACHE_CHECK") && strcmp(getenv("MOHO64_CATCACHE_CHECK"), "0");
   return on;
@@ -4107,12 +4108,14 @@ Unit* GuardBestEnemy(Sim& sim, Unit* u, bool* viaBlip, bool* pastDeath, uint32_t
   return best;
 }
 
-Unit* PatrolFindTarget(Sim& sim, Unit* u, const PatrolBox& box) {
+Unit* PatrolFindTarget(Sim& sim, Unit* u, const PatrolBox& box, const std::vector<std::pair<uint32_t, Vec3>>& letGo) {
   UnitWeapon* w = PrimaryWeapon(u);
   if (!w || !w->bp) return nullptr;
   std::vector<Unit*> cand;
   for (Unit* e : u->blipCache) {  // as the weapons last built it (not refreshed here)
     if (!e || e->dead || e->destroyQueued) continue;
+    if (std::any_of(letGo.begin(), letGo.end(), [e](const auto& g) { return g.first == EntityRef(e) && DistXZ(e->position, g.second) <= 10.0f; }))
+      continue;
     WorldShape s;
     if (!GetWorldShape(e, &s)) continue;
     // 0x61b7f4..0x61b819: the entity's collision primitive (+0x178) tests itself against the task's box (+0x84, made by
