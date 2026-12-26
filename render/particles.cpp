@@ -446,6 +446,7 @@ float4 ShadowPS(VOut i) : SV_Target {
   MotionWarp(i);  // [motionblend]
   float4 c = Frame(i) * rampTexture.Sample(samplerLinearClamp, i.rampUv);
   c.a *= side;
+  if (options.z < 0.5) c.a *= 1 - cut.z;  // [wetdust] (what is thinned casts as much less shadow)
   float a = options.z > 0.5 && options.z < 1.5 ? dot(saturate(c.rgb), 1.0 / 3) : saturate(c.a);  // (darkening: what it takes)
   float tau = -log(1 - min(a, 0.95)) * lit.w;
   if (tau < 1e-3) discard;

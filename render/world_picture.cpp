@@ -233,6 +233,7 @@ struct WorldPicture::Impl {
     // (the surf and the remade wakes with either of the two: a sea without its surf is as rough in the bays as outside, and
     // draws the foam of before along its waterline)
     if (b.realOcean > 0) w.surf = w.wakesRemade = true;
+    else if (b.realOcean == 0 && b.weatherEffects < 0) w.surf = w.wakesRemade = false;  // (no weather effects to say so)
     // [foampatch] the visuals track's foam patches in its whitecaps (Chris, 2026-11-04: yes; with the ocean)
     if (ocean >= 0) w.water.ocean.foamPatches = ocean > 0 ? 1.0f : 0.0f;
     if (b.frameGeneration >= 0) w.frameGeneration = b.frameGeneration > 0;
@@ -2770,16 +2771,18 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
 // (Small, Medium: the large game's figure for it at these settings; the shadow map with Shadow Fidelity Off: 16 MB, a 1024 one).
 WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemoryChoice& c) {
   // (the numbers, MB, and MB a megapixel; how each was found: above)
-  static constexpr double kTextures[3] = {8113, 2574, 1168}, kMadeAhead[3] = {2468, 1808, 2737}, kTextureShare[3] = {1, 0.282, 0.106};
+  static constexpr double kTextures[3] = {8113, 2532, 1115}, kMadeAhead[3] = {2468, 1808, 2737}, kTextureShare[3] = {1, 0.282, 0.106};
   constexpr double kWorld = 916, kFinest = 636, kWindowOut = 43.4, kScene = 39.2, kSample = 14.1, kFsr3 = 65.7, kFrameGen = 87.6;
   constexpr double kShadow4096 = 256, kRays = 200, kSoftShadows = 0, kAtmosphere = 68, kSurround = 33;
   constexpr double kGroundOther = 171, kGroundTextures = 279, kWeatherTextures = 255;
   // [oceanown] (2026-12-26, SETONS_R at 1440p, each left out of the full looks: _scratch/render/t1222/smear/out/mem_*.log. The real
   // ocean 61 MB with High textures and 52 with Low, the surf and the wakes 9, which come with either of the two; the rest of the
   // weather effects goes with the textures. Together 325 with High, as measured before)
+  // ([oceanown] what the weather effects take more than was thought with Medium and Low textures, 42 and 53 MB, was counted among
+  // the textures: taken from them there, so that the sums stay the measured ones)
   constexpr double kOcean = 50, kOceanTextures = 11, kSurf = 9;
   // [vram101] what texture streaming at 512 keeps of the textures and of what is made ahead, by texture detail
-  static constexpr double kStreamTextures[3] = {0.379, 0.597, 0.917}, kStreamMadeAhead[3] = {0.551, 0.956, 0.517};
+  static constexpr double kStreamTextures[3] = {0.379, 0.590, 0.913}, kStreamMadeAhead[3] = {0.551, 0.956, 0.517};
   CardMemoryEstimate e;
   e.parts.reserve(16);
   double notCounted = 0;  // (the most the parts not measured may be)

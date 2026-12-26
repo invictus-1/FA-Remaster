@@ -118,6 +118,14 @@ std::optional<std::string> SmallOf(const std::string& head, const std::string& t
   return out;
 }
 
+// A file's own bytes, all of them. The mark is ours alone: one that a file brings along itself is blanked, or its whole size would
+// be made as if it were the small part.
+std::optional<std::string> ReadWhole(const moho::Vfs& vfs, const std::string& key) {
+  auto file = vfs.ReadFile(key);
+  if (file && SmallPart(*file)) std::fill_n(file->begin() + kSmallMarkAt, kSmallMark.size(), '\0');
+  return file;
+}
+
 // A picture's file as it will be made (`streamCap` > 0: small, where its full size is larger): the whole of it, or its small part.
 std::optional<std::string> ReadPicture(const moho::Vfs& vfs, const std::string& key, int detail, int cap, int streamCap) {
   if (streamCap > 0) {
@@ -125,12 +133,18 @@ std::optional<std::string> ReadPicture(const moho::Vfs& vfs, const std::string& 
     const uint64_t tail = static_cast<uint64_t>(streamCap) * static_cast<uint64_t>(streamCap) * 4 / 3 + 256;
     const auto info = vfs.GetFileInfo(key);
     if (info && !info->isFolder && info->size > tail * 3) {
+      if (info->isReadOnly) {  // (in an archive: unpacked whole in any case, so once, and the small part cut out of that)
+        auto whole = ReadWhole(vfs, key);
+        if (whole && whole->size() == info->size)
+          if (auto small = SmallOf(whole->substr(0, 148), whole->substr(static_cast<size_t>(info->size - tail)), info->size, detail, cap, streamCap)) return small;
+        return whole;
+      }
       const auto parts = vfs.ReadParts(key, {{0, 148}, {info->size - tail, tail}});
-      if (parts && parts->size() == 2)
+      if (parts && parts->size() == 2 && (*parts)[1].size() == tail)  // (shorter: the file has changed since it was listed)
         if (auto small = SmallOf((*parts)[0], (*parts)[1], info->size, detail, cap, streamCap)) return small;
     }
   }
-  return vfs.ReadFile(key);
+  return ReadWhole(vfs, key);
 }
 
 // [seasons] The bytes of a texture's largest levels, for as many levels as it takes to come down to `width` (0: it
@@ -208,7 +222,7 @@ struct TextureCache::Later {
       std::optional<std::string> bytes;
       {
         const std::shared_lock<std::shared_mutex> files(FilesLock());  // [landmaker]
-        if (vfs->Exists(key)) bytes = vfs->ReadFile(key);
+        if (vfs->Exists(key)) bytes = ReadWhole(*vfs, key);
       }
       lock.lock();
       if (bytes) ready.emplace(key, std::move(*bytes));
@@ -284,7 +298,7 @@ struct TextureCache::Making {
         if (vfs->Exists(path)) file = ReadPicture(*vfs, path, job->detail, job->cap, job->streamCap);  // [partread]
       } else if (SmallPart(*file) && job->streamCap <= 0) {  // [partread] (read small, and streaming switched off since)
         const std::shared_lock<std::shared_mutex> files(FilesLock());
-        file = vfs->ReadFile(path);
+        file = ReadWhole(*vfs, path);
       }
       if (!file) {
         job->missing = true;
@@ -855,7 +869,7 @@ void TextureCache::Fetch(const std::vector<std::string>& paths) {
 
 std::optional<std::string> TextureCache::ReadFile(const std::string& path) {
   std::optional<std::string> file = Taken(path);
-  if (file && SmallPart(*file)) return vfs_->ReadFile(moho::Vfs::Normalize(path));  // [partread] (who asks for a file gets the whole of it)
+  if (file && SmallPart(*file)) return ReadWhole(*vfs_, moho::Vfs::Normalize(path));  // [partread] (who asks for a file gets the whole of it)
   return file;
 }
 
@@ -1046,7 +1060,7 @@ gfx::Texture TextureCache::Get(const std::string& path, gfx::Texture fallback) {
   const size_t before = bytes;
   const auto start = std::chrono::steady_clock::now();
   auto file = Taken(key, StreamCap(key));  // [partread]
-  if (file && SmallPart(*file) && StreamCap(key) <= 0) file = vfs_->ReadFile(key);  // (read small, and streaming switched off since)
+  if (file && SmallPart(*file) && StreamCap(key) <= 0) file = ReadWhole(*vfs_, key);  // (read small, and streaming switched off since)
   if (file) {
     const auto read = std::chrono::steady_clock::now();
     const int cap = UnitTexture(key) ? unitCap : 0;  // ([texcap])
