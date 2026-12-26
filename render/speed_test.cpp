@@ -37,6 +37,9 @@ struct PresetCost {
 };
 constexpr PresetCost kPresets[5] = {{0.79, 0.304}, {0.41, 0.614}, {1.80, 0.831}, {3.13, 1.296}, {3.92, 1.798}};
 constexpr double kMeasuredSums = 0.002145, kMeasuredMemory = 0.224697;
+// [fsradvice] FSR 3's own passes on the same card, milliseconds a megapixel of the window. 0: NOT MEASURED YET (then left out, the
+// estimate is that much too low).
+constexpr double kFsr3PerMegapixel = 0;
 
 const char kShader[] = R"hlsl(
 cbuffer Load : register(b1) {
@@ -93,14 +96,14 @@ struct Load {
 
 }  // namespace
 
-double CardSpeed::PresetMs(int preset, double megapixels) const {
+double CardSpeed::PresetMs(int preset, double megapixels, double fsr3Megapixels) const {
   if (!Known() || preset < 0 || preset > 4 || kMeasuredSums <= 0 || kMeasuredMemory <= 0) return -1;
   for (int p = 1; p < 5; ++p)  // (all or none: the advice goes down from one to the next)
     if (kPresets[p].perMegapixel <= 0) return -1;
   if (kPresets[preset].perMegapixel <= 0) return -1;
   // (how many times slower: the two kinds' middle - how much of a picture is either was not measured)
   const double slower = 0.5 * (sums / kMeasuredSums + memory / kMeasuredMemory);
-  return (kPresets[preset].fixed + kPresets[preset].perMegapixel * std::max(megapixels, 0.1)) * slower;
+  return (kPresets[preset].fixed + kPresets[preset].perMegapixel * std::max(megapixels, 0.1) + kFsr3PerMegapixel * std::max(fsr3Megapixels, 0.0)) * slower;
 }
 
 std::string CardSpeed::Text(const std::string& card) const {

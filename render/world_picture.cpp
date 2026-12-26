@@ -2581,8 +2581,10 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int 
   const CardSpeed& speed = impl_->cardSpeed;
   const gfx::Device& device = *impl_->device;
   const double share = std::clamp(static_cast<double>(impl_->upscale), 0.25, 1.0);
-  const double megapixels = static_cast<double>(device.Width()) * static_cast<double>(device.Height()) * share * share / 1e6;
-  auto takes = [&](int preset) { return static_cast<float>(speed.PresetMs(preset, megapixels)); };
+  const double window = static_cast<double>(device.Width()) * static_cast<double>(device.Height()) / 1e6;
+  const double megapixels = window * share * share;
+  const double fsr3 = impl_->temporalUpscale && gSceneSamples == 1 ? window : 0;  // [fsradvice] (with MSAA on FSR 1 stays: SetTemporalUpscale)
+  auto takes = [&](int preset) { return static_cast<float>(speed.PresetMs(preset, megapixels, fsr3)); };
   s.cardMsNow = takes(presetNow);
   s.cardMs = takes(s.preset);
   if (s.cardMs < 0) {  // (its speed not known)
