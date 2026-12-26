@@ -911,6 +911,10 @@ class World {
   // Volumetric clouds (clouds.h; the lighting upgrade): the layer of clouds under a computed sky as real
   // volumes, lit by the sun, in place of the sky pass's own. Modern look; off by default.
   bool volumetricClouds = false;
+  // [cloudpace] How fast the clouds drift seen from high up (the eye 1200 and more over the ground; from 400 down their own pace),
+  // world units a second. Chris, 2026-12-25: "clouds outside the main map do nothing lets have them move around a bit so it isn't
+  // static": at their own 0.27 (his choice of 13 November, seen from close) they go some 0.4 pixels a second there. 0: as before.
+  float cloudFarPace = 0;
   // [deepclouds] The volumetric clouds seen deeper (clouds_deep.h; Chris, 2026-12-21): crisp billowed edges, their own shade,
   // light scattered on inside them, high thin cloud. Only their look: where they are and their shadows on the ground stay (over maps larger than 1024 both reach further, in coarser cells: Clouds::coverReach_).
   // Off by default (a new look he has not seen yet).
@@ -2185,6 +2189,7 @@ class World {
   int streamRoomFrames_ = 0;   // [texstream] (TextureCache::StreamStep: whether the card is short of room, looked at every 30 frames)
   bool streamShort_ = false;
   int aheadRoomFrames_ = 0;
+  float cloudRun_ = 0, cloudRunShape_ = 0, cloudRunAt_ = 0;  // [cloudpace] (how far they went more, in seconds of their own pace; their shapes; the clock then)
   void SmoothProps(double clock);  // [plants] (props the game moves beat by beat, drawn between the beats)
   struct PropBeat {
     uint32_t tick = 0xffffffffu;  // (the beat it is drawn toward)

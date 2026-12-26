@@ -2779,6 +2779,20 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       SkyLight lit = skyLight;
       lit.color = lit.color * (1 + 0.4f * stormSunNow_);
       SetSky(lit, &c);
+      // [cloudpace] (cloudFarPace) from high up the clouds drift faster, so that they are seen to move; the way they went more is
+      // added up frame by frame, so nothing jumps as the camera zooms, and stands still with the view's clock. Everything that
+      // reads where the clouds are (skyClouds: they, their shadows on ground and sea) goes with it.
+      if (!sidePicture && !extraView && !photo) {
+        const float went = std::clamp(c.time - cloudRunAt_, 0.0f, 0.25f);
+        cloudRunAt_ = c.time;
+        const float t = std::clamp((camera.Eye().y - 400.0f) / 800.0f, 0.0f, 1.0f), high = t * t * (3 - 2 * t);
+        const float own = std::hypot(0.25f, 0.11f);  // (SetSky's own pace, units a second)
+        cloudRun_ += went * high * std::max(cloudFarPace / own - 1, 0.0f);
+        if (cloudFarPace > own) cloudRunShape_ += went * high * 0.012f;
+      }
+      c.skyClouds[1] += 0.25f * cloudRun_;
+      c.skyClouds[2] += 0.11f * cloudRun_;
+      c.skyClouds[3] += cloudRunShape_;
     }
     if (skyTables && look == Look::Modern) {  // the sky from tables: what reads the computed sky reads its view (view.h, ComputedSky)
       c.skyTable[0] = 1;
@@ -7428,7 +7442,7 @@ void World::Render() {
     outlines.Masks(&meshes, screenView_, post.Depth(), view.width, view.height, camera.zNear, temporalNow_);
   }
   Stage("finishing (exposure, bloom)");
-  post.shown = !meshes.motion ? gfx::Texture{} : motionView == 5 ? post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); }) : motion.Check(motionView, view, post.Color());
+  post.shown = !meshes.motion ? gfx::Texture{} : motionView == 5 ? post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); cloudZoomDraw.DrawReactive(view, clouds, motion.Texture(), post.Color()); }) : motion.Check(motionView, view, post.Color());
   if (rayView && rays.Available() && !post.shown) {  // the ray tracing scene's check view (RaysReady above)
     Stage("ray tracing check view");
     lights.Bind();
@@ -7455,7 +7469,7 @@ void World::Render() {
                                     static_cast<float>(map.height), terrain.HeightUnit(), 0.5f);
       in.steady = fsr3Steady;
     }
-    in.reactive = post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); });  // ([rainreactive])
+    in.reactive = post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); cloudZoomDraw.DrawReactive(view, clouds, motion.Texture(), post.Color()); });  // ([rainreactive] [cloudsmear])
     in.jitterX = motion.jitterX;
     in.jitterY = motion.jitterY;
     in.exposure = view.constants.look > 0.5f ? view.constants.modern[2] : 1.0f;
