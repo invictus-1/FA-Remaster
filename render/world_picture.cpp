@@ -2770,11 +2770,15 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   static constexpr double kTextures[3] = {8113, 2574, 1168}, kMadeAhead[3] = {2468, 1808, 2737}, kTextureShare[3] = {1, 0.282, 0.106};
   constexpr double kWorld = 916, kFinest = 636, kWindowOut = 43.4, kScene = 39.2, kSample = 14.1, kFsr3 = 65.7, kFrameGen = 87.6;
   constexpr double kShadow4096 = 256, kRays = 200, kSoftShadows = 0, kAtmosphere = 68, kSurround = 33;
-  constexpr double kGroundOther = 171, kGroundTextures = 279, kWeatherTextures = 325;
+  constexpr double kGroundOther = 171, kGroundTextures = 279, kWeatherTextures = 255;
+  // [oceanown] (2026-12-26, SETONS_R at 1440p, each left out of the full looks: _scratch/render/t1222/smear/out/mem_*.log. The real
+  // ocean 61 MB with High textures and 52 with Low, the surf and the wakes 9, which come with either of the two; the rest of the
+  // weather effects goes with the textures. Together 325 with High, as measured before)
+  constexpr double kOcean = 50, kOceanTextures = 11, kSurf = 9;
   // [vram101] what texture streaming at 512 keeps of the textures and of what is made ahead, by texture detail
   static constexpr double kStreamTextures[3] = {0.379, 0.597, 0.917}, kStreamMadeAhead[3] = {0.551, 0.956, 0.517};
   CardMemoryEstimate e;
-  e.parts.reserve(15);
+  e.parts.reserve(16);
   double notCounted = 0;  // (the most the parts not measured may be)
   auto part = [&](const char* id, const char* name, double mb, bool measured, double most) {
     CardMemoryPart p;
@@ -2823,7 +2827,11 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   part("atmosphere", "Atmosphere and clouds", c.atmosphere ? kAtmosphere + deep : 0, true, 0);
   part("effects_light", "Light of fires and shots", c.effectsLight ? sceneMegapixels * 5.7 : 0, true, 0);
   part("ground_detail", "Ground detail", c.groundDetail ? kGroundOther + kGroundTextures * kTextureShare[detail] : 0, true, 0);
-  part("weather_effects", "Weather effects", c.weatherEffects ? kWeatherTextures * kTextureShare[detail] : 0, true, 0);
+  const bool ocean = c.realOcean < 0 ? c.weatherEffects : c.realOcean > 0;
+  const double oceanMB = ocean ? kOcean + kOceanTextures * kTextureShare[detail] : 0, surfMB = ocean || c.weatherEffects ? kSurf : 0;
+  // (with a value of its own the ocean is a part of its own; the surf counted with the weather effects while they are on)
+  part("weather_effects", "Weather effects", (c.weatherEffects ? kWeatherTextures * kTextureShare[detail] + surfMB : 0) + (c.realOcean < 0 ? oceanMB : 0), true, 0);
+  if (c.realOcean >= 0) part("real_ocean", "Real ocean", oceanMB + (c.weatherEffects ? 0 : surfMB), true, 0);
   part("surround", "Land outside the map", c.surround ? kSurround : 0, true, 0);
   e.marginMB = 0.10 * e.totalMB + notCounted + streamSide;
   return e;
