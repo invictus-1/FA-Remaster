@@ -101,6 +101,7 @@ class MovementDust {
   // dust too, when it is not drawn under the units).
   void DrawAbove(const View& view, gfx::Texture sceneDepth, float zNear, gfx::Texture heights, float heightUnit, gfx::Texture groundColours,
                  float mapWidth, float mapHeight, bool lit);
+  float Dryness() const { return dryness_; }  // [wetdust] what the weather leaves of the dust, 0 wet .. 1 dry (Begin's)
   void Clear();  // (a map opened anew)
 
   // The wind near the ground (world units a second: x, z): the dust drifts with it; contrails high up drift with

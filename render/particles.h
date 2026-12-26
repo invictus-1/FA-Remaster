@@ -120,6 +120,9 @@ struct EmitterBlueprint {
   // [harbourfoam] Whether it is the foam that stands round what lies still on the water (water_idle_ripples_*: the terrain
   // types' SeaIdle01 and 02: ships and hover tanks at rest, torpedo launchers, the shipyards' above all): Particles::harbourFoam.
   bool harbourFoam = false;
+  // [wetdust] the dust the game's terrain types raise under what moves (tt_<type>_groundkickup, footfall, hover, landing, takeoff; not
+  // snow's or water's): Particles::moveDust, stepDust.
+  bool moveDust = false, kickDust = false;
   bool aeonPool = false;  // [aeonbuild] one of the newer build look's drops over the pool (aeonPoolLeft)
   int sortOrder = 0;
   float lodCutoff = 0;      // an emitter that hangs on something throws nothing out farther from the camera (0: no limit)
@@ -378,6 +381,10 @@ class Particles {
   // brighter than in the original, a pale cloud beside every shipyard. 0.15: about as faint as there (Chris, 2026-12-24, on
   // the pictures: "Yes, weaker"). 1: as the emitter says (viewer --harbour-foam old).
   float harbourFoam = 0.15f;
+  // [wetdust] How much shows of the game's own dust under what moves, 0..1: `moveDust` what the weather leaves of it (the World says it
+  // each frame: as our own movement dust, which it stands under; it stayed bright and dry in a storm), `kickDust` of the dust kicked up
+  // on the way alone, on top of that (1: all, as before; our own is raised at the same places).
+  float moveDust = 1, kickDust = 1;
   int liveParticles = 0;  // after the last Draw
   int liveEmitters = 0;   // after the last Update
   int quietEmitters = 0;  // of those: out of sight or too far away in the last Update
