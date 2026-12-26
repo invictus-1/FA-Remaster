@@ -13,6 +13,7 @@ Entries = {
         "On a 4K screen, FSR 3 is on by default: almost the same picture at a much higher frame rate. If you already have settings, the main menu asks you once. Options > Remastered > Temporal Upscaling (FSR 3).",
         "On a screen of about 1440 lines, the main menu offers FSR 3 once if your graphics card is too slow for the settings you have. Nothing changes without your click.",
         "If the graphics card fails for good during a game, the game is saved before the program closes. You find it as \"Rescued Game\" in the Load window.",
+        "Your units hidden from radar wear a new veil: on Cybran units, light crawls slowly along violet threads. Options > Remastered > Stealth Veil also has Calm, a faint and steady edge, and Off.",
         "Seen from high up, the clouds drift at a pace you can follow now, about four times faster than before.",
         "Calmer to look at: shields have a soft sheen instead of a white ball of light, the bright threads in them are dimmer until something hits, and ships throw up less spray at the bow.",
         "Fixed: without FAF, computer players took over an ally's units and buildings, yours too. They leave them alone now. Reported by NukemD, thank you!",
