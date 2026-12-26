@@ -6281,7 +6281,8 @@ void World::PrepareAhead() {
     // floes on the waves; for later: no loading screen waits for them)
     device_->BeginLaterPipelines();
     if (water.bedLight && look == Look::Modern) water.ocean.bed.Prepare();
-    if (oceanLift && horizonWeather && terrain.beyondReach > 0 && look == Look::Modern) horizon.PrepareRide();
+    // (whatever oceanLift says now: the game switches it on with the ocean, WorldPicture)
+    if (horizonWeather && terrain.beyondReach > 0 && look == Look::Modern) horizon.PrepareRide();
     device_->EndLaterPipelines();
     device_->EndBackgroundPipelines();
   }
