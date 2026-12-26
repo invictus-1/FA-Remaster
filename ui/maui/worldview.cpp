@@ -2264,12 +2264,22 @@ class WorldView : public Control {
     PanCamera(L, GetCameraObject(L, cameraName), dx * turn, dy * turn, r.x1 - r.x0);
     lastX_ = e.x, lastY_ = e.y;
   }
+  // Whether a building stands on the ground under water: its Footprint.OccupancyCaps holds the Seabed (2), as SnapToDeposit asks.
+  static bool StandsOnSeabed(lua_State* L, const std::string& blueprint) {
+    std::string id = blueprint;
+    for (char& ch : id) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    SimBlueprints* bps = SimBlueprints::From(L);
+    const BlueprintInfo* bp = bps ? bps->Find(id) : nullptr;
+    return bp && bp->kind == BpKind::Unit && bp->hasFootprint && (bp->footprint.caps & 2) != 0;
+  }
   // The outline of the ground a building takes at a site, as lines on the ground: a rectangle of
   // the building's room (BuildSpacingOf: in a row the outlines touch, as in the original), each
-  // side in pieces of at most one map unit so that it follows the ground.
+  // side in pieces of at most one map unit so that it follows the ground; on the water's surface over water (2026-12-25: it
+  // lay on the sea floor, where nobody saw it), but for a building that stands on the seabed.
   void SiteOutline(lua_State* L, const WorldGhost& site, uint32_t color, std::vector<WorldLine>* lines) {
     // (the ground under the outline from the interface's own copy of the heights, made between beats: no wait)
-    const auto& height = UserState::From(L)->config().groundHeight;
+    const auto& config = UserState::From(L)->config();
+    const auto& height = config.surfaceHeight && !StandsOnSeabed(L, site.blueprint) ? config.surfaceHeight : config.groundHeight;
     float sizeX = 1, sizeZ = 1;
     BuildSpacingOf(L, site.blueprint, &sizeX, &sizeZ);
     const float x0 = site.position[0] - sizeX / 2, z0 = site.position[2] - sizeZ / 2;
