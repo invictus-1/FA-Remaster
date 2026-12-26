@@ -21,6 +21,15 @@
 #if defined(__APPLE__)
 #include <pthread.h>
 #endif
+#ifdef _WIN32
+#include <share.h>
+#else
+#include <cerrno>
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 #include "core/build_stamp.h"
 #include "core/crash.h"
@@ -2159,11 +2168,21 @@ std::string TextOf(const std::filesystem::path& p) {
   const std::u8string s = p.u8string();
   return std::string(s.begin(), s.end());
 }
+// Written by this program alone, read by anybody: null while another copy of the program writes it (and then nothing of
+// that file is lost).
 std::FILE* OpenForWriting(const std::filesystem::path& file) {
 #ifdef _WIN32
-  return _wfopen(file.wstring().c_str(), L"wb");
+  return _wfsopen(file.wstring().c_str(), L"wb", _SH_DENYWR);
 #else
-  return std::fopen(TextOf(file).c_str(), "wb");
+  const int fd = ::open(TextOf(file).c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0666);
+  if (fd < 0) return nullptr;
+  if ((::flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK) || ::ftruncate(fd, 0) != 0) {  // (a drive without locks: as before)
+    ::close(fd);
+    return nullptr;
+  }
+  std::FILE* const f = ::fdopen(fd, "wb");
+  if (!f) ::close(fd);
+  return f;
 #endif
 }
 }  // namespace
@@ -2803,15 +2822,21 @@ std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim)
 // Replay dialog lists it and the original game could open it too.
 void GameSession::StartReplayFile(const SessionDescription& session, const Sim& sim) {
   replay_.reset();
-  if (!session.createReplay && !session.replay) currentReplay.clear();  // (a campaign's operation: none, as the original)
+  if (!session.replay) currentReplay.clear();  // (a campaign's operation has none, as the original; and never the game before's)
   if (session.replay || !session.createReplay || userDir.empty() || !PlainFileName(profile_)) return;
   std::error_code ec;
   const std::filesystem::path folder = PathOf(userDir) / "replays" / PathOf(profile_);
   std::filesystem::create_directories(folder, ec);
-  const std::filesystem::path file = folder / "LastGame.SCFAReplay";
-  std::FILE* const open = OpenForWriting(file);
+  // (LastGame; where another program holds it, a second copy of this one or a player looking at it, the next free name)
+  std::filesystem::path file;
+  std::FILE* open = nullptr;
+  for (int n = 1; n <= 9 && !open; ++n) {
+    file = folder / (n == 1 ? std::string("LastGame.SCFAReplay") : "LastGame " + std::to_string(n) + ".SCFAReplay");
+    open = OpenForWriting(file);
+    if (!open) Logf(LogLevel::Warning, "moho64ui: cannot write the replay %s", TextOf(file).c_str());
+  }
   if (!open) {
-    Logf(LogLevel::Warning, "moho64ui: cannot write the replay %s", TextOf(file).c_str());
+    ui::AddMenuNotice("Your last game has no replay: its file could not be written.");
     return;
   }
   currentReplay = TextOf(file);
@@ -2991,6 +3016,18 @@ bool GameSession::ServeSave() {
   return false;
 }
 
+// A save asked for in the game's last moment, before its next beat (ServeSave waits for that): written now.
+void GameSession::FinishSave() {
+  if (worker_) worker_->Wait();
+  if (!save_ || save_->writing || !sim_ || !last_) return;
+  save_->done = nullptr;  // (the interface that asked goes)
+  save_->after = beatsBegun_ - 1;
+  const bool thread = beatsOnThread;
+  beatsOnThread = false;
+  ServeSave();
+  beatsOnThread = thread;
+}
+
 bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* code, std::string* why) {
   std::string text;
   SaveError error;
@@ -3030,6 +3067,16 @@ bool GameSession::AskLoad(lua_State* L, const std::string& file, std::string* co
   info->noTable = parts[7] == "1";
   info->tick = static_cast<uint32_t>(std::atoi(parts[8].c_str()));
   if (Loading()) return *code = "InternalError", *why = "a game is loading", false;
+  // (this start has no place for a saved game's memory, SaveBlocked: said before the running game is left for it. A replay
+  // never asks for that place, a jump back in it neither, so its game says nothing about it)
+  if (sim_ && last_ && !last_->replay && !CanSaveGame(*sim_)) {
+#if defined(__APPLE__)
+    *why = "Loading a saved game does not work on a Mac yet.";  // (as SaveBlocked: no start of the program would help)
+#else
+    *why = "The memory a saved game needs is not free. Start FA Remastered again and load it from the main menu.";
+#endif
+    return *code = "InternalError", false;
+  }
   loadDue_ = std::move(info);
   if (sim_) {
     RequestSessionSaved();
@@ -3367,6 +3414,7 @@ void GameSession::PushReplayProof(lua_State* L) const {
 void GameSession::End() {
   StopLoadAhead();  // (beats in the load: the loading thread stops at the hand-over or after its beat)
   if (worker_) worker_->Wait();  // (a beat on its thread ends first; its sounds and sync are dropped; a save is written whole)
+  FinishSave();
   save_.reset();
   loaded_.reset();
   orders_.clear();

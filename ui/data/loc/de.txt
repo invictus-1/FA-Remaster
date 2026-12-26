@@ -2133,6 +2133,15 @@ tr: %d weitere
 en: The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band. Needs Weather Effects.
 tr: Der Grund unter dem flachen Wasser wird durchnässt und dunkel gezeichnet wie der nasse Strand darüber, sodass Wasser und Ufer ineinander übergehen. Aus: wie früher, das flache Wasser hell hinter dem nassen Streifen. Erfordert „Wettereffekte“.
 
+en: Your last game has no replay: its file could not be written.
+tr: Ihr letztes Spiel hat keine Wiederholung: Die Datei konnte nicht geschrieben werden.
+
+en: The replay could not be saved: this game has none.
+tr: Die Wiederholung konnte nicht gespeichert werden: Dieses Spiel hat keine.
+
+en: The replay could not be saved: its file could not be written.
+tr: Die Wiederholung konnte nicht gespeichert werden: Die Datei konnte nicht geschrieben werden.
+
 en: A faster picture on your screen
 tr: Ein schnelleres Bild auf Ihrem Bildschirm
 

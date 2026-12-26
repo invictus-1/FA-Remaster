@@ -2129,6 +2129,15 @@ tr: 另有 %d 項
 en: The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band. Needs Weather Effects.
 tr: 淺水下的地面被畫成浸濕變暗的顏色，與上方濕潤的沙灘一致，使水面與海岸自然相接。關閉：舊外觀，淺水區在濕潤帶之外顯得明亮。需要開啟「天氣特效」。
 
+en: Your last game has no replay: its file could not be written.
+tr: 上一局沒有重播：無法寫入其檔案。
+
+en: The replay could not be saved: this game has none.
+tr: 無法儲存重播：本局沒有重播。
+
+en: The replay could not be saved: its file could not be written.
+tr: 無法儲存重播：無法寫入其檔案。
+
 en: A faster picture on your screen
 tr: 讓您的螢幕畫面更流暢
 

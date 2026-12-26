@@ -1647,7 +1647,7 @@ int main(int argc, char** argv) {
       const bool held = session.Rewinding();
       if (!held) {
         takeHeadSizes();
-        ui::SavePreferencesOf(front->L());  // (DoPreload writes the preferences first: the game's state reads them)
+        if (!frontStale) ui::SavePreferencesOf(front->L());  // (DoPreload writes the preferences first: the game's state reads them)
       }
       texturePrefetch.Join();  // (long done: nothing else reads the file system's list while it changes)
       paintingsAhead.Join();
@@ -1953,7 +1953,7 @@ int main(int argc, char** argv) {
       session.End();
       Logf(LogLevel::Info, "moho64ui: the game is left for its replay: %s", file.c_str());
       auto fresh = std::make_unique<ui::UserState>(&vfs, cfg);
-      if (fresh->Boot() && fresh->StartMainScript()) front = std::move(fresh), shown = front.get();
+      if ((frontStale = !(fresh->Boot() && fresh->StartMainScript())) == false) front = std::move(fresh), shown = front.get();
       std::string why = "it has none";
       if (!file.empty() && session.LaunchReplay(front->L(), file, &why)) return;
       Logf(LogLevel::Error, "moho64ui: the game's replay could not be opened: %s", why.c_str());
@@ -1965,7 +1965,7 @@ int main(int argc, char** argv) {
       session.End();
       Logf(LogLevel::Info, "moho64ui: the game is left for a saved game");
       auto fresh = std::make_unique<ui::UserState>(&vfs, cfg);
-      if (fresh->Boot() && fresh->StartMainScript()) front = std::move(fresh), shown = front.get();
+      if ((frontStale = !(fresh->Boot() && fresh->StartMainScript())) == false) front = std::move(fresh), shown = front.get();
       std::string why;
       if (session.LaunchSaved(front->L(), &why)) return;
       Logf(LogLevel::Error, "moho64ui: the saved game could not be loaded: %s", why.c_str());
@@ -1978,7 +1978,7 @@ int main(int argc, char** argv) {
       // through the game, its first loading screen's script threads asleep in it, and at the
       // size the window had then.)
       auto fresh = std::make_unique<ui::UserState>(&vfs, cfg);
-      if (fresh->Boot() && fresh->StartMainScript()) front = std::move(fresh), shown = front.get();
+      if ((frontStale = !(fresh->Boot() && fresh->StartMainScript())) == false) front = std::move(fresh), shown = front.get();
       std::string why;
       if (session.Relaunch(&why)) {
         Logf(LogLevel::Info, "moho64ui: the game starts over");
@@ -2255,6 +2255,7 @@ int main(int argc, char** argv) {
   // (the program closes: CScApp::Destroy writes the preferences; in a jump back held before the new interface is there,
   // the game's were written when it went, and the front end shown holds older ones)
   if (!(session.Rewinding() && !game) && !(frontStale && !game)) ui::SavePreferencesOf(shown->L());
+  session.FinishSave();
   session.CloseReplayFile();  // (the program ends in a game: its replay is whole, its moments kept as at the game's end)
   for (const auto& line : session.Status()) Logf(LogLevel::Info, "moho64ui: session: %s", line.c_str());
   if (dumpUi) shown->ui().Dump();
