@@ -60,6 +60,26 @@ std::vector<std::string> QuotedList(const std::string& text, const std::string& 
   return list;
 }
 
+// [silobar] Whether a unit is at work on something by its own states, or the factory it carries is: FrameUnit::atWork. (FAF's
+// carriers and mobile factories: the unit that builds is another one, hung on the ship by two more, whose progress the ship's
+// script copies; the scripts make each of the two the other's creator, which no other pair of units is.)
+bool AtWork(const moho::Sim& sim, const moho::UnitView& v) {
+  const auto unit = [&sim](uint32_t id) {
+    const moho::Entity* const e = sim.FindEntityById(id);
+    return e && e->kind == moho::Entity::Kind::Unit ? static_cast<const moho::Unit*>(e) : nullptr;
+  };
+  const auto works = [](const moho::Unit* u) {
+    using moho::US;
+    const auto& is = u->unitStates;
+    return is.Has(US("SiloBuildingAmmo")) || is.Has(US("Building")) || is.Has(US("Upgrading")) || is.Has(US("Enhancing")) ||
+           is.Has(US("Repairing")) || is.Has(US("Capturing")) || is.Has(US("Reclaiming"));
+  };
+  const moho::Unit* const u = unit(v.id);
+  if (!u) return false;
+  if (works(u)) return true;
+  const moho::Unit* const carried = v.creator != 0xffffffff ? unit(v.creator) : nullptr;
+  return carried && sim.FindEntity(carried->creatorId) == u && works(carried);
+}
 }  // namespace
 
 struct SimFrames::Scratch {
@@ -566,6 +586,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
     u.layer = static_cast<uint32_t>(v.layer);  // (the same bits: a dying aircraft's or ship's debris, a submerged hull's wear)
     u.beingBuilt = v.beingBuilt;
     u.workProgress = v.workProgress;
+    if (v.workProgress > 0 && v.workProgress < 1) u.atWork = AtWork(sim, v);  // [silobar]
     u.paused = v.paused;
     u.toggleCaps = v.toggleCaps, u.scriptBits = v.scriptBits;  // [pausemark]
     // [stealthlook] [plainveil] A switch counts only for a unit that has that kind of intel: the game's own unit script (without

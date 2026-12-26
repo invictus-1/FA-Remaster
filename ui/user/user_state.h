@@ -942,10 +942,10 @@ struct LookSettings {
   //  - deepClouds: the 3D clouds with shape, lit edges and depth, 0 off, 1 Light (drawn more coarsely), 2 Full (the
   //    default); with Atmosphere. The renderer's own numbers are 0, 2, 1 (DeepCloudsLook). Console remaster_deep_clouds.
   //  - effectsLight: fires, shots and blasts light what stands round them. Console remaster_effects_light 0|1.
-  //  - shallowLight: the light net on a shallow bed follows the waves; with Weather Effects; built into the water as a
+  //  - shallowLight: the light net on a shallow bed follows the waves; with the Real Ocean; built into the water as a
   //    map opens, so from the next map. Console remaster_shallow_light 0|1.
   //  - openSea: the open sea's gusts, slicks and light through the crests (kDeepSea, its request 107; Chris, 2026-12-23: "Yes, turn
-  //    it on"); with Weather Effects, from the next map as the shallows. Console remaster_open_sea 0|1.
+  //    it on"); with the Real Ocean, from the next map as the shallows. Console remaster_open_sea 0|1.
   //  - aeonBuild: the Aeon's build effect, 0 our earlier one, 1 blue, 2 gold (the renderer's numbers); with Battle Effects;
   //    in no preset level. Console remaster_aeon_build earlier|blue|gold (0|1|2).
   //  - seraBuild: the Seraphim's build effect, drawn in light and then plate by plate (false: our earlier one); with
@@ -954,6 +954,10 @@ struct LookSettings {
   bool seraBuild = true;
   int deepClouds = 2;
   bool effectsLight = true, shallowLight = true, openSea = true;
+  //  - realOcean: the waves, crests and foam of the sea (WorldPicture::SetRealOcean, our request 104), apart from Weather
+  //    Effects since 2026-12-25; -1: never said, as the weather effects. Console remaster_real_ocean 0|1.
+  int realOcean = -1;
+  bool RealOcean() const { return realOcean < 0 ? weatherEffects : realOcean > 0; }
   int DeepCloudsLook() const { return deepClouds <= 0 ? 0 : deepClouds == 1 ? 2 : 1; }
   bool stormCells = true, starryNight = true;
   // warpInColours (World::warpInColours, the renderer's request 67): a commander's warp-in in its faction's colours;
