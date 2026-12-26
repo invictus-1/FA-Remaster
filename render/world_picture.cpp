@@ -162,6 +162,7 @@ struct WorldPicture::Impl {
   int atmosphere = -1, softShadows = -1, rayTracing = -1, weatherEffects = -1, groundDetail = -1, frameGeneration = -1;
   int hiddenOutlines = -1;             // SetHiddenOutlines (-1: the world's own, on)
   int lightPrototype = -1;             // [lightproto] SetLightPrototype (-1: the world's own sky and air left alone)
+  int realOcean = -1;                  // [oceanown] SetRealOcean (-1: with the weather effects)
   int shipMotion = -1;                 // [shipmotion] SetShipMotion (-1: the world's own, on)
   int clearStreams = -1;               // [clearstream] SetClearStreams (-1: the streams' own)
   int shipWaves = -1;                  // [shipwaves] SetShipWaves (-1: the ripples' own)
@@ -172,6 +173,7 @@ struct WorldPicture::Impl {
     int atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines;
     bool rayReflections;
     int lightPrototype;  // [lightproto]
+    int realOcean = -1;   // [oceanown]
     int shipMotion = -1;  // [shipmotion]
     int clearStreams = -1;  // [clearstream]
     int shipWaves = -1;  // [shipwaves]
@@ -179,6 +181,7 @@ struct WorldPicture::Impl {
   };
   Bundles BundlesNow() const {
     Bundles b{atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines, rayReflections, lightPrototype};
+    b.realOcean = realOcean;        // [oceanown]
     b.shipMotion = shipMotion;      // [shipmotion]
     b.clearStreams = clearStreams;  // [clearstream]
     b.shipWaves = shipWaves;        // [shipwaves]
@@ -224,9 +227,14 @@ struct WorldPicture::Impl {
     if (b.weatherEffects >= 0) w.wakesRemade = b.weatherEffects > 0;  // [wakes] (the ships' wakes remade: with the weather effects)
     // [ocean] the real ocean: its waves, whitecaps and glitter, the sea lifted by them and what floats riding it (Chris, 23-24
     // October: yes; with the weather effects, as the surf and the wakes)
-    if (b.weatherEffects >= 0) w.oceanWaves = w.oceanLift = b.weatherEffects > 0;
+    // [oceanown] (or by a value of its own, SetRealOcean; unset, with the weather effects as before)
+    const int ocean = b.realOcean >= 0 ? b.realOcean : b.weatherEffects;
+    if (ocean >= 0) w.oceanWaves = w.oceanLift = ocean > 0;
+    // (the surf and the remade wakes with either of the two: a sea without its surf is as rough in the bays as outside, and
+    // draws the foam of before along its waterline)
+    if (b.realOcean > 0) w.surf = w.wakesRemade = true;
     // [foampatch] the visuals track's foam patches in its whitecaps (Chris, 2026-11-04: yes; with the ocean)
-    if (b.weatherEffects >= 0) w.water.ocean.foamPatches = b.weatherEffects > 0 ? 1.0f : 0.0f;
+    if (ocean >= 0) w.water.ocean.foamPatches = ocean > 0 ? 1.0f : 0.0f;
     if (b.frameGeneration >= 0) w.frameGeneration = b.frameGeneration > 0;
     if (b.hiddenOutlines >= 0) w.hiddenOutlines = b.hiddenOutlines > 0;
     if (b.shipMotion >= 0) w.shipMotion = b.shipMotion > 0;  // [shipmotion]
@@ -2469,6 +2477,11 @@ void WorldPicture::SetWeatherEffects(bool on) {
   impl_->ApplyBundles();
 }
 
+void WorldPicture::SetRealOcean(bool on) {  // [oceanown]
+  impl_->realOcean = on;
+  impl_->ApplyBundles();
+}
+
 void WorldPicture::SetGroundDetail(bool on) {
   impl_->groundDetail = on;
   impl_->ApplyBundles();
@@ -2757,11 +2770,15 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   static constexpr double kTextures[3] = {8113, 2574, 1168}, kMadeAhead[3] = {2468, 1808, 2737}, kTextureShare[3] = {1, 0.282, 0.106};
   constexpr double kWorld = 916, kFinest = 636, kWindowOut = 43.4, kScene = 39.2, kSample = 14.1, kFsr3 = 65.7, kFrameGen = 87.6;
   constexpr double kShadow4096 = 256, kRays = 200, kSoftShadows = 0, kAtmosphere = 68, kSurround = 33;
-  constexpr double kGroundOther = 171, kGroundTextures = 279, kWeatherTextures = 325;
+  constexpr double kGroundOther = 171, kGroundTextures = 279, kWeatherTextures = 255;
+  // [oceanown] (2026-12-26, SETONS_R at 1440p, each left out of the full looks: _scratch/render/t1222/smear/out/mem_*.log. The real
+  // ocean 61 MB with High textures and 52 with Low, the surf and the wakes 9, which come with either of the two; the rest of the
+  // weather effects goes with the textures. Together 325 with High, as measured before)
+  constexpr double kOcean = 50, kOceanTextures = 11, kSurf = 9;
   // [vram101] what texture streaming at 512 keeps of the textures and of what is made ahead, by texture detail
   static constexpr double kStreamTextures[3] = {0.379, 0.597, 0.917}, kStreamMadeAhead[3] = {0.551, 0.956, 0.517};
   CardMemoryEstimate e;
-  e.parts.reserve(15);
+  e.parts.reserve(16);
   double notCounted = 0;  // (the most the parts not measured may be)
   auto part = [&](const char* id, const char* name, double mb, bool measured, double most) {
     CardMemoryPart p;
@@ -2810,7 +2827,11 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   part("atmosphere", "Atmosphere and clouds", c.atmosphere ? kAtmosphere + deep : 0, true, 0);
   part("effects_light", "Light of fires and shots", c.effectsLight ? sceneMegapixels * 5.7 : 0, true, 0);
   part("ground_detail", "Ground detail", c.groundDetail ? kGroundOther + kGroundTextures * kTextureShare[detail] : 0, true, 0);
-  part("weather_effects", "Weather effects", c.weatherEffects ? kWeatherTextures * kTextureShare[detail] : 0, true, 0);
+  const bool ocean = c.realOcean < 0 ? c.weatherEffects : c.realOcean > 0;
+  const double oceanMB = ocean ? kOcean + kOceanTextures * kTextureShare[detail] : 0, surfMB = ocean || c.weatherEffects ? kSurf : 0;
+  // (with a value of its own the ocean is a part of its own; the surf counted with the weather effects while they are on)
+  part("weather_effects", "Weather effects", (c.weatherEffects ? kWeatherTextures * kTextureShare[detail] + surfMB : 0) + (c.realOcean < 0 ? oceanMB : 0), true, 0);
+  if (c.realOcean >= 0) part("real_ocean", "Real ocean", oceanMB + (c.weatherEffects ? 0 : surfMB), true, 0);
   part("surround", "Land outside the map", c.surround ? kSurround : 0, true, 0);
   e.marginMB = 0.10 * e.totalMB + notCounted + streamSide;
   return e;

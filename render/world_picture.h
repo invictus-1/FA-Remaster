@@ -519,6 +519,10 @@ class WorldPicture {
   //   the water at the screen's resolution, laid along each ship's way and fading out, so a large slow ship's wake no
   //   longer shows as broad blocky bands cut off square; +0.001 ms of the card and 0.005 ms of the processor with 28 ships moving at 1440p.
   void SetWeatherEffects(bool on);
+  // [oceanown] The real ocean by a value of its own (World::oceanWaves, oceanLift, its foam patches; the surf and the remade
+  // wakes come with it). Never called: the ocean goes with SetWeatherEffects. Once called it decides alone, whatever the
+  // weather effects say, in either order. Set before or after Open, kept for the next map.
+  void SetRealOcean(bool on);
   // Ground detail: grass near the camera, pressed flat round units and buildings (World::groundCover); about
   //   +0.05 to 0.2 ms when zoomed in, nothing from afar; and battle scars (World::battleScars): the scorches and
   //   craters of the fighting stay on the ground, weathering, up to 2000; light through leaves (World::leafLight):
@@ -559,7 +563,7 @@ class WorldPicture {
   // render::SetLightPrototype(the same) before the picture is made and before the map is opened. Set before or after Open.
   void SetLightPrototype(int which);
   // [shipmotion] Ships with weight (World::shipMotion): they swing after the waves, lean in turns, answer guns and hits. In the
-  // picture alone, with the ocean (SetWeatherEffects). On as at first. Set before or after Open, kept for the next map.
+  // picture alone, with the ocean (SetRealOcean). On as at first. Set before or after Open, kept for the next map.
   void SetShipMotion(bool on);
   // [clearstream] The streams' clearer look (StreamWater::clear), where a map has streams. On as at first. Set before or after
   // Open; changed in a game, the streams' shaders are made anew in the next frame.
@@ -662,6 +666,7 @@ class WorldPicture {
     bool atmosphere = true;           // SetAtmosphere (light in the air, the volumetric clouds, the sky from tables, ...)
     bool groundDetail = true;         // SetGroundDetail
     bool weatherEffects = true;       // SetWeatherEffects (the real ocean and the surf with them)
+    int realOcean = -1;               // [oceanown] SetRealOcean: -1 never set (with weatherEffects), 0 off, 1 on
     // [newlooks] SetNewLook's values: kDeepClouds (0 off, 1 on, 2 the cheaper step; counted with the atmosphere only), kEffectsLight
     int deepClouds = 1;
     bool effectsLight = true;
