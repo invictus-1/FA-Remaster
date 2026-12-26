@@ -347,6 +347,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     surround.Forget();                 // (surround: looked for when it is first wanted)
     water.ocean.outside.heights = {};  // [seastrip] (its picture is gone with it: Begin says the new one)
     water.ocean.outside.scale = 0;
+    horizon.land.heights = {}, horizon.land.scale = 0;  // [fogland] (the same)
     surroundTried_ = false;
     ForgetSurroundScenery();
     // [surahead] the surround read ahead, on a thread of its own beside the rest of the load: the files' reading and
@@ -2457,6 +2458,13 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const float grid[4] = {surround.Origin()[0], surround.Origin()[1], 1 / surround.Step(), 1 / static_cast<float>(surround.Samples())};
       std::copy(grid, grid + 4, water.ocean.outside.grid);
       if (!water.ocean.outside.at) water.ocean.outside.at = [this](float x, float z) { return surround.HeightAt(x, z); };
+      horizon.land.heights = surround.Heights();  // [fogland] (the fog banks end at the land that is there: Horizon::Land)
+      horizon.land.scale = surround.HeightUnit();
+      std::copy(grid, grid + 4, horizon.land.grid);
+      if (!horizon.land.at) horizon.land.at = water.ocean.outside.at;
+    } else {
+      horizon.land.heights = {};
+      horizon.land.scale = 0;
     }
     c.beyond[0] = static_cast<float>(map.width);
     c.beyond[1] = static_cast<float>(map.height);
