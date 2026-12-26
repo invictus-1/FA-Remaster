@@ -118,8 +118,9 @@ Landed since 12-13 beside the rows (renderer; ms a frame):
 | A closed map's card memory given back (71af7053, a36edae5, on) | 1948 -> 212 MB on Direct3D 12; Vulkan keeps its blocks |
 | Remastered units' original textures no longer made (c190efa1, on) | all units 14.0 -> 13.2 GB |
 
-Open question (renderer): the 16,000-unit scene took 13.4 ms on 12-12 and 16.7-18.2 on 12-18 with old and new programs alike; the PC of that
-day is the likely cause, not proven: one quiet run of old against new, at night.
+Answered 2026-12-26 (renderer): the 16,000-unit scene took 13.4 ms on 12-12 and 16.7-18.2 on 12-18 with old and new programs alike; that was
+the PC of that day. Side by side, 1440p, three swapped pairs, the same looks: the program of 12-12 14.83 ms (14.43-15.22), today's 11.50
+(11.42-12.58), 22 % less; the processor's part is the frame, the card 10.5 -> 9.2. The same load (11,925 / 11,909 models, 3.97 M triangles).
 
 **Interface** (the late part of replay 42, now an .SCFAReplay proven the same game; and 4K)
 
