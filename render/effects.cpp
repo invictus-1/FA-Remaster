@@ -336,6 +336,9 @@ bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* p
       if (known != cache.end()) {
         unitPosition = known->second.position;
         unitOrientation = known->second.orientation;
+        // [fxtable] (each effect remembers its unit's model, not only the one that asked first: how large its unit is,
+        // stillSize, does not hang on the order they are gone through in)
+        if (remembered) loadModel();
       } else {
         loadModel();
         drawnAt(blueprint, *unit, model, &unitPosition, &unitOrientation);
@@ -1428,9 +1431,23 @@ uint64_t Effects::StateHash() const {
   for (const Rest& r : rests_) rows += r.effect ? 1 : 0;
   for (const auto& [id, e] : effects_) wrong += e.row >= rests_.size() || rests_[e.row].effect != &e || rests_[e.row].id != id || rests_[e.row].entity != e.entity ? 1 : 0;
   if (wrong || rows != effects_.size()) printf("FXROWS: %zu effects, %zu rows, %zu wrong\n", effects_.size(), rows, wrong);
+  // (checks: MOHO64_DEBUG_FXPARTS=<file>: a line a frame with the state after each of its parts: kept effects, glows, counts, emitters, ribbons, lights)
+  static FILE* const parts = getenv("MOHO64_DEBUG_FXPARTS") ? fopen(getenv("MOHO64_DEBUG_FXPARTS"), "w") : nullptr;
+  static const char* const every = getenv("MOHO64_DEBUG_FXEACH");  // (and with a frame's number, counted from 0, each kept effect of it)
+  static int asked = -1;
+  ++asked;
+  auto part = [&](const char* name) {
+    if (!parts) return;
+    fprintf(parts, "%s %016llx ", name, static_cast<unsigned long long>(h.h));
+    h = StateHasher();
+  };
   h.Add(static_cast<uint64_t>(effects_.size()));
   for (const auto& kept : effects_) {
     const Effect& e = kept.second;
+    if (parts && every && asked == atoi(every))
+      fprintf(parts, "\n  %u kind %d %s of %u bone %d at %.4f %.4f %.4f here %d end %d still %d %d %d glows %d %g %g %g unlisted %d %d", kept.first, static_cast<int>(e.kind), e.blueprint.c_str(), e.entity, e.bone,
+              e.position.x, e.position.y, e.position.z, e.everHere, e.everEnd, rests_[e.row].stillKnown, rests_[e.row].stillHidden, rests_[e.row].stillLeft, static_cast<int>(e.glows), e.glowColor.x, e.glowColor.y, e.glowColor.z,
+              e.unlisted, e.unlistedUnseen);
     h.Add(kept.first), h.Add(e.position), h.Add(e.orientation), h.Add(e.everHere), h.Add(e.everEnd);
     const Rest& rest = rests_[e.row];
     h.Add(rest.stillKnown), h.Add(rest.stillHidden), h.Add(rest.stillLeft), h.Add(static_cast<int>(rest.stillOnlySeen)), h.Add(rest.stillSize);
@@ -1438,13 +1455,20 @@ uint64_t Effects::StateHash() const {
     h.Add(static_cast<int>(e.glows)), h.Add(e.glowTracers), h.Add(e.glowColor), h.Add(e.unlisted), h.Add(e.unlistedUnseen);
     h.Add(e.model != nullptr);
   }
+  part("kept");
   h.Add(static_cast<uint64_t>(shotGlow_.size()));
   h.Each(shotGlow_, [](StateHasher& to, const auto& g) { to.Add(g.first), to.Add(g.second.color), to.Add(g.second.scale), to.Add(g.second.count); });
   if (shotKinds) h.Each(shotGlow_, [](StateHasher& to, const auto& g) { to.Add(g.first), to.Add(g.second.trail); });  // [shotlight]
+  part("glows");
   h.Add(stillSkipped), h.Add(unlistedHidden), h.Add(shotLights), h.Add(stillNot_[0]), h.Add(stillNot_[1]), h.Add(stillNot_[2]);
+  part("counts");
   particles_->HashInto(&h);
+  part("emitters");
   ribbons_->HashInto(&h);
+  part("ribbons");
   lights_->HashInto(&h);
+  part("lights");
+  if (parts) fprintf(parts, "\n"), fflush(parts);
   return h.h;
 }
 
