@@ -2086,3 +2086,48 @@ tr: 請讓 FAF 修復它：關閉遊戲，啟動 FAF，並在其中開啟任一�
 
 en: A file of the game is damaged
 tr: 遊戲檔案已損毀
+
+en: Real Ocean
+tr: 真實海洋
+
+en: A sea of real waves: they rise and roll with the wind, break into white crests and foam, and lift what floats on them. Off: a flat sea.
+tr: 由真實波浪構成的海面：波浪隨風起伏翻滾，碎成白色浪尖與泡沫，並托起漂浮其上的物體。關閉：平坦的海面。
+
+en: Clearer shallows you can see the bed through. With the Real Ocean on, also the waves' net of light on the bed, calmer and rougher lanes along the wind, and short waves crossing. Off: the water as it was before.
+tr: 更清澈的淺水，可以看見水底。開啟「真實海洋」時，還會顯示水底的光網、順著風向的平緩與湍急水道，以及交錯的短波。關閉：水面恢復原樣。
+
+en: The net of light on a shallow sea floor follows the waves above it. Needs the Real Ocean. A change shows from the next map.
+tr: 淺海海底的光網會隨上方的波浪變化。需要開啟「真實海洋」。更改後從下一張地圖開始顯示。
+
+en: Gusts of wind, smooth streaks and light through the wave crests on open water; it shows most from high up. Needs the Real Ocean. A change shows from the next map.
+tr: 開闊水面上的陣風、平滑水帶和透過浪尖的光；從高處看最明顯。需要開啟「真實海洋」。更改後從下一張地圖開始顯示。
+
+en: Ships swing after the waves, lean in their turns and answer their guns and hits. A look only: nothing aims or moves differently. Needs the Real Ocean. Off: ships lie on the waves as they did before.
+tr: 艦船隨波浪搖擺、轉彎時傾斜，並因開砲與受擊而晃動。僅為外觀：不影響瞄準與移動。需要開啟「真實海洋」。關閉：艦船像以前一樣浮在波浪上。
+
+en: Fine grain in the remastered units' paint, and small scratches on their bare metal. Seen only at the nearest zoom, not at play zoom. Off: as before.
+tr: 重製版單位塗裝上的細微顆粒，以及裸露金屬上的細小刮痕。僅在鏡頭拉到最近時可見，正常遊戲視角下不可見。關閉：與以前一樣。
+
+en: Reflections in Water
+tr: 水面倒影
+
+en: The water mirrors the land and rocks beside it, and blasts, fire, beams, tracers, trails and shields; a small cost while a fight is over water. Off: it mirrors mostly the sky, and the land only with Ray Tracing on. Needs the Remastered look.
+tr: 水面倒映旁邊的陸地與岩石，以及爆炸、火焰、光束、曳光、尾跡與護盾；水面上方發生戰鬥時會有少量效能開銷。關閉：水面主要倒映天空，僅在開啟光線追蹤時倒映陸地。需要重製版外觀。
+
+en: Gateway and Warp-in
+tr: 量子閘道與入場特效
+
+en: The quantum gateway's field remade, and a commander's warp-in in its faction's colours. Off: the original's field and the game's blue flashes. Needs the Remastered look and Remastered Effects.
+tr: 重製量子閘道的力場，並讓指揮官以其陣營色傳送入場。關閉：原版的力場與遊戲的藍色閃光。需要重製版外觀與重製版特效。
+
+en: Opens the chosen section with all its options and scrolls to it. The command palette finds an option by its name.
+tr: 展開所選分類的全部選項並跳到該處。命令面板可按名稱尋找選項。
+
+en: All Sections Open
+tr: 展開所有分類
+
+en: Fewer
+tr: 收起
+
+en: %d more
+tr: 另有 %d 項

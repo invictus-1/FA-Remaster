@@ -574,7 +574,7 @@ local looks = {
         -- who lowered those lost the ocean and could not find out why. A profile without a value: as its Weather Effects are
         title = "Real Ocean",
         key = 'remaster_real_ocean',
-        tip = "Waves that rise and roll with the wind, white crests and foam on the sea. Off: the flat sea.",
+        tip = "A sea of real waves: they rise and roll with the wind, break into white crests and foam, and lift what floats on them. Off: a flat sea.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_real_ocean"),
@@ -1045,7 +1045,7 @@ local looks = {
         -- the renderer's Water::clearWater (Chris, 2026-12-16: the new water by default, the old one kept as a choice)
         title = "Clear Water",
         key = 'remaster_clear_water',
-        tip = "Clearer shallows you can see the bed through. With Weather Effects on, also the waves' net of light on the bed, calmer and rougher lanes along the wind, and short waves crossing. Off: the water as it was before.",
+        tip = "Clearer shallows you can see the bed through. With the Real Ocean on, also the waves' net of light on the bed, calmer and rougher lanes along the wind, and short waves crossing. Off: the water as it was before.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_clear_water"),
@@ -1060,7 +1060,7 @@ local looks = {
         -- the renderer's WorldPicture::NewLook::kShallowLight (its request 104): built into the water as a map opens
         title = "Light in the Shallows",
         key = 'remaster_shallow_light',
-        tip = "The net of light on a shallow sea floor follows the waves above it. Only with Weather Effects on. A change shows from the next map.",
+        tip = "The net of light on a shallow sea floor follows the waves above it. Needs the Real Ocean. A change shows from the next map.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_shallow_light"),
@@ -1076,7 +1076,7 @@ local looks = {
         -- built into the water as a map opens
         title = "Open Sea",
         key = 'remaster_open_sea',
-        tip = "Gusts of wind, smooth streaks and light through the wave crests on open water; it shows most from high up. Only with Weather Effects on. A change shows from the next map.",
+        tip = "Gusts of wind, smooth streaks and light through the wave crests on open water; it shows most from high up. Needs the Real Ocean. A change shows from the next map.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_open_sea"),
@@ -1091,7 +1091,7 @@ local looks = {
         -- the renderer's World::shipMotion (its request 98; Chris, 2026-12-16: on by default, with a switch back)
         title = "Ship Motion",
         key = 'remaster_ship_motion',
-        tip = "Ships swing after the waves, lean in their turns and answer their guns and hits. A look only: nothing aims or moves differently. Needs Weather Effects. Off: ships lie on the waves as they did before.",
+        tip = "Ships swing after the waves, lean in their turns and answer their guns and hits. A look only: nothing aims or moves differently. Needs the Real Ocean. Off: ships lie on the waves as they did before.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_ship_motion"),
@@ -1458,6 +1458,13 @@ local remasterSections = {  -- [texts]
         { 'remaster_lamp_colour', 'remaster_head_lamp_colour', 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_cloak_look', 'remaster_ghost_look', 'remaster_guide',
           'remaster_wrecks_once_seen', 'remaster_wreck_poses', 'remaster_allies_pause_marks' } },
     { "Picture & Camera", { 'remaster_photo_look', 'remaster_sharpen', 'remaster_lens' } },
+}
+-- Rows that do nothing while another is off: drawn grey then (the renderer's reading of 2026-12-25), still to be chosen.
+RemasterNeeds = {
+    remaster_ship_motion = 'remaster_real_ocean', remaster_open_sea = 'remaster_real_ocean', remaster_shallow_light = 'remaster_real_ocean',
+    remaster_ocean_glitter = 'remaster_real_ocean', remaster_ship_waves = 'remaster_water_ripples', remaster_clear_streams = 'remaster_weather_effects',
+    remaster_shield_bend = 'remaster_energy_shields', remaster_dense_shields = 'remaster_energy_shields',
+    remaster_deep_clouds = 'remaster_atmosphere', remaster_cloud_layout = 'remaster_atmosphere', remaster_storm_clouds = 'remaster_atmosphere',
 }
 -- Words a player may look for that the row's title has not: the command palette finds the row by them.
 local remasterWords = {

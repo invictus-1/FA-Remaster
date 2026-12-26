@@ -689,3 +689,29 @@ first and at its full size once it is drawn large (TextureCache::streaming); off
 
 Tests: `options_tabs.lua` (on at first; off and on by the console), `keys.lua` (the `remaster_t` names), the rows' count,
 now 70.
+
+## A few rows of each section first (built 2026-12-25)
+
+Chris, 2026-12-25: a reorganisation "so that its easier to find things". The tab had grown to 69 options in one list.
+
+- **The eight sections stay**, in the same order. Each shows the two to three rows most players look for (23 in all); the
+  others stand behind a button on the section's header ("9 more" / "Fewer"). What is open stays open while the program runs.
+- **Go to Section** opens the chosen section and scrolls to it; its last choice opens all of them.
+- **The command palette** finds every option, opens its section, and knows more words than the title (`remasterWords` in
+  options.lua: "fog" finds Atmosphere, "fps" Frame Rate).
+- **Three pairs became one row each** (nobody would set them apart): Close-up Detail (with Fine Metal Detail), Reflections in
+  Water (land and effects), Gateway and Warp-in. Both keys of a pair stay in the profile, the presets and the console: the
+  second row is made but never shown (`remasterWith`), and the first sets it too.
+- **Real Ocean** (`remaster_real_ocean`, `LookSettings::realOcean`, WorldPicture::SetRealOcean) is a row of its own in Water:
+  it hung on Weather Effects, whose tip did not name it. A profile without it begins with what its Weather Effects say; the
+  presets have it where they have those (High and Ultra). The console's `remaster_weather_effects` alone moves both until the
+  ocean was set once.
+- **Grey titles**: a row that does nothing while another is off (`RemasterNeeds`) is grey; it can still be chosen.
+- **Where it moved**: Snow Bake from Ground & Weather to Display & Performance (it changes no look).
+
+How it works (ui/data/hook/lua/ui/dialogs/options.lua): the game's dialog makes every row as before, since a preset level only
+changes options that have a control; `BeginPage` then lays the grid again with the open rows. If the dialog is not as the hook
+knows it, every section stays open and the log says so.
+
+Tests: `options_tabs.lua` (the counts, the buttons, the greys, the pairs, the way to a closed row), `lobby.lua` (the sections,
+the ocean's first value and its console name), `palette.lua` (a closed row found by its name and by another word).

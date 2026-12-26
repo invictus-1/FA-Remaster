@@ -115,8 +115,8 @@ do
         check("Frame Rate's choices", table.concat(rates, " "), "vsync uncapped 60 90 120 144 165 240")
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
-    check("Go to Section names the eight", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text, "8 Water")
-    check("78 rows: Go to Section, 8 headers, 69 options", table.getn(items), 78)
+    check("Go to Section names the eight, and all of them", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text .. ", " .. items[1].custom.states[9].text, "9 Water, All Sections Open")
+    check("79 rows: Go to Section, 8 headers, 70 options", table.getn(items), 79)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -125,7 +125,7 @@ do
     end
     if not remaster.remaster_preset then table.insert(missing, 'remaster_preset') end
     check("every key a preset level sets is on the preset's tab", table.concat(missing, " "), "")
-    -- the eight of Display & Performance (Graphics Card since 2026-12-24) are exactly the ones no level touches
+    -- the nine of Display & Performance (Graphics Card since 2026-12-24, Snow Bake since 2026-12-25) are exactly the ones no level touches
     local before, touched, inSection = {}, {}, false
     for i = 1, table.getn(items) do
         if items[i].type == 'header' then
@@ -137,7 +137,7 @@ do
             end
         end
     end
-    check("Display & Performance: eight, none set by a preset level", table.getn(before) .. " [" .. table.concat(touched, " ") .. "]", "8 []")
+    check("Display & Performance: nine, none set by a preset level", table.getn(before) .. " [" .. table.concat(touched, " ") .. "]", "9 []")
     local seen, twice = {}, {}
     for _, tabKey in O.optionsOrder do
         for _, item in O.options[tabKey].items do
@@ -277,6 +277,33 @@ do  -- the renderer's looks of 2026-12-22 (its request 104): Deeper Clouds, Ligh
     check("a profile with a level from before them begins with that level's values", Begins(0) .. " " .. Begins(1) .. " " .. Begins(2) .. " " ..
         Begins(3) .. " " .. Begins(4) .. " " .. Begins(5) .. " " .. Begins(nil), "0000 1011 1111 2111 2111 2111 2111")
     Prefs.SetToCurrentProfile('options', old)
+end
+do  -- Real Ocean (2026-12-25; the renderer's SetRealOcean): out of Weather Effects, and no player's picture changes by it
+    local O = import('/lua/options/options.lua')
+    local same = {}
+    for level = 0, 4 do
+        local v = O.RemasterPresetValues(level)
+        table.insert(same, tostring(v.remaster_real_ocean == v.remaster_weather_effects))
+    end
+    check("Real Ocean in the presets as Weather Effects", table.concat(same, " "), "true true true true true")
+    local Prefs = import('/lua/user/prefs.lua')
+    local old = Prefs.GetFromCurrentProfile('options') or {}
+    local function Begins(weather)
+        local o = {}
+        for key, value in old do o[key] = value end
+        o.remaster_real_ocean, o.remaster_weather_effects = nil, weather
+        Prefs.SetToCurrentProfile('options', o)
+        return tostring(import('/lua/options/optionslogic.lua').GetCurrent().remaster_real_ocean)
+    end
+    check("a profile without it: as its Weather Effects are, on where it has neither", Begins(0) .. " " .. Begins(1) .. " " .. Begins(nil), "0 1 1")
+    Prefs.SetToCurrentProfile('options', old)
+    ConExecute("remaster_weather_effects 0")
+    ConExecute("remaster_real_ocean 1")
+    check("the ocean without the weather effects", tostring(moho64ui_Looks().realOcean) .. " " .. tostring(moho64ui_Looks().weatherEffects), "true false")
+    ConExecute("remaster_weather_effects 1")
+    video.remaster_real_ocean.set('remaster_real_ocean', 0, false)
+    check("and the other way round", tostring(moho64ui_Looks().realOcean) .. " " .. tostring(moho64ui_Looks().weatherEffects), "false true")
+    video.remaster_real_ocean.set('remaster_real_ocean', 1, false)
 end
 do  -- (Chris, 2026-11-06: it adds input delay; no preset level, Ultra included, turns it on, and its tip says so)
     local O, on = import('/lua/options/options.lua'), false

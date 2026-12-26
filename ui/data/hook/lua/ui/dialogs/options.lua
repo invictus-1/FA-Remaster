@@ -213,6 +213,23 @@ do
             end
         end
     end
+    -- the titles of rows that do nothing while another option is off (options.lua, RemasterNeeds) in grey, as the choices stand
+    local function GreyPage()
+        local page, set = PageThere(), Upvalue(RemasterGameCreateDialog, 'currentOptionsSet')
+        if not page or not set then return end
+        local needs = import('/lua/options/options.lua').RemasterNeeds
+        for _, row in page.rows do
+            local other = needs[row.item.key]
+            local label = other and row.control._label
+            if label and not IsDestroyed(label) then
+                local off = set[other] == 0
+                if off ~= (row.grey or false) then
+                    row.grey = off
+                    label:SetColor(off and 'ff7c8a8a' or import('/lua/ui/uiutil.lua').fontColor)
+                end
+            end
+        end
+    end
     -- a section opened or closed; its rows brought into view, the header at the least
     local function OpenSection(title, on)
         local page = PageThere()
@@ -259,6 +276,18 @@ do
         end
         RemasterPage = page
         LayPage(1)
+        -- (heard at each choice, a preset's too: what a drop-down's own OnClick does, then the greys)
+        for _, row in page.rows do
+            local combo = row.item.type == 'toggle' and row.item.control
+            local own = combo and combo.OnClick
+            if own then
+                combo.OnClick = function(self, index, text, skipUpdate)
+                    own(self, index, text, skipUpdate)
+                    GreyPage()
+                end
+            end
+        end
+        GreyPage()
     end
     local function EndPage()
         local page = PageThere()

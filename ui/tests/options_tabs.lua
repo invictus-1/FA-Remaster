@@ -1,6 +1,6 @@
 -- The Options dialog with our Remastered tab (Chris, 2026-11-08; docs/ui-options-layout.md): five tab buttons narrowed
 -- to fit the panel (ui/data/hook/lua/ui/dialogs/options.lua), the chosen one's lit picture as wide, each label inside
--- its button; the Remastered tab's 78 rows; the Remastered Preset setting its looks on that page (Sharpen and Shore
+-- its button; the Remastered tab's rows, the closed ones of each section behind its header's button; the Remastered Preset setting its looks on that page (Sharpen and Shore
 -- Soak too: a slider and a toggle) and showing Custom once one of them is changed by hand, "Go to Section" scrolling to
 -- a header, Video's "Show" button choosing the Remastered tab, a hover on one of our titles showing its tip; OK saving
 -- what the preset set. In the front end:
@@ -51,6 +51,14 @@ end
 local function TopRow(grid)
     local _, _, visibleMin = grid:GetScrollValues('Vert')
     return visibleMin + 1
+end
+-- the line of the page's grid a header or an option stands on now (nil: its section is closed)
+local function Line(grid, title)
+    local _, lines = grid:GetDimensions()
+    for i = 1, lines do
+        local label = grid:GetItem(1, i)._label
+        if label:GetText() == title or label._tipText == title then return i end
+    end
 end
 local function Index(items, pred)
     for i, item in items do if pred(item) then return i end end
@@ -115,7 +123,53 @@ ForkThread(function()
     local row, grid = Row('remaster_goto_section')
     local lines = nil
     if grid then _, lines = grid:GetScrollValues('Vert') end
-    check("78 rows on the page", lines, 78)
+    -- (Chris, 2026-12-25: "so that its easier to find things") closed at first: Go to Section, 8 headers and the 23 rows most
+    -- players look for, of the tab's 79; every row is made all the same
+    check("32 rows on the page, of the tab's 79", tostring(lines) .. " " .. table.getn(O.options.remaster.items), "32 79")
+    local unmade = {}
+    for _, item in O.options.remaster.items do
+        if item.type ~= 'header' and not item.control then table.insert(unmade, item.key) end
+    end
+    check("each option has its control, shown or not", table.concat(unmade, " "), "")
+    local function Opener(title)
+        local button = false
+        grid:GetItem(1, Line(grid, title)):ApplyFunction(function(control)
+            if not button and control.label and control.OnClick then button = control end
+        end)
+        return button
+    end
+    check("Water's button says how many more there are", Opener("Water") and Opener("Water").label:GetText(), "9 more")
+    check("Preset and Picture & Camera have none: nothing more there", tostring(Opener("Preset")) .. " " .. tostring(Opener("Picture & Camera")), "false false")
+    check("Shore Soak is not on the page, Stealth Veil is", tostring(Line(grid, 'remaster_shore_soak')) .. " " .. tostring(Line(grid, 'remaster_stealth_veil') ~= nil), "nil true")
+    Opener("Water"):OnClick()
+    _, lines = grid:GetDimensions()
+    check("a click opens it: nine more, the button closes it again", lines .. " " .. Opener("Water").label:GetText() .. " " ..
+        Line(grid, 'remaster_shore_soak') - Line(grid, "Water"), "41 Fewer 10")
+    check("the row for Effects Mirrored in Water is never there (Reflections in Water sets it too)", Line(grid, 'remaster_water_mirror'), nil)
+    -- a row that does nothing while another is off is grey
+    local plainColour = Row('remaster_clear_water')._label._color and Row('remaster_clear_water')._label._color() or nil
+    local function Colour(key) local l = Row(key)._label return l._color and l._color() or nil end
+    check("Ship Motion's title as any other", Colour('remaster_ship_motion') == plainColour, true)
+    Choose('remaster_real_ocean', 0)
+    check("Real Ocean off: Ship Motion, Open Sea, Light in the Shallows and Ocean Glitter grey, Shore Soak not",
+        tostring(Colour('remaster_ship_motion') ~= plainColour and Colour('remaster_open_sea') ~= plainColour and Colour('remaster_shallow_light') ~= plainColour
+        and Colour('remaster_ocean_glitter') ~= plainColour) .. " " .. tostring(Colour('remaster_shore_soak') == plainColour), "true true")
+    Choose('remaster_real_ocean', 1)
+    check("on again: as before", Colour('remaster_ship_motion') == plainColour, true)
+    Opener("Water"):OnClick()
+    _, lines = grid:GetDimensions()
+    check("closed again", lines .. " " .. Opener("Water").label:GetText(), "32 9 more")
+    -- the rows joined: what is chosen goes to both keys
+    for main, other in { remaster_unit_detail = 'remaster_fine_metal', remaster_land_mirror = 'remaster_water_mirror', remaster_gateway = 'remaster_warpin_colours' } do
+        Choose(main, 0)
+        local off = tostring((WorkingSet() or {})[main]) .. " " .. tostring((WorkingSet() or {})[other])
+        Choose(main, 1)
+        check(main .. " sets " .. other .. " too", off .. " " .. tostring((WorkingSet() or {})[main]) .. " " .. tostring((WorkingSet() or {})[other]), "0 0 1 1")
+    end
+    -- the command palette's way to a row: its section opened, the row in view
+    check("a closed row is found", tostring(Dialog.RemasterShowRow('remaster_scorch')) .. " " .. tostring(Row('remaster_scorch'):IsHidden()), "true false")
+    check("one never shown is not", Dialog.RemasterShowRow('remaster_fine_metal'), false)
+    Dialog.RemasterCloseSections()
     -- the two rows of 2026-11-14 (Chris's test of 11-13): Allies' Pause Marks (off at first since his test of 12-03:
     -- "should default off with on as an option"; on: the original's way) and Head Lamp Colour (Team at first: his "is
     -- best"); the program's settings follow the console as the rows' set does
@@ -256,20 +310,23 @@ ForkThread(function()
     Choose('remaster_preset', 1)
 
     -- Go to Section
-    local items = O.options.remaster.items
-    local water = Index(items, function(item) return item.type == 'header' and item.title == "Water" end)
     Choose('remaster_goto_section', 5)
-    check("Go to Section Water: the Water header at the top", TopRow(grid), water)
-    local units = Index(items, function(item) return item.type == 'header' and item.title == "Units & Readability" end)
+    check("Go to Section Water: the Water header at the top, all its rows open", TopRow(grid) .. " " .. tostring(Line(grid, 'remaster_shore_soak') ~= nil), Line(grid, "Water") .. " true")
     Choose('remaster_goto_section', 7)
-    check("Units & Readability likewise", TopRow(grid), units)
+    check("Units & Readability likewise", TopRow(grid) .. " " .. tostring(Line(grid, 'remaster_guide') ~= nil), Line(grid, "Units & Readability") .. " true")
+    Choose('remaster_goto_section', 9)
+    _, lines = grid:GetDimensions()
+    check("All Sections Open: every row but the three joined ones, from the top", lines .. " " .. TopRow(grid), "76 1")
     Choose('remaster_goto_section', 8)
     local _, _, vmin, vmax = grid:GetScrollValues('Vert')
-    local picture = Index(items, function(item) return item.type == 'header' and item.title == "Picture & Camera" end)
-    check("the last, Picture & Camera: scrolled to the end, its header in view", vmax == 78 and picture > vmin and picture <= vmax, true)
+    local picture = Line(grid, "Picture & Camera")
+    check("the last, Picture & Camera: scrolled to the end, its header in view", vmax == lines and picture > vmin and picture <= vmax, true)
 
     -- Video: the game's own rows, then our header and the Show button, which chooses the Remastered tab
+    Dialog.RemasterCloseSections()
+    local left = Row('remaster_shore_soak')
     Button(buttons, 'video'):OnClick()
+    check("another tab: the rows left out are gone with the page", tostring(IsDestroyed(left)) .. " " .. tostring(Item('remaster_shore_soak').control), "true nil")
     local show = Item('remaster_show_tab').control
     check("the Video tab has the Show button", show ~= nil and show._button ~= nil, true)
     local _, videoLines = Row('remaster_show_tab'):GetParent():GetScrollValues('Vert')
@@ -370,8 +427,8 @@ ForkThread(function()
             if case == 'water' then Choose('remaster_goto_section', 5) end
             if string.find(case, '^remaster_') then  -- (an option's key: its row in view, its tip shown as by the mouse)
                 local _, g = Row('remaster_goto_section')
-                g:ScrollSetTop('Vert', math.max(1, Index(optionslogic.GetOptionsData().remaster and optionslogic.GetOptionsData().remaster.items
-                    or O.options.remaster.items, function(item) return item.key == case end) - 6))
+                Dialog.RemasterShowRow(case)
+                g:ScrollSetTop('Vert', math.max(1, Line(g, case) - 6))
                 Row(case)._label:HandleEvent({ Type = 'MouseEnter' })
             end
         end
