@@ -2018,6 +2018,9 @@ int main(int argc, char** argv) {
     ok = false;  // (the run's exit code says so)
     ui::RequestExit();
   };
+  session.rescueGame = [&]() -> std::string {
+    return game ? ui::RescueGame(game->L(), [&session] { session.FinishSave(true); }) : std::string();
+  };
   int done = 0;
   if (windowed) {  // live: real time, the mouse, until the window is closed (or for --frames frames)
     // The world is shown by the renderer in the game's window itself, the interface laid over it

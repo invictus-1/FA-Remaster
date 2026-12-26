@@ -14,7 +14,9 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -469,6 +471,20 @@ bool PushSavedGameFunction(lua_State* L, const char* name) {
   return false;
 }
 
+// What the interface's scripts keep of the running game (savedgame.lua, Collect), as bytes.
+void CollectSaved(lua_State* L, std::string* sync, std::string* state) {
+  const int top = lua_gettop(L);
+  if (PushSavedGameFunction(L, "Collect")) {
+    if (lua_pcall(L, 0, 2, 0) == 0) {
+      SerializeLua(L, top + 1, sync);
+      SerializeLua(L, top + 2, state);
+    } else {
+      Logf(LogLevel::Warning, "moho64ui: savedgame.lua: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "an error");
+    }
+  }
+  lua_settop(L, top);
+}
+
 // InternalSaveGame(file, friendlyName, done): the game goes into the file, then done(worked, error) (FAF's save dialog
 // and quick save: "Saving game..." shows until then). The friendly name is not kept: the file's own name is shown. Ours:
 // a game is saved in the player's saved games' folder only.
@@ -480,15 +496,7 @@ int l_InternalSaveGame(lua_State* L) {
   const auto& save = UserState::From(L)->config().saveGame;
   if (file.empty()) why = "A game can be saved in the folder of the saved games only.";
   if (save && !file.empty()) {
-    if (PushSavedGameFunction(L, "Collect")) {
-      if (lua_pcall(L, 0, 2, 0) == 0) {
-        SerializeLua(L, 4, &sync);
-        SerializeLua(L, 5, &state);
-      } else {
-        Logf(LogLevel::Warning, "moho64ui: savedgame.lua: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "an error");
-      }
-    }
-    lua_settop(L, 3);
+    CollectSaved(L, &sync, &state);
     const int ref = luaL_ref(L, LUA_REGISTRYINDEX);
     lua_State* main = UserState::From(L)->L();  // (the script's own thread may be gone by then)
     auto done = [main, ref](bool worked, const std::string& error) {
@@ -577,6 +585,31 @@ void RestoreSavedInterface(lua_State* L, const std::string& state) {
   if (PushSavedGameFunction(L, "Restore") && PushSerializedLua(L, state) && lua_pcall(L, 1, 0, 0) != 0)
     Logf(LogLevel::Warning, "moho64ui: savedgame.lua: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "an error");
   lua_settop(L, top);
+}
+
+std::string RescueGame(lua_State* L, const std::function<void()>& writeNow) {
+  const auto& save = UserState::From(L)->config().saveGame;
+  if (!save) return {};
+  const int top = lua_gettop(L);
+  std::string file;
+  if (PushSavedGameFunction(L, "RescueFile")) {
+    if (lua_pcall(L, 0, 1, 0) != 0)
+      Logf(LogLevel::Warning, "moho64ui: savedgame.lua: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "an error");
+    else if (lua_isstring(L, -1))
+      file = OwnFile(L, AsOnDisk(lua_tostring(L, -1)), {"SaveGame", "CampaignSave"});
+  }
+  lua_settop(L, top);
+  if (file.empty()) return {};
+  writeNow();  // (a save the player asked for a moment ago goes first: one is written at a time)
+  std::string sync, state, why;
+  CollectSaved(L, &sync, &state);
+  const auto worked = std::make_shared<bool>(false);
+  if (!save(file, std::move(sync), std::move(state), [worked](bool ok, const std::string&) { *worked = ok; }, &why)) {
+    Logf(LogLevel::Info, "moho64ui: the running game is not saved before the program closes: %s", why.c_str());
+    return {};
+  }
+  writeNow();
+  return *worked ? TextOf(PathOf(file).stem()) : std::string();
 }
 
 void RegisterSpecialFileBindings(lua_State* L) {

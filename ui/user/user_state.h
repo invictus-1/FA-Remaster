@@ -599,6 +599,9 @@ void RegisterSpecialFileBindings(lua_State* L);
 // a Windows device. The game's dialogs
 // let no other through (filepicker.IsFilenameInvalid).
 bool PlainFileName(const std::string& name);
+// Ours: the running game saved as the program has to close (savedgame.lua, RescueFile). `writeNow` writes a save asked for
+// at once. The saved game's name; empty: none was written (the log says why).
+std::string RescueGame(lua_State* L, const std::function<void()>& writeNow);
 void InstallUnitCategoryFunctions(lua_State* L);
 // Orders (user_units.cpp): an order with a place as its target for the selected units of the
 // player's army ("Move", "Attack", "Patrol", "AggressiveMove", or "BuildMobile" with the

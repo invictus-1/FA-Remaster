@@ -2149,3 +2149,9 @@ tr: 畫面看起來幾乎相同，而每秒幀數會高出許多。
 
 en: Turn it on
 tr: 開啟它
+
+en: Rescued Game
+tr: 搶救的存檔
+
+en: Your game was saved first: you can load it from the main menu as "%s".
+tr: 您的遊戲已先行儲存：可在主選單中載入「%s」。

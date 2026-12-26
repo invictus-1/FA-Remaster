@@ -335,6 +335,14 @@ function ScreenShown()
     ForkThread(PutScreenBack, saved)
 end
 
+-- The file a running game is kept in as the program has to close (the graphics card is lost for good); nil for one that
+-- is over, a replay, or a game of several players. One file: the next such game takes its place.
+function RescueFile()
+    if SessionIsReplay() or SessionIsMultiplayer() or SessionIsGameOver() then return nil end
+    local campaign = import('/lua/ui/campaign/campaignmanager.lua').campaignMode
+    return GetSpecialFilePath(import('/lua/user/prefs.lua').GetCurrentProfile().Name, LOC("Rescued Game"), campaign and 'CampaignSave' or 'SaveGame')
+end
+
 function Collect()
     local state = {camera = GetCamera('WorldCamera'):SaveSettings()}
     -- (each part by itself, 2026-12-24: a mod's own selection.lua or objectives2.lua without one of these cost the save all of them)

@@ -125,7 +125,9 @@ class GameSession {
   // LoadSavedGame: the file is checked first (false with the dialog's code and a text). With no game running it is
   // launched; else the running game ends between two frames (TakeSessionRequest gives 4) and the host calls LaunchSaved.
   bool AskLoad(lua_State* L, const std::string& file, std::string* code, std::string* why);
-  void FinishSave();  // before the game or the program ends: a save asked for and not begun yet is written
+  // Before the game or the program ends: a save asked for and not begun yet is written now. `tell`: who asked is still
+  // there and hears of it (as in ServeSave), of one being written already too.
+  void FinishSave(bool tell = false);
   // Why the replay or saved game refused last cannot be opened, where the player can do something about it: whose game
   // files it was made with ("faf", "plain", "original"), "map:<its map, which is not installed>", or "mods:<those not
   // installed, or only in another version>"; "": it was refused for something else, or not at all. Told once.
@@ -474,6 +476,9 @@ class GameSession {
   // The program closed in order after a recovery that failed, with the one sentence for the player; set by the host
   // (main.cpp: the log, a message box in a window, the loops ended after this frame).
   std::function<void(const std::string& sentence, const std::string& shown)> closeProgram;  // (in English for the log; as the player reads it)
+  // Before that, the running game is saved (ours: ui::RescueGame): the saved game's name, empty where there is no game or
+  // it could not be saved. Set by the host, which has the interface's state.
+  std::function<std::string()> rescueGame;
   // (checks: --shader-cache <folder>) Where the pictures' devices keep their compiled shaders and the driver's
   // pipelines (WorldPicture::SetShaderCache; "-": none kept); empty: the player's own folder, as ever. A test that
   // loses the device on purpose must name a folder of its own: the renderer's first such test wrote a short

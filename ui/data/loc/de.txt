@@ -2153,3 +2153,9 @@ tr: Es sieht fast genauso aus und bringt deutlich mehr Bilder pro Sekunde.
 
 en: Turn it on
 tr: Einschalten
+
+en: Rescued Game
+tr: Geretteter Spielstand
+
+en: Your game was saved first: you can load it from the main menu as "%s".
+tr: Ihr Spiel wurde vorher gespeichert: Sie können es im Hauptmenü als „%s“ laden.

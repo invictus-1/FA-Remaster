@@ -2153,3 +2153,9 @@ tr: 画面看起来几乎相同，而每秒帧数会高出许多。
 
 en: Turn it on
 tr: 开启它
+
+en: Rescued Game
+tr: 抢救的存档
+
+en: Your game was saved first: you can load it from the main menu as "%s".
+tr: 您的游戏已先行保存：可在主菜单中载入「%s」。
