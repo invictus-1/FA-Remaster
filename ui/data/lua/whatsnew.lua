@@ -9,6 +9,8 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-26", lines = {
+        "The Remastered tab in the Options is shorter: each section shows its most important settings first, and a button beside its name brings the rest.",
+        "On a 4K screen, FSR 3 is on by default: almost the same picture at a much higher frame rate. If you already have settings, the main menu asks you once. Options > Remastered > Temporal Upscaling (FSR 3).",
         "Fixed: without FAF, computer players took over an ally's units and buildings, yours too. They leave them alone now. Reported by NukemD, thank you!",
         "The mouse wheel scrolls every list that has a scroll bar. Without FAF that is new in the Options, the mods window and the unit restrictions. Reported by NukemD.",
         "Fixed: the outline of a building you place on water sank to the sea floor. Now it lies on the water, whole. Reported by NukemD.",
