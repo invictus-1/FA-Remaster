@@ -48,7 +48,7 @@ end
 
 local function Turn(name, list)
     local longer = Longer(list)
-    local tried, down, up = 0, 0, 0
+    local tried, down, up, step = 0, 0, 0, 0
     local still = ""
     for _, x in { 0.1, 0.5, 0.9 } do
         for _, y in { 0.04, 0.35, 0.65, 0.96 } do
@@ -62,6 +62,7 @@ local function Turn(name, list)
                 tried = tried + 1
                 moho64ui_MouseWheel(px, py, -1)
                 local then_ = Values(list)[3]
+                step = math.max(step, then_ - first)
                 if then_ > first then down = down + 1 else still = still .. string.format(" %.0f%%/%.0f%%", x * 100, y * 100) end
                 moho64ui_MouseWheel(px, py, 1)
                 if then_ > first and Values(list)[3] < then_ then up = up + 1 end
@@ -74,6 +75,9 @@ local function Turn(name, list)
     end
     check(name .. longer .. ": the wheel towards the user", down .. " of " .. tried .. (still ~= "" and ", not at" .. still or ""), tried .. " of " .. tried)
     check(name .. ": and away", up, down)
+    -- (how far one notch goes: the same as before for a list that had the wheel already, else it is scrolled twice; compared
+    -- between two programs' logs, as a script may go more than a line by itself)
+    LOG("TEST step " .. name .. ": " .. step)
     return true
 end
 
