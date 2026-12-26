@@ -2152,3 +2152,12 @@ tr: 開啟它
 
 en: Real ocean
 tr: 真實海洋
+
+en: Flowing
+tr: 流動
+
+en: Calm
+tr: 平靜
+
+en: Your own and allied units hidden from radar (their stealth on, or in a stealth field) wear a veil, so you see which are hidden. Flowing: Cybran units in violet threads with light crawling slowly along them, the others in a pale shimmer. Calm: a faint, steady edge on all, easier on the eye with many units. Off: as in the original game, no sign.
+tr: 你與盟友的單位若對雷達隱藏（開啟匿蹤或處於匿蹤力場中），會帶上一層帷幕，便於你分辨哪些已隱藏。流動：塞布蘭單位帶紫色絲線，光沿絲線緩緩移動，其他單位為淡淡微光。平靜：所有單位只有淡而穩定的邊緣光，單位很多時更護眼。關閉：與原版遊戲一樣，無任何標記。

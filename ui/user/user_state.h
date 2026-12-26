@@ -934,9 +934,10 @@ struct LookSettings {
   //    grass with a dark edge; off: in the ground cover, as before. Console remaster_guide 0|1.
   //  - cloakLook (World::cloakLook): a cloaked unit as the original draws it, a shimmer in its faction's shield colour;
   //    off: as an ordinary unit. stealthLook (World::stealthLook, ours): the player's own and allied units hidden from
-  //    radar in a faint veil; off: as ever. Consoles remaster_cloak_look 0|1, remaster_stealth_veil 0|1.
+  //    radar in a veil; off: as ever; calmVeil (World::calmVeil): a faint steady edge in place of the
+  //    flowing one. Consoles remaster_cloak_look 0|1, remaster_stealth_veil off|flowing|calm (0|1|2).
   bool oceanGlitter = true, shoreSoak = true, remasteredGate = true, ghostLook = true, guideOverGrass = true;
-  bool cloakLook = true, stealthLook = true, seaSparkle = false, clearWater = true, shipMotion = true, clearStreams = true, shipWaves = true, unitDetail = true, fineMetal = true;
+  bool cloakLook = true, stealthLook = true, calmVeil = false, seaSparkle = false, clearWater = true, shipMotion = true, clearStreams = true, shipWaves = true, unitDetail = true, fineMetal = true;
   int cloudLayout = 1;
   // The renderer's looks of 2026-12-22 (WorldPicture::SetNewLook, its request 104; Chris: "100% we using all of that"):
   //  - deepClouds: the 3D clouds with shape, lit edges and depth, 0 off, 1 Light (drawn more coarsely), 2 Full (the

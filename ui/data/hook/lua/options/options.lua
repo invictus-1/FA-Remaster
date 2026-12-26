@@ -1366,17 +1366,19 @@ local looks = {
         },
     },
     {
-        -- the renderer's World::stealthLook (ours: the original shows nothing for radar stealth)
+        -- the renderer's World::stealthLook and calmVeil (ours: the original shows nothing for radar stealth). Chris, 2026-12-26: "Yeah flowing is far
+        -- better that is the new default and calm looks good too"; 1 was the veil that flashed: who had it on has Flowing
         title = "Stealth Veil",
         key = 'remaster_stealth_veil',
-        tip = "Your own and allied units hidden from radar (their stealth on, or in a stealth field) wear a faint shimmering veil, so you see which are hidden. Off: as in the original game, no sign.",
+        tip = "Your own and allied units hidden from radar (their stealth on, or in a stealth field) wear a veil, so you see which are hidden. Flowing: Cybran units in violet threads with light crawling slowly along them, the others in a pale shimmer. Calm: a faint, steady edge on all, easier on the eye with many units. Off: as in the original game, no sign.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_stealth_veil"),
         custom = {
             states = {
                 { text = "<LOC _Off>", key = 0 },
-                { text = "<LOC _On>", key = 1 },
+                { text = "Flowing", key = 1 },
+                { text = "Calm", key = 2 },
             },
         },
     },

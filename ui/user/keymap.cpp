@@ -431,6 +431,9 @@ int l_LooksForTests(lua_State* L) {
   lua_pushstring(L, "wreckPoses");
   lua_pushboolean(L, looks.wreckPoses);
   lua_rawset(L, -3);
+  lua_pushstring(L, "calmVeil");
+  lua_pushboolean(L, looks.calmVeil);
+  lua_rawset(L, -3);
   lua_pushstring(L, "seraBuild");
   lua_pushboolean(L, looks.seraBuild);
   lua_rawset(L, -3);
@@ -1789,7 +1792,7 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
         key == "REMASTER_OCEAN_GLITTER" || key == "REMASTER_SHORE_SOAK" || key == "REMASTER_GATEWAY" ||
         key == "REMASTER_WARPIN_COLOURS" || key == "REMASTER_WATER_MIRROR" ||
         key == "REMASTER_GHOST_LOOK" || key == "REMASTER_GUIDE" || key == "REMASTER_CLOAK_LOOK" ||
-        key == "REMASTER_STEALTH_VEIL" || key == "REMASTER_SEA_SPARKLE" || key == "REMASTER_CLEAR_WATER" || key == "REMASTER_SHIP_MOTION" ||
+        key == "REMASTER_SEA_SPARKLE" || key == "REMASTER_CLEAR_WATER" || key == "REMASTER_SHIP_MOTION" ||
         key == "REMASTER_CLEAR_STREAMS" || key == "REMASTER_SHIP_WAVES" || key == "REMASTER_UNIT_DETAIL" || key == "REMASTER_FINE_METAL" ||
         key == "REMASTER_STORM_CLOUDS" || key == "REMASTER_WRECKS_ONCE_SEEN" || key == "REMASTER_ALLIES_PAUSE_MARKS" ||
         key == "REMASTER_WRECK_POSES" || key == "REMASTER_LAND_MIRROR" || key == "REMASTER_CONTRAIL_VAPOUR" ||
@@ -1814,7 +1817,6 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
                  : key == "REMASTER_GHOST_LOOK"       ? looks.ghostLook
                  : key == "REMASTER_GUIDE"            ? looks.guideOverGrass
                  : key == "REMASTER_CLOAK_LOOK"       ? looks.cloakLook
-                 : key == "REMASTER_STEALTH_VEIL"     ? looks.stealthLook
                  : key == "REMASTER_SEA_SPARKLE"      ? looks.seaSparkle
                  : key == "REMASTER_CLEAR_WATER"      ? looks.clearWater
                  : key == "REMASTER_SHIP_MOTION"      ? looks.shipMotion
@@ -1853,6 +1855,13 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       if (v.rfind("EARLIER", 0) == 0 || v == "0") looks.aeonBuild = 0;
       else if (v.rfind("BLUE", 0) == 0 || v == "1") looks.aeonBuild = 1;
       else if (v.rfind("GOLD", 0) == 0 || v == "2") looks.aeonBuild = 2;
+      return;
+    }
+    if (key == "REMASTER_STEALTH_VEIL") {  // (Stealth Veil: off, flowing or calm; 0 / 1 / 2 too; "on": flowing)
+      const std::string v = Upper(value);
+      if (v.rfind("OFF", 0) == 0 || v == "0" || v.rfind("FALSE", 0) == 0) looks.stealthLook = false, looks.calmVeil = false;
+      else if (v.rfind("FLOWING", 0) == 0 || v == "1" || v.rfind("ON", 0) == 0 || v.rfind("TRUE", 0) == 0) looks.stealthLook = true, looks.calmVeil = false;
+      else if (v.rfind("CALM", 0) == 0 || v == "2") looks.stealthLook = looks.calmVeil = true;
       return;
     }
     if (key == "REMASTER_SERA_BUILD") {  // (Seraphim Construction: earlier or light; 0 / 1 too)
