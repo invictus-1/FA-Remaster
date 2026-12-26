@@ -874,7 +874,9 @@ void Horizon::MakeRide() {
 void Horizon::DrawOnWater(const View& view) {
   if (!made_ || !onWater_) return;
   if (ride) MakeRide();  // (on the lifted waves: World::oceanLift)
-  const bool riding = ride && floeRide_;
+  // (one that could not be made in the background draws nothing: the flat ones then, as where it was refused at once)
+  if (ride && floeRide_ && !device_->PipelineMade(floeRide_)) device_->SetPipeline(floeRide_);
+  const bool riding = ride && floeRide_ && device_->PipelineMade(floeRide_);
   device_->SetPipeline(riding ? floeRide_ : floePipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &k_, sizeof k_);
