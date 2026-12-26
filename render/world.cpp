@@ -6045,6 +6045,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     }
     // (keyed apart from the units: the top bit set)
     meshes.Add(model, at, f.army == 0xff || !teamed ? Vec3{1, 1, 1} : colorOf(f.army), 1, nullptr, nullptr, nullptr, (f.id + 1) | 0x80000000u);
+    // [domecover] the Cybran's second layer, right over its first (its technique has two passes): a draw of its own, so that the
+    // glow both leave for the original look's bloom adds up as the original's (a colour above 1 says which it is)
+    if (meshes.domesNearestOnly && !model->lods.empty() && model->lods[0].shield && model->lods[0].faction == 2) meshes.Add(model, at, Vec3{2, 2, 2});
   }
   if (meshes.domeFills.size() > MeshRenderer::kMostDomeFills) {  // [domecover] (the nearest first: they hide the others)
     const Vec3 eye = Placing().Eye();

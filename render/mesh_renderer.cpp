@@ -790,8 +790,10 @@ bool DomeHidden(float3 world, float3 normal, bool anySide) {
   way /= max(far, 1e-4);
   // (its own dome: the one whose sphere the place lies on; it is measured as the others are, by its sphere, so that where two
   // domes meet each pixel has one of them, no gap and none twice)
-  float nearest = 1e30, own = far, off = 0.04;
-  float3 outward = normal;
+  // (which dome is its own: on whose sphere it lies, and there the one whose middle its normal points away from. By the
+  // distance alone each of two domes took the other for its own where they meet, and a line of neither was left there)
+  float nearest = 1e30, own = far, off = 1e30;
+  float3 outward = normal, facing = normalize(normal);
   bool within = false;  // (the eye in its own dome)
   int count = int(domeFillInfo.x + 0.5);
   [loop] for (int k = 0; k < count; ++k) {
@@ -799,8 +801,9 @@ bool DomeHidden(float3 world, float3 normal, bool anySide) {
     nearest = min(nearest, DomeEntry(cameraPosition, way, dome, 0.99));
     float3 from = world - dome.xyz;
     float miss = abs(length(from) / dome.w - 1);
-    if (miss < off) {
-      off = miss;
+    float turned = 1 - abs(dot(from, facing)) / max(length(from), 1e-4);
+    if (miss < 0.04 && turned < off) {
+      off = turned;
       outward = from;
       within = length(cameraPosition - dome.xyz) < dome.w;
       float entry = DomeEntry(cameraPosition, way, dome, 1);
@@ -808,7 +811,7 @@ bool DomeHidden(float3 world, float3 normal, bool anySide) {
     }
   }
   bool away = dot(outward, way) > 0;  // (its far side)
-  if (away && (!anySide || (off < 0.04 && !within))) return true;
+  if (away && (!anySide || (off < 1e29 && !within))) return true;
   return nearest < own;
 #else
   return false;
@@ -1020,19 +1023,10 @@ float4 Shade(VOut i, bool front) {
     // and a bright sky mirrored in an Aeon shield whitened the unit inside)
     [branch] if (look < 0.5) {
       if (DomeHidden(i.world, i.normal, kind2.x < 0.5)) discard;  // [domecover]
-      float4 c = min(OriginalShieldLook(int(kind2.x + 0.5), i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
+      // (4: the Cybran's second layer, drawn after the first: World::AddFrame)
+      float4 c = min(OriginalShieldLook(i.color.r > 1.5 ? 4 : int(kind2.x + 0.5), i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
                                         normalize(i.world - cameraPosition), time, 1, false, albedoMap, normalsMap, specularMap, secondaryMap,
                                         environmentMap), 1);  // (original_shield.h)
-#ifdef DOME_FILLS
-      // [domecover] the Cybran's two layers, one over the other, as one (its far side used to stand for the second)
-      [branch] if (domeFillInfo.y > 0.5 && kind2.x > 1.5 && kind2.x < 2.5) {
-        float4 d = min(OriginalShieldLook(4, i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
-                                          normalize(i.world - cameraPosition), time, 1, false, albedoMap, normalsMap, specularMap, secondaryMap,
-                                          environmentMap), 1);
-        float both = 1 - (1 - c.a) * (1 - d.a);
-        c = float4((c.rgb * (c.a * (1 - d.a)) + d.rgb * d.a) / max(both, 1e-4), both);
-      }
-#endif
       return c;
     }
     // a shield's bubble: a faint shell in its faction's tint, stronger where it is seen edge on,
