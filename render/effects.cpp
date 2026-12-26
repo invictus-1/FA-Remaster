@@ -627,6 +627,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       e.bone = event.bone;
       e.attached = true;
       e.position = V(event.position);
+      rests_[e.row].entity = e.entity;  // [fxtable]
       ++hanging_[e.entity];
     }
     return;
@@ -1530,7 +1531,6 @@ void Effects::Update(double tick, const Frame& frame) {
       Move(r.id, *r.effect, frame, &counts, &out);
       Finish(r.id, out);
     }
-    SweepRests();
   } else if (pieces <= 1 || effects_.size() < kStepAloneFrom) {
     for (auto it = effects_.begin(); it != effects_.end();) {
       const uint32_t id = it->first;
@@ -1543,6 +1543,7 @@ void Effects::Update(double tick, const Frame& frame) {
   } else {
     StepOnPool(frame, pieces, &counts);
   }
+  SweepRests();  // [fxtable] (whichever way they were gone through)
   stillSkipped = counts.stillSkipped;
   farSkipped = counts.farSkipped;
   unlistedHidden = counts.unlistedHidden;

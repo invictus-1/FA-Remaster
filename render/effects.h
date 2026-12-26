@@ -187,7 +187,9 @@ class Effects {
   int steppedAlone = 0;
   static constexpr size_t kStepAloneFrom = 256;
   // [fxtable] On one thread: 1 the effects gone through by their rows (Rest), those left never touched; in the order they
-  // were made. 0 through the map, in its order, as before (the same frame, but for the order of beams that lie over each other).
+  // were made. 0 through the map, in its order, as before. The same frame but for what goes by who comes first, which was the
+  // map's order, no order at all: beams that lie over each other, which of two equally strong glows a shot keeps, and what is
+  // left out where a list is full or a square of the lights' grid too crowded.
   int byRows = 1;
   // [fxthreads] (checks) A number for all Update leaves behind: every kept effect's state in the table's order, the shots'
   // glows in theirs, the counts, the emitters, trails, beams and lights. Two runs that differ only in stepThreads give the
