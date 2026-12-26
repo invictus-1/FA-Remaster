@@ -9,7 +9,9 @@
 -- shaders never fall quiet; the box names the card's time; "Keep my settings" marks the first match's check done, "Use
 -- recommended" marks the advice 2 (the match then says "still").
 --   moho64ui --own ui/data --init <init.lua> --prefs <a copy> --stage frontend --no-world --lua ui/tests/firstadvice.lua --frames 400
--- `-- /pic box` leaves the box up at the end (for a --screenshot).
+-- [fsr] FSR 3 offered at about 1440 lines where the card does not hold 60 frames a second; not at 1080 lines, not on a 4K screen (on by
+-- itself there: fsr_4k.lua), not with the original's look, not where the card is fast enough.
+-- `-- /pic fsr` leaves its box up, `-- /pic box` leaves the box up at the end (for a --screenshot).
 local failed = 0
 local function check(what, got, want)
     if got == want then
@@ -135,7 +137,11 @@ ForkThread(function()
     local real = {}
     for _, n in names do real[n] = rawget(_G, n) end
     local host = { pending = false, text = "", started = 0, given = false, compiled = 10, compiling = 1, presetNow = false, ms = -1, msNow = -1, preset = 4 }
-    rawset(_G, 'moho64ui_SuggestedPreset', function(now)
+    rawset(_G, 'moho64ui_SuggestedPreset', function(now, streaming, scale, fsr3)
+        if scale and not host.older then  -- [fsr] (as if they were set)
+            host.asked = (scale and string.format("%.2f", scale) or "none") .. " " .. tostring(fsr3)
+            return { preset = host.fsrPreset, texture_level = 0, shadow_quality = 3, reason = "made up", pending = false, card_ms = host.fsrMs, card_ms_now = host.fsrMs }
+        end
         host.presetNow = now
         return { preset = host.preset, texture_level = 0, shadow_quality = 3, reason = "made up", pending = host.pending, card_ms = host.ms, card_ms_now = host.msNow }
     end)
@@ -224,6 +230,100 @@ ForkThread(function()
     local states = Advice.Try() .. " " .. Advice.Try() .. " " .. Advice.Try()
     check("shaders never quiet: after the looks allowed, by memory (nothing lower here), no test", states .. " " .. host.started, "testing testing none 2")
     Advice.kQuietLooks = most
+
+    -- [fsr] on a made-up screen; the mouse for every button
+    local realPixels, realRays = rawget(_G, 'moho64ui_WindowPixels'), rawget(_G, 'moho64ui_RayTracingSupported')
+    local screen = { 2560, 1440 }
+    rawset(_G, 'moho64ui_WindowPixels', function() return screen[1], screen[2] end)
+    rawset(_G, 'moho64ui_RayTracingSupported', function() return true end)
+    import("/moho64ui/lua/fsrnotice.lua").State.state = 'kept'  -- (the 4K screen's own question is fsr_4k.lua's)
+    local function set(changes)
+        local c = logic.GetCurrent()
+        for key, value in import("/lua/options/options.lua").RemasterPresetValues(changes.remaster_preset or 4) or {} do c[key] = value end
+        c.remaster_preset, c.texture_level, c.shadow_quality, c.remaster_look = 4, 0, 3, nil
+        c.remaster_upscale, c.remaster_temporal_upscale = 1, 0
+        for key, value in changes do c[key] = value end
+        logic.SetCurrent(c)
+    end
+    local function five(t) return three(t) .. " " .. string.format("%.2f", t.remaster_upscale) .. " " .. tostring(t.remaster_temporal_upscale) end
+    local function case(width, height, preset, ms, now, fsrPreset, fsrMs, changes)
+        screen = { width, height }
+        set(changes or {})
+        fresh()
+        host.text, host.compiling, host.pending, host.asked = "card A", 0, false, "no"
+        host.preset, host.ms, host.msNow, host.fsrPreset, host.fsrMs = preset, ms, now, fsrPreset, fsrMs
+        local state = Advice.Try()
+        WaitFrames(2)
+        local b = Advice.Controls.box
+        return state .. " " .. (up(b) and (b.other and "3 buttons" or b.keep and "2 buttons" or "1 button") or "no box")
+    end
+    local function press(which)
+        local button = Advice.Controls.box[which]
+        local x, y = (button.Left() + button.Right()) / 2, (button.Top() + button.Bottom()) / 2
+        moho64ui_MouseMove(x, y)
+        WaitFrames(1)
+        moho64ui_MouseButton("Left", true, x, y)
+        moho64ui_MouseButton("Left", false, x, y)
+        WaitFrames(3)
+        return Advice.State.state .. " " .. tostring(up(Advice.Controls.box))
+    end
+    check("1440 lines, the card holds 60: no offer", case(2560, 1440, 4, 14, 14, 4, 8) .. ", asked " .. host.asked, "none no box, asked no")
+    check("1440 lines, too slow: both ways to choose from", case(2560, 1440, 2, 15, 25, 4, 14), "asking 3 buttons")
+    check("asked as if both were on", host.asked, "0.67 1")
+    LOG("TEST note the box with FSR 3: " .. Advice.State.text)
+    check("it says that every look stays, and the other way", string.find(Advice.State.text, "every look stays. Or keep the full sharpness with lower settings: Remastered Preset Medium.", 1, true) ~= nil, true)
+    local b3 = Advice.Controls.box
+    if pic == "fsr" then
+        LOG("TEST done: " .. failed .. " failed")
+        return
+    end
+    local wide = 0
+    for _, t in b3.texts do wide = math.max(wide, t.Width()) end
+    check("every line inside the box", wide <= b3.content.Width(), true)
+    check("its three buttons side by side inside it", b3.content.Left() <= b3.use.Left() and b3.use.Right() <= b3.other.Left() and b3.other.Right() <= b3.keep.Left()
+        and b3.keep.Right() <= b3.content.Right(), true)
+    check("Keep my settings", press("keep") .. " " .. five(options()), "kept false 4 0 3 1.00 0")
+    case(2560, 1440, 2, 15, 25, 4, 14)
+    check("Use FSR 3: both rows, the looks as they were", press("use") .. " " .. five(options()), "used false 4 0 3 0.67 1")
+    check("in force", moho64ui_Looks().temporalUpscale == true or moho64ui_Looks().temporalUpscale == 1, true)
+    check("the first match's check is left to run", tostring(options().remaster_first_start_advice) .. " " .. tostring(options().remaster_first_start_check), "2 nil")
+    case(2560, 1440, 2, 15, 25, 4, 14)
+    check("Lower settings: the preset, no FSR 3", press("other") .. " " .. five(options()), "used false 2 0 3 1.00 0")
+    for _, way in { { ENTER, "used false 4 0 3 0.67 1" }, { ESC, "kept false 4 0 3 1.00 0" } } do
+        case(2560, 1440, 2, 15, 25, 4, 14)
+        moho64ui_Key(way[1])
+        WaitFrames(3)
+        check(way[1] == ENTER and "Enter: FSR 3" or "Escape: nothing", Advice.State.state .. " " .. tostring(up(Advice.Controls.box)) .. " " .. five(options()), way[2])
+    end
+    host.older = true
+    check("a program that does not know the question: the box as before", case(2560, 1440, 2, 15, 25, 4, 14), "asking 2 buttons")
+    close()
+    host.older = false
+    check("started at Low on built-in graphics and too slow: FSR 3 recommended", case(2560, 1440, 1, 30, 30, 1, 17, { remaster_preset = 1, remaster_first_start_low = 2 }), "asking 2 buttons")
+    LOG("TEST note the box after a start at Low: " .. Advice.State.text)
+    check("and set", press("use") .. " " .. five(options()), "used false 1 0 3 0.67 1")
+    local o2 = options()
+    o2.remaster_first_start_low = nil
+    Prefs.SetToCurrentProfile('options', o2)
+    case(3440, 1440, 2, 15, 25, 3, 14)
+    check("FSR 3 that holds only High: named", string.find(Advice.State.text, "sharpened up to your screen, with Remastered Preset High.", 1, true) ~= nil, true)
+    check("and set", press("use") .. " " .. five(options()), "used false 3 0 3 0.67 1")
+    check("too slow even at Low: FSR 3 is part of the recommendation", case(2560, 1440, 1, 30, 60, 1, 18), "asking 2 buttons")
+    LOG("TEST note the box at Low: " .. Advice.State.text)
+    check("and set with it", press("use") .. " " .. five(options()), "used false 1 0 3 0.67 1")
+    check("FSR 3 helps to no higher preset, the lower one is fast enough: the box as before", case(2560, 1440, 3, 15, 25, 3, 12) .. " " .. tostring(Advice.State.fsr), "asking 2 buttons false")
+    close()
+    check("1080 lines: no FSR 3", case(1920, 1080, 2, 15, 25, 4, 14) .. ", asked " .. host.asked, "asking 2 buttons, asked no")
+    close()
+    check("a 4K screen, on by itself: no offer of it", case(3840, 2160, 2, 15, 25, 4, 14, { remaster_upscale = 0.67, remaster_temporal_upscale = 1 }) .. ", asked " .. host.asked, "asking 2 buttons, asked no")
+    close()
+    check("a 4K screen, switched off by the player: not offered here", case(3840, 2160, 2, 15, 25, 4, 14) .. ", asked " .. host.asked, "asking 2 buttons, asked no")
+    close()
+    check("the original's look: nothing", case(2560, 1440, 2, 15, 25, 4, 14, { remaster_preset = 0, remaster_look = 'original' }) .. ", asked " .. host.asked, "none no box, asked no")
+    check("a Render Scale of the player's own: no FSR 3", case(2560, 1440, 2, 15, 25, 4, 14, { remaster_upscale = 0.77 }) .. ", asked " .. host.asked, "asking 2 buttons, asked no")
+    close()
+    rawset(_G, 'moho64ui_WindowPixels', realPixels)
+    rawset(_G, 'moho64ui_RayTracingSupported', realRays)
     for _, n in names do rawset(_G, n, real[n]) end
     LOG("TEST done: " .. failed .. " failed")
 end)

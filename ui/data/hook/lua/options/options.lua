@@ -1398,10 +1398,13 @@ end
 -- key a profile lacks, at the program's start: before any map) and for the Options' Reset. Not with the original's look: both go
 -- off as it is chosen and come back with ours (/lua/options/optionslogic.lua).
 -- A profile that has them already is asked once: /moho64ui/lua/fsrnotice.lua. By the window's pixels, from 7 million on (a window on a 4K desktop, 3840 x 2054, too).
-function RemasterLargeScreen()
-    if not rawget(_G, 'moho64ui_WindowPixels') then return false end
+function RemasterScreenPixels()
+    if not rawget(_G, 'moho64ui_WindowPixels') then return 0 end
     local width, height = moho64ui_WindowPixels(0)
-    return width * height >= 7000000
+    return width * height
+end
+function RemasterLargeScreen()
+    return RemasterScreenPixels() >= 7000000
 end
 RemasterLargeScreenValues = { remaster_upscale = 0.67, remaster_temporal_upscale = 1 }
 for _, item in looks do
