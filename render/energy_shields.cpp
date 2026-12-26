@@ -382,6 +382,9 @@ float4 LitShell(VOut i, float3 n, float3 v) {
                                      environmentSky);
     base = ToLinear(baseLook.rgb);
     baseAlpha = baseLook.a;
+    // [calmthreads] (shellGlint.y: 1 + or, below nought, - the brightest a thread may be; 0 or 1: as they are)
+    float most = shellGlint.y > 0.5 ? shellGlint.y - 1 : -shellGlint.y;
+    if (most > 0 && whose != 1) base *= min(1, most / max(dot(base, float3(0.2126, 0.7152, 0.0722)), 1e-4));
     lines = saturate(dot(base, float3(0.2126, 0.7152, 0.0722)) * 2);
     float3 blotch = floor(n * 14);
     own = frac(sin(dot(blotch, float3(12.9898, 78.233, 37.719)) + info.z) * 43758.5453);
@@ -479,8 +482,10 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   float nDotH = saturate(dot(N, H)), nDotL = saturate(dot(N, sunDirection));
   float glintF = 0.04 + 0.96 * pow(1 - saturate(dot(v, H)), 5);
   // ([shellglint] less of it, and none while the sun is low: its warm disc read as a lamp hanging over each dome)
-  float glintOn = shellGlint.x * (shellGlint.y > 0.5 ? 1 : smoothstep(0.3, 0.55, sunDirection.y));
+  float glintOn = abs(shellGlint.x) * (shellGlint.y > 0.5 ? 1 : smoothstep(0.3, 0.55, sunDirection.y));
   float3 glint = sun * shadow * nDotL * glintF * (pow(nDotH, 4000) * 90 + pow(nDotH, 160) * 0.08) * glintOn;
+  // [wideglint] (EnergyShields::wideGlint, a strength below nought: the Aeon's sheen, below, on this shell too)
+  if (shellGlint.x < 0) glint = sun * shadow * nDotL * glintF * pow(nDotH, 40) * 0.25 * (0.25 + 1.5 * lines) * glintOn;
   // [aeondomes] (on its smooth shell the sun's image was a hard white ball: a wide sheen, broken by the light flowing over it;
   // and its mirrored sky, in a fine noise, gave violet specks near the ground: in its own colour)
   [branch] if (aeonNew) {
@@ -873,7 +878,8 @@ bool EnergyShields::Lay(const View& view, float* frame) {
   look[11] = softHorizon ? 1.0f : 0.0f;
   const bool ground = static_cast<bool>(groundHeights_) && groundUnit_ > 0;
   look[12] = groundWidth_, look[13] = groundHeight_, look[14] = ground ? groundUnit_ : 0.0f, look[15] = 0.15f;
-  look[16] = std::max(sunGlint, 0.0f), look[17] = lowSunGlint ? 1.0f : 0.0f;  // [shellglint]
+  look[16] = std::max(sunGlint, 0.0f) * (wideGlint ? -1.0f : 1.0f), look[17] = lowSunGlint ? 1.0f : 0.0f;  // [shellglint]
+  if (calmThreads > 0) look[17] += (lowSunGlint ? 1.0f : -1.0f) * std::clamp(threadsAt / std::min(calmThreads, 1.0f), 0.001f, 0.45f);  // [calmthreads]
   look[18] = rainFromHits ? 1.0f : 0.0f;  // [rainhits] (shellGlint.z)
   look[19] = aeonDomes ? 1 + std::clamp(aeonFlow, 0.0f, 2.0f) : 0.0f;  // [aeondomes]
   look[20] = static_cast<float>(std::clamp(cover, 0, 3));  // [domecover] (shellCover)
