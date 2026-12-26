@@ -8,6 +8,18 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-26", lines = {
+        "Fixed: without FAF, computer players took over an ally's units and buildings, yours too. They leave them alone now. Reported by NukemD, thank you!",
+        "The mouse wheel scrolls every list that has a scroll bar. Without FAF that is new in the Options, the mods window and the unit restrictions. Reported by NukemD.",
+        "Fixed: the outline of a building you place on water sank to the sea floor. Now it lies on the water, whole. Reported by NukemD.",
+        "Fixed: without FAF, the Scathis did not fire from some places, and heavy mobile artillery not from some slopes. The Scathis' barrels also stay together when it breaks off a shot. Reported by NukemD.",
+        "With the original look, shields that overlap hide each other again. The mark on a switched-off unit is smooth and no longer grows huge, and a missile submarine always shows its bar while it makes a missile. All reported by NukemD.",
+        "Patrolling units turn back to their route instead of chasing an enemy across the map, and no longer get stuck on one they cannot reach.",
+        "Fixed: with a window such as the Options open, hotkeys still reached the game behind it. Now the window keeps the keys, and Escape closes only that window.",
+        "Fixed: in new games, a unit stuck beside a building gets free by itself. Most often it was your commander, next to the generator it had just built.",
+        "Without FAF, computer players' engineers no longer stand about after an order that came to nothing, and their new bases follow the right plan.",
+        "Without FAF, the start no longer looks for the game on your other drives once it has found it, so a sleeping drive stays asleep.",
+    } },
     { date = "2026-12-24", lines = {
         "Fixed: the key left of the 1 opens the console again, and Enter opens the chat, as in the original. Reported by NukemD, thank you!",
         "Fixed: when a factory was told to upgrade and then to build, most of the units behind the upgrade were never built. Reported by NukemD too.",
