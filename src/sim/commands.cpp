@@ -795,8 +795,33 @@ BuildTask* StartPatrolTask(Sim& sim, Unit* u, const UnitCommand& c) {
   return r;
 }
 
+// The engine's repair (Sim::fixes; docs/deviations.md, "A patrol lets go"): the original's leash (GuardReturnRadius, combat.cpp
+// LeashOrInvisible) is asked only by a unit that has its target in reach; one that still runs after it (the attack
+// task's states up to 3) had no limit, and a tank on patrol followed a scout over half a map. True: the unit is farther from its
+// patrol's leg than that radius, and than the patrol looks for enemies at all (they touch the box, GuardScanRadius
+// from the leg, and are no farther than that from the unit). An attack-move goes on to its goal as in the original.
+static bool PatrolStrayed(const Sim& sim, Unit* u, const BuildTask& t) {
+  if (!sim.fixes || (t.type != CommandType::Patrol && t.type != CommandType::FormPatrol)) return false;
+  const PatrolBox& b = t.pdata->box;
+  const float x = u->position.x - b.cx, z = u->position.z - b.cz;
+  const float half = b.along - b.side, on = x * b.dx + z * b.dz;
+  const float past = std::max(std::fabs(on) - half, 0.0f), off = x * b.dz - z * b.dx;
+  const float r = std::max(GuardReturnRadiusOf(u), 2.0f * b.side);
+  return past * past + off * off > r * r;
+}
+
 int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   PatrolData& p = *t.pdata;
+  const bool strayed = PatrolStrayed(sim, u, t);
+  if (strayed && p.child && p.child->adata && p.child->state <= 3 && sim.tick() >= p.childFrom) {
+    EndBuildTask(sim, u, *p.child, false);
+    if (t.ended) {  // (by a script the child's end called, as below)
+      u->headAgain = true;
+      return kTaskRunning;
+    }
+    p.child = nullptr;
+    t.waitUntil = 0;
+  }
   if (p.child) {  // the child runs; when it ends the patrol runs again in the same tick
     if (sim.tick() < p.childFrom) return kTaskRunning;
     BuildTask& ch = *p.child;
@@ -854,7 +879,7 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
       }
   }
   // (b) enemies
-  if (Unit* e = PatrolFindTarget(sim, u, p.box)) {
+  if (Unit* e = strayed ? nullptr : PatrolFindTarget(sim, u, p.box)) {
     u->leashPos = u->position;
     if (BuildTask* c = MakeAttackTaskOn(sim, u, e)) {
       u->dispatchResult = 0;  // (its CCommandTask ctor clears the parent's result, 0x5f095f)
