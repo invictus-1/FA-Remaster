@@ -3,8 +3,8 @@
 //
 // The original (its key handler, FA exe 0x838d10): a key going down is looked up by its Windows
 // key code together with Shift, Ctrl and Alt in the key map, and the action bound to it runs as a
-// console command. That happens before the controls hear of the key and does not stop them
-// hearing of it. Nothing is looked up while a control has the keyboard focus, and a key that
+// console command. Nothing is looked up while a control has the keyboard focus or an input-modal
+// one is up (that one is asked first and keeps the key: input.cpp KeyEvent), and a key that
 // repeats because it is held runs its action again only when the binding says keyRepeat.
 //
 // The map is filled by scripts: IN_AddKeyMapTable({["Ctrl-Shift-A"] = {action = "...", keyRepeat =
@@ -31,8 +31,8 @@ void RegisterKeyMapBindings(lua_State* L);
 // The key names and the default bindings, as the original loads them at start.
 void LoadKeyMappings(lua_State* L);
 // A key went down or up: `vk` is its Windows key code. Keeps the key states for IsKeyDown; a key
-// down also runs what is bound to it.
-void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool repeat);
+// down also runs what is bound to it, unless an input-modal control keeps it (`modal`).
+void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool repeat, bool modal);
 void KeyMapKeyUp(lua_State* L, int vk);
 // Every key held is let go (the host's window left the front: input.h WindowFocus), as KeyMapKeyUp for each.
 void KeyMapAllKeysUp(lua_State* L);
