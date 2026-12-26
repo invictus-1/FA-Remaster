@@ -578,10 +578,9 @@ struct PatrolData {
   BuildTask* child = nullptr;
   uint32_t childFrom = 0;
   std::vector<uint32_t> tried;  // +0xc8: what the reclaim helper sent the unit to reclaim (never again)
-  // (ours, PatrolStrayed) the enemy this leg let go of, and where it stood then: not taken again while it stays there, or a
-  // unit whose only way to it leads round a cliff would run there and back for good
-  uint32_t letGo = 0;
-  Vec3 letGoAt{};
+  // (ours, PatrolStrayed) the enemies this leg let go of, and where each stood then: not taken again while it stays there, or
+  // a unit whose only way to them leads round a cliff would run there and back for good
+  std::vector<std::pair<uint32_t, Vec3>> letGo;
 };
 const BuildTask* PatrolChildTask(const BuildTask& t) { return t.pdata ? t.pdata->child : nullptr; }
 // For the unit inspector (sim/describe.h): reads the patrol's data, writes only *out.
@@ -818,7 +817,12 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   PatrolData& p = *t.pdata;
   const bool strayed = PatrolStrayed(sim, u, t);
   if (strayed && p.child && p.child->adata && p.child->state <= 3 && sim.tick() >= p.childFrom) {
-    if (const Entity* e = sim.FindEntity(p.child->goalId)) p.letGo = p.child->goalId, p.letGoAt = e->position;
+    if (const Entity* e = sim.FindEntity(p.child->goalId)) {
+      const uint32_t id = p.child->goalId;
+      auto it = std::find_if(p.letGo.begin(), p.letGo.end(), [id](const auto& g) { return g.first == id; });
+      if (it != p.letGo.end()) it->second = e->position;
+      else p.letGo.emplace_back(id, e->position);
+    }
     EndBuildTask(sim, u, *p.child, false);
     if (t.ended) {  // (by a script the child's end called, as below)
       u->headAgain = true;
@@ -884,7 +888,7 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
       }
   }
   // (b) enemies
-  if (Unit* e = strayed ? nullptr : PatrolFindTarget(sim, u, p.box, p.letGo, p.letGoAt)) {
+  if (Unit* e = strayed ? nullptr : PatrolFindTarget(sim, u, p.box, p.letGo)) {
     u->leashPos = u->position;
     if (BuildTask* c = MakeAttackTaskOn(sim, u, e)) {
       u->dispatchResult = 0;  // (its CCommandTask ctor clears the parent's result, 0x5f095f)
@@ -1016,6 +1020,7 @@ void RetargetPatrolTasks(Sim& sim, UnitCommand& c) {
       else if (u->motion.nav) LandNavSetGoal(sim, u, goal, u->motion.nav->speedThroughGoal);
     }
     PatrolSearchBox(sim, u, p);
+    p.letGo.clear();
     BuildTask* ch = p.child;
     if (ch && ch->type == CommandType::Reclaim && !ch->pdata && !ch->gdata && !ch->adata) {
       const bool asleep = TaskThreadAsleepOnMove(u, ch);  // (asked before the event changes the child)

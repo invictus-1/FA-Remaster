@@ -578,8 +578,8 @@ and a tank on patrol followed a scout across the map (a player's report, issue 1
 With the engine's fixes the chase ends when the unit is farther from its patrol's present leg than that radius, or than twice
 the radius in which it looks for enemies, whichever is larger; it then goes on with its patrol. Only a patrol (`Patrol`,
 `FormPatrol`): an attack-move, an attack order and a guard are as before, and a unit that has its target in reach and shoots keeps
-the original's leash until its gun loses the target. The enemy let go of is not taken again on the same leg while it stays where
-it was, so that a patrol does not run round a cliff and back for good. `src/sim/commands.cpp`, `PatrolStrayed`.
+the original's leash until its gun loses the target. An enemy let go of is not taken again on the same leg while it stays
+within 10 of where it was, so that a patrol does not run round a cliff and back for good. `src/sim/commands.cpp`, `PatrolStrayed`.
 
 ## Looked broken, left alone
 
@@ -823,7 +823,7 @@ From a player's report of 25 December (issue 15), always on:
 - The heavy mobile artillery of the Aeon, UEF and Cybran fires where the ground falls 15 degrees or more toward its target: the barrel
   stopped at 75 degrees over its own deck, and the gun held its target for good without a shot.
 - A computer player's base takes its own units only: an engineer of its that helped with an ally's building took that and all it
-  built later into the base, a human ally's too.
+  built later into the base, a human ally's too. A building of another computer player's goes to that one's own base.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
