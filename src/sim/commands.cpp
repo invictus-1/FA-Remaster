@@ -578,6 +578,14 @@ struct PatrolData {
   BuildTask* child = nullptr;
   uint32_t childFrom = 0;
   std::vector<uint32_t> tried;  // +0xc8: what the reclaim helper sent the unit to reclaim (never again)
+  // (ours, PatrolStrayed) the enemies this leg let go of, and where each stood then: not taken again while it stays there, or
+  // a unit whose only way to them leads round a cliff would run there and back for good
+  std::vector<std::pair<uint32_t, Vec3>> letGo;
+  Vec3 chaseAt{};          // (ours, PatrolStuck) where the unit last got on in its chase, and in which beat
+  uint32_t chaseSince = 0;
+  float chaseOff = 0;      // (ours, PatrolStrayed) how far from the leg the unit was when it took up its enemy
+  bool away = false;       // a chase took it too far; no new enemy until it is back
+  bool wasStuck = false;   // an enemy of this leg was let go of because the unit got no nearer
 };
 const BuildTask* PatrolChildTask(const BuildTask& t) { return t.pdata ? t.pdata->child : nullptr; }
 // For the unit inspector (sim/describe.h): reads the patrol's data, writes only *out.
@@ -795,8 +803,65 @@ BuildTask* StartPatrolTask(Sim& sim, Unit* u, const UnitCommand& c) {
   return r;
 }
 
+// The engine's repair (Sim::fixes; docs/deviations.md, "A patrol lets go"): the original's leash (GuardReturnRadius, combat.cpp
+// LeashOrInvisible) is asked only by a unit that has its target in reach; one that still runs after it (the attack
+// task's states up to 3) had no limit, and a tank on patrol followed a scout over half a map. True: the unit is farther from its
+// patrol's leg than that radius, than twice the radius the patrol looks for enemies in, and than where it took this enemy up: one
+// on its way to its route from afar meets enemies too, and is not astray. An attack-move goes on to its goal as in the original.
+static float PatrolOff(Unit* u, const PatrolBox& b) {
+  const float x = u->position.x - b.cx, z = u->position.z - b.cz;
+  const float half = b.along - b.side, on = x * b.dx + z * b.dz;
+  const float past = std::max(std::fabs(on) - half, 0.0f), off = x * b.dz - z * b.dx;
+  return std::sqrt(past * past + off * off);
+}
+static float PatrolLeash(Unit* u, const PatrolBox& b) { return std::max(GuardReturnRadiusOf(u), 2.0f * b.side); }
+static bool PatrolStrayed(Unit* u, const PatrolData& p) {
+  return PatrolOff(u, p.box) > std::max(PatrolLeash(u, p.box), p.chaseOff + 10.0f);  // (10: room to turn in)
+}
+
+// The same repair for a chase that gets nowhere: an enemy on a cliff or behind a wall, near but out of the gun's reach. The
+// attack task's state 3 then asks the navigator for the same goal again every beat, for good, and the patrol stood
+// there for the rest of the game. True: no step of 2 in 10 seconds (3 once that happened on this leg: beside such an enemy stand
+// more of the kind). With the target in reach the child sleeps in state 3 until its gun reports, or is in state 4: not
+// stuck, nor is a unit that cannot move just now (stunned, or packing up). Asked every beat of an attack child, so that the time
+// it stood and shot does not count when its target steps out of reach.
+static bool PatrolStuck(const Sim& sim, Unit* u, PatrolData& p) {
+  const float x = u->position.x - p.chaseAt.x, z = u->position.z - p.chaseAt.z;
+  if (p.child->state != 3 || p.child->waitUntil == 0xffffffffu || u->stunned || u->immobile ||
+      u->unitStates.Has(US("Immobile")) || x * x + z * z > 4.0f ||
+      p.chaseSince < p.childFrom) {
+    p.chaseAt = u->position;
+    p.chaseSince = sim.tick();
+    return false;
+  }
+  return sim.tick() - p.chaseSince >= (p.wasStuck ? 30u : 100u);
+}
+
 int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   PatrolData& p = *t.pdata;
+  const bool leashed = sim.fixes && (t.type == CommandType::Patrol || t.type == CommandType::FormPatrol);
+  // (or where it took the enemy up: the nearest place to a leg it cannot reach may lie beyond the leash)
+  if (p.away && PatrolOff(u, p.box) <= std::max(PatrolLeash(u, p.box), p.chaseOff)) p.away = false;
+  const bool chase = leashed && p.child && p.child->adata && sim.tick() >= p.childFrom;
+  const bool strayed = chase && p.child->state <= 3 && PatrolStrayed(u, p);
+  const bool stuck = chase && PatrolStuck(sim, u, p);
+  if (stuck || strayed) {
+    if (stuck) p.wasStuck = true;
+    if (strayed) p.away = true;
+    if (const Entity* e = sim.FindEntity(p.child->goalId)) {
+      const uint32_t id = p.child->goalId;
+      auto it = std::find_if(p.letGo.begin(), p.letGo.end(), [id](const auto& g) { return g.first == id; });
+      if (it != p.letGo.end()) it->second = e->position;
+      else p.letGo.emplace_back(id, e->position);
+    }
+    EndBuildTask(sim, u, *p.child, false);
+    if (t.ended) {  // (by a script the child's end called, as below)
+      u->headAgain = true;
+      return kTaskRunning;
+    }
+    p.child = nullptr;
+    t.waitUntil = 0;
+  }
   if (p.child) {  // the child runs; when it ends the patrol runs again in the same tick
     if (sim.tick() < p.childFrom) return kTaskRunning;
     BuildTask& ch = *p.child;
@@ -854,10 +919,11 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
       }
   }
   // (b) enemies
-  if (Unit* e = PatrolFindTarget(sim, u, p.box)) {
+  if (Unit* e = p.away ? nullptr : PatrolFindTarget(sim, u, p.box, p.letGo)) {
     u->leashPos = u->position;
     if (BuildTask* c = MakeAttackTaskOn(sim, u, e)) {
       u->dispatchResult = 0;  // (its CCommandTask ctor clears the parent's result, 0x5f095f)
+      if (leashed) p.chaseOff = PatrolOff(u, p.box);
       p.child = c;
       p.childFrom = next;
       p.goalIssued = false;
@@ -986,6 +1052,9 @@ void RetargetPatrolTasks(Sim& sim, UnitCommand& c) {
       else if (u->motion.nav) LandNavSetGoal(sim, u, goal, u->motion.nav->speedThroughGoal);
     }
     PatrolSearchBox(sim, u, p);
+    p.letGo.clear();
+    p.wasStuck = p.away = false;
+    p.chaseOff = PatrolOff(u, p.box);
     BuildTask* ch = p.child;
     if (ch && ch->type == CommandType::Reclaim && !ch->pdata && !ch->gdata && !ch->adata) {
       const bool asleep = TaskThreadAsleepOnMove(u, ch);  // (asked before the event changes the child)

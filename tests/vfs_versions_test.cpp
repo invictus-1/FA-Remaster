@@ -95,6 +95,39 @@ int main(int argc, char** argv) {
     });
   for (auto& t : threads) t.join();
   check(bad == 0, "eight threads at once");
+
+  // Parts read alone: always what the whole file's substr gives.
+  std::string big(300000, '\0');
+  for (size_t i = 0; i < big.size(); ++i) big[i] = static_cast<char>(i * 2654435761u >> 13);
+  put("parts/big.bin", big);
+  Vfs again;
+  again.Mount(argv[1], "/"), again.Mount(folder.string(), "/"), again.MountMemoryFile("/parts/memory.bin", "FARPART1mem");
+  const std::vector<std::pair<uint64_t, uint64_t>> asked = {{0, 148}, {big.size() - 5000, 5000}, {70000, 1}, {5, 0}, {big.size() - 3, 100},
+                                                            {big.size(), 9}, {big.size() + 7, 9}, {~0ull, ~0ull}, {4, ~0ull}, {0, 8}, {3, 5}};
+  const auto same = [&](const std::string& path) {
+    const auto whole = again.ReadFile(path);
+    const auto parts = again.ReadParts(path, asked);
+    if (!whole || !parts) return !whole && !parts;
+    bool good = parts->size() == asked.size();
+    for (size_t i = 0; good && i < asked.size(); ++i)
+      good = (*parts)[i] == (asked[i].first < whole->size() ? whole->substr(asked[i].first, asked[i].second) : std::string());
+    return good;
+  };
+  const auto all = [&] {
+    bool good = true;
+    for (const char* name : {"big", "a", "b", "c", "empty", "bad", "memory", "none"}) good = same(std::string("/parts/") + name + ".bin") && good;
+    return good;
+  };
+  check(again.ReadFile("/parts/big.bin") == big && all(), "ReadParts gives the whole file's parts, no filler");
+  size_t packed = 0, unlike = 0;
+  for (const auto& e : first->Entries())
+    if (!e.isDirectory && e.size < (1u << 20) && packed < 100) ++packed, unlike += !same("/" + e.name);
+  check(packed > 0 && unlike == 0, "ReadParts of an archive's files");
+  again.SetFiller([](const std::string&, std::string bytes) -> std::optional<std::string> {
+    if (bytes == "FARPART1bad") return std::nullopt;
+    return "filled " + bytes.substr(8);
+  });
+  check(all() && again.ReadParts("/parts/a.bin", {{0, 6}, {7, 99}}) == std::vector<std::string>{"filled", "abc"}, "ReadParts of a part: the filled file's");
   std::printf("vfs_versions_test: %d failed\n", failed);
   return failed != 0;
 }

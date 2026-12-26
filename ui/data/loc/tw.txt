@@ -195,8 +195,8 @@ tr: Vulkan
 en: Render Scale
 tr: 渲染比例
 
-en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size.
-tr: 畫面在放大至螢幕解析度前的渲染比例：比例越低，幀率越高，但畫面越模糊。由 AMD FSR 1 放大，或當「時域超解析度（FSR 3）」開啟時由 FSR 3 放大。關閉：以螢幕原始尺寸繪製。
+en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.
+tr: 畫面在放大至螢幕解析度前的渲染比例：比例越低，幀率越高，但畫面越模糊。由 AMD FSR 1 放大，或當「時域超解析度（FSR 3）」開啟時由 FSR 3 放大。關閉：以螢幕原始尺寸繪製。在 4K 螢幕上，遊戲初始即為「畫質」：畫面幾乎相同，幀率高得多。
 
 en: Ultra Quality
 tr: 極致畫質
@@ -213,8 +213,8 @@ tr: 效能
 en: Temporal Upscaling (FSR 3)
 tr: 時域超解析度（FSR 3）
 
-en: Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: "Off from the next game" or "On from the next game".
-tr: 以較低解析度繪製畫面，再用 AMD FSR 3 銳化放大至螢幕，以取代抗鋸齒。只有在顯示卡是瓶頸時才會提高幀率；而大規模後期對局中瓶頸通常是處理器。對局中，凡需改變畫面抗鋸齒的開關都從下一局開始生效（在地圖開啟時設定），選項也會註明：「從下一局開始關閉」或「從下一局開始開啟」。
+en: Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. On a 4K screen the game starts with it on: almost the same picture at a much higher frame rate. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: "Off from the next game" or "On from the next game".
+tr: 以較低解析度繪製畫面，再用 AMD FSR 3 銳化放大至螢幕，以取代抗鋸齒。在 4K 螢幕上，遊戲初始即為開啟：畫面幾乎相同，幀率高得多。只有在顯示卡是瓶頸時才會提高幀率；而大規模後期對局中瓶頸通常是處理器。對局中，凡需改變畫面抗鋸齒的開關都從下一局開始生效（在地圖開啟時設定），選項也會註明：「從下一局開始關閉」或「從下一局開始開啟」。
 
 en: Atmosphere
 tr: 大氣
@@ -2128,3 +2128,15 @@ tr: 另有 %d 項
 
 en: The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band. Needs Weather Effects.
 tr: 淺水下的地面被畫成浸濕變暗的顏色，與上方濕潤的沙灘一致，使水面與海岸自然相接。關閉：舊外觀，淺水區在濕潤帶之外顯得明亮。需要開啟「天氣特效」。
+
+en: A faster picture on your screen
+tr: 讓您的螢幕畫面更流暢
+
+en: FA Remastered can draw the world a little smaller and sharpen it up to your screen with AMD FSR 3.
+tr: FA Remastered 可以用稍低的解析度繪製世界，再用 AMD FSR 3 銳化放大至您的螢幕。
+
+en: It looks almost the same and gives many more frames a second.
+tr: 畫面看起來幾乎相同，而每秒幀數會高出許多。
+
+en: Turn it on
+tr: 開啟它

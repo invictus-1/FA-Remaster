@@ -701,10 +701,13 @@ int l_InterfaceScale(lua_State* L) {
 // moho64ui_WindowPixels([head]) -> the width and height of a head's window in pixels: its root frame's, or more with the
 // interface made larger. Ours.
 int l_WindowPixels(lua_State* L) {
-  const UiManager& ui = UserState::From(L)->ui();
+  UserState& us = *UserState::From(L);
+  const UiManager& ui = us.ui();
   const int head = static_cast<int>(luaL_optnumber(L, 1, 0));
-  lua_pushnumber(L, ui.pixelWidth(head));
-  lua_pushnumber(L, ui.pixelHeight(head));
+  // (a size given on the command line reaches the heads with the first frame only: the options are read before)
+  const bool early = head == 0 && ui.pixelWidth(0) == 0;
+  lua_pushnumber(L, early ? us.config().width : ui.pixelWidth(head));
+  lua_pushnumber(L, early ? us.config().height : ui.pixelHeight(head));
   return 2;
 }
 

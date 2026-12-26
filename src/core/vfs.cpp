@@ -197,6 +197,25 @@ std::optional<std::string> Vfs::ReadFile(std::string_view vpath) const {
   return filled;
 }
 
+std::optional<std::vector<std::string>> Vfs::ReadParts(std::string_view vpath, const std::vector<std::pair<uint64_t, uint64_t>>& parts) const {
+  Place place;
+  {
+    const std::string p = Normalize(vpath);
+    const std::shared_lock<std::shared_mutex> lock(listsMutex_);
+    auto it = files_.find(p);
+    if (it == files_.end()) return std::nullopt;
+    place = PlaceOf(it->second);
+  }
+  if (!place.text && !place.zip)
+    if (auto answers = hostfs::ReadFileParts(place.host, parts, filler_ ? kPartMark : std::string_view())) return answers;
+  const auto bytes = ReadFile(vpath);
+  if (!bytes) return std::nullopt;
+  std::vector<std::string> answers;
+  for (const auto& [offset, size] : parts)
+    answers.push_back(offset < bytes->size() ? bytes->substr(static_cast<size_t>(offset), static_cast<size_t>(std::min<uint64_t>(size, bytes->size() - offset))) : std::string());
+  return answers;
+}
+
 Vfs::Place Vfs::PlaceOf(const FileRef& ref) const {
   const MountPoint& m = mounts_[ref.mount];
   Place place;
