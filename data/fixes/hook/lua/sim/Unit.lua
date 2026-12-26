@@ -164,3 +164,26 @@ do
         end
     end
 end
+
+-- A hit on a unit that is dead already and has no health left (docs/deviations.md, "Hits on the dead"). When many
+-- aircraft come down close together, each crash strikes every other dead one lying there, and each of those hits ran the
+-- whole script of a hit: 300 fighters on one spot cost a quarter of a second in one beat. Nothing comes of such a hit: the
+-- health stays 0 and the engine kills nothing twice. Left out here. 'Reclaimed' still goes through (it takes the unit away),
+-- and so does a hit on a unit for whose hits somebody waits (a mission's call at a share of its health).
+do
+    local Hit = Unit.OnDamage
+    local function OnDamage(self, instigator, amount, vector, damageType)
+        if self.Dead and damageType ~= 'Reclaimed' and self:GetHealth() <= 0 then
+            local waiting = self.EventCallbacks and self.EventCallbacks.OnDamaged
+            if not waiting or not next(waiting) then
+                return
+            end
+        end
+        return Hit(self, instigator, amount, vector, damageType)
+    end
+    -- (the class's own table for itself, its __spec for the classes made from it)
+    Unit.OnDamage = OnDamage
+    if Unit.__spec then
+        Unit.__spec.OnDamage = OnDamage
+    end
+end

@@ -599,6 +599,29 @@ within 10 of where it was, so that a patrol does not run round a cliff and back 
   matches of 15 minutes it happened 130 times before that a unit had 20 steps taken back on one spot, once after. `src/sim/motion.cpp`, the
   blocked step. Without the fixes (replays of the original and of FAF) as before.
 
+### 28. Hits on the dead (2026-12-26)
+
+- **What is broken:** an aircraft that comes down does damage round the place where it strikes the ground, and the dead aircraft that lie or fall
+  there are hit by it like living ones, each with the whole script of a hit. The work grows with the square of their number: 300 fighters
+  shot down on one spot cost 160 to 350 ms in one beat with FAF's files and M28, 27 to 40 ms with the plain ones; in a match of eight M28 up to
+  517 ms were seen in one beat.
+- **What we do:** a unit that is dead and has no health left takes no further hit (`data/fixes/hook/lua/sim/Unit.lua`, the same in
+  `data/fixes/plain/hook`). Nothing comes of such a hit: the health stays 0, nothing is killed twice, and FAF shares out the experience
+  once, as the unit dies. Still let through: 'Reclaimed', which takes the unit away, and hits on a unit for which a script has
+  asked to be called (a mission's call at a share of the health). Our M28 variant leaves out its own bookkeeping where the
+  dead hit the dead. The scene takes about half the time then, and its fingerprints are the same in every beat, with FAF's files and without.
+
+### 29. Dead engineers do not fill a reclaim cell (2026-12-26)
+
+- **What is broken:** FAF's computer players send an engineer to a cell of the map only while fewer than so many are out to reclaim
+  there (`lua/AI/GridBrain.lua`, `CountReclaimingEngineers`). The platoon behaviour in use (`platoon-adaptive-reclaim.lua`) never takes
+  anybody off that list; it is a weak table, so a dead one counts until the collector clears his entry. Reported and traced by axisrow (issue 34): after 33 minutes all 101 counted were dead. Cells stay full
+  of them, and whether the next engineer goes hangs on the moment of a collection.
+- **What we do:** only the living are counted (`data/fixes/hook/lua/AI/GridBrain.lua`). A living one who has gone on to another cell still
+  counts in the old one too, as in FAF.
+- **Proof:** Seton's Clutch, three adaptive players, seed 7, 24,000 beats: with a whole collection forced at beat 18,000 the match went
+  another way from beat 20,302 on; with the count of the living it is the same in every beat.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
@@ -613,7 +636,7 @@ ones whose order or content could reach the game are fixed in 7-10. These cannot
   destroyed ones.
 - **`EffectUtilitiesOpti.lua` 75 `BuildBots`** (a Cybran builder's drones): fixed keys 1..n, a dead drone replaced
   before use; walked in key order.
-- **`AI/GridBrain.lua` `EngineersReclaiming`, `AssignedScouts`, `AssignedAirScouts`:** only counted
+- **`AI/GridBrain.lua` `AssignedScouts`, `AssignedAirScouts`** (`EngineersReclaiming` stood here too, wrongly: its count decides, see 29): only counted
   (`table.getsize`).
 - **`aibrains/tasks/task.lua` `AcceptedBy`, `AcceptByEntities`:** made, never read.
 - **`aibrains/managers/` structure, factory and engineer managers:** not used in this FAF build (named only in type
@@ -848,6 +871,13 @@ From a player's report of 25 December (issue 15), always on:
   stopped at 75 degrees over its own deck, and the gun held its target for good without a shot.
 - A computer player's base takes its own units only: an engineer of its that helped with an ally's building took that and all it
   built later into the base, a human ally's too. A building of another computer player's goes to that one's own base.
+
+Found on 26 December while measuring where the time goes, always on:
+
+- A computer player's base has each of its factories in its list once. An engineer who helps at a factory or mends it reports it as
+  finished each time he stops, and it was entered each time anew: after 32 minutes one factory stood 292 times in a list of 901 with 16
+  different ones. The base then counted that factory, and what it builds, 292 times, which filled its limit of factories (FactoryCapCheck) too, and the questions to the list took a quarter of all script time
+  late in a match of eight.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).

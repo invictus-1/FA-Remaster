@@ -1312,6 +1312,8 @@ function OnShieldBubbleDamaged(self, instigator)
 end
 
 function OnDamaged(self, instigator) --This doesnt trigger when a shield bubble is damaged - see OnShieldBubbleDamaged for this
+    --FA Remastered variant: a dead unit hit by a dead one (aircraft that crash on one spot, hundreds of times a beat): what follows is about units that fight on, a dead one's last-damaged time, a taunt and a note on dead point defence aside
+    if self.Dead and instigator and instigator.Dead then return end
     if M28Utilities.bM28AIInGame then
         local sFunctionRef = 'OnDamaged'
         local bDebugMessages = false if M28Profiler.bGlobalDebugOverride == true then   bDebugMessages = true end
