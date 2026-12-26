@@ -168,6 +168,7 @@
 //           simulation's state before that beat (its other verbs are not read: a benchmark's set-up, as the engine's
 //           B3 makes its two armies and orders them at each other, docs/benchmarks.md)
 // --noicons, --icon-scale <n>  strategic icons: off, or n screen pixels for each of a symbol's (key I switches them)
+// --mark-of-game  [offmark] the pause mark by the game's own picture enlarged, as before (StrategicIcons::ownMark off)
 // --mark-zoom <zoom>  [markzoom] a pause mark is twice its picture's size up to that zoom and smaller beyond (260 unless
 //           given; 0: twice at every zoom, as before)
 // --icon-fade <share>  [iconzoom] a symbol comes in over that share of its blueprint's IconFadeInZoom (StrategicIcons::
@@ -1616,6 +1617,7 @@ struct Options {
   std::string inspect;                  // --inspect
   float iconScale = 0;  // screen pixels for each pixel of a strategic icon; 0: by the picture's height
   float iconFade = -1;  // [iconzoom] --icon-fade (-1: StrategicIcons' own)
+  bool markOfGame = false;  // [offmark] --mark-of-game
   float markZoom = -1;  // [markzoom] --mark-zoom (-1: StrategicIcons' own; 0: marks twice their size at every zoom)
   Look look = Look::Modern;
   int frames = 0;
@@ -1921,6 +1923,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--no-read-ahead") o->readAhead = false;  // [hitches]
     else if (a == "--guides-in-water") o->guidesInWater = true;  // [waterguide]
     else if (a == "--guides-on-bed") o->guidesOnBed = true;
+    else if (a == "--mark-of-game") o->markOfGame = true;  // [offmark]
     else if (a == "--mud-mask") o->mudMask = true;  // [ground mud]
     else if (a == "--rain-ground") o->rainGround = true;  // [rain ground]
     else if (a == "--snow-ground") o->snowGround = true;  // [snow ground]
@@ -3903,6 +3906,7 @@ int main(int argc, char** argv) {
   world.icons.blinkSeconds = opt.iconBlink;  // [hitblink]
   if (opt.iconFade >= 0) world.icons.fadeShare = std::min(opt.iconFade, 0.9f);  // [iconzoom] --icon-fade
   if (opt.markZoom >= 0) world.icons.markZoom = opt.markZoom;  // [markzoom] --mark-zoom
+  if (opt.markOfGame) world.icons.ownMark = false;  // [offmark]
   world.ao.strength = opt.ao;
   if (opt.cineHaze >= 0) world.cinematicHaze = opt.cineHaze;  // --cine-haze
   if (opt.hazeMist >= 0) world.hazeMist = opt.hazeMist;  // --haze-mist [hazeamt]
