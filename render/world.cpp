@@ -2867,6 +2867,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (timeOfDay >= 0 && look == Look::Modern)
       weatherNow = {wet, rain, snow, snowLying, cloudCover, fog, skyLight.daylight, climateNow == Climate::Cold, climateNow == Climate::Dry};
     dust.Begin(clock_, dustNow_, weatherNow, camera.Eye());
+    particles.moveDust = wetMoveDust && dustNow_ ? std::max(dust.Dryness(), 0.08f) : 1.0f;  // [wetdust]
   }
   {  // [horizon] the weather on the horizon (horizon.h): what of it this frame, by the weather just reckoned
     horizonNow_ = false;

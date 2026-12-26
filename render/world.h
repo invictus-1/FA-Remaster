@@ -1373,6 +1373,8 @@ class World {
   // (movement dust) Dust, spray and contrails of what moves (movement_dust.h; Chris, 2026-10-17): vehicles raise dust on
   // dry ground (none on grass, wet ground or in rain), hover units throw spray over water, high aircraft draw contrails.
   // Modern look; off by default.
+  // [wetdust] (the game's dust under what moves, as wet as the ground: Particles::moveDust; false: as before)
+  bool wetMoveDust = true;
   bool movementDust = false;
   MovementDust dust;
   // Explosions as real volumes (volume_blasts.h; Chris, 2026-10-17, the next looks' item 13): big blasts drawn as lit
