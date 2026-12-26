@@ -924,7 +924,7 @@ class World {
   // [cloudpace] How fast the clouds drift seen from high up (the eye 1200 and more over the ground; from 400 down their own pace),
   // world units a second. Chris, 2026-12-25: "clouds outside the main map do nothing lets have them move around a bit so it isn't
   // static": at their own 0.27 (his choice of 13 November, seen from close) they go some 0.4 pixels a second there. 0: as before.
-  float cloudFarPace = 0;
+  float cloudFarPace = 4;  // (Chris, 26 December: "Pace 4 I'd say is good")
   // [deepclouds] The volumetric clouds seen deeper (clouds_deep.h; Chris, 2026-12-21): crisp billowed edges, their own shade,
   // light scattered on inside them, high thin cloud. Only their look: where they are and their shadows on the ground stay (over maps larger than 1024 both reach further, in coarser cells: Clouds::coverReach_).
   // Off by default (a new look he has not seen yet).

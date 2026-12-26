@@ -1521,7 +1521,7 @@ struct Options {
   std::string cloudsDeepLook;           // --clouds-deep-look
   std::string cloudZoomLook;             // --cloud-zoom-look
   int cloudSteady = 3;                   // [cloudsmear] --cloud-steady
-  float cloudFarPace = 0;                // [cloudpace] --cloud-far-pace
+  float cloudFarPace = 4;                // [cloudpace] --cloud-far-pace
   std::string zoomPath;                 // --cam-zoom-path
   int motionView = 0;                   // --motion-view
   bool plantMotion = true;              // [leftover] --no-plant-motion
@@ -3575,9 +3575,9 @@ int main(int argc, char** argv) {
   if (opt.energyVeil >= 0) world.energy.veil = opt.energyVeil;
   if (opt.energyLines >= 0) world.energy.restLines = opt.energyLines;
   if (opt.energyFar >= 0) world.energy.farSide = opt.energyFar;
-  if (opt.energyGlint == -2) world.energy.sunGlint = 1, world.energy.lowSunGlint = true;  // [shellglint] (old)
+  if (opt.energyGlint == -2) world.energy.sunGlint = 1, world.energy.lowSunGlint = true, world.energy.wideGlint = false;  // [shellglint] (old)
   else if (opt.energyGlint == -3) world.energy.wideGlint = true;  // [wideglint]
-  else if (opt.energyGlint >= 0) world.energy.sunGlint = opt.energyGlint;
+  else if (opt.energyGlint >= 0) world.energy.sunGlint = opt.energyGlint, world.energy.wideGlint = false;  // (0.35: as before the wide sheen)
   if (opt.energyThreads > 0) world.energy.calmThreads = 1, world.energy.threadsAt = opt.energyThreads;  // [calmthreads]
   world.unitScars = opt.unitScars;
   world.models.lampScale = opt.lampScale;  // [unit lamps] (--lamp-scale)
