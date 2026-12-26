@@ -99,6 +99,9 @@ class Control : public ScriptObject {
   virtual void ScrollLines(lua_State* L, int axis, float lines);
   virtual void ScrollPages(lua_State* L, int axis, float pages);
   virtual void ScrollSetTop(lua_State* L, int axis, float top);
+  // The control a vertical scrollbar in sight scrolls (ours, for the wheel over a list: input.cpp MouseWheel); every
+  // other control has none.
+  virtual Control* ScrollsUpAndDown() const { return nullptr; }
 
   // An event for this control (FA exe: virtual slot 12, 0x7873a0): the script's
   // self:HandleEvent(event); true when it handled the event. Edit fields and item lists do their

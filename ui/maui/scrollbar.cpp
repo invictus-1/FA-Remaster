@@ -170,6 +170,7 @@ class Scrollbar : public Control {
   float pressAt = 0, pressVisible = 0;  // the thumb's press: its place along the bar, the first visible value (+0x14c, +0x150)
 
   Control* Target() const { return scrollable.Get(); }
+  Control* ScrollsUpAndDown() const override { return axis == 0 && !dead() && !IsHidden() ? Target() : nullptr; }
 };
 
 // InternalCreateScrollbar(luaobj, parent, axis): axis is "Vert" or "Horz"
