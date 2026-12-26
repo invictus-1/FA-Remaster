@@ -1644,6 +1644,32 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
         float3 colour = seen * lerp(float3(1, 1, 1), float3(0.93, 0.97, 1.03), 0.6) + tint * ((0.55 * rim * (0.6 + 0.4 * shimmer) + 0.25 * back * rim) * veilNight);
         return float4(colour, saturate(0.82 + 0.18 * rim));
       }
+      // [flowveil] (World::flowVeil; Add's `built` 1.421875, half as fast 1.40625; Chris, 2026-12-26: "instead of flashing it's like
+      // flowing through it like a ... worm in a sense like slowly") a Cybran unit's veil: violet threads that keep their place on
+      // the body (its place at rest, world units), bending very slowly, faint all along; through each crawls a bright stretch with a
+      // soft head and a long fading tail. How far along it is comes from a slowly varying field over the body, which rises
+      // steadily (its noise mostly weaker than its slope, or a whole patch would light at once), in two sets that crawl in
+      // different directions, so each thread has its own time and nothing begins or ends with a jump.
+      [branch] if (i.color.a > 1.4 && i.color.a < 1.43) {
+        float3 at = i.rest / 0.34;
+        float wide = length(fwidth(at));
+        float fine = 1 - smoothstep(0.12, 0.4, wide);
+        float run = time * (i.color.a < 1.415 ? 0.1 : 0.2);
+        float own = CloudNoise(i.rest * 0.55 + 17.3);
+        float2 behind = frac(float2(run - dot(i.rest, float3(0.49, 0.38, 0.45)) - own * 0.8, run * 0.83 + 0.37 - dot(i.rest, float3(-0.43, 0.34, 0.52)) + own * 0.75));
+        float2 worms = smoothstep(0, 0.07, behind) * pow(saturate(1 - behind / 0.34), 1.3);
+        float worm = max(worms.x, worms.y);
+        float3 bent = at + 1.3 * (float3(CloudNoise(at * 0.9), CloudNoise(at.yzx * 0.9 + 4.1), CloudNoise(at.zxy * 0.9 + 8.7)) - 0.5) + 0.12 * float3(sin(time * 0.21), sin(time * 0.17 + 2), sin(time * 0.19 + 4));
+        float field = CloudNoise(bent) * 0.7 + CloudNoise(bent * 2.3 + 5.3) * 0.3 - 0.5;
+        // (how far from the thread's middle, by how fast the field changes there: one width all along, no blots where it is flat)
+        float away = abs(field) / max(length(float2(ddx(field), ddy(field))) / max(wide, 1e-4) * 1.4, 0.12);
+        float body = 0.035 + 0.045 * worm;  // (thicker where the worm is)
+        float thread = (1 - smoothstep(body * 0.45, body + wide * 0.5, away)) * fine;
+        float haze = smoothstep(0.6, 1, 1 - 2 * abs(field)) * lerp(0.7, 1, fine);
+        float lit = thread * worm;
+        float alpha = saturate(thread * 0.12 + lit * 0.8 + haze * (0.02 + 0.09 * worm) + rim * 0.09);
+        return float4((tint * (1.1 + 1.6 * lit) + lit * lit * 0.5) * pow(veilNight, 1.3), alpha);
+      }
       [branch] if (i.color.a > 1.4) {
         // [violetveil] (Add's `built` 1.4375) a Cybran unit's veil: the original's Cybran stealth look is violet energy threads
         // crackling over the body (cloak_ambient_01_emit, on the commanders); here they run on the unit's own surface (its
