@@ -225,6 +225,9 @@ def main():
     add(os.path.join(ROOT, "src", "app", "main.cpp"), netflags, True)
     # the program's own new and delete on mimalloc (src/app/new_delete.cpp; this program only)
     add(os.path.join(ROOT, "src", "app", "new_delete.cpp"), cxxflags + mi_inc + ["-DMOHO64_MIMALLOC=1"], True)
+    if sys.platform == "darwin":  # (on macOS: the operators are new_delete_macos.cpp's, with the C runtime's heap, and a program starts once more with its code at its linked addresses, as a saved game needs)
+        for name in ("new_delete_macos", "start_macos"):
+            add(os.path.join(ROOT, "src", "app", name + ".cpp"), cxxflags, True)
 
     # what an object was made of beside its files: the command, the compiler's version, the profile's content
     try:

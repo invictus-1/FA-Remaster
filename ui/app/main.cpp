@@ -350,6 +350,10 @@ int main(int argc, char** argv) {
   if ((argc == 4 || argc == 5) && std::strcmp(argv[1], "--dump-of") == 0)
     return ui::DumpOfMain(std::strtoul(argv[2], nullptr, 10), std::strtoul(argv[3], nullptr, 10),
                           argc == 5 ? std::strtoul(argv[4], nullptr, 10) : 0);
+#if defined(__APPLE__)  // (on macOS a program stands at its linked addresses, as a saved game needs; src/app/start_macos.cpp)
+  bool moho_macos_stands_at_linked_addresses(char** argv, int* status);
+  if (int status; !moho_macos_stands_at_linked_addresses(argv, &status)) return status;
+#endif
   Options o;
   g_opts = &o;
   // What is wrong with an option's value, the first one found; said once all options are read (the log may be named

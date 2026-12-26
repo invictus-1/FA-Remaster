@@ -2839,6 +2839,10 @@ int RunScan(const Options& o, const std::vector<std::string>& uids) {
 int main(int argc, char** argv) {
   if (const char* shift = getenv("MOHO64_LAYOUT_SHIFT"); shift && std::atoi(shift) > 0) ShiftLayout(std::atoi(shift));
   MOHO_THREAD_NAME("main");
+#if defined(__APPLE__)  // (on macOS a program stands at its linked addresses, as a saved game needs; src/app/start_macos.cpp)
+  bool moho_macos_stands_at_linked_addresses(char** argv, int* status);
+  if (int status; !moho_macos_stands_at_linked_addresses(argv, &status)) return status;
+#endif
   Options o;
   for (int i = 1; i < argc; ++i) {
     std::string a = argv[i];

@@ -295,7 +295,15 @@ one. Read this as "may work, expect problems". A proper Mac version is planned a
 - **A Mac player's report** (December 2026, [pull request #17](https://github.com/invictus-1/FA-Remaster/pull/17),
   by axisrow, who also found and fixed what kept the game from building there): on a 14-inch MacBook Pro with an M5 chip and 24 GB the game
   builds, opens its window and plays, with sound. That was a session of less than a minute; a longer game has not
-  been reported. Saving a game does not work on a Mac yet.
+  been reported. Saving a game did not work on a Mac; it does since 19 December 2026 (the next point).
+- **Saving and loading a game on a Mac** work by three additions, each behind `__APPLE__`, `if(APPLE)` or
+  `sys.platform == "darwin"`, and the Windows and Linux builds are as they were: the simulation's memory is mapped
+  without `MAP_FIXED_NOREPLACE`, which macOS lacks (`src/core/sim_heap.cpp`); new and delete are the program's own
+  there, with the C runtime's heap outside the game's block (`src/app/new_delete_macos.cpp`; `src/app/new_delete.cpp`
+  is compiled to nothing on Apple); and a program that finds itself loaded at a random offset, as macOS loads every
+  executable, starts itself once more without it, for a saved game holds addresses of the program's code
+  (`src/app/start_macos.cpp`). The four build lists get the two files on a Mac. On an M5 Pro `ui/tests/saved_game.lua`
+  passes there: `save` (31.9 MB in 0.24 s), `load`, `ingame`, `dialog` and `blocked`.
 - The headless simulation (`moho64`) builds for Linux (x86-64) and for macOS on Apple Silicon
   (`py tools/build_zig.py --target x86_64-linux-gnu` or `--target aarch64-macos`; on Linux
   itself see [Build](#linux-and-macos)). On 14 November 2026 the Linux build, run in Ubuntu 24.04 under Windows
