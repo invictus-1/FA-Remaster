@@ -194,7 +194,8 @@ class Effects {
   int byRows = 1;
   // [fxthreads] (checks) A number for all Update leaves behind: every kept effect's state in the table's order, the shots'
   // glows in theirs, the counts, the emitters, trails, beams and lights. Two runs that differ only in stepThreads give the
-  // same numbers frame by frame (the viewer's MOHO64_DEBUG_FXHASH).
+  // same numbers frame by frame (the viewer's MOHO64_DEBUG_FXHASH) with byRows 0: the pool goes in the map's order. (The
+  // real exhausts are not in it.)
   uint64_t StateHash() const;
   int started = 0;     // since the beginning
   int curvesSet = 0;   // SetEmitterCurveParam calls acted on

@@ -629,6 +629,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       e.entity = event.entity;
       e.bone = event.bone;
       e.attached = true;
+      e.model = nullptr;  // [fxtable] (what it hangs on now has another)
       e.position = V(event.position);
       rests_[e.row].entity = e.entity;  // [fxtable]
       ++hanging_[e.entity];
@@ -1436,9 +1437,11 @@ uint64_t Effects::StateHash() const {
   static const char* const every = getenv("MOHO64_DEBUG_FXEACH");  // (and with a frame's number, counted from 0, each kept effect of it)
   static int asked = -1;
   ++asked;
+  uint64_t whole = 0;  // (all parts of it together, for each part begins anew)
   auto part = [&](const char* name) {
     if (!parts) return;
     fprintf(parts, "%s %016llx ", name, static_cast<unsigned long long>(h.h));
+    whole = whole * 1099511628211ull ^ h.h;
     h = StateHasher();
   };
   h.Add(static_cast<uint64_t>(effects_.size()));
@@ -1469,7 +1472,7 @@ uint64_t Effects::StateHash() const {
   lights_->HashInto(&h);
   part("lights");
   if (parts) fprintf(parts, "\n"), fflush(parts);
-  return h.h;
+  return parts ? whole : h.h;
 }
 
 void Effects::Update(double tick, const Frame& frame) {
