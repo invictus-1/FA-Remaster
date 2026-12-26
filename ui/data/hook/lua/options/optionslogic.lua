@@ -18,6 +18,12 @@ function GetCurrent()
         if type(current) ~= 'number' or current < 1 then return end  -- (none yet, or a damaged one)
         local Prefs = import("/lua/user/prefs.lua")
         local options = Prefs.GetFromCurrentProfile('options') or {}
+        -- (the original's look in a profile older than these two options: the picture stays the original's on a 4K screen too)
+        if options.remaster_look == 'original' and (options.remaster_upscale == nil or options.remaster_temporal_upscale == nil) then
+            if options.remaster_upscale == nil then options.remaster_upscale = 1 end
+            if options.remaster_temporal_upscale == nil then options.remaster_temporal_upscale = 0 end
+            Prefs.SetToCurrentProfile('options', options)
+        end
         for key, _ in options do  -- (What's new's own note is no choice)
             if type(key) == 'string' and string.sub(key, 1, 9) == 'remaster_' and key ~= 'remaster_whatsnew_seen' then return end
         end
@@ -52,8 +58,51 @@ function SetSummonRestartDialogCallback(callback)
     end)
 end
 
+-- RemasterVerifyUntil: the game's question "Click OK to accept these settings" (15 seconds, then its Cancel puts the options
+-- before back, from its own table) may be open until then: no box of ours changes an option meanwhile (firstadvice.lua, ProfileUnsure).
+RemasterVerifyUntil = false
+local baseSetSummonVerifyDialogCallback = SetSummonVerifyDialogCallback
+function SetSummonVerifyDialogCallback(callback)
+    if not callback then return baseSetSummonVerifyDialogCallback(callback) end
+    return baseSetSummonVerifyDialogCallback(function(undo)
+        RemasterVerifyUntil = CurrentTime() + 20
+        return callback(function()
+            RemasterVerifyUntil = false
+            return undo()
+        end)
+    end)
+end
+
+-- FSR 3 on a 4K screen (options.lua, RemasterLargeScreen) goes with our looks: both of its options off as the original's look
+-- is chosen (noted in the profile, remaster_fsr_told = 2), and on again with ours if nobody changed them meanwhile.
+local function FollowLook(saved, new)
+    local O = import("/lua/options/options.lua")
+    local large = rawget(O, 'RemasterLargeScreen')
+    if not large or not large() then return end
+    local on = O.RemasterLargeScreenValues
+    local was, is = saved.remaster_look == 'original', new.remaster_look == 'original'
+    local function At(options, values)
+        for key, value in values do if options[key] ~= value then return false end end
+        return true
+    end
+    local function Put(values, note)
+        for key, value in values do
+            new[key] = value
+            pcall(SetValue, key, value, true)  -- (the row of an Options dialog that stays open)
+        end
+        new.remaster_fsr_told = note
+    end
+    local off = { remaster_upscale = 1, remaster_temporal_upscale = 0 }
+    if is and not was and At(saved, on) and At(new, on) then Put(off, 2)
+    elseif was and not is and new.remaster_fsr_told == 2 and At(new, off) then Put(on, 1) end
+end
+
 local baseSetCurrent = SetCurrent
 function SetCurrent(newOptions, compareOptions)
+    if newOptions then
+        local followed, why = pcall(FollowLook, import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}, newOptions)
+        if not followed then WARN("FA Remastered: FSR 3 with the look: " .. tostring(why)) end
+    end
     if newOptions and newOptions[kUntouched] ~= nil then
         local saved = import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}
         local looks = import("/lua/options/options.lua").RemasterPresetValues(4) or {}

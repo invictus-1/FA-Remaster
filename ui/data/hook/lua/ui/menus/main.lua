@@ -256,6 +256,7 @@ end
 -- on a small window, or with the interface drawn large, these reach down to the lines, which stood on their Back and Launch
 -- buttons (2026-12-25). The menu's MenuHide and MenuShow are made anew by every CreateUI; the menu calls them by name.
 RemasterMenuAway = false
+RemasterMenuLeft = false  -- (when it last began to slide out: CurrentTime)
 
 function RemasterMenuLines()
     for _, line in {RemasterMenuReport.link, RemasterMenuOpenReport.link, RemasterMenuBuild.link, RemasterMenuShaders.line} do
@@ -270,6 +271,7 @@ function RemasterFollowMenu()
     local hide, show = rawget(getfenv(1), 'MenuHide'), rawget(getfenv(1), 'MenuShow')  -- (a first start without a profile has none yet)
     if type(hide) ~= 'function' or type(show) ~= 'function' then return false end
     MenuHide = function(callback)
+        RemasterMenuLeft = CurrentTime()  -- (it slides out: no box of ours comes over what opens next)
         return hide(function()  -- (once it has slid out: Escape on the way stops it, and the menu stays)
             RemasterMenuAway = true
             RemasterMenuLines()
@@ -328,14 +330,16 @@ function CreateUI(...)
                     pcall(RemasterShowNotices, group)
                 end
                 pcall(RemasterShowShaderWork, group)
+                -- (none of the boxes below over the Options or another screen: the Options' OK would put back what a box has set)
+                local free = not RemasterMenuAway and CurrentTime() > (RemasterMenuLeft or 0) + 3
                 -- (what draws the picture, when it is not the player's card: /moho64ui/lua/cardnotice.lua; before the recommendation)
-                pcall(function() import("/moho64ui/lua/cardnotice.lua").Try() end)
+                if free then pcall(function() import("/moho64ui/lua/cardnotice.lua").Try() end) end
                 -- (files of the installed parts that are gone: /moho64ui/lua/partsnotice.lua)
-                pcall(function() import("/moho64ui/lua/partsnotice.lua").Try() end)
+                if free then pcall(function() import("/moho64ui/lua/partsnotice.lua").Try() end) end
                 -- (a 4K screen drawn at its own size: FSR 3 offered, once per profile; before the recommendation, which counts with it)
-                pcall(function() import("/moho64ui/lua/fsrnotice.lua").Try() end)
+                if free then pcall(function() import("/moho64ui/lua/fsrnotice.lua").Try() end) end
                 -- (the first start's recommendation, once per profile: /moho64ui/lua/firstadvice.lua)
-                pcall(function() import("/moho64ui/lua/firstadvice.lua").Try() end)
+                if free then pcall(function() import("/moho64ui/lua/firstadvice.lua").Try() end) end
             end
         end)
     end

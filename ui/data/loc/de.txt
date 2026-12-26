@@ -2091,8 +2091,8 @@ tr: Lassen Sie sie von FAF reparieren: Beenden Sie das Spiel, starten Sie FAF un
 en: A file of the game is damaged
 tr: Eine Datei des Spiels ist beschädigt
 
-en: A faster picture on your 4K screen
-tr: Ein schnelleres Bild auf Ihrem 4K-Bildschirm
+en: A faster picture on your screen
+tr: Ein schnelleres Bild auf Ihrem Bildschirm
 
 en: FA Remastered can draw the world a little smaller and sharpen it up to your screen with AMD FSR 3.
 tr: FA Remastered kann die Welt etwas kleiner zeichnen und sie mit AMD FSR 3 scharf auf Ihre Bildschirmgröße hochrechnen.

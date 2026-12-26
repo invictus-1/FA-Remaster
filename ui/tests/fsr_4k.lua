@@ -4,6 +4,7 @@
 --                 is up, and never asked; at 2560x1440 both off, no box
 --   /fsr old      a profile that has both rows as they were: at 4K the box by itself; Keep changes nothing and stays kept
 --   /fsr use      the same, "Turn it on"
+--   /fsr look     the original's look chosen by a new profile: both off, and on again with ours; Reset; the settings file
 --   /fsr original the original's look: nothing by itself, no box
 --   moho64ui --own ui/data --init <init.lua> --prefs <a copy> --stage frontend --no-world --size 3840x2160
 --            --lua ui/tests/fsr_4k.lua --frames 1200 -- /fsr new
@@ -46,22 +47,65 @@ ForkThread(function()
         logic.SetCurrent(current)
         WaitSeconds(5)
         check("switched off by the player: it stays off, no box", two(saved()) .. " " .. tostring(up()), "1 0 false")
-        profile({ remaster_look = 'original', remaster_preset = 0 })
-        logic.GetCurrent()
-        check("the original's look: both off", two(saved()), "1 0")
         profile({ remaster_whatsnew_seen = 1 })
         logic.GetCurrent()
         check("What's new's own note is no choice", two(saved()), large and "0.67 1" or "1 0")
+    elseif case == 'look' then
+        profile({})
+        logic.GetCurrent()
+        local function look(level)
+            local c = logic.GetCurrent()
+            for key, value in Options.RemasterPresetValues(level) do c[key] = value end
+            c.remaster_preset = level
+            logic.SetCurrent(c)
+            return two(saved()) .. " " .. inForce()
+        end
+        local on, off = large and "0.67 1 on" or "1 0 off", "1 0 off"
+        logic.Apply(true)
+        check("a new profile", two(saved()) .. " " .. inForce(), on)
+        check("the original's look chosen: both off", look(0), off)
+        check("High chosen: both as they were", look(3), on)
+        check("the original's look again", look(0), off)
+        logic.ResetToDefaults()
+        check("Reset from the original's look: as a new profile", two(saved()) .. " " .. inForce(), on)
+        local c = logic.GetCurrent()
+        c.remaster_upscale, c.remaster_temporal_upscale = 1, 0
+        logic.SetCurrent(c)
+        look(0)
+        check("switched off by the player: it stays off with our looks again", look(4), off)
+        c = logic.GetCurrent()
+        c.remaster_upscale = 0.59
+        logic.SetCurrent(c)
+        check("a Render Scale of the player's own stays with the original's look", look(0), "0.59 0 off")
+        local File = import("/moho64ui/lua/settingsfile.lua")
+        check("the player's own goes with the settings file", string.find((File.Text(logic.GetCurrent())), "remaster_upscale = 0.59", 1, true) ~= nil, true)
+        look(4)
+        logic.ResetToDefaults()
+        check("the screen's own does not", string.find((File.Text(logic.GetCurrent())), "remaster_upscale", 1, true) == nil, true)
+        profile({ remaster_look = 'original', remaster_preset = 0 })
+        logic.GetCurrent()
+        check("an older profile with the original's look", two(saved()), "1 0")
     elseif case == 'original' then
         profile({ remaster_look = 'original', remaster_preset = 0, remaster_upscale = 1, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
         WaitSeconds(5)
         check("the original's look: no box", Notice.State.state .. " " .. tostring(up()) .. " " .. two(saved()), "off false 1 0")
+    elseif case ~= 'old' and case ~= 'use' then
+        check("a case of this test", tostring(case), "one of its six")
     else
         profile({ remaster_preset = 4, remaster_upscale = 0.59, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
         WaitSeconds(5)
         check("a Render Scale of the player's own: kept, no box", two(saved()) .. " " .. tostring(up()), "0.59 0 false")
         profile({ remaster_preset = 4, remaster_upscale = 1, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
+        -- (another screen of the menu is open, as the Options: not over it)
+        local Menu = import("/lua/ui/menus/main.lua")
+        Menu.RemasterMenuAway = true
         WaitSeconds(5)
+        check("no box while another screen is open", Notice.State.state .. " " .. tostring(up()), "off false")
+        Menu.RemasterMenuAway = false
+        logic.RemasterVerifyUntil = CurrentTime() + 5
+        WaitSeconds(3)
+        check("nor while a new resolution is asked about", Notice.State.state .. " " .. tostring(up()), "off false")
+        WaitSeconds(6)
         check("both as they were: the box by itself", Notice.State.state .. " " .. tostring(up()), large and "asking true" or "off false")
         check("nothing changed without a click", two(saved()), "1 0")
         local box = Advice.Controls.box

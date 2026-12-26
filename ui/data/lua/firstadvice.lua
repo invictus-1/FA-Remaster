@@ -67,11 +67,15 @@ function CheckDone()
 end
 
 -- No profile to change now: none yet (or a damaged one, 0), the profile dialog is up (its Cancel puts the profile
--- before back, and that one's options are not put in force again), or the question whether to start again for an option is.
+-- before back, and that one's options are not put in force again), or the question whether to start again for an option is,
+-- or the one whether a new resolution is to stay.
 function ProfileUnsure()
     local current = GetPreference('profile.current')
     if type(current) ~= 'number' or current < 1 then return true end
-    if rawget(import("/lua/options/optionslogic.lua"), 'RemasterRestartAsked') then return true end
+    local logic = import("/lua/options/optionslogic.lua")
+    if rawget(logic, 'RemasterRestartAsked') then return true end
+    local verify = rawget(logic, 'RemasterVerifyUntil')
+    if verify and CurrentTime() < verify then return true end
     local panel = rawget(import("/lua/ui/dialogs/profile.lua"), 'RemasterPanel')
     return panel and not IsDestroyed(panel) and true or false
 end

@@ -2087,8 +2087,8 @@ tr: 請讓 FAF 修復它：關閉遊戲，啟動 FAF，並在其中開啟任一�
 en: A file of the game is damaged
 tr: 遊戲檔案已損毀
 
-en: A faster picture on your 4K screen
-tr: 讓您的 4K 螢幕畫面更流暢
+en: A faster picture on your screen
+tr: 讓您的螢幕畫面更流暢
 
 en: FA Remastered can draw the world a little smaller and sharpen it up to your screen with AMD FSR 3.
 tr: FA Remastered 可以用稍低的解析度繪製世界，再用 AMD FSR 3 銳化放大至您的螢幕。

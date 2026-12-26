@@ -4,7 +4,7 @@
 -- a Render Scale or FSR 3 already, nor with the original's look. Called by the main menu's hook (ui/data/hook/lua/ui/menus/main.lua).
 local Advice = import("/moho64ui/lua/firstadvice.lua")
 
-local kKey = 'remaster_fsr_told'  -- (in the profile's options)
+local kKey = 'remaster_fsr_told'  -- (in the profile's options; 2: optionslogic.lua, FollowLook)
 
 -- For the tests: state 'off' (nothing to say yet), 'before' (asked before, or on already), 'asking', 'used', 'kept'.
 State = { state = 'off' }
@@ -43,7 +43,7 @@ function Try()
     State.state = 'asking'
     LOG("FA Remastered: a 4K screen drawn at its own size: FSR 3 offered")
     Advice.Box({
-        title = "A faster picture on your 4K screen",
+        title = "A faster picture on your screen",
         lines = {
             LOC("FA Remastered can draw the world a little smaller and sharpen it up to your screen with AMD FSR 3."),
             LOC("It looks almost the same and gives many more frames a second."),

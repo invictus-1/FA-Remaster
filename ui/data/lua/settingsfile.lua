@@ -75,12 +75,21 @@ function Text(current)
         "# One line an option: its name, =, its value. Lines that start with # are notes.",
         "# Not in here, because they belong to a PC and not to you: the screen's resolution and the key bindings.",
     }
+    -- (Render Scale and FSR 3 as this PC's screen has them by itself are the screen's and not the player's: on by default on a 4K
+    -- one alone, options.lua RemasterLargeScreen; changed by the player they go with the file)
+    local screens, own = rawget(import("/lua/options/options.lua"), 'RemasterLargeScreenValues') or {}, {}
+    for _, tab in Rows() do
+        for _, item in tab.items do
+            if screens[item.key] ~= nil and current[item.key] ~= item.default then screens = {} end
+        end
+    end
+    for key in screens do own[key] = true end
     local count = 0
     for _, tab in Rows() do
         table.insert(lines, "")
         table.insert(lines, "# " .. tab.tab)
         for _, item in tab.items do
-            local text = ValueText(current[item.key])
+            local text = not own[item.key] and ValueText(current[item.key]) or nil
             if text then
                 table.insert(lines, item.key .. " = " .. text)
                 count = count + 1

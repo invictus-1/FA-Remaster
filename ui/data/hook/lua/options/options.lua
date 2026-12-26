@@ -1377,7 +1377,8 @@ end
 
 -- A 4K screen (Chris, 2026-12-25: "it legit looks the same but runs far better", on every card): there the Render Scale is
 -- Quality and FSR 3 on by default, for a profile that has neither yet (optionslogic.GetCurrent reads `default` once for each
--- key a profile lacks, at the program's start: before any map) and for the Options' Reset. Not with the original's look.
+-- key a profile lacks, at the program's start: before any map) and for the Options' Reset. Not with the original's look: both go
+-- off as it is chosen and come back with ours (/lua/options/optionslogic.lua).
 -- A profile that has them already is asked once: /moho64ui/lua/fsrnotice.lua. By the window's pixels, from 7 million on (a window on a 4K desktop, 3840 x 2054, too).
 function RemasterLargeScreen()
     if not rawget(_G, 'moho64ui_WindowPixels') then return false end
@@ -1391,8 +1392,6 @@ for _, item in looks do
         item.default = nil
         setmetatable(item, { __index = function(t, k)
             if k ~= 'default' then return nil end
-            local saved = import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}
-            if saved.remaster_look == 'original' or saved.remaster_preset == 0 then return own end
             return RemasterLargeScreen() and large or own
         end })
     end
