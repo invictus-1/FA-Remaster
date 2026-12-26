@@ -212,6 +212,7 @@ class StrategicIcons {
   int Load(const std::string& key, const std::string& path, int size = 0);  // into the symbols' texture; known by `key`
   int Put(const std::string& key, int width, int height, const uint8_t* pixels);  // (the same for pixels at hand: RGBA rows)
   int OwnMark(int size);  // [offmark] our sign, `size` screen pixels wide
+  float marksMadeFor_ = -1;  // [offmark] the scale (pixel_) whose sizes were all made
 
   gfx::Device* device_;
   const moho::Vfs* vfs_;

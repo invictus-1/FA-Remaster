@@ -468,6 +468,12 @@ void StrategicIcons::AddMark(int icon, Vec3 position, float lift) {
     // (its width in whole pairs of the screen's pixels, so that it stays as sharp while the zoom runs)
     const float share = markZoom > 0 ? (big - markSmall) / std::max(2.0f - markSmall, 1e-3f) : 1.0f;
     const int size = std::max(8, static_cast<int>(std::lround((7 + 7 * std::clamp(share, 0.0f, 1.0f)) * pixel_ * 0.5f)) * 2);
+    // (the first time at a scale of the screen every size it can take there, so that the symbols' texture is made anew once, not with
+    // each step of a zoom)
+    if (marksMadeFor_ != pixel_) {
+      marksMadeFor_ = pixel_;
+      for (int s = std::max(8, static_cast<int>(std::lround(7 * pixel_ * 0.5f)) * 2); s <= static_cast<int>(std::lround(14 * pixel_ * 0.5f)) * 2; s += 2) OwnMark(s);
+    }
     if (const int own = OwnMark(size); own >= 0) {
       marks_.push_back({x, y - 3.5f * pixel_ - static_cast<float>(size) * 0.5f, own, 0xffffffffu, 0});  // (0: pixel for pixel)
       return;
