@@ -1,5 +1,6 @@
 #include "maui/input.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -182,12 +183,13 @@ void WindowFocus(lua_State* L, UiManager& ui, bool inFront) {
   if (!inFront) KeyMapAllKeysUp(L);
 }
 
-void PostEvent(lua_State* L, Control* c, const UiEvent& e) {
+bool PostEvent(lua_State* L, Control* c, const UiEvent& e) {
   while (c) {
     Control* parent = c->parent();  // taken first: the script may destroy or move the control
-    if (c->dead() || SendEvent(L, c, e)) return;
+    if (c->dead() || SendEvent(L, c, e)) return true;
     c = parent;
   }
+  return false;
 }
 
 Control* ControlAt(UiManager& ui, int head, float x, float y) {
@@ -381,11 +383,46 @@ void MouseButton(lua_State* L, UiManager& ui, UiEvent e, bool pressed, bool doub
   if (target && !target->dead()) PostEvent(L, target, e);
 }
 
+// The wheel. Ours beyond the original (2026-12-25, a player without FAF): a list or page with a scroll bar scrolls
+// under the wheel also where its script does not see to it. The original scrolls only under the bar itself, in item
+// lists and where a script does it; the plain game's options and mods list, and with FAF too the objectives and the
+// transmission log, had nothing. The scripts come first and as before: only when none of them took the event, nor moved
+// the list (most scroll it and still say they did not handle the event), does it go one line on.
 void MouseWheel(lua_State* L, UiManager& ui, UiEvent e) {
   Control* target = Target(ui, e);
   if (!target || target->dead()) return;
   e.type = EventType::WheelRotation;
-  PostEvent(L, target, e);
+  // the lists round the place, the innermost first (a dialog that holds the mouse ends them: none behind it), each with its
+  // values before; the one to scroll: the first that can go further that way
+  struct Round {
+    Control* list;
+    float before[4];
+  };
+  const bool down = e.wheelRotation <= 0;
+  std::vector<Round> round;
+  Control* list = nullptr;
+  const Control* const holds = ui.inputCapture.empty() ? nullptr : ui.inputCapture.back();
+  std::vector<Control*> all, scrolled;
+  if (Control* root = target->root()) Collect(root, all);
+  for (Control* c : all)
+    if (Control* s = c->ScrollsUpAndDown()) scrolled.push_back(s);
+  if (!scrolled.empty())
+    for (Control* c = target; c; c = c == holds ? nullptr : c->parent()) {
+      if (c->dead() || std::find(scrolled.begin(), scrolled.end(), c) == scrolled.end() || !c->IsScrollable(L, 0)) continue;
+      Round r{c, {}};
+      c->GetScrollValues(L, 0, r.before);
+      if (!list && (down ? r.before[3] < r.before[1] : r.before[2] > r.before[0])) list = c;
+      round.push_back(r);
+    }
+  if (target->dead()) return;
+  if (PostEvent(L, target, e) || !list || list->dead()) return;
+  for (const Round& r : round) {  // (any of them moved by a script: that was this notch)
+    float after[4] = {};
+    if (r.list->dead()) return;
+    r.list->GetScrollValues(L, 0, after);
+    if (!std::equal(after, after + 4, r.before)) return;
+  }
+  if (!list->dead()) list->ScrollLines(L, 0, down ? 1.0f : -1.0f);
 }
 
 namespace {
