@@ -695,12 +695,12 @@ now 70.
 Chris, 2026-12-25: a reorganisation "so that its easier to find things". The tab had grown to 69 options in one list.
 
 - **The eight sections stay**, in the same order. Each shows the two to three rows most players look for (23 in all); the
-  others stand behind a button on the section's header ("9 more" / "Fewer"). What is open stays open while the program runs.
+  others stand behind a button on the section's header ("10 more" / "Fewer"). What is open stays open while the program runs.
 - **Go to Section** opens the chosen section and scrolls to it; its last choice opens all of them.
 - **The command palette** finds every option, opens its section, and knows more words than the title (`remasterWords` in
   options.lua: "fog" finds Atmosphere, "fps" Frame Rate).
-- **Three pairs became one row each** (nobody would set them apart): Close-up Detail (with Fine Metal Detail), Reflections in
-  Water (land and effects), Gateway and Warp-in. Both keys of a pair stay in the profile, the presets and the console: the
+- **Two pairs became one row each** (nobody would set them apart): Close-up Detail (with Fine Metal Detail), Gateway and
+  Warp-in. Land and Effects Mirrored in Water stay two: the presets themselves set them apart at Low. Both keys of a pair stay in the profile, the presets and the console: the
   second row is made but never shown (`remasterWith`), and the first sets it too.
 - **Real Ocean** (`remaster_real_ocean`, `LookSettings::realOcean`, WorldPicture::SetRealOcean) is a row of its own in Water:
   it hung on Weather Effects, whose tip did not name it. A profile without it begins with what its Weather Effects say; the

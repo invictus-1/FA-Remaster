@@ -86,6 +86,12 @@ ForkThread(function()
     check("unknown: the key that is no option, the PC's, this program's note, the text key", counts.unknown, 4)
     check("invalid: a value the option cannot take", counts.invalid .. " " .. tostring(take.remaster_crash_reports), "1 nil")
 
+    -- a file from before Real Ocean had a row of its own
+    take = Settings.Sort({ remaster_weather_effects = 0 }, { remaster_weather_effects = 1, remaster_real_ocean = 1 })
+    check("an older file without the ocean: the ocean as its Weather Effects", tostring(take.remaster_weather_effects) .. " " .. tostring(take.remaster_real_ocean), "0 0")
+    take = Settings.Sort({ remaster_weather_effects = 0, remaster_real_ocean = 1 }, { remaster_weather_effects = 1, remaster_real_ocean = 0 })
+    check("one that has both: each its own", tostring(take.remaster_weather_effects) .. " " .. tostring(take.remaster_real_ocean), "0 1")
+
     -- the rows in Options > Interface
     local save, load
     for _, item in logic.GetOptionsData().ui.items do

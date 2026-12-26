@@ -58,7 +58,7 @@ ui decides whether it runs in every game.
 
 ### 104. The real ocean with a value of its own beside the weather effects (2026-12-25; wanted for the Remastered tab's new order)
 
-**OPEN.**
+**DONE by the renderer 12-25 (docs/render-answers.md; a field of its own in the memory count follows).**
 - **What:** a setter of its own, `SetRealOcean(bool)`, with a `Bundles` value that begins at -1. At -1 the ocean goes with
   `weatherEffects`, as today; 0 or 1 decides `oceanWaves`, `oceanLift` and `ocean.foamPatches` (world_picture.cpp:227-229)
   alone. The same in the memory count (`weatherEffects` "with the real ocean and the surf", world_picture.h:664), if the

@@ -136,6 +136,10 @@ end
 -- the counts { taken, same, unknown (no option of this program, or one not carried), invalid (not a value the
 -- option can take) }.
 function Sort(values, set)
+    -- (a file from before Real Ocean had a row: the ocean went with the weather effects)
+    if values.remaster_real_ocean == nil and (values.remaster_weather_effects == 0 or values.remaster_weather_effects == 1) then
+        values.remaster_real_ocean = values.remaster_weather_effects
+    end
     local items = {}
     for _, tab in Rows() do
         for _, item in tab.items do items[item.key] = item end

@@ -650,7 +650,11 @@ function ShowOption(e)
         local label = optionRow._label
         label:SetColor('ffffd36b')
         WaitSeconds(1.5)
-        if not IsDestroyed(label) then label:SetColor(UIUtil.fontColor) end
+        if not IsDestroyed(label) then
+            label:SetColor(UIUtil.fontColor)
+            local Grey = rawget(import("/lua/ui/dialogs/options.lua"), 'RemasterGreyTitles')  -- (one that does nothing now is grey)
+            if Grey then Grey() end
+        end
     end)
 end
 

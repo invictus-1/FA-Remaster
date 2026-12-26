@@ -2108,12 +2108,6 @@ tr: 艦船隨波浪搖擺、轉彎時傾斜，並因開砲與受擊而晃動。�
 en: Fine grain in the remastered units' paint, and small scratches on their bare metal. Seen only at the nearest zoom, not at play zoom. Off: as before.
 tr: 重製版單位塗裝上的細微顆粒，以及裸露金屬上的細小刮痕。僅在鏡頭拉到最近時可見，正常遊戲視角下不可見。關閉：與以前一樣。
 
-en: Reflections in Water
-tr: 水面倒影
-
-en: The water mirrors the land and rocks beside it, and blasts, fire, beams, tracers, trails and shields; a small cost while a fight is over water. Off: it mirrors mostly the sky, and the land only with Ray Tracing on. Needs the Remastered look.
-tr: 水面倒映旁邊的陸地與岩石，以及爆炸、火焰、光束、曳光、尾跡與護盾；水面上方發生戰鬥時會有少量效能開銷。關閉：水面主要倒映天空，僅在開啟光線追蹤時倒映陸地。需要重製版外觀。
-
 en: Gateway and Warp-in
 tr: 量子閘道與入場特效
 
@@ -2131,3 +2125,6 @@ tr: 收起
 
 en: %d more
 tr: 另有 %d 項
+
+en: The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band. Needs Weather Effects.
+tr: 淺水下的地面被畫成浸濕變暗的顏色，與上方濕潤的沙灘一致，使水面與海岸自然相接。關閉：舊外觀，淺水區在濕潤帶之外顯得明亮。需要開啟「天氣特效」。

@@ -138,29 +138,45 @@ ForkThread(function()
         end)
         return button
     end
-    check("Water's button says how many more there are", Opener("Water") and Opener("Water").label:GetText(), "9 more")
+    check("Water's button says how many more there are", Opener("Water") and Opener("Water").label:GetText(), "10 more")
     check("Preset and Picture & Camera have none: nothing more there", tostring(Opener("Preset")) .. " " .. tostring(Opener("Picture & Camera")), "false false")
     check("Shore Soak is not on the page, Stealth Veil is", tostring(Line(grid, 'remaster_shore_soak')) .. " " .. tostring(Line(grid, 'remaster_stealth_veil') ~= nil), "nil true")
-    Opener("Water"):OnClick()
+    -- (with the mouse: until 2026-12-25's reading the header's own empty group lay over the button and took the click)
+    grid:ScrollSetTop('Vert', Line(grid, "Water") - 2)
+    WaitFrames(2)
+    local function Press(button)
+        local x, y = math.floor((button.Left() + button.Right()) / 2), math.floor((button.Top() + button.Bottom()) / 2)
+        moho64ui_MouseMove(x, y)
+        moho64ui_MouseButton("Left", true, x, y)
+        moho64ui_MouseButton("Left", false, x, y)
+        WaitFrames(2)
+    end
+    Press(Opener("Water"))
     _, lines = grid:GetDimensions()
-    check("a click opens it: nine more, the button closes it again", lines .. " " .. Opener("Water").label:GetText() .. " " ..
-        Line(grid, 'remaster_shore_soak') - Line(grid, "Water"), "41 Fewer 10")
-    check("the row for Effects Mirrored in Water is never there (Reflections in Water sets it too)", Line(grid, 'remaster_water_mirror'), nil)
+    check("a click in the middle of the button opens it: ten more, the button closes it again", lines .. " " .. Opener("Water").label:GetText() .. " " ..
+        Line(grid, 'remaster_shore_soak') - Line(grid, "Water"), "42 Fewer 11")
     -- a row that does nothing while another is off is grey
     local plainColour = Row('remaster_clear_water')._label._color and Row('remaster_clear_water')._label._color() or nil
     local function Colour(key) local l = Row(key)._label return l._color and l._color() or nil end
     check("Ship Motion's title as any other", Colour('remaster_ship_motion') == plainColour, true)
     Choose('remaster_real_ocean', 0)
-    check("Real Ocean off: Ship Motion, Open Sea, Light in the Shallows and Ocean Glitter grey, Shore Soak not",
+    check("Real Ocean off: Ship Motion, Open Sea, Light in the Shallows, Ocean Glitter and Sea Sparkle grey, Shore Soak not",
         tostring(Colour('remaster_ship_motion') ~= plainColour and Colour('remaster_open_sea') ~= plainColour and Colour('remaster_shallow_light') ~= plainColour
-        and Colour('remaster_ocean_glitter') ~= plainColour) .. " " .. tostring(Colour('remaster_shore_soak') == plainColour), "true true")
+        and Colour('remaster_ocean_glitter') ~= plainColour and Colour('remaster_sea_sparkle') ~= plainColour) .. " " .. tostring(Colour('remaster_shore_soak') == plainColour), "true true")
     Choose('remaster_real_ocean', 1)
     check("on again: as before", Colour('remaster_ship_motion') == plainColour, true)
-    Opener("Water"):OnClick()
+    Choose('remaster_weather_effects', 0)
+    check("Weather Effects off: Shore Soak grey, Ship Motion not", tostring(Colour('remaster_shore_soak') ~= plainColour) .. " " ..
+        tostring(Colour('remaster_ship_motion') == plainColour), "true true")
+    Row('remaster_shore_soak')._label:SetColor(import('/lua/ui/uiutil.lua').fontColor)
+    Dialog.RemasterGreyTitles()
+    check("painted by another, it is grey again", Colour('remaster_shore_soak') ~= plainColour, true)
+    Choose('remaster_weather_effects', 1)
+    Press(Opener("Water"))
     _, lines = grid:GetDimensions()
-    check("closed again", lines .. " " .. Opener("Water").label:GetText(), "32 9 more")
+    check("closed again", lines .. " " .. Opener("Water").label:GetText(), "32 10 more")
     -- the rows joined: what is chosen goes to both keys
-    for main, other in { remaster_unit_detail = 'remaster_fine_metal', remaster_land_mirror = 'remaster_water_mirror', remaster_gateway = 'remaster_warpin_colours' } do
+    for main, other in { remaster_unit_detail = 'remaster_fine_metal', remaster_gateway = 'remaster_warpin_colours' } do
         Choose(main, 0)
         local off = tostring((WorkingSet() or {})[main]) .. " " .. tostring((WorkingSet() or {})[other])
         Choose(main, 1)
@@ -316,7 +332,7 @@ ForkThread(function()
     check("Units & Readability likewise", TopRow(grid) .. " " .. tostring(Line(grid, 'remaster_guide') ~= nil), Line(grid, "Units & Readability") .. " true")
     Choose('remaster_goto_section', 9)
     _, lines = grid:GetDimensions()
-    check("All Sections Open: every row but the three joined ones, from the top", lines .. " " .. TopRow(grid), "76 1")
+    check("All Sections Open: every row but the two joined ones, from the top", lines .. " " .. TopRow(grid), "77 1")
     Choose('remaster_goto_section', 8)
     local _, _, vmin, vmax = grid:GetScrollValues('Vert')
     local picture = Line(grid, "Picture & Camera")

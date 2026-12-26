@@ -68,7 +68,7 @@ end
 -- The settings that give memory back, each one step lower than chosen (the option's next value toward less),
 -- as the estimate's own differences. The steps: the option's values in its list's order, the next one that costs less.
 local kLowerable = { 'texture_level', 'remaster_ray_tracing', 'shadow_quality', 'antialiasing', 'remaster_upscale',
-    'remaster_frame_generation', 'remaster_atmosphere', 'remaster_weather_effects', 'remaster_ground_detail',
+    'remaster_frame_generation', 'remaster_atmosphere', 'remaster_weather_effects', 'remaster_real_ocean', 'remaster_ground_detail',
     'remaster_soft_shadows', 'remaster_texture_streaming' }
 
 local function Copy(t)

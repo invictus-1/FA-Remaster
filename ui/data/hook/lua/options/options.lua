@@ -1168,7 +1168,7 @@ local looks = {
         -- the renderer's Water::shoreSoak
         title = "Shore Soak",
         key = 'remaster_shore_soak',
-        tip = "The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band.",
+        tip = "The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band. Needs Weather Effects.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_shore_soak"),
@@ -1182,9 +1182,9 @@ local looks = {
     {
         -- ours as an option (2026-11-17): the renderer's WorldPicture::SetStrongWaterMirror (render 507b42ca; Chris to
         -- the renderer: "Yes, default on"); off = the mirror as the remaster drew it before; set by no preset level
-        title = "Reflections in Water",
+        title = "Land Mirrored in Water",
         key = 'remaster_land_mirror',
-        tip = "The water mirrors the land and rocks beside it, and blasts, fire, beams, tracers, trails and shields; a small cost while a fight is over water. Off: it mirrors mostly the sky, and the land only with Ray Tracing on. Needs the Remastered look.",
+        tip = "On: without Ray Tracing the water mirrors the land and rocks beside it strongly, as the ray-traced mirror does. Off: the earlier look, where the water mirrors mostly the sky. With Ray Tracing on it changes nothing.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_land_mirror"),
@@ -1199,7 +1199,6 @@ local looks = {
         -- the renderer's World::waterFxMirror (its request 69, 2026-11-10; with the modern look, on maps with water)
         title = "Effects Mirrored in Water",
         key = 'remaster_water_mirror',
-        remasterWith = 'remaster_land_mirror',
         tip = "The water mirrors blasts, fire, beams, tracers, trails and shield shells. Off: the water mirrors none of them, the earlier look. Needs the Remastered look; a small cost while a fight is over water.",
         type = 'toggle',
         default = 1,
@@ -1462,7 +1461,8 @@ local remasterSections = {  -- [texts]
 -- Rows that do nothing while another is off: drawn grey then (the renderer's reading of 2026-12-25), still to be chosen.
 RemasterNeeds = {
     remaster_ship_motion = 'remaster_real_ocean', remaster_open_sea = 'remaster_real_ocean', remaster_shallow_light = 'remaster_real_ocean',
-    remaster_ocean_glitter = 'remaster_real_ocean', remaster_ship_waves = 'remaster_water_ripples', remaster_clear_streams = 'remaster_weather_effects',
+    remaster_ocean_glitter = 'remaster_real_ocean', remaster_sea_sparkle = 'remaster_real_ocean', remaster_shore_soak = 'remaster_weather_effects',
+    remaster_ship_waves = 'remaster_water_ripples', remaster_clear_streams = 'remaster_weather_effects',
     remaster_shield_bend = 'remaster_energy_shields', remaster_dense_shields = 'remaster_energy_shields',
     remaster_deep_clouds = 'remaster_atmosphere', remaster_cloud_layout = 'remaster_atmosphere', remaster_storm_clouds = 'remaster_atmosphere',
 }
@@ -1473,7 +1473,7 @@ local remasterWords = {
     remaster_upscale = "resolution fsr fps", remaster_temporal_upscale = "fsr upscaler dlss fps", remaster_frame_generation = "fps fsr",
     remaster_texture_streaming = "vram memory", remaster_atmosphere = "clouds fog sky sun rays volumetric", remaster_soft_shadows = "shadow",
     remaster_ray_tracing = "rtx reflections", remaster_night_sky = "stars moon", remaster_haze_mist = "fog", remaster_weather_effects = "rain snow",
-    remaster_ground_detail = "grass plants craters", remaster_season = "autumn", remaster_real_ocean = "sea waves water foam", remaster_land_mirror = "mirror reflection",
+    remaster_ground_detail = "grass plants craters", remaster_season = "autumn", remaster_real_ocean = "sea waves water foam", remaster_land_mirror = "reflections", remaster_water_mirror = "reflections",
     remaster_water_ripples = "wakes rings", remaster_ship_waves = "wake foam", remaster_effects = "explosions smoke fire", remaster_effects_quality = "particles",
     remaster_battle_effects = "explosions dust debris exhaust", remaster_energy_shields = "bubble", remaster_shield_bend = "distortion", remaster_contrail_vapour = "aircraft trail",
     remaster_gateway = "teleport", remaster_unit_glow = "lamps lights", remaster_lamp_colour = "lamps lights team", remaster_head_lamp_colour = "headlights flashlight",

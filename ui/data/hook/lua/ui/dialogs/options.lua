@@ -214,7 +214,7 @@ do
         end
     end
     -- the titles of rows that do nothing while another option is off (options.lua, RemasterNeeds) in grey, as the choices stand
-    local function GreyPage()
+    local function GreyPage(anew)
         local page, set = PageThere(), Upvalue(RemasterGameCreateDialog, 'currentOptionsSet')
         if not page or not set then return end
         local needs = import('/lua/options/options.lua').RemasterNeeds
@@ -223,13 +223,14 @@ do
             local label = other and row.control._label
             if label and not IsDestroyed(label) then
                 local off = set[other] == 0
-                if off ~= (row.grey or false) then
+                if anew or off ~= (row.grey or false) then
                     row.grey = off
                     label:SetColor(off and 'ff7c8a8a' or import('/lua/ui/uiutil.lua').fontColor)
                 end
             end
         end
     end
+    function RemasterGreyTitles() GreyPage(true) end  -- (after another painted a title: the command palette's light on the row found)
     -- a section opened or closed; its rows brought into view, the header at the least
     local function OpenSection(title, on)
         local page = PageThere()
@@ -270,6 +271,8 @@ do
                 row.button = UIUtil.CreateButtonStd(row.control, '/dialogs/standard-small_btn/standard-small', "", 12, 2, 0, "UI_Opt_Mini_Button_Click", "UI_Opt_Mini_Button_Over")
                 LayoutHelpers.AtRightIn(row.button, row.control, 10)
                 LayoutHelpers.AtVerticalCenterIn(row.button, row.control)
+                -- (over the header's empty group for a control, which lies there at a child's own depth and would take the click)
+                row.button.Depth:Set(function() return row.control.Depth() + 10 end)
                 row.button.OnClick = function(self, modifiers) OpenSection(title, not RemasterOpen[title]) end
             end
             table.insert(page.rows, row)
