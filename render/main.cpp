@@ -6430,6 +6430,7 @@ int main(int argc, char** argv) {
         printf(" (made ahead: %d textures, %.0f MB of them; %d models, %d asked for and not made; %d models of the simulation's looks the same as their files')",
                world.textures.madeAhead, static_cast<double>(world.textures.madeAheadBytes) / (1 << 20), world.models.madeAhead,
                static_cast<int>(world.models.AheadLeft()), world.models.madeAlike);
+      if (world.models.shotsMade) printf(" (%d models of what the weapons fire made ahead of their first shot)", static_cast<int>(world.models.shotsMade));  // [shotahead]
       if (haveLive) printf("; scenery: %d changes, %d gone, %d made in the game standing, %d props of %d squares gone through; %zu script entities", world.propsChanged, world.propsGone, world.MadeProps(), world.propsAdded, world.propCellsSeen, frame.entities.size());
       if (haveLive) printf("; %d hits, %d impacts taken (%d, %d shown)", world.hitsTaken, world.impactsTaken, world.hitsShown, world.impactsShown);
       if (meshes.cardScenery)  // [step2b]
