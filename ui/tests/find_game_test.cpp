@@ -241,6 +241,16 @@ int main(int argc, char** argv) {
     g = ui::FindPlainGame("", home + "/faf", home, {library});
     Check("else FAF's fa_path.lua, as Wine writes it", g.game == named, g.game);
     Check("nowhere: nothing", ui::FindPlainGame("", home + "/nofaf", home, {}).game.empty());
+    // Windows: Steam's list is read up to the first library with the game, no folder behind it is asked for.
+    std::filesystem::create_directories(home + "/steam/steamapps");
+    std::filesystem::create_directories(home + "/later/steamapps");
+    Write(home + "/steam/steamapps/libraryfolders.vdf", "\"0\" { \"path\" \"" + home + "/steam\" }\n\"1\" { \"path\" \"" + library + "\" }\n\"2\" { \"path\" \"" + home + "/later\" }\n");
+    auto l = ui::WindowsSteamLibraries({"", home + "/steam", home + "/later"});
+    Check("the search ends with the game", l.size() == 2 && l[0] == home + "/steam" && l[1] == library, std::to_string(l.size()));
+    l = ui::WindowsSteamLibraries({library, home + "/steam"});
+    Check("Steam's own folder has it: no list is read", l.size() == 1 && l[0] == library, std::to_string(l.size()));
+    l = ui::WindowsSteamLibraries({home + "/later", home + "/none"});
+    Check("no game anywhere: all that are there", l.size() == 1, std::to_string(l.size()));
   }
   {  // what is mounted, and in which order
     const std::string home = root + "/mounts", library = home + "/lib", below = "/My Games/Gas Powered Games/Supreme Commander Forged Alliance";
