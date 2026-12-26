@@ -24,6 +24,7 @@
 #include "held_off.h"  // [lean]
 #include "hot_metal.h"
 #include "lighting.h"
+#include "dome_cover.h"  // [domecover]
 #include "original_shield.h"  // [ogshield]
 #include "plants.h"  // [plants]
 #include "ray_scene.h"
@@ -166,6 +167,13 @@ cbuffer MeshKind : register(b3) {
 #endif
 #ifdef UNDER_SNOW
   float4 kind9, kind10, kind11;  // [undersnow] (under_snow.h) the lying snow over the low plants: its k0, k1, k2
+#endif
+#if !defined(REMASTERED_BUILD) && !defined(UNIT_LOOK) && !defined(PLANTS) && !defined(UNDER_SNOW)
+#define DOME_FILLS 1
+  // [domecover] (dome_cover.h; there for a shield's bubble and a hit's flash alone) x: how many fills there are, y: 1 = each
+  // dome's near side alone, as the original; then the fills: a dome's middle and its radius
+  float4 domeFillInfo;
+  float4 domeFills[64];
 #endif
 };
 Texture2D albedoMap : register(t0);
@@ -771,6 +779,45 @@ void RockScarSurface(float soot, float crack, float dust, float3 side, float3 sh
 float BakedBurn(float tintX) { return floor((-1 - tintX) * 0.5 + 0.25) * 0.01; }
 float BakedHeatMask(float tintX) { return saturate(-1 - tintX - 200 * BakedBurn(tintX)); }
 
+// [domecover] Whether the original would not draw this place of a shield's dome (or of a hit's flash on one): another surface of
+// a dome lies nearer the eye. `anySide`: the original draws both its sides (the UEF's bubble, the Cybran's flash), so that it is
+// seen from inside; the others' it draws from outside alone.
+bool DomeHidden(float3 world, float3 normal, bool anySide) {
+#ifdef DOME_FILLS
+  [branch] if (domeFillInfo.y < 0.5) return false;
+  float3 way = world - cameraPosition;
+  float far = length(way);
+  way /= max(far, 1e-4);
+  // (its own dome: the one whose sphere the place lies on; it is measured as the others are, by its sphere, so that where two
+  // domes meet each pixel has one of them, no gap and none twice)
+  // (which dome is its own: on whose sphere it lies, and there the one whose middle its normal points away from. By the
+  // distance alone each of two domes took the other for its own where they meet, and a line of neither was left there)
+  float nearest = 1e30, own = far, off = 1e30;
+  float3 outward = normal, facing = normalize(normal);
+  bool within = false;  // (the eye in its own dome)
+  int count = int(domeFillInfo.x + 0.5);
+  [loop] for (int k = 0; k < count; ++k) {
+    float4 dome = domeFills[k];
+    nearest = min(nearest, DomeEntry(cameraPosition, way, dome, 0.99));
+    float3 from = world - dome.xyz;
+    float miss = abs(length(from) / dome.w - 1);
+    float turned = 1 - abs(dot(from, facing)) / max(length(from), 1e-4);
+    if (miss < 0.04 && turned < off) {
+      off = turned;
+      outward = from;
+      within = length(cameraPosition - dome.xyz) < dome.w;
+      float entry = DomeEntry(cameraPosition, way, dome, 1);
+      own = entry < 1e29 ? entry : far;
+    }
+  }
+  bool away = dot(outward, way) > 0;  // (its far side)
+  if (away && (!anySide || (off < 1e29 && !within))) return true;
+  return nearest < own;
+#else
+  return false;
+#endif
+}
+
 float4 Shade(VOut i, bool front) {
   // (a finished unit whose personal shield is up says so with an alpha above 1)
   bool shielded = i.color.a > 1.5;
@@ -829,6 +876,9 @@ float4 Shade(VOut i, bool front) {
     float dark = falling.w > 0 ? falling.w : 1;
     float3 c;
     float alpha;
+    [branch] if (look < 0.5) {
+      if (DomeHidden(i.world, i.normal, kind.y > 10.5)) discard;  // [domecover]
+    }
     if (kind.y > 10.5) {
       // the Cybran's: its one texture read three times: still, sliding, and moved sideways by a
       // different step for each hit; laid over what is behind it
@@ -971,10 +1021,14 @@ float4 Shade(VOut i, bool front) {
     // [ogshield] the original look: each faction's bubble as the game draws it (OriginalShield)
     // (no brighter than 1 before it is laid over what is behind, as the game's target of 256 levels cuts it: ours keeps more,
     // and a bright sky mirrored in an Aeon shield whitened the unit inside)
-    [branch] if (look < 0.5)
-      return min(OriginalShieldLook(int(kind2.x + 0.5), i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
-                                    normalize(i.world - cameraPosition), time, 1, false, albedoMap, normalsMap, specularMap, secondaryMap,
-                                    environmentMap), 1);  // (original_shield.h)
+    [branch] if (look < 0.5) {
+      if (DomeHidden(i.world, i.normal, kind2.x < 0.5)) discard;  // [domecover]
+      // (4: the Cybran's second layer, drawn after the first: World::AddFrame)
+      float4 c = min(OriginalShieldLook(i.color.r > 1.5 ? 4 : int(kind2.x + 0.5), i.uv.xy, normalize(i.normal), normalize(i.tangent), normalize(i.binormal),
+                                        normalize(i.world - cameraPosition), time, 1, false, albedoMap, normalsMap, specularMap, secondaryMap,
+                                        environmentMap), 1);  // (original_shield.h)
+      return c;
+    }
     // a shield's bubble: a faint shell in its faction's tint, stronger where it is seen edge on,
     // with its texture's pattern drifting over it at two sizes against each other
     float rim = pow(1 - abs(dot(normalize(i.normal), normalize(cameraPosition - i.world))), 2.5);
@@ -1909,14 +1963,14 @@ float2 PS(VOut i) : SV_Target {
 bool MeshRenderer::Init(std::string* error) {
   // (units and props take half the lying snow the ground takes: they must still be told apart)
   // ([unit dirt] SURFACE_OWN_WET: a unit's own wetness may stand in for the weather's, lighting.h)
-  std::string source = std::string("#define SURFACE_SNOW 0.5\n#define SURFACE_OWN_WET 1\n") + kViewShaderBlock + RayShaders() + kLightingShaderBlock + kGrimeShaderBlock + kWearShaderBlock + HotMetal::ShaderBlock() + kOriginalShieldBlock + kShader;  // (hot metal: hot_metal.h)
+  std::string source = std::string("#define SURFACE_SNOW 0.5\n#define SURFACE_OWN_WET 1\n") + kViewShaderBlock + RayShaders() + kLightingShaderBlock + kGrimeShaderBlock + kWearShaderBlock + HotMetal::ShaderBlock() + kOriginalShieldBlock + kDomeCoverBlock + kShader;  // (hot metal: hot_metal.h)
   // (the same with the blasts' waves, for what sways while blasts are under way: PrepareBlasts makes them)
   blastSource_ = std::string("#define BLASTS 1\n#define SURFACE_SNOW 0.5\n#define SURFACE_OWN_WET 1\n") + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
-                 kBlastShaderBlock + kGrimeShaderBlock + kWearShaderBlock + HotMetal::ShaderBlock() + kOriginalShieldBlock + kShader;
+                 kBlastShaderBlock + kGrimeShaderBlock + kWearShaderBlock + HotMetal::ShaderBlock() + kOriginalShieldBlock + kDomeCoverBlock + kShader;
   // [plants] (the same with plants that react, the blasts' waves in them too: PreparePlants makes them; its textures at t8, t9)
   plantsSource_ = std::string("#define BLASTS 1\n#define PLANTS 1\n#define PLANTS_PRESS t8\n#define PLANTS_BURN t9\n#define SURFACE_SNOW 0.5\n#define SURFACE_OWN_WET 1\n") +
                   kViewShaderBlock + RayShaders() + kLightingShaderBlock + kBlastShaderBlock + kPlantsShaderBlock + kGrimeShaderBlock + kWearShaderBlock +
-                  HotMetal::ShaderBlock() + kOriginalShieldBlock + kShader;
+                  HotMetal::ShaderBlock() + kOriginalShieldBlock + kDomeCoverBlock + kShader;
   // [plants] (the sun's maps: bent, not burnt; the game's burnt trees with their needles gone by a variant of their own)
   plantsShadowSource_ = "#define PLANTS_SHADOW 1\n" + plantsSource_;
   plantsShadowBurntSource_ = "#define PLANTS_SHADOW 1\n#define PLANTS_SHADOW_BURNT 1\n" + plantsSource_;
@@ -1924,11 +1978,11 @@ bool MeshRenderer::Init(std::string* error) {
   // blasts' waves and plants that react in them, each off by its constants when off; the sun's maps bent, not burnt)
   snowSource_ = std::string("#define BLASTS 1\n#define PLANTS 1\n#define PLANTS_PRESS t8\n#define PLANTS_BURN t9\n#define SURFACE_SNOW 0.5\n#define SURFACE_OWN_WET 1\n#define UNDER_SNOW 1\n") +
                 kViewShaderBlock + RayShaders() + kLightingShaderBlock + kBlastShaderBlock + kPlantsShaderBlock + kGrimeShaderBlock + kWearShaderBlock +
-                HotMetal::ShaderBlock() + kUnderSnowShaderBlock + kOriginalShieldBlock + kShader;
+                HotMetal::ShaderBlock() + kUnderSnowShaderBlock + kOriginalShieldBlock + kDomeCoverBlock + kShader;
   snowShadowSource_ = "#define PLANTS_SHADOW 1\n" + snowSource_;
   // (buildfx: the same with the remastered build look, for while it is on: PrepareBuild makes them)
   buildSource_ = std::string("#define REMASTERED_BUILD 1\n#define SURFACE_SNOW 0.5\n#define SURFACE_OWN_WET 1\n") + kViewShaderBlock + RayShaders() + kLightingShaderBlock +
-                 kGrimeShaderBlock + kWearShaderBlock + HotMetal::ShaderBlock() + kBuildShaderBlock + kOriginalShieldBlock + kShader;
+                 kGrimeShaderBlock + kWearShaderBlock + HotMetal::ShaderBlock() + kBuildShaderBlock + kOriginalShieldBlock + kDomeCoverBlock + kShader;
   for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
     ApplyCinematic(s, CinematicPart::kUnits);  // [cinematic] (nothing when off)
   for (std::string* s : {&source, &blastSource_, &plantsSource_, &plantsShadowSource_, &plantsShadowBurntSource_, &snowSource_, &snowShadowSource_, &buildSource_})
@@ -2141,6 +2195,7 @@ void MeshRenderer::NoteFinish(const Model* model, const std::string& drawn, cons
 
 void MeshRenderer::Begin() {
   motionItems_.clear();
+  domeFills.clear();  // [domecover]
   swayItems_.clear();  // [leftover]
   markedItems_.clear();  // (hidden outlines)
   marks_ = 0;
@@ -3306,7 +3361,16 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
       }
       buildsPlates = builds && seraBuild && lod->buildMap && lod->faction == 3;  // [serabuild]
       if (buildsPlates) kind[40] = lod->buildPlates ? 2.0f : 1.0f, kind[41] = lod->buildReach * std::max(seraReach, 0.0f), kind[42] = seraTurn;
-      to.SetConstants(3, kind, static_cast<uint32_t>(sizeof(float) * (sinks ? 52 : builds ? 44 : reacts ? 40 : 32)));
+      if (glass && lod->glass && (lod->shield || lod->impact) && (domesNearestOnly || !builds)) {  // [domecover] (domeFillInfo, domeFills)
+        float more[32 + 4 + kMostDomeFills * 4];
+        std::copy(kind, kind + 32, more);
+        const size_t fills = domesNearestOnly ? std::min<size_t>(domeFills.size(), kMostDomeFills) : 0;
+        more[32] = static_cast<float>(fills), more[33] = domesNearestOnly ? 1.0f : 0.0f, more[34] = more[35] = 0;
+        for (size_t k = 0; k < fills; ++k) more[36 + k * 4] = domeFills[k].x, more[37 + k * 4] = domeFills[k].y, more[38 + k * 4] = domeFills[k].z, more[39 + k * 4] = domeFills[k].w;
+        to.SetConstants(3, more, static_cast<uint32_t>(sizeof(float) * (36 + fills * 4)));
+      } else {
+        to.SetConstants(3, kind, static_cast<uint32_t>(sizeof(float) * (sinks ? 52 : builds ? 44 : reacts ? 40 : 32)));
+      }
     }
     to.SetTexture(0, lod->albedo);
     if (!shadowPass) {

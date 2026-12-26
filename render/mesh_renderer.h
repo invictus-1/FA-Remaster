@@ -180,6 +180,12 @@ class MeshRenderer {
   // original's textures, as before. The world sets it (World::remasteredGate) each frame.
   bool remasteredGate = false;
   bool shieldsAdd = false;  // [shieldglow] the original look: a Seraphim bubble adds its light, as the game's does (else it is laid over)
+  // [domecover] (dome_cover.h) the original look: of the shields' domes only the surface nearest the eye, as the original draws
+  // them (false: each dome's both sides, over each other, as before 2026-12-25). domeFills: this frame's fills (each shield's
+  // second mesh, by "ShieldFill": a dome's middle and radius), the nearest first where there are more than kMostDomeFills.
+  bool domesNearestOnly = false;
+  static constexpr size_t kMostDomeFills = 64;
+  std::vector<Vec4> domeFills;
   // Motion (motion.h). With `motion` on, every model added with a key keeps its place and bones from one
   // frame to the next, and DrawMotion (after the scene's passes) draws those the scene drew where they are,
   // writing where they were the frame before: last frame's place minus this frame's in the picture's 0..1,

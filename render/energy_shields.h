@@ -104,6 +104,11 @@ class EnergyShields {
   bool aeonDomes = false;
   float aeonFlow = 0.3f;
   bool AeonAt(Vec3 at) const;
+  // [domecover] (issue 15, NukemD: domes over each other should hide each other as in the original, and cost less) What of
+  // domes over each other is drawn (dome_cover.h): 0 all of it, as before; 1 each dome only where no other's near side lies
+  // nearer (its own far side still seen through it); 2 the nearest surface alone, as the original; 3 all shells as before, but
+  // what is behind them bent and lit only by the nearest (the others' work there is drawn over).
+  int cover = 0;
   void Classic1028() {
     bend = 1, veil = restLines = farSide = restShimmer = contactGlow = 1, weakFlicker = 0.85f, weakFlickerRate = 9;
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;

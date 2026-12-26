@@ -51,6 +51,8 @@
 //           its site round it, 4 pixels wide, as the interface sets them while it is placed (green; red when `blocked`); may
 //           be given again for more. --ghost-look <0|1>: World::ghostLook (1 see-through, 0 the solid one as before);
 //           --guide-pull <units>: World::guidePull (0: the outline in the ground cover, as before)
+//           [waterguide] --guides-in-water: over water the outline before the water, as before (World::guidesOverWater); --guides-on-bed: it
+//           on the ground under the water, as the interface laid it until 2026-12-25
 // --formation-ghosts <n>,<x>,<z>  [formlook] the places of the game's first n finished units that move, as if a formation were held: each
 //           shown that far from where it stands (World::Ghost::formation)
 // --veil-cyan  [violetveil] a Cybran unit's stealth veil pale cyan as the other factions', as before (World::violetVeil off)
@@ -166,6 +168,7 @@
 //           simulation's state before that beat (its other verbs are not read: a benchmark's set-up, as the engine's
 //           B3 makes its two armies and orders them at each other, docs/benchmarks.md)
 // --noicons, --icon-scale <n>  strategic icons: off, or n screen pixels for each of a symbol's (key I switches them)
+// --mark-of-game  [offmark] the pause mark by the game's own picture enlarged, as before (StrategicIcons::ownMark off)
 // --mark-zoom <zoom>  [markzoom] a pause mark is twice its picture's size up to that zoom and smaller beyond (260 unless
 //           given; 0: twice at every zoom, as before)
 // --icon-fade <share>  [iconzoom] a symbol comes in over that share of its blueprint's IconFadeInZoom (StrategicIcons::
@@ -363,6 +366,9 @@
 //           those near what the camera looks at all of them)
 // --merge-bright  [mergeflux] lights merged in crowded squares as bright as all of them at their middle, as before
 //           (Lights::mergeFlux)
+// --dome-cover 0..3  [domecover] of our shields' domes over each other: 0 all of each, as before; 1 none where another's near
+//           side lies nearer; 2 the nearest surface alone, as the original; 3 all, what is behind them bent once
+//           (EnergyShields::cover); --dome-cover-original 0: the original look's as before 2026-12-25 (World::originalDomesNearest)
 // --energy-shields  shields that look like energy (World::energyShields, energy_shields.h; modern look): a bubble bends
 //           what is behind it, rings run across it from each hit, its pattern flares where hit and as it weakens, its
 //           light falls on what is inside it; --energy-shield-health h: how much of its shield a bubble whose unit is
@@ -1403,6 +1409,7 @@ struct Options {
   int clearStream = -1;                 // [clearstream] --clear-stream <bits> (clear_stream.h: 15 all, 0 off; -1 the streams' own)
   std::vector<std::string> tracksTest;  // --tracks-test
   bool energyShields = false;           // --energy-shields
+  int domeCover = -1, domeCoverOriginal = -1;  // [domecover] --dome-cover, --dome-cover-original
   float energyShieldHealth = -1;        // --energy-shield-health
   int energyTest = 0;                   // --energy-test
   int energyShell = 1;                  // --energy-shell plain|lit ([litshell])
@@ -1610,6 +1617,7 @@ struct Options {
   std::string inspect;                  // --inspect
   float iconScale = 0;  // screen pixels for each pixel of a strategic icon; 0: by the picture's height
   float iconFade = -1;  // [iconzoom] --icon-fade (-1: StrategicIcons' own)
+  bool markOfGame = false;  // [offmark] --mark-of-game
   float markZoom = -1;  // [markzoom] --mark-zoom (-1: StrategicIcons' own; 0: marks twice their size at every zoom)
   Look look = Look::Modern;
   int frames = 0;
@@ -1699,6 +1707,7 @@ struct Options {
   bool veilCyan = false;                 // [violetveil] --veil-cyan
   bool streamNoJoin = false;             // [streamjoin] --stream-no-join
   float guidePull = -1;                  // [glitches] --guide-pull
+  bool guidesInWater = false, guidesOnBed = false;  // [waterguide]
   std::string hide;    // --hide: kinds of effect left out
   std::string picture; // --picture
   std::string views;    // [views] --views
@@ -1912,6 +1921,9 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ground-parallax-steep") o->parallaxSteep = true;  // [reliefsteep]
     else if (a == "--remastered-tarmacs") o->remasteredTarmacs = true;  // [tarmac]
     else if (a == "--no-read-ahead") o->readAhead = false;  // [hitches]
+    else if (a == "--guides-in-water") o->guidesInWater = true;  // [waterguide]
+    else if (a == "--guides-on-bed") o->guidesOnBed = true;
+    else if (a == "--mark-of-game") o->markOfGame = true;  // [offmark]
     else if (a == "--mud-mask") o->mudMask = true;  // [ground mud]
     else if (a == "--rain-ground") o->rainGround = true;  // [rain ground]
     else if (a == "--snow-ground") o->snowGround = true;  // [snow ground]
@@ -2429,6 +2441,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--aeon-build-look") o->aeonBuildLook = v;
     else if (a == "--sera-build") o->seraBuild = std::string(v) == "new", o->remasteredBuild |= o->seraBuild;  // [serabuild]
     else if (a == "--sera-build-plates") sscanf(v, "%f,%f", &o->seraReach, &o->seraTurn);
+    else if (a == "--dome-cover") o->domeCover = atoi(v);  // [domecover]
+    else if (a == "--dome-cover-original") o->domeCoverOriginal = atoi(v);
     else if (a == "--dome-flow") o->domeFlow = static_cast<float>(atof(v)), o->energyShields |= o->domeFlow > 0;  // [aeondomes]
     else if (a == "--dome-rings") o->domeRings = static_cast<float>(atof(v)), o->energyShields |= o->domeRings > 0;
     else if (a == "--fx-build-side") o->fx.buildSide = static_cast<float>(atof(v));  // (buildfx)
@@ -3502,6 +3516,8 @@ int main(int argc, char** argv) {
   world.plantsReact = opt.plantsReact;                                       // [plants]
   if (opt.plantsRegrow > 0) world.plantLife.regrow = opt.plantsRegrow;      // [plants]
   world.energyShields = opt.energyShields;
+  if (opt.domeCover >= 0) world.energy.cover = opt.domeCover;  // [domecover]
+  if (opt.domeCoverOriginal >= 0) world.originalDomesNearest = opt.domeCoverOriginal != 0;
   world.personalShieldsAtRest = opt.shieldsAtRest;  // [shieldhit]
   world.warpInColours = opt.warpInColours;          // [warpin]
   world.effectsKeepLasting = opt.effectsKeepLasting;  // [stalelast]
@@ -3667,6 +3683,7 @@ int main(int argc, char** argv) {
   if (opt.stealthLook >= 0) world.stealthLook = opt.stealthLook != 0;
   if (opt.veilCyan) world.violetVeil = false;  // [violetveil]
   if (opt.guidePull >= 0) world.guidePull = opt.guidePull;  // [glitches]
+  if (opt.guidesInWater) world.guidesOverWater = false;     // [waterguide]
   if (opt.airDeep > 0) world.air.deep = opt.airDeep;
   world.ribbons.tracers = opt.tracers;
   world.ribbons.contrailVapour = opt.contrailVapour;  // [contrailvapour]
@@ -3889,6 +3906,7 @@ int main(int argc, char** argv) {
   world.icons.blinkSeconds = opt.iconBlink;  // [hitblink]
   if (opt.iconFade >= 0) world.icons.fadeShare = std::min(opt.iconFade, 0.9f);  // [iconzoom] --icon-fade
   if (opt.markZoom >= 0) world.icons.markZoom = opt.markZoom;  // [markzoom] --mark-zoom
+  if (opt.markOfGame) world.icons.ownMark = false;  // [offmark]
   world.ao.strength = opt.ao;
   if (opt.cineHaze >= 0) world.cinematicHaze = opt.cineHaze;  // --cine-haze
   if (opt.hazeMist >= 0) world.hazeMist = opt.hazeMist;  // --haze-mist [hazeamt]
@@ -5753,8 +5771,8 @@ int main(int argc, char** argv) {
             World::Line line;
             line.a = {cx[side] + (cx[side + 1] - cx[side]) * t0, 0, cz[side] + (cz[side + 1] - cz[side]) * t0};
             line.b = {cx[side] + (cx[side + 1] - cx[side]) * t1, 0, cz[side] + (cz[side + 1] - cz[side]) * t1};
-            line.a.y = groundHeight(line.a.x, line.a.z);
-            line.b.y = groundHeight(line.b.x, line.b.z);
+            line.a.y = opt.guidesOnBed ? world.BedHeight(line.a.x, line.a.z) : groundHeight(line.a.x, line.a.z);
+            line.b.y = opt.guidesOnBed ? world.BedHeight(line.b.x, line.b.z) : groundHeight(line.b.x, line.b.z);
             line.color = free ? 0xff10d010u : 0xffe02020u;
             line.width = 4;
             world.lines.push_back(line);

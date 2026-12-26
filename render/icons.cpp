@@ -134,26 +134,60 @@ int StrategicIcons::Load(const std::string& name, const std::string& path, int s
       pixels.swap(small);
       image.width = image.height = size;
     }
-    if (rowX_ + image.width + 1 > kAtlasSize) {  // the row is full: start the next
-      rowX_ = 1;
-      rowY_ += rowHeight_ + 1;
-      rowHeight_ = 0;
-    }
-    if (image.width + 2 > kAtlasSize || rowY_ + image.height + 1 > kAtlasSize) {
-      fprintf(stderr, "render: strategic icon %s: no room left in the symbols' texture\n", path.c_str());
-    } else {
-      for (int y = 0; y < image.height; ++y)
-        std::memcpy(&atlasPixels_[(static_cast<size_t>(rowY_ + y) * kAtlasSize + static_cast<size_t>(rowX_)) * 4],
-                    &pixels[static_cast<size_t>(y) * static_cast<size_t>(image.width) * 4], static_cast<size_t>(image.width) * 4);
-      index = static_cast<int>(rects_.size());
-      rects_.push_back({rowX_, rowY_, image.width, image.height});
-      rowX_ += image.width + 1;
-      rowHeight_ = std::max(rowHeight_, image.height);
-      atlasChanged_ = true;
-    }
+    return Put(name, image.width, image.height, pixels.data());
   }
   iconByName_.emplace(name, index);
   return index;
+}
+
+int StrategicIcons::Put(const std::string& name, int width, int height, const uint8_t* pixels) {
+  int index = -1;
+  if (rowX_ + width + 1 > kAtlasSize) {  // the row is full: start the next
+    rowX_ = 1;
+    rowY_ += rowHeight_ + 1;
+    rowHeight_ = 0;
+  }
+  if (width + 2 > kAtlasSize || rowY_ + height + 1 > kAtlasSize) {
+    fprintf(stderr, "render: strategic icon %s: no room left in the symbols' texture\n", name.c_str());
+  } else {
+    for (int y = 0; y < height; ++y)
+      std::memcpy(&atlasPixels_[(static_cast<size_t>(rowY_ + y) * kAtlasSize + static_cast<size_t>(rowX_)) * 4],
+                  &pixels[static_cast<size_t>(y) * static_cast<size_t>(width) * 4], static_cast<size_t>(width) * 4);
+    index = static_cast<int>(rects_.size());
+    rects_.push_back({rowX_, rowY_, width, height});
+    rowX_ += width + 1;
+    rowHeight_ = std::max(rowHeight_, height);
+    atlasChanged_ = true;
+  }
+  iconByName_.emplace(name, index);
+  return index;
+}
+
+// [offmark] The sign of a thing switched off, or of a unit that is paused, as the game's own picture has it (a red ring with a
+// bar from its upper left to its lower right, on black), made smooth at the size asked for: each pixel the average of 8 x 8
+// places in it.
+int StrategicIcons::OwnMark(int size) {
+  const std::string name = "our mark at " + std::to_string(size);
+  if (const auto known = iconByName_.find(name); known != iconByName_.end()) return known->second;
+  std::vector<uint8_t> pixels(static_cast<size_t>(size) * static_cast<size_t>(size) * 4);
+  const float half = static_cast<float>(size) * 0.5f;
+  for (int y = 0; y < size; ++y)
+    for (int x = 0; x < size; ++x) {
+      int inside = 0, red = 0;
+      for (int k = 0; k < 64; ++k) {
+        const float u = (static_cast<float>(x) + (static_cast<float>(k % 8) + 0.5f) / 8 - half) / half;
+        const float v = (static_cast<float>(y) + (static_cast<float>(k / 8) + 0.5f) / 8 - half) / half;
+        const float r = std::sqrt(u * u + v * v);
+        if (r > 1) continue;
+        ++inside;
+        if ((r < 0.80f && r > 0.53f) || (r <= 0.53f && std::fabs(u - v) < 0.19f)) ++red;  // (|u - v| is the way from the bar's middle times the root of 2)
+      }
+      uint8_t* p = &pixels[(static_cast<size_t>(y) * static_cast<size_t>(size) + static_cast<size_t>(x)) * 4];
+      const float share = inside ? static_cast<float>(red) / static_cast<float>(inside) : 0.0f;
+      p[0] = static_cast<uint8_t>(235 * share + 0.5f), p[1] = static_cast<uint8_t>(26 * share + 0.5f), p[2] = static_cast<uint8_t>(20 * share + 0.5f);
+      p[3] = static_cast<uint8_t>(static_cast<float>(inside) / 64 * 255 + 0.5f);
+    }
+  return Put(name, size, size, pixels.data());
 }
 
 int StrategicIcons::BlipIcon(const std::string& name, const std::string& motion) {
@@ -430,6 +464,21 @@ void StrategicIcons::AddMark(int icon, Vec3 position, float lift) {
   // never under markSmall times its picture (kept in the entry's priority, in hundredths; markZoom 0: twice at every zoom)
   float big = 2.0f;
   if (markZoom > 0) big = std::clamp(2.0f * markZoom / std::max(Depth(position), 1.0f), markSmall, 2.0f);
+  if (ownMark) {  // [offmark]
+    // (its width in whole pairs of the screen's pixels, so that it stays as sharp while the zoom runs)
+    const float share = markZoom > 0 ? (big - markSmall) / std::max(2.0f - markSmall, 1e-3f) : 1.0f;
+    const int size = std::max(8, static_cast<int>(std::lround((7 + 7 * std::clamp(share, 0.0f, 1.0f)) * pixel_ * 0.5f)) * 2);
+    // (the first time at a scale of the screen every size it can take there, so that the symbols' texture is made anew once, not with
+    // each step of a zoom)
+    if (marksMadeFor_ != pixel_) {
+      marksMadeFor_ = pixel_;
+      for (int s = std::max(8, static_cast<int>(std::lround(7 * pixel_ * 0.5f)) * 2); s <= static_cast<int>(std::lround(14 * pixel_ * 0.5f)) * 2; s += 2) OwnMark(s);
+    }
+    if (const int own = OwnMark(size); own >= 0) {
+      marks_.push_back({x, y - 3.5f * pixel_ - static_cast<float>(size) * 0.5f, own, 0xffffffffu, 0});  // (0: pixel for pixel)
+      return;
+    }
+  }
   marks_.push_back({x, y, icon, 0xffffffffu, static_cast<int>(big * 100.0f + 0.5f)});
 }
 
@@ -521,7 +570,8 @@ void StrategicIcons::Draw() {
   for (size_t n = 0; n < last + marks_.size(); ++n) {
     const Listed& l = n < first ? under_[n] : n < last ? listed_[order_[n - first]] : marks_[n - last];
     const Rect& r = rects_[static_cast<size_t>(l.icon)];
-    const float big = n < last ? 1.0f : static_cast<float>(l.priority) * 0.01f;  // (a mark: up to twice its picture's size, [markzoom])
+    // (a mark: up to twice its picture's size, [markzoom]; [offmark] ours, 0: as many of the screen's pixels as its own)
+    const float big = n < last ? 1.0f : l.priority > 0 ? static_cast<float>(l.priority) * 0.01f : 1 / pixel_;
     // on whole pixels, so every pixel of the symbol covers the same number of the screen's
     const float x0 = std::floor(l.x - static_cast<float>(r.width) * pixel_ * big * 0.5f + 0.5f), y0 = std::floor(l.y - static_cast<float>(r.height) * pixel_ * big * 0.5f + 0.5f);
     const float x1 = x0 + static_cast<float>(r.width) * pixel_ * big, y1 = y0 + static_cast<float>(r.height) * pixel_ * big;

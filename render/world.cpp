@@ -61,6 +61,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       effects(&particles, &ribbons, &decals, &lights, &models),
       icons(device, vfs),
       draw(device),
+      drawOnWater(device),
       ao(device),
       post(device),
       sunMask(device),  // [shadowmask]
@@ -229,7 +230,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       if (open) device->EndPipelineBatch(nullptr);
     }
   } batch{device_};
-  if (!draw.Init(error) || !meshes.Init(error) || !particles.Init(error) || !ribbons.Init(error) || !decals.Init(error) || !icons.Init(error) ||
+  if (!draw.Init(error) || !drawOnWater.Init(error) || !meshes.Init(error) || !particles.Init(error) || !ribbons.Init(error) || !decals.Init(error) || !icons.Init(error) ||
       !ao.Init(error) || !air.Init(error) || !clouds.Init(error) || !motion.Init(error) || !post.Init(error) || !upscaler.Init(error) || !skyDraw.Init(error) || !falling.Init(error) || !sight.Init(error) || !shafts.Init(error) || !tracks.Init(error) || !wakes.Init(error) || !ranges.Init(error) || !placedDraw.Init(error) || !orders.Init(error) || !outlines.Init(error)) {
     *error = "shader: " + *error;
     return false;
@@ -2990,6 +2991,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // leaves the sparks under way as they are
   buildNow_ = remasteredBuild && look == Look::Modern && effectsLook == EffectsLook::Remastered && !sidePicture;
   meshes.shieldsAdd = look == Look::Original;  // [shieldglow]
+  meshes.domesNearestOnly = look == Look::Original && originalDomesNearest;  // [domecover]
   meshes.remasteredGate = remasteredGate && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [glitches]
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();
@@ -3368,8 +3370,20 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     return (c & 0xff000000u) | (dim(c) << 16) | (dim(c >> 8) << 8) | dim(c >> 16);
   };
   const Vec3 lift{0, 0.15f, 0};
+  // [waterguide] whether a line's end lies on the water: at its surface, the ground there under it (a building on the sea bed has
+  // its guide down there, with the ground)
+  const bool waves = guidesOverWater && haveMap_ && map.water.present;
+  auto afloat = [&](Vec3 p) {
+    return waves && p.y > map.water.elevation - 0.05f && p.y < map.water.elevation + 0.05f &&
+           map.Height(Clamp(p.x, 0, static_cast<float>(map.width)), Clamp(p.z, 0, static_cast<float>(map.height))) < map.water.elevation;
+  };
   for (const Line& l : lines) {
-    if (l.width > 1.25f && guidePull > 0) {  // [glitches] over the ground cover, with a dark edge
+    if (l.width > 1.25f && (afloat(l.a) || afloat(l.b))) {  // [waterguide]
+      const float pull = std::max(guidePull, 0.0f);
+      const uint32_t c = swapped(l.color);
+      if (pull > 0) drawOnWater.WideLine(l.a + lift, l.b + lift, 0xff000000u | ((((c >> 16) & 0xffu) / 5) << 16) | ((((c >> 8) & 0xffu) / 5) << 8) | ((c & 0xffu) / 5), l.width + 2, pull * 0.97f);
+      drawOnWater.WideLine(l.a + lift, l.b + lift, c, l.width, pull);
+    } else if (l.width > 1.25f && guidePull > 0) {  // [glitches] over the ground cover, with a dark edge
       const uint32_t c = swapped(l.color);  // (the edge: its own colour at a fifth, so a red guide's edge is a dark red)
       const uint32_t dark = 0xff000000u | ((((c >> 16) & 0xffu) / 5) << 16) | ((((c >> 8) & 0xffu) / 5) << 8) | ((c & 0xffu) / 5);
       draw.WideLine(l.a + lift, l.b + lift, dark, l.width + 2, guidePull * 0.97f);
@@ -5419,8 +5433,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
       const bool life = lifeBars && !kind->noLifeBar && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
       // (a firing cycle only on the unit under the mouse or selected: Chris, 2026-10-14, the Summit's
-      // reload bar "should only show if I put my cursor over it instead of at all times")
-      const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || isSelected || u.id == hover);
+      // reload bar "should only show if I put my cursor over it instead of at all times"; [silobar] not what such a unit builds:
+      // a missile submarine's next missile and a carrier's aircraft show as every other unit's work does)
+      const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || u.atWork || isSelected || u.id == hover);
       if (life || work) {
         // (the size, height and place the unit's blueprint gives its life bar, in world units: the bar
         // lies that far from the unit's middle down the screen, along the ground)
@@ -6008,6 +6023,16 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       for (int k = 0; k < 3; ++k) at.m[row][k] *= f.scale[k];
     // [pings] a mesh of the CommandFeedback family (FAF's pings): drawn by that shader's rules after the water (placed.h)
     if (placedDraw.TakeModel(model, at)) continue;
+    // [domecover] a shield's second mesh, which the original draws into the depth alone (never drawn here: ModelLod::hidden)
+    if (!model->lods.empty() && model->lods[0].hidden) {
+      if (meshes.domesNearestOnly) {
+        const Vec3 middle = (model->boundsMin + model->boundsMax) * 0.5f, size = model->boundsMax - model->boundsMin;
+        const Vec4 c = at * Vec4{middle.x, middle.y, middle.z, 1};
+        const float scale = std::sqrt(at.m[0][0] * at.m[0][0] + at.m[1][0] * at.m[1][0] + at.m[2][0] * at.m[2][0]);
+        if (const float radius = std::max(size.x, size.z) * 0.5f * scale; radius > 0) meshes.domeFills.push_back({c.x, c.y, c.z, radius});
+      }
+      continue;
+    }
     // [energy shields] a bubble of energy (energy_shields.h) in place of the plain one; its flashes give it its hits (below)
     const bool energyHere = energyShields && look == Look::Modern && !f.original && !model->lods.empty();
     if (energyHere && model->lods[0].shield) {
@@ -6034,6 +6059,14 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     }
     // (keyed apart from the units: the top bit set)
     meshes.Add(model, at, f.army == 0xff || !teamed ? Vec3{1, 1, 1} : colorOf(f.army), 1, nullptr, nullptr, nullptr, (f.id + 1) | 0x80000000u);
+    // [domecover] the Cybran's second layer, right over its first (its technique has two passes): a draw of its own, so that the
+    // glow both leave for the original look's bloom adds up as the original's (a colour above 1 says which it is)
+    if (meshes.domesNearestOnly && !model->lods.empty() && model->lods[0].shield && model->lods[0].faction == 2) meshes.Add(model, at, Vec3{2, 2, 2});
+  }
+  if (meshes.domeFills.size() > MeshRenderer::kMostDomeFills) {  // [domecover] (the nearest first: they hide the others)
+    const Vec3 eye = Placing().Eye();
+    std::partial_sort(meshes.domeFills.begin(), meshes.domeFills.begin() + MeshRenderer::kMostDomeFills, meshes.domeFills.end(),
+                      [&](const Vec4& a, const Vec4& b) { return Length(Vec3{a.x, a.y, a.z} - eye) < Length(Vec3{b.x, b.y, b.z} - eye); });
   }
   impactBorn_.swap(impactBornNext_);
   for (const AeonFlash& f : aeonFlashes_)  // [aeondomes] (an Aeon dome shows a hit by its rings alone)
@@ -7159,6 +7192,7 @@ void World::Render() {
       post.ContinueScene();
       lights.Bind();
     }
+    if (drawOnWater.Any()) drawOnWater.Flush(view);  // [waterguide]
     if (ranges.Any() && map.water.present) {
       post.BeginColorOnly();
       ranges.Lay(view, camera, post.Depth(), true);
