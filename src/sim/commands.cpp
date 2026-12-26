@@ -583,6 +583,8 @@ struct PatrolData {
   std::vector<std::pair<uint32_t, Vec3>> letGo;
   Vec3 chaseAt{};          // (ours, PatrolStuck) where the unit last got on in its chase, and in which beat
   uint32_t chaseSince = 0;
+  float chaseOff = 0;      // (ours, PatrolStrayed) how far from the leg the unit was when it took up its enemy
+  bool away = false;       // a chase took it too far; no new enemy until it is back near the leg
   bool wasStuck = false;   // an enemy of this leg was let go of because the unit got no nearer
 };
 const BuildTask* PatrolChildTask(const BuildTask& t) { return t.pdata ? t.pdata->child : nullptr; }
@@ -804,16 +806,17 @@ BuildTask* StartPatrolTask(Sim& sim, Unit* u, const UnitCommand& c) {
 // The engine's repair (Sim::fixes; docs/deviations.md, "A patrol lets go"): the original's leash (GuardReturnRadius, combat.cpp
 // LeashOrInvisible) is asked only by a unit that has its target in reach; one that still runs after it (the attack
 // task's states up to 3) had no limit, and a tank on patrol followed a scout over half a map. True: the unit is farther from its
-// patrol's leg than that radius, and than the patrol looks for enemies at all (they touch the box, GuardScanRadius
-// from the leg, and are no farther than that from the unit). An attack-move goes on to its goal as in the original.
-static bool PatrolStrayed(const Sim& sim, Unit* u, const BuildTask& t) {
-  if (!sim.fixes || (t.type != CommandType::Patrol && t.type != CommandType::FormPatrol)) return false;
-  const PatrolBox& b = t.pdata->box;
+// patrol's leg than that radius, than twice the radius the patrol looks for enemies in, and than where it took this enemy up: one
+// on its way to its route from afar meets enemies too, and is not astray. An attack-move goes on to its goal as in the original.
+static float PatrolOff(Unit* u, const PatrolBox& b) {
   const float x = u->position.x - b.cx, z = u->position.z - b.cz;
   const float half = b.along - b.side, on = x * b.dx + z * b.dz;
   const float past = std::max(std::fabs(on) - half, 0.0f), off = x * b.dz - z * b.dx;
-  const float r = std::max(GuardReturnRadiusOf(u), 2.0f * b.side);
-  return past * past + off * off > r * r;
+  return std::sqrt(past * past + off * off);
+}
+static float PatrolLeash(Unit* u, const PatrolBox& b) { return std::max(GuardReturnRadiusOf(u), 2.0f * b.side); }
+static bool PatrolStrayed(Unit* u, const PatrolData& p) {
+  return PatrolOff(u, p.box) > std::max(PatrolLeash(u, p.box), p.chaseOff + 10.0f);  // (10: room to turn in)
 }
 
 // The same repair for a chase that gets nowhere: an enemy on a cliff or behind a wall, near but out of the gun's reach. The
@@ -836,12 +839,14 @@ static bool PatrolStuck(const Sim& sim, Unit* u, PatrolData& p) {
 
 int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   PatrolData& p = *t.pdata;
-  const bool strayed = PatrolStrayed(sim, u, t);
-  const bool chase = sim.fixes && (t.type == CommandType::Patrol || t.type == CommandType::FormPatrol) && p.child && p.child->adata &&
-                     sim.tick() >= p.childFrom;
+  const bool leashed = sim.fixes && (t.type == CommandType::Patrol || t.type == CommandType::FormPatrol);
+  if (p.away && PatrolOff(u, p.box) <= PatrolLeash(u, p.box)) p.away = false;
+  const bool chase = leashed && p.child && p.child->adata && sim.tick() >= p.childFrom;
+  const bool strayed = chase && p.child->state <= 3 && PatrolStrayed(u, p);
   const bool stuck = chase && PatrolStuck(sim, u, p);
-  if (chase && p.child->state <= 3 && (stuck || strayed)) {
+  if (stuck || strayed) {
     if (stuck) p.wasStuck = true;
+    if (strayed) p.away = true;
     if (const Entity* e = sim.FindEntity(p.child->goalId)) {
       const uint32_t id = p.child->goalId;
       auto it = std::find_if(p.letGo.begin(), p.letGo.end(), [id](const auto& g) { return g.first == id; });
@@ -913,10 +918,11 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
       }
   }
   // (b) enemies
-  if (Unit* e = strayed ? nullptr : PatrolFindTarget(sim, u, p.box, p.letGo)) {
+  if (Unit* e = p.away ? nullptr : PatrolFindTarget(sim, u, p.box, p.letGo)) {
     u->leashPos = u->position;
     if (BuildTask* c = MakeAttackTaskOn(sim, u, e)) {
       u->dispatchResult = 0;  // (its CCommandTask ctor clears the parent's result, 0x5f095f)
+      if (leashed) p.chaseOff = PatrolOff(u, p.box);
       p.child = c;
       p.childFrom = next;
       p.goalIssued = false;
@@ -1046,7 +1052,8 @@ void RetargetPatrolTasks(Sim& sim, UnitCommand& c) {
     }
     PatrolSearchBox(sim, u, p);
     p.letGo.clear();
-    p.wasStuck = false;
+    p.wasStuck = p.away = false;
+    p.chaseOff = 0;
     BuildTask* ch = p.child;
     if (ch && ch->type == CommandType::Reclaim && !ch->pdata && !ch->gdata && !ch->adata) {
       const bool asleep = TaskThreadAsleepOnMove(u, ch);  // (asked before the event changes the child)
