@@ -3584,8 +3584,8 @@ void FxEntities::Advance(double now) {
       std::vector<Vec3> P;
       std::vector<Quat> Q;
       m.ModelPose(e, &P, &Q);
-      // (as a frame's bones: in world units, where a wreck's model is drawn at scale 1 and sized by its matrix)
-      const float s = e.wreck ? 1.0f : e.modelScale;
+      // (as a frame's bones: in world units, a wreck's by its unit's size too: Model::poseScale)
+      const float s = e.modelScale;
       for (size_t i = 0; i < P.size(); ++i) {
         FrameBone fb;
         fb.bone = static_cast<uint32_t>(i);

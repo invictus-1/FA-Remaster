@@ -162,6 +162,7 @@ struct WorldPicture::Impl {
   int atmosphere = -1, softShadows = -1, rayTracing = -1, weatherEffects = -1, groundDetail = -1, frameGeneration = -1;
   int hiddenOutlines = -1;             // SetHiddenOutlines (-1: the world's own, on)
   int lightPrototype = -1;             // [lightproto] SetLightPrototype (-1: the world's own sky and air left alone)
+  int realOcean = -1;                  // [oceanown] SetRealOcean (-1: with the weather effects)
   int shipMotion = -1;                 // [shipmotion] SetShipMotion (-1: the world's own, on)
   int clearStreams = -1;               // [clearstream] SetClearStreams (-1: the streams' own)
   int shipWaves = -1;                  // [shipwaves] SetShipWaves (-1: the ripples' own)
@@ -172,6 +173,7 @@ struct WorldPicture::Impl {
     int atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines;
     bool rayReflections;
     int lightPrototype;  // [lightproto]
+    int realOcean = -1;   // [oceanown]
     int shipMotion = -1;  // [shipmotion]
     int clearStreams = -1;  // [clearstream]
     int shipWaves = -1;  // [shipwaves]
@@ -179,6 +181,7 @@ struct WorldPicture::Impl {
   };
   Bundles BundlesNow() const {
     Bundles b{atmosphere, softShadows, rayTracing, weatherEffects, groundDetail, frameGeneration, hiddenOutlines, rayReflections, lightPrototype};
+    b.realOcean = realOcean;        // [oceanown]
     b.shipMotion = shipMotion;      // [shipmotion]
     b.clearStreams = clearStreams;  // [clearstream]
     b.shipWaves = shipWaves;        // [shipwaves]
@@ -224,9 +227,14 @@ struct WorldPicture::Impl {
     if (b.weatherEffects >= 0) w.wakesRemade = b.weatherEffects > 0;  // [wakes] (the ships' wakes remade: with the weather effects)
     // [ocean] the real ocean: its waves, whitecaps and glitter, the sea lifted by them and what floats riding it (Chris, 23-24
     // October: yes; with the weather effects, as the surf and the wakes)
-    if (b.weatherEffects >= 0) w.oceanWaves = w.oceanLift = b.weatherEffects > 0;
+    // [oceanown] (or by a value of its own, SetRealOcean; unset, with the weather effects as before)
+    const int ocean = b.realOcean >= 0 ? b.realOcean : b.weatherEffects;
+    if (ocean >= 0) w.oceanWaves = w.oceanLift = ocean > 0;
+    // (the surf and the remade wakes with either of the two: a sea without its surf is as rough in the bays as outside, and
+    // draws the foam of before along its waterline)
+    if (b.realOcean > 0) w.surf = w.wakesRemade = true;
     // [foampatch] the visuals track's foam patches in its whitecaps (Chris, 2026-11-04: yes; with the ocean)
-    if (b.weatherEffects >= 0) w.water.ocean.foamPatches = b.weatherEffects > 0 ? 1.0f : 0.0f;
+    if (ocean >= 0) w.water.ocean.foamPatches = ocean > 0 ? 1.0f : 0.0f;
     if (b.frameGeneration >= 0) w.frameGeneration = b.frameGeneration > 0;
     if (b.hiddenOutlines >= 0) w.hiddenOutlines = b.hiddenOutlines > 0;
     if (b.shipMotion >= 0) w.shipMotion = b.shipMotion > 0;  // [shipmotion]
@@ -2466,6 +2474,11 @@ void WorldPicture::SetRayTracing(bool on) {
 
 void WorldPicture::SetWeatherEffects(bool on) {
   impl_->weatherEffects = on;
+  impl_->ApplyBundles();
+}
+
+void WorldPicture::SetRealOcean(bool on) {  // [oceanown]
+  impl_->realOcean = on;
   impl_->ApplyBundles();
 }
 

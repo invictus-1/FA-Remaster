@@ -1172,7 +1172,7 @@ void Surround::CarryGround(const MapData& map, float reach) {
 }
 
 float Surround::HeightAt(float x, float z) const {
-  if (heights_.empty()) return 0;
+  if (heights_.empty() || std::isnan(x) || std::isnan(z)) return 0;
   const float fx = std::clamp((x - origin_[0]) / step_, 0.0f, static_cast<float>(samples_ - 1));
   const float fz = std::clamp((z - origin_[1]) / step_, 0.0f, static_cast<float>(samples_ - 1));
   const int i = std::min(static_cast<int>(fx), samples_ - 2), j = std::min(static_cast<int>(fz), samples_ - 2);
@@ -1185,7 +1185,7 @@ float Surround::HeightAt(float x, float z) const {
 }
 
 float Surround::JoinMoved(float x, float z) const {
-  if (asCame_.size() != heights_.size() || heights_.empty()) return 0;
+  if (asCame_.size() != heights_.size() || heights_.empty() || std::isnan(x) || std::isnan(z)) return 0;
   const float fx = std::clamp((x - origin_[0]) / step_, 0.0f, static_cast<float>(samples_ - 1));
   const float fz = std::clamp((z - origin_[1]) / step_, 0.0f, static_cast<float>(samples_ - 1));
   const int i = std::min(static_cast<int>(fx), samples_ - 2), j = std::min(static_cast<int>(fz), samples_ - 2);
