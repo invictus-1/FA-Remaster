@@ -159,5 +159,7 @@ ForkThread(function()
     end
     check("selecting all units takes no guard dummy", dummies, 0)
     SelectUnits(nil)
+    -- the panels' pictures read ahead (gamemain.lua; found as the screen was made, asked again here: a script error would say so)
+    check("the pictures of the panels, the orders and the faction's icons are found", import("/lua/ui/game/gamemain.lua").RemasterPanelPicturesAhead() > 200, true)
     LOG("TEST done: " .. failed .. " failed")
 end)

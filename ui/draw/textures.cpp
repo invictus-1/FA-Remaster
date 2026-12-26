@@ -6,6 +6,7 @@
 // content, not its name: FAF's one .tga (a cursor) and mods' .bmp icons, some of them named .dds,
 // are read so here too. JPEG (nine mods' icons in the mods manager) through stb_image (Chris's OK,
 // 2026-10-19; ui/third_party/stb/README.md).
+#include <chrono>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
@@ -493,6 +494,11 @@ void DecodeTexturesAhead(const Vfs* vfs, const std::vector<std::string>& vpaths)
   }
 }
 
+std::vector<std::pair<std::string, double>>& TextureReads() {
+  static std::vector<std::pair<std::string, double>> reads;
+  return reads;
+}
+
 const Image& LoadTexture(const Vfs* vfs, const std::string& vpath) {
   static std::map<std::string, Image> cache;
   std::string key = Vfs::Normalize(vpath);
@@ -511,11 +517,14 @@ const Image& LoadTexture(const Vfs* vfs, const std::string& vpath) {
       return cache.emplace(key, std::move(img)).first->second;
     }
   }
+  const auto from = std::chrono::steady_clock::now();
   auto data = vfs->ReadFile(key);
   if (!data || !DecodeImage(*data, img)) {
     if (data) Logf(LogLevel::Debug, "moho64ui: texture format not read yet: %s", vpath.c_str());
     img = Image{};
   }
+  if (TextureReads().size() < 1000)  // (a run that never clears them)
+    TextureReads().emplace_back(key, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count());
   return cache.emplace(key, std::move(img)).first->second;
 }
 
