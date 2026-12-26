@@ -2771,6 +2771,20 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       SkyLight lit = skyLight;
       lit.color = lit.color * (1 + 0.4f * stormSunNow_);
       SetSky(lit, &c);
+      // [cloudpace] (cloudFarPace) from high up the clouds drift faster, so that they are seen to move; the way they went more is
+      // added up frame by frame, so nothing jumps as the camera zooms, and stands still with the view's clock. Everything that
+      // reads where the clouds are (skyClouds: they, their shadows on ground and sea) goes with it.
+      if (!sidePicture && !extraView && !photo) {
+        const float went = std::clamp(c.time - cloudRunAt_, 0.0f, 0.25f);
+        cloudRunAt_ = c.time;
+        const float t = std::clamp((camera.Eye().y - 400.0f) / 800.0f, 0.0f, 1.0f), high = t * t * (3 - 2 * t);
+        const float own = std::hypot(0.25f, 0.11f);  // (SetSky's own pace, units a second)
+        cloudRun_ += went * high * std::max(cloudFarPace / own - 1, 0.0f);
+        if (cloudFarPace > own) cloudRunShape_ += went * high * 0.012f;
+      }
+      c.skyClouds[1] += 0.25f * cloudRun_;
+      c.skyClouds[2] += 0.11f * cloudRun_;
+      c.skyClouds[3] += cloudRunShape_;
     }
     if (skyTables && look == Look::Modern) {  // the sky from tables: what reads the computed sky reads its view (view.h, ComputedSky)
       c.skyTable[0] = 1;

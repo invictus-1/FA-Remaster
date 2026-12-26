@@ -259,6 +259,7 @@
 //           --clouds-deep-look name=value,... tunes it (DeepClouds::Set)
 // --cloud-zoom  (cloudzoom) zooming out through the clouds (cloud_zoom.h, World::cloudZoom; with --clouds-3d): the game's
 //           camera rises through the cloud layer as it zooms out, the clouds then lie below it, thinning the higher it is;
+//           --cloud-far-pace <units a second> how fast the clouds drift seen from high up (World::cloudFarPace; 0: as from close);
 //           --cloud-steady <0..3> no smears behind the clouds in a zoom (Clouds::steadyZoom; 3, the default; 1 their own history
 //           alone, 2 the upscaler's mask alone, 0 as before);
 //           --cloud-zoom-look name=value,... tunes it (CloudZoom's numbers, cloud_zoom.h: band, erode, keep, partErode,
@@ -1510,6 +1511,7 @@ struct Options {
   std::string cloudsDeepLook;           // --clouds-deep-look
   std::string cloudZoomLook;             // --cloud-zoom-look
   int cloudSteady = 3;                   // [cloudsmear] --cloud-steady
+  float cloudFarPace = 0;                // [cloudpace] --cloud-far-pace
   std::string zoomPath;                 // --cam-zoom-path
   int motionView = 0;                   // --motion-view
   bool plantMotion = true;              // [leftover] --no-plant-motion
@@ -2612,6 +2614,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     } else if (a == "--cine-cam") {
       if (sscanf(v, "%f,%f,%f,%f,%f,%f", &o->cine[0], &o->cine[1], &o->cine[2], &o->cine[3], &o->cine[4], &o->cine[5]) < 5) return false;
       o->hasCine = o->hasCineCam = true;
+    } else if (a == "--cloud-far-pace") {  // [cloudpace]
+      o->cloudFarPace = static_cast<float>(atof(v));
     } else if (a == "--cloud-steady") {  // [cloudsmear]
       o->cloudSteady = atoi(v);
     } else if (a == "--cloud-zoom-look") {  // (cloudzoom)
@@ -3626,6 +3630,7 @@ int main(int argc, char** argv) {
     return 2;
   }
   world.clouds.steadyZoom = opt.cloudSteady;  // [cloudsmear]
+  world.cloudFarPace = opt.cloudFarPace;      // [cloudpace]
   if (!opt.cloudZoomLook.empty()) {
     std::string why;
     if (!world.cloudZoomDraw.Set(opt.cloudZoomLook, &why)) {
