@@ -568,6 +568,18 @@ changes its owner is tested as before. Tested: a second Cybran builder over the 
   82 to 120 either way). With "no air", seed 7: four of the six commanders idle for 305 to 320 of the first 420 seconds, rush,
   adaptive and tech alike (45 to 49 units with rush at 7 minutes); with the hook none, and no script error (95 to 105).
 
+### 26. A patrol lets go (2026-12-25)
+
+A unit on patrol that sees an enemy goes after it, and the original has a leash for that: farther than the blueprint's
+`AI.GuardReturnRadius` (50 unless it says otherwise) from where the fight began, it gives up. But only a unit that has its
+target in reach asks for it (`LeashOrInvisible` 0x5d8ad0); while it still runs after the target nothing limits the way,
+and a tank on patrol followed a scout across the map (a player's report, issue 15; in the test 262 units from its route).
+
+With the engine's fixes the chase ends when the unit is farther from its patrol's present leg than that radius, or than twice
+the radius in which it looks for enemies, whichever is larger; it then goes on with its patrol. Only a patrol (`Patrol`,
+`FormPatrol`): an attack-move, an attack order and a guard are as before, and a unit that is already shooting keeps the
+original's leash. `src/sim/commands.cpp`, `PatrolStrayed`.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
