@@ -326,7 +326,7 @@ const std::vector<const char*>& ConsoleNames() {
         // the command palette's, the replay timeline's and the follow camera's)
         "remaster_effects", "remaster_effects_quality", "remaster_frame_rate", "remaster_graphics_api", "remaster_graphics_card", "remaster_look",
         "remaster_rich_ground", "remaster_snow_tracks", "remaster_stats", "remaster_temporal_upscale", "remaster_tracers", "remaster_upscale",
-        "remaster_atmosphere", "remaster_soft_shadows", "remaster_ray_tracing", "remaster_weather_effects",
+        "remaster_atmosphere", "remaster_soft_shadows", "remaster_ray_tracing", "remaster_weather_effects", "remaster_real_ocean",
         "remaster_ground_detail", "remaster_frame_generation", "remaster_water_ripples", "remaster_lens", "remaster_cinecam",
         "remaster_photo", "remaster_battle_effects", "remaster_energy_shields", "remaster_hidden_outlines",
         "remaster_photo_look", "remaster_low_latency", "remaster_photo_mode", "remaster_season", "remaster_color_vision",
@@ -445,6 +445,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "shallowLight");
   lua_pushboolean(L, looks.shallowLight);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "realOcean");  // (what holds: as the weather effects until it was said)
+  lua_pushboolean(L, looks.RealOcean());
   lua_rawset(L, -3);
   lua_pushstring(L, "openSea");
   lua_pushboolean(L, looks.openSea);
@@ -1773,6 +1776,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     if (key == "UI_SELECTANYTHING" || key == "UI_DEBUGALTCLICK") {  // (the selection's debugging switches; none: toggles)
       bool& on = key == "UI_SELECTANYTHING" ? looks.selectAnything : looks.debugAltClick;
       on = value.empty() ? !on : (value[0] == '1' || Upper(value).rfind("ON", 0) == 0 || Upper(value).rfind("TRUE", 0) == 0);
+      return;
+    }
+    if (key == "REMASTER_REAL_OCEAN") {
+      if (!value.empty()) looks.realOcean = value[0] == '1' || Upper(value).rfind("ON", 0) == 0 || Upper(value).rfind("TRUE", 0) == 0;
       return;
     }
     if (key == "REMASTER_ATMOSPHERE" || key == "REMASTER_SOFT_SHADOWS" || key == "REMASTER_RAY_TRACING" ||

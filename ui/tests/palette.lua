@@ -138,6 +138,10 @@ ForkThread(function()
     found = false
     for _, row in Palette.State.rows do if row.optionKey == 'remaster_goto_section' then found = true end end
     check("Go to Section is not among the options", found, false)
+    query("fog")
+    found = false
+    for _, row in Palette.State.rows do if row.optionKey == 'remaster_atmosphere' then found = true end end
+    check("a word the title has not finds the option (fog: Atmosphere)", found, true)
     query("shadow")
     local options = 0
     for _, row in Palette.State.rows do if row.kind == 'option' then options = options + 1 end end
@@ -270,6 +274,11 @@ ForkThread(function()
     end)
     check("the Options dialog at the Remastered tab", tab and tab:IsHidden(), true)
     check("at Ocean Glitter", Palette.State.shownOption, 'remaster_ocean_glitter')
+    local shown = false
+    GetFrame(0):ApplyFunction(function(control)
+        if control._label and control._label._tipText == 'remaster_ocean_glitter' and not control:IsHidden() then shown = true end
+    end)
+    check("its section opened, the row in view", shown, true)
     if cancel then cancel:OnClick() end
 
     -- left open with a few letters typed (for a --screenshot)

@@ -211,6 +211,7 @@ void PictureLooks(render::WorldPicture& p, const LookSettings& looks) {
   p.SetSoftShadows(looks.softShadows);
   p.SetRayTracing(looks.rayTracing);
   p.SetWeatherEffects(looks.weatherEffects);
+  p.SetRealOcean(looks.RealOcean());
   p.SetGroundDetail(looks.groundDetail);
   p.SetFrameGeneration(looks.frameGeneration);
   p.SetHiddenOutlines(looks.hiddenOutlines);
@@ -803,6 +804,7 @@ struct GameSession::Picture : WorldSource {
     if (!lookApplied || looks.softShadows != lookNow.softShadows) picture.SetSoftShadows(looks.softShadows);
     if (!lookApplied || looks.rayTracing != lookNow.rayTracing) picture.SetRayTracing(looks.rayTracing);
     if (!lookApplied || looks.weatherEffects != lookNow.weatherEffects) picture.SetWeatherEffects(looks.weatherEffects);
+    if (!lookApplied || looks.RealOcean() != lookNow.RealOcean()) picture.SetRealOcean(looks.RealOcean());
     if (!lookApplied || looks.groundDetail != lookNow.groundDetail) picture.SetGroundDetail(looks.groundDetail);  // (request 33)
     if (!lookApplied || looks.frameGeneration != lookNow.frameGeneration) picture.SetFrameGeneration(looks.frameGeneration);  // (34)
     ApplyLens();  // (Cinematic Lens Blur: only while the cinematic camera shows)
@@ -916,6 +918,7 @@ void StartBundles(render::WorldPicture& p) {
   p.SetSoftShadows(false);
   p.SetRayTracing(false);
   p.SetWeatherEffects(false);
+  p.SetRealOcean(false);
   p.SetGroundDetail(false);
   p.SetFrameGeneration(false);
   p.SetHiddenOutlines(true);
@@ -984,6 +987,7 @@ void FlightFrameLooks(render::WorldPicture& p) {
   const LookSettings looks = Looks();
   p.SetRayTracing(looks.rayTracing);
   p.SetWeatherEffects(false);
+  p.SetRealOcean(false);  // (the flight's sea as it was filmed: it went with the weather effects)
   p.SetFrameGeneration(false);
   p.SetAtmosphere(looks.atmosphere);
   p.SetSoftShadows(looks.softShadows);
@@ -5822,6 +5826,8 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("effectsLight", w->glowLight);
     boolean("shallowLight", w->water.bedLight);
     boolean("openSea", w->water.deepSea);
+    boolean("realOcean", w->oceanWaves);
+    boolean("weatherEffects", w->litRain);
     boolean("shipMotion", w->shipMotion);
     boolean("clearStreams", w->streams.clear != 0);
     boolean("shipWaves", w->water.ripples.shipWaves);

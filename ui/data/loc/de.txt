@@ -2091,6 +2091,48 @@ tr: Lassen Sie sie von FAF reparieren: Beenden Sie das Spiel, starten Sie FAF un
 en: A file of the game is damaged
 tr: Eine Datei des Spiels ist beschädigt
 
+en: Real Ocean
+tr: Echter Ozean
+
+en: A sea of real waves: they rise and roll with the wind, break into white crests and foam, and lift what floats on them. Off: a flat sea.
+tr: Ein Meer aus echten Wellen: Sie heben sich und rollen mit dem Wind, brechen zu weißen Kämmen und Schaum und heben an, was auf ihnen schwimmt. Aus: ein flaches Meer.
+
+en: Clearer shallows you can see the bed through. With the Real Ocean on, also the waves' net of light on the bed, calmer and rougher lanes along the wind, and short waves crossing. Off: the water as it was before.
+tr: Klareres flaches Wasser, durch das man den Grund sieht. Mit „Echter Ozean“ auch das Lichtnetz der Wellen auf dem Grund, ruhigere und rauere Bahnen entlang des Windes und kurze Querwellen. Aus: das Wasser wie früher.
+
+en: The net of light on a shallow sea floor follows the waves above it. Needs the Real Ocean. A change shows from the next map.
+tr: Das Lichtnetz auf flachem Meeresgrund folgt den Wellen darüber. Erfordert „Echter Ozean“. Eine Änderung zeigt sich ab der nächsten Karte.
+
+en: Gusts of wind, smooth streaks and light through the wave crests on open water; it shows most from high up. Needs the Real Ocean. A change shows from the next map.
+tr: Windböen, glatte Streifen und Licht, das durch die Wellenkämme scheint, auf offenem Wasser; am deutlichsten von weit oben. Erfordert „Echter Ozean“. Eine Änderung zeigt sich ab der nächsten Karte.
+
+en: Ships swing after the waves, lean in their turns and answer their guns and hits. A look only: nothing aims or moves differently. Needs the Real Ocean. Off: ships lie on the waves as they did before.
+tr: Schiffe schaukeln mit den Wellen, neigen sich in Kurven und reagieren auf eigene Schüsse und auf Treffer. Nur fürs Auge: Nichts zielt oder bewegt sich anders. Erfordert „Echter Ozean“. Aus: Schiffe liegen wie früher auf den Wellen.
+
+en: Fine grain in the remastered units' paint, and small scratches on their bare metal. Seen only at the nearest zoom, not at play zoom. Off: as before.
+tr: Feine Körnung im Lack der Remastered-Einheiten und kleine Kratzer auf ihrem blanken Metall. Nur in der nächsten Zoomstufe zu sehen, nicht im normalen Spielzoom. Aus: wie früher.
+
+en: Gateway and Warp-in
+tr: Quantum-Gate und Einwarpen
+
+en: The quantum gateway's field remade, and a commander's warp-in in its faction's colours. Off: the original's field and the game's blue flashes. Needs the Remastered look and Remastered Effects.
+tr: Das Feld des Quantum-Gates, neu gestaltet, und das Einwarpen eines Commanders in den Farben seiner Fraktion. Aus: das Feld des Originals und die blauen Blitze des Spiels. Erfordert den Grafikstil „Remastered“ und „Remastered-Effekte“.
+
+en: Opens the chosen section with all its options and scrolls to it. The command palette finds an option by its name.
+tr: Öffnet den gewählten Abschnitt mit allen seinen Optionen und scrollt dorthin. Die Befehlspalette findet eine Option über ihren Namen.
+
+en: All Sections Open
+tr: Alle Abschnitte offen
+
+en: Fewer
+tr: Weniger
+
+en: %d more
+tr: %d weitere
+
+en: The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band. Needs Weather Effects.
+tr: Der Grund unter dem flachen Wasser wird durchnässt und dunkel gezeichnet wie der nasse Strand darüber, sodass Wasser und Ufer ineinander übergehen. Aus: wie früher, das flache Wasser hell hinter dem nassen Streifen. Erfordert „Wettereffekte“.
+
 en: Your last game has no replay: its file could not be written.
 tr: Ihr letztes Spiel hat keine Wiederholung: Die Datei konnte nicht geschrieben werden.
 

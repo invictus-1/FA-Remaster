@@ -49,7 +49,9 @@ function Choice(set)
         textureDetail = num('texture_level', 1), rayTracing = rays,
         shadowSize = shadow <= 0 and 0 or shadow == 1 and 1024 or shadow == 2 and 2048 or 4096,  -- (game_session.cpp's)
         softShadows = on('remaster_soft_shadows', true), atmosphere = on('remaster_atmosphere', true),
-        groundDetail = on('remaster_ground_detail', true), weatherEffects = on('remaster_weather_effects', true),
+        groundDetail = on('remaster_ground_detail', true), 
+        -- (the measured share holds the ocean's too: counted while either is on)
+        weatherEffects = on('remaster_weather_effects', true) or on('remaster_real_ocean', on('remaster_weather_effects', true)),
         surround = true,  -- (the land round the map: on by default where a map has one; counted, the largest case)
         -- (Texture Streaming: the renderer's side, 512 on, 0 off; its request 101: the units' textures, their finest models and what is
         -- made ahead move)
@@ -66,7 +68,7 @@ end
 -- The settings that give memory back, each one step lower than chosen (the option's next value toward less),
 -- as the estimate's own differences. The steps: the option's values in its list's order, the next one that costs less.
 local kLowerable = { 'texture_level', 'remaster_ray_tracing', 'shadow_quality', 'antialiasing', 'remaster_upscale',
-    'remaster_frame_generation', 'remaster_atmosphere', 'remaster_weather_effects', 'remaster_ground_detail',
+    'remaster_frame_generation', 'remaster_atmosphere', 'remaster_weather_effects', 'remaster_real_ocean', 'remaster_ground_detail',
     'remaster_soft_shadows', 'remaster_texture_streaming' }
 
 local function Copy(t)

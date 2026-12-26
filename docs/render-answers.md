@@ -4,6 +4,20 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
+## ui 104: the real ocean with a value of its own (2026-12-25; branch realocean, compiled file by file, not built or seen)
+
+`WorldPicture::SetRealOcean(bool)`. Never called: the ocean goes with `SetWeatherEffects`, as before. Once called it decides alone
+(`oceanWaves`, `oceanLift`, the foam patches), in either order. The surf and the remade wakes come with either of the two. From the code:
+
+| Look | Ocean on, weather effects off | Ocean off, weather effects on |
+|---|---|---|
+| Ship Motion, Open Sea, Light in the Shallows | whole | nothing |
+| Clear Water | whole | the clearer shallows only: no net of light from the waves, no lanes of wind, no crossing waves |
+| Surf, remade wakes | on (they come with the ocean) | on, the wakes on flat water |
+| Wet shorelines, the soaked bed (Shore Soak) | nothing: the surf runs up a beach that stays dry | whole |
+
+A caller that switches the weather effects off for a scene of its own switches the ocean off there too.
+
 ## 2026-12-24: request 103, the game's own model where ours cannot be read (ui)
 
 In main since 9eaef959 (24 December), nothing to call. When the finest level of one of our models is there but cannot be read, the unit is drawn
