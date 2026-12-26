@@ -1426,6 +1426,7 @@ struct Options {
   float energyBend = -1;                // --energy-bend b ([clearshell]; -1: its own)
   int energySteady = -1;                // --energy-steady on|off ([clearshell]; -1: its own)
   float energyLight = -1, energyVeil = -1, energyLines = -1, energyFar = -1;  // --energy-light/-veil/-lines/-far ([clearshell])
+  float energyThreads = 0;              // --energy-threads <the brightest a thread may be> ([calmthreads]; 0: as they are)
   float energyGlint = -1;               // --energy-glint ([shellglint]; -1: its own, -2: old)
   bool pingTest = false;                // [pings] --ping-test
   bool unitScars = false, unitSnow = false;  // --unit-scars, --unit-snow
@@ -2202,6 +2203,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--energy-veil") o->energyVeil = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-lines") o->energyLines = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-far") o->energyFar = std::max(0.0f, static_cast<float>(atof(v)));
+    else if (a == "--energy-threads") o->energyThreads = std::max(0.0f, static_cast<float>(atof(v)));  // [calmthreads]
     else if (a == "--energy-glint") o->energyGlint = std::string(v) == "old" ? -2.0f : std::string(v) == "wide" ? -3.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [shellglint]
     else if (a == "--building-glow") o->buildingGlow = std::string(v) == "old" ? -2.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [buildingglow]
     else if (a == "--status-lights") o->statusLights = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [statuslights]
@@ -3539,6 +3541,7 @@ int main(int argc, char** argv) {
   if (opt.energyGlint == -2) world.energy.sunGlint = 1, world.energy.lowSunGlint = true;  // [shellglint] (old)
   else if (opt.energyGlint == -3) world.energy.wideGlint = true;  // [wideglint]
   else if (opt.energyGlint >= 0) world.energy.sunGlint = opt.energyGlint;
+  if (opt.energyThreads > 0) world.energy.calmThreads = 1, world.energy.threadsAt = opt.energyThreads;  // [calmthreads]
   world.unitScars = opt.unitScars;
   world.models.lampScale = opt.lampScale;  // [unit lamps] (--lamp-scale)
   world.models.hitShapes = opt.unitScars;  // (units' models keep their triangles for where hits lie: unit_wear.h)

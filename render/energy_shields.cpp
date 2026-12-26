@@ -366,6 +366,9 @@ float4 LitShell(VOut i, float3 n, float3 v) {
                                      environmentSky);
     base = ToLinear(baseLook.rgb);
     baseAlpha = baseLook.a;
+    // [calmthreads] (shellGlint.y: 1 + or, below nought, - the brightest a thread may be; 0 or 1: as they are)
+    float most = shellGlint.y > 0.5 ? shellGlint.y - 1 : -shellGlint.y;
+    if (most > 0 && whose != 1) base *= min(1, most / max(dot(base, float3(0.2126, 0.7152, 0.0722)), 1e-4));
     lines = saturate(dot(base, float3(0.2126, 0.7152, 0.0722)) * 2);
     float3 blotch = floor(n * 14);
     own = frac(sin(dot(blotch, float3(12.9898, 78.233, 37.719)) + info.z) * 43758.5453);
@@ -855,6 +858,7 @@ bool EnergyShields::Lay(const View& view, float* frame) {
   const bool ground = static_cast<bool>(groundHeights_) && groundUnit_ > 0;
   look[12] = groundWidth_, look[13] = groundHeight_, look[14] = ground ? groundUnit_ : 0.0f, look[15] = 0.15f;
   look[16] = std::max(sunGlint, 0.0f) * (wideGlint ? -1.0f : 1.0f), look[17] = lowSunGlint ? 1.0f : 0.0f;  // [shellglint]
+  if (calmThreads > 0) look[17] += (lowSunGlint ? 1.0f : -1.0f) * std::clamp(threadsAt / std::min(calmThreads, 1.0f), 0.001f, 0.45f);  // [calmthreads]
   look[18] = rainFromHits ? 1.0f : 0.0f;  // [rainhits] (shellGlint.z)
   look[19] = aeonDomes ? 1 + std::clamp(aeonFlow, 0.0f, 2.0f) : 0.0f;  // [aeondomes]
   return true;
