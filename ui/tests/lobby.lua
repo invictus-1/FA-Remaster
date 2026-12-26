@@ -354,6 +354,26 @@ video.remaster_ghost_look.set('remaster_ghost_look', 0, false)
 video.remaster_stealth_veil.set('remaster_stealth_veil', 0, false)
 check("Ocean Glitter, Ghost Look and Stealth Veil switched off in the menu are off", tostring(moho64ui_Looks().oceanGlitter) .. " " ..
     tostring(moho64ui_Looks().ghostLook) .. " " .. tostring(moho64ui_Looks().stealthLook), "false false false")
+do  -- Stealth Veil (Chris, 2026-12-26): Off, Flowing (the default, and what "on" was), Calm
+    local function Veil() local l = moho64ui_Looks() return tostring(l.stealthLook) .. " " .. tostring(l.calmVeil) end
+    local states, levels = {}, {}
+    for _, s in video.remaster_stealth_veil.custom.states do table.insert(states, s.text .. "=" .. s.key) end
+    for level = 0, 4 do table.insert(levels, tostring(import("/lua/options/options.lua").RemasterPresetValues(level).remaster_stealth_veil)) end
+    check("Stealth Veil: its three choices, Flowing the default, on from Low up", table.concat(states, " ") .. " | " .. video.remaster_stealth_veil.default ..
+        " | " .. table.concat(levels, " "), "<LOC _Off>=0 Flowing=1 Calm=2 | 1 | 0 1 1 1 1")
+    video.remaster_stealth_veil.set('remaster_stealth_veil', 2, false)
+    check("Calm reaches the program", Veil(), "true true")
+    video.remaster_stealth_veil.set('remaster_stealth_veil', 0, false)
+    check("Off after Calm", Veil(), "false false")
+    video.remaster_stealth_veil.set('remaster_stealth_veil', 1, false)
+    check("Flowing, as a kept \"on\" is", Veil(), "true false")
+    local got = ""
+    for _, word in { "calm", "flowing", "off", "on", "2", "1", "0", "nonsense" } do
+        ConExecute("remaster_stealth_veil " .. word)
+        got = got .. Veil() .. ", "
+    end
+    check("the console's words", got, "true true, true false, false false, true false, true true, true false, false false, false false, ")
+end
 video.remaster_ocean_glitter.set('remaster_ocean_glitter', 1, false)
 video.remaster_ghost_look.set('remaster_ghost_look', 1, false)
 video.remaster_stealth_veil.set('remaster_stealth_veil', 1, false)
