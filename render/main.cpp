@@ -838,6 +838,7 @@
 //           ladder of sizes kept while they serve (World::shadowZoomSteps, shadows.h's Shadows::zoomSteps; the default)
 // --no-ray-refit, --ray-refit  [cardcost] the ray tracing scene built anew every frame (as before), or refitted where only
 //           where things stand changed (World::rayRefit, the default; ray_scene.h's RayScene::refit; the same picture)
+// --effects-rows <0|1>  [fxtable] the kept effects gone through by their rows (1), by the map as before (0; Effects::byRows)
 // --effects-threads <n>  [fxthreads] the kept effects moved on n threads (Effects::stepThreads; the same frame): 1 (the
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
@@ -1234,6 +1235,7 @@ struct Options {
   int shadowKeep = -1;                  // [cardcost] --shadow-keep (-1: World's own)
   bool shadowZoomSmooth = false;        // [shadowstep] --shadow-zoom-smooth
   int recordThreads = 0;                // --record-threads [mcrec]
+  int effectsRows = 1;                  // --effects-rows [fxtable]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int bandThreads = 0;                  // --band-threads [bandpool]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
@@ -2402,6 +2404,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--shadow-mask-smooth") o->shadowMaskSmooth = static_cast<float>(atof(v));  // [shadowmask]
     else if (a == "--shadow-keep") o->shadowKeep = std::max(0, atoi(v));  // [cardcost]
     else if (a == "--record-threads") o->recordThreads = std::max(atoi(v), 0);  // [mcrec]
+    else if (a == "--effects-rows") o->effectsRows = atoi(v);  // [fxtable]
     else if (a == "--effects-threads") o->effectsThreads = std::max(atoi(v), 0);  // [fxthreads]
     else if (a == "--band-threads") o->bandThreads = std::max(atoi(v), 0);  // [bandpool]
     else if (a == "--bob-threads") o->bobThreads = std::max(atoi(v), 0);  // [bobahead]
@@ -3747,6 +3750,7 @@ int main(int argc, char** argv) {
   if (opt.shadowKeep >= 0) world.shadowKeep = opt.shadowKeep;
   if (opt.shadowZoomSmooth) world.shadowZoomSteps = false;  // [shadowstep]
   world.meshes.recordThreads = opt.recordThreads;  // [mcrec]
+  world.effects.byRows = opt.effectsRows;  // [fxtable]
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
   world.ribbons.layThreads = opt.bandThreads;  // [bandpool]
   world.ribbons.layCheck = getenv("MOHO64_DEBUG_BANDCHECK") != nullptr;
