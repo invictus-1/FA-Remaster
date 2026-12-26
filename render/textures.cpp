@@ -63,6 +63,76 @@ int DropCount(const DdsImage& image, int detail, int cap) {
   return std::max(detail, over);
 }
 
+// [partread] A streamed texture's small levels read alone: a kind's five 4K pictures are 22 MB each, of which a streamed one is
+// made from the last 0.35 (Chris, 2026-12-25: 33 to 138 MB read in the frame a kind was first seen, 13 to 62 ms). What is read is
+// put together as a picture file of its own, its sizes the small ones', marked in the header's unused words: made as it is, and
+// known as one whose full size is another (Streamed).
+constexpr std::string_view kSmallMark = "FARSMALL";
+constexpr size_t kSmallMarkAt = 32;  // (the first of the header's eleven unused words)
+bool SmallPart(std::string_view file) { return file.size() > 128 && file.compare(kSmallMarkAt, kSmallMark.size(), kSmallMark) == 0; }
+
+// How many levels DropLargest leaves out of a picture of these sizes when asked for `drop`.
+int LevelsLeftOut(int width, int height, int mips, int drop) {
+  int k = 0;
+  while (k < drop && mips - k > 1 && std::max(width >> k, height >> k) > 256) ++k;
+  return k;
+}
+
+// The small picture out of a file's first bytes and its last ones; none where the file is not what it takes: a flat picture whose
+// levels follow one another to the very end, smaller at `streamCap` than its full size here is.
+std::optional<std::string> SmallOf(const std::string& head, const std::string& tail, uint64_t fileSize, int detail, int cap, int streamCap) {
+  auto word = [&](size_t at) {
+    uint32_t v = 0;
+    std::memcpy(&v, head.data() + at, 4);
+    return v;
+  };
+  if (head.size() < 148 || head.compare(0, 4, "DDS ") != 0) return std::nullopt;
+  const uint32_t w = word(16), h = word(12), levels = word(28);
+  if (!w || !h || w > 16384 || h > 16384 || levels < 2 || levels > 15) return std::nullopt;
+  DdsImage sizes;
+  sizes.width = static_cast<int>(w), sizes.height = static_cast<int>(h), sizes.mips = static_cast<int>(levels);
+  const int k = LevelsLeftOut(sizes.width, sizes.height, sizes.mips, DropCount(sizes, detail, streamCap));
+  if (k == LevelsLeftOut(sizes.width, sizes.height, sizes.mips, DropCount(sizes, detail, cap))) return std::nullopt;  // (not streamed: whole)
+  const size_t header = head.compare(84, 4, "DX10") == 0 ? 148 : 128;
+  std::string out = head.substr(0, header);
+  const uint32_t smallW = std::max(w >> k, 1u), smallH = std::max(h >> k, 1u), smallLevels = levels - static_cast<uint32_t>(k);
+  std::memcpy(out.data() + 12, &smallH, 4);
+  std::memcpy(out.data() + 16, &smallW, 4);
+  std::memcpy(out.data() + 28, &smallLevels, 4);
+  std::memcpy(out.data() + kSmallMarkAt, kSmallMark.data(), kSmallMark.size());
+  out += tail;  // (more than it needs yet: ParseDds says how much that is)
+  DdsImage image;
+  std::string error;
+  if (!ParseDds(out, &image, &error) || image.cube || image.layers != 1 || !image.converted.empty() || image.mips != static_cast<int>(smallLevels))
+    return std::nullopt;
+  const size_t unit = static_cast<size_t>(gfx::BytesPerPixelOrBlock(image.format));
+  const bool blocks = gfx::IsBlockCompressed(image.format);
+  uint64_t whole = 0;
+  for (uint32_t m = 0; m < levels; ++m) {
+    const uint64_t x = std::max(w >> m, 1u), y = std::max(h >> m, 1u);
+    whole += (blocks ? (x + 3) / 4 * ((y + 3) / 4) : x * y) * unit;
+  }
+  const size_t need = image.dataSize;
+  if (header + whole != fileSize || need > tail.size()) return std::nullopt;
+  out.erase(header, tail.size() - need);
+  return out;
+}
+
+// A picture's file as it will be made (`streamCap` > 0: small, where its full size is larger): the whole of it, or its small part.
+std::optional<std::string> ReadPicture(const moho::Vfs& vfs, const std::string& key, int detail, int cap, int streamCap) {
+  if (streamCap > 0) {
+    // (the levels up to `streamCap` across at a byte a pixel, as BC7, BC5 and BC3 have it; what takes more is read whole)
+    const uint64_t tail = static_cast<uint64_t>(streamCap) * static_cast<uint64_t>(streamCap) * 4 / 3 + 256;
+    const auto info = vfs.GetFileInfo(key);
+    if (info && !info->isFolder && info->size > tail * 3) {
+      const auto parts = vfs.ReadParts(key, {{0, 148}, {info->size - tail, tail}});
+      if (parts && parts->size() == 2)
+        if (auto small = SmallOf((*parts)[0], (*parts)[1], info->size, detail, cap, streamCap)) return small;
+    }
+  }
+  return vfs.ReadFile(key);
+}
+
 // [seasons] The bytes of a texture's largest levels, for as many levels as it takes to come down to `width` (0: it
 // cannot: not that much larger by whole levels, or its file lacks them); `levels` how many that is.
 size_t BytesAbove(const DdsImage& image, int width, int* levels) {
@@ -211,7 +281,10 @@ struct TextureCache::Making {
       const std::string path = job->key.compare(0, 6, "\001full ") == 0 ? job->key.substr(6) : job->key;
       if (!file) {
         const std::shared_lock<std::shared_mutex> files(FilesLock());  // [landmaker]
-        if (vfs->Exists(path)) file = vfs->ReadFile(path);
+        if (vfs->Exists(path)) file = ReadPicture(*vfs, path, job->detail, job->cap, job->streamCap);  // [partread]
+      } else if (SmallPart(*file) && job->streamCap <= 0) {  // [partread] (read small, and streaming switched off since)
+        const std::shared_lock<std::shared_mutex> files(FilesLock());
+        file = vfs->ReadFile(path);
       }
       if (!file) {
         job->missing = true;
@@ -221,7 +294,9 @@ struct TextureCache::Making {
           if (job->error.empty()) job->error = "not a picture";
         } else {
           const int drop = DropCount(image, job->detail, job->cap);
-          if (job->streamCap > 0) {  // [texstream] (smaller than its full size: made small, and said so)
+          if (SmallPart(*file)) {  // [partread] (as small as it is to be)
+            job->streamed = true;
+          } else if (job->streamCap > 0) {  // [texstream] (smaller than its full size: made small, and said so)
             DdsImage small = image, whole = image;
             DropLargest(&small, DropCount(image, job->detail, job->streamCap));
             DropLargest(&whole, drop);
@@ -745,10 +820,22 @@ void TextureCache::Fetch(const std::vector<std::string>& paths) {
   HitchLog::Scope made("files read ahead:", std::to_string(wanted.size()));  // [hitches]
   // (the engine's file layer opens a file of its own for each read: reads may run side by side)
   std::vector<std::optional<std::string>> read(wanted.size());
+  std::vector<std::pair<int, int>> caps;  // [partread] (each one's largest side as a unit's texture, and as a streamed one)
+  for (const std::string& key : wanted) {
+    const bool picture = key.size() > 4 && key.compare(key.size() - 4, 4, ".dds") == 0;
+    caps.emplace_back(UnitTexture(key) ? unitCap : 0, picture ? StreamCap(key) : 0);
+  }
   Jobs::Shared().Run(static_cast<int>(wanted.size()), [&](int i) {
     const std::string& key = wanted[static_cast<size_t>(i)];
-    if (vfs_->Exists(key)) read[static_cast<size_t>(i)] = vfs_->ReadFile(key);
+    if (vfs_->Exists(key)) read[static_cast<size_t>(i)] = ReadPicture(*vfs_, key, detail, caps[static_cast<size_t>(i)].first, caps[static_cast<size_t>(i)].second);
   });
+  if (HitchLog::on) {  // [partread] (how much was read: the time goes by it)
+    size_t sum = 0;
+    for (const auto& r : read) sum += r ? r->size() : 0;
+    char text[48];
+    snprintf(text, sizeof text, " (%.1f MB)", static_cast<double>(sum) / 1048576.0);
+    made.Append(text);
+  }
   bool any = false;
   {  // [freshkinds] (the jobs back in the queue, first in it, with what was read; one whose file is not there finds that out itself)
     std::unique_lock<std::mutex> lock;
@@ -767,12 +854,18 @@ void TextureCache::Fetch(const std::vector<std::string>& paths) {
 }
 
 std::optional<std::string> TextureCache::ReadFile(const std::string& path) {
+  std::optional<std::string> file = Taken(path);
+  if (file && SmallPart(*file)) return vfs_->ReadFile(moho::Vfs::Normalize(path));  // [partread] (who asks for a file gets the whole of it)
+  return file;
+}
+
+std::optional<std::string> TextureCache::Taken(const std::string& path, int smallAt) {
   const std::string key = moho::Vfs::Normalize(path);
   auto it = fetched_.find(key);
   if (it == fetched_.end()) {
     if (later_)  // [hitches] (read ahead without waiting: FetchLater)
       if (std::optional<std::string> got = later_->Take(key)) return got;
-    return vfs_->ReadFile(key);
+    return ReadPicture(*vfs_, key, detail, UnitTexture(key) ? unitCap : 0, smallAt);  // [partread]
   }
   std::optional<std::string> out(std::move(it->second));
   fetched_.erase(it);
@@ -952,24 +1045,29 @@ gfx::Texture TextureCache::Get(const std::string& path, gfx::Texture fallback) {
   HitchLog::Scope made("texture", key);  // [hitches]
   const size_t before = bytes;
   const auto start = std::chrono::steady_clock::now();
-  if (auto file = ReadFile(key)) {
+  auto file = Taken(key, StreamCap(key));  // [partread]
+  if (file && SmallPart(*file) && StreamCap(key) <= 0) file = vfs_->ReadFile(key);  // (read small, and streaming switched off since)
+  if (file) {
     const auto read = std::chrono::steady_clock::now();
     const int cap = UnitTexture(key) ? unitCap : 0;  // ([texcap])
     const int small = StreamCap(key);                 // [texstream]
     int side = 0;
     bool streamedNow = false;
+    const bool part = SmallPart(*file);  // [partread]
     if (small > 0) {  // (made small when that is smaller than its full size)
       DdsImage image;
       std::string error;
       if (ParseDds(*file, &image, &error)) {
         DdsImage whole = image;
-        DropLargest(&image, DropCount(image, detail, small));
-        DropLargest(&whole, DropCount(whole, detail, cap));
-        streamedNow = image.width != whole.width || image.height != whole.height;
+        if (!part) {
+          DropLargest(&image, DropCount(image, detail, small));
+          DropLargest(&whole, DropCount(whole, detail, cap));
+        }
+        streamedNow = part || image.width != whole.width || image.height != whole.height;
         side = std::max(image.width, image.height);
       }
     }
-    t = Make(*file, key.c_str(), detail, streamedNow ? small : cap);
+    t = part ? Make(*file, key.c_str(), 0) : Make(*file, key.c_str(), detail, streamedNow ? small : cap);
     if (t && streamedNow) {
       Streamed& e = streamed_[t.id];
       e.key = key;

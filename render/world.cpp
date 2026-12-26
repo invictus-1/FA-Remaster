@@ -6168,6 +6168,12 @@ void World::PrepareAhead() {
   if (aheadRoomFrames_++ % 60 == 0) {  // (room on the card for what is made ahead: aheadRoom_)
     uint64_t budget = 0, used = 0;
     aheadRoom_ = !device_->MemoryBudget(&budget, &used) || budget == 0 || used + (uint64_t{1} << 30) < budget / 100 * 85;
+    if (aheadRoom_ != aheadRoomTold_) {  // [aheadroom] (Chris's game of 2026-12-25: every new kind a long frame, and nothing said why)
+      aheadRoomTold_ = aheadRoom_;
+      printf("render: card: %s: this program uses %.0f MB of the %.0f it may use now (what other programs hold is not in it)\n",
+             aheadRoom_ ? "room again, units are made ahead" : "no room to make units ahead: each kind is made when it is first seen",
+             static_cast<double>(used) / 1048576.0, static_cast<double>(budget) / 1048576.0);
+    }
   }
   AheadBegun();  // [spikes]
   textures.MakeAheadStep(1.0);  // [spikes] (what was made ahead off the frames' thread, finished: about a millisecond at most)
