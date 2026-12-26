@@ -2153,3 +2153,6 @@ tr: Es sieht fast genauso aus und bringt deutlich mehr Bilder pro Sekunde.
 
 en: Turn it on
 tr: Einschalten
+
+en: Real ocean
+tr: Echter Ozean

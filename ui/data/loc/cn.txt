@@ -2153,3 +2153,6 @@ tr: 画面看起来几乎相同，而每秒帧数会高出许多。
 
 en: Turn it on
 tr: 开启它
+
+en: Real ocean
+tr: 真实海洋

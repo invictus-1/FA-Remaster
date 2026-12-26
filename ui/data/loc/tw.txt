@@ -2149,3 +2149,6 @@ tr: 畫面看起來幾乎相同，而每秒幀數會高出許多。
 
 en: Turn it on
 tr: 開啟它
+
+en: Real ocean
+tr: 真實海洋
