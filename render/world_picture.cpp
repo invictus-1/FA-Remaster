@@ -2564,7 +2564,7 @@ bool WorldPicture::SetSpeedTest(const std::string& text) {
   return true;
 }
 
-WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int streamingSide) const {
+WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int streamingSide, float asUpscale, int asTemporal) const {
   PresetSuggestion s = SuggestedByMemory(streamingSide);
   if (s.preset < 0) return s;
   // [cardkind] graphics in the processor: the computer's memory is no measure of them. Without their speed Low, with it what it
@@ -2580,10 +2580,11 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedPreset(int presetNow, int 
   s.pending = impl_->speedTest.Running();
   const CardSpeed& speed = impl_->cardSpeed;
   const gfx::Device& device = *impl_->device;
-  const double share = std::clamp(static_cast<double>(impl_->upscale), 0.25, 1.0);
+  const double share = std::clamp(static_cast<double>(asUpscale >= 0 ? asUpscale : impl_->upscale), 0.25, 1.0);
   const double window = static_cast<double>(device.Width()) * static_cast<double>(device.Height()) / 1e6;
   const double megapixels = window * share * share;
-  const double fsr3 = impl_->temporalUpscale && gSceneSamples == 1 ? window : 0;  // [fsradvice] (with MSAA on FSR 1 stays: SetTemporalUpscale)
+  const bool temporal = asTemporal >= 0 ? asTemporal > 0 : impl_->temporalUpscale && gSceneSamples == 1;
+  const double fsr3 = temporal ? window : 0;  // [fsradvice] (with MSAA on FSR 1 stays: SetTemporalUpscale)
   auto takes = [&](int preset) { return static_cast<float>(speed.PresetMs(preset, megapixels, fsr3)); };
   s.cardMsNow = takes(presetNow);
   s.cardMs = takes(s.preset);
