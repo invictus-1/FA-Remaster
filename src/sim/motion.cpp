@@ -2263,6 +2263,37 @@ void MotionTick(Sim& sim, Unit* u) {
           iv = {iv.x * k, iv.y * k, iv.z * k};
         }
         AddImpulse(u, iv);
+        // docs/deviations.md 27, with Sim::fixes: a path is tested from cell to cell, a unit goes in a straight line from where
+        // it stands: at the edge of its cell that line, or its first step the way it looks, clips the cell of the building
+        // beside it, and it is put back at every step (the push above is less than its brake: Coast makes a tiny step the
+        // other way of it). After some such steps on one spot it goes a little toward the middle of its own cell, which is
+        // free: it stands in it. Only so many times: a walk that does not come off ends as in the original (30 still beats).
+        if (sim.fixes) {
+          constexpr int kJamHelp = 6;
+          const float jx = start.x - m.jamX, jz = start.z - m.jamZ;
+          if (m.jamSteps == 0 || sim.tick() - m.jamTick > 50 || !(jx * jx + jz * jz < 1.0f)) {
+            m.jamSteps = 0;
+            m.jamX = start.x;
+            m.jamZ = start.z;
+          }
+          m.jamTick = sim.tick();
+          if (m.jamSteps < kJamHelp + 40 && ++m.jamSteps > kJamHelp) {
+            const NamedFootprint& fp = UnitFootprint(u);
+            int cx, cz;
+            GoalCell(fp, start.x, start.z, &cx, &cz);
+            const float mx = cx + fp.sizeX * 0.5f - start.x, mz = cz + fp.sizeZ * 0.5f - start.z;
+            const float far = std::sqrt(mx * mx + mz * mz), step = std::min(imp * 4.0f, far);
+            if (far > 0.05f && StandableAt(sim, u, start.x + mx / far * step, start.z + mz / far * step)) {
+              u->position.x = start.x + mx / far * step;
+              u->position.z = start.z + mz / far * step;
+              m.prevPos = u->position;
+              static const bool dbg = getenv("MOHO64_DEBUG_WEDGE") != nullptr;  // every such step
+              if (dbg)
+                Logf(LogLevel::Info, "wedge: tick %u unit %u %s at %.4f %.4f layer %s, %.3f from its cell's middle", sim.tick(), u->id,
+                     u->blueprint->id.c_str(), start.x, start.z, u->layer.c_str(), far);
+            }
+          }
+        }
       }
       // (moved stays true: CalcMoveCommon answers 1 after putting the unit back (0x6c2a33), so CalcMoveLand snaps it to
       // the ground where it stands (0x6c31cd), with its orientation of now. A pushed unit has no impulse (0x6c299e) and
