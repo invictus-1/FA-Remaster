@@ -12,6 +12,7 @@
 #include <cstdio>
 
 #include "lighting.h"
+#include "dome_cover.h"  // [domecover]
 #include "original_shield.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -20,7 +21,7 @@ namespace {
 
 constexpr int kMostLit = 32;  // bubbles whose light on what is inside them each pixel adds up (the nearest)
 constexpr int kMostHits = 8;  // a bubble's hits at once (the newest)
-constexpr int kFrameFloats = 16 + 4 + kMostLit * 8 + 5 * 4;  // the frame's constants ([shellglint] its row after the ground's)
+constexpr int kFrameFloats = 16 + 4 + kMostLit * 8 + 6 * 4;  // the frame's constants ([shellglint] its row after the ground's)
 
 // Two passes over each bubble's dome (its own mesh, at the place the frame has it):
 //  InsidePS, over the shell nearest the eye, before anything see-through: the picture behind it (Post::CopyBehind),
@@ -50,6 +51,7 @@ cbuffer Shields : register(b1) {
   // (shellGlint.w: [aeondomes] 0 the Aeon's as before; else 1 + how strong the light flowing over it at rest)
   float4 shellGlint;               // [shellglint] x: how strong the sun's mirror image on the lit shell; y: 1 = also while the
                                    // sun is low (as before)
+  float4 shellCover;               // [domecover] x: EnergyShields::cover (0 all of every dome; 1, 2, 3)
 };
 cbuffer Bubble : register(b2) {
   float4 row0, row1, row2;  // the dome's model -> world
@@ -85,6 +87,20 @@ struct VOut {
   float2 uv : TEXCOORD1;
   float3 normal : TEXCOORD2;  // [clearshell] the dome's own, in the world (its way out or in, as the mesh has it)
 };
+
+// [domecover] Whether another dome's near side lies nearer the eye than this place of this one (EnergyShields::cover;
+// dome_cover.h). Among the bubbles in `lit`: the nearest kMostLit, which are those that can hide another.
+bool OtherDomeNearer(float3 world) {
+  float3 way = world - cameraPosition;
+  float far = length(way);
+  way /= max(far, 1e-4);
+  float own = DomeEntry(cameraPosition, way, sphere, 1);
+  if (own > 1e29) own = far;
+  int count = (int)(frameInfo.x + 0.5);
+  [loop] for (int b = 0; b < count; ++b)
+    if (DomeEntry(cameraPosition, way, lit[b * 2], 0.99) < own) return true;
+  return false;
+}
 
 VOut VS(VIn i) {
   VOut o;
@@ -506,6 +522,8 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float3 v = normalize(cameraPosition - i.world);
   // (from outside, its near side only; from inside, all of it: a ray meets it once)
   if (info.y < 0.5 && dot(n, v) < 0) discard;
+  // ([domecover] a nearer dome's own pass lays the picture behind it over this one's anyway)
+  [branch] if (shellCover.x > 0.5 && OtherDomeNearer(i.world)) discard;
   // where in the pixel the scene lies behind the shell (a nearer thing has the larger depth)
   int2 pixel = int2(i.position.xy);
   coverage = 0;
@@ -597,6 +615,9 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 float4 ShellPS(VOut i) : SV_Target {
   float3 n = normalize(i.world - sphere.xyz);
   float3 v = normalize(cameraPosition - i.world);
+  [branch] if (shellCover.x > 0.5 && shellCover.x < 2.5) {  // [domecover]
+    if ((shellCover.x > 1.5 && info.y < 0.5 && dot(n, v) < 0) || OtherDomeNearer(i.world)) discard;
+  }
   [branch] if (abs(info.w) > 0.5) return LitShell(i, n, v);  // [litshell]
   float rim = pow(1 - abs(dot(n, v)), 2.5);
   float pattern = saturate(albedoMap.Sample(samplerLinear, i.uv * 3 + float2(0.01, 0.03) * time).r *
@@ -665,7 +686,7 @@ std::string IcosahedronBlock() {
 
 bool EnergyShields::Init() {
   std::string error;
-  std::string source = "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + kLightingShaderBlock + kOriginalShieldBlock + IcosahedronBlock() + kShader;
+  std::string source = "#define SAMPLES " + std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + kLightingShaderBlock + kOriginalShieldBlock + kDomeCoverBlock + IcosahedronBlock() + kShader;
   ApplyDenseBranches(&source);  // [densebranch] (nothing when off)
   gfx::PipelineDesc pd;
   pd.vertexSource = pd.pixelSource = source;
@@ -713,7 +734,7 @@ bool EnergyShields::MirrorReady() {
   std::string error;
   std::string source = "#define FX_MIRROR 1\n#define FX_MIRROR_SAMPLES " + std::to_string(gSceneSamples) + "\n#define SAMPLES " +
                              std::to_string(gSceneSamples) + "\n" + kViewShaderBlock + kFxMirrorShaderBlock + kLightingShaderBlock +
-                             kOriginalShieldBlock + IcosahedronBlock() + kShader;
+                             kOriginalShieldBlock + kDomeCoverBlock + IcosahedronBlock() + kShader;
   ApplyDenseBranches(&source);  // [densebranch] (nothing when off)
   gfx::PipelineDesc pd;
   pd.name = "energy shields, the shell mirrored in the water";
@@ -855,6 +876,7 @@ bool EnergyShields::Lay(const View& view, float* frame) {
   look[16] = std::max(sunGlint, 0.0f), look[17] = lowSunGlint ? 1.0f : 0.0f;  // [shellglint]
   look[18] = rainFromHits ? 1.0f : 0.0f;  // [rainhits] (shellGlint.z)
   look[19] = aeonDomes ? 1 + std::clamp(aeonFlow, 0.0f, 2.0f) : 0.0f;  // [aeondomes]
+  look[20] = static_cast<float>(std::clamp(cover, 0, 3));  // [domecover] (shellCover)
   return true;
 }
 

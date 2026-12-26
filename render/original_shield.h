@@ -4,6 +4,7 @@
 // world's light to it (Chris, 2026-10-28: the modern shields an evolution of the base game's, in its colours).
 //
 // OriginalShieldLook(whose, uv, N, T, B, view, s, health, computedSky, ...): whose 0 UEF, 1 Aeon, 2 Cybran, 3 Seraphim;
+// [domecover] 4: the Cybran's second layer (its technique has two passes, each over what is behind it);
 // `uv` the sphere's coordinates (the game's shields read their first set in all four places); N the sphere's way out, T
 // and B its surface's ways (the mesh's tangent and binormal); `view` from the eye to the place; `s` seconds; `health`
 // how much of the shield is left (1: full; the game tints a weakened one toward red); `computedSky`: the Aeon mirrors the
@@ -36,11 +37,12 @@ float4 OriginalShieldLook(int whose, float2 uv, float3 N, float3 T, float3 B, fl
     c = lerp(lerp(float3(0.7, 0.3, 0.3), c, 0.9), c, health);
     return float4(max(c, 0), saturate(0.707 * dot(env, 0.25) + albedo.b * 0.5));
   }
-  if (whose == 2) {  // Cybran: a dark violet with its noises' bright threads
-    float4 albedo = albedoTex.Sample(samplerAniso, uv + float2(-0.01, 0) * s);
+  if (whose == 2 || whose == 4) {  // Cybran: a dark violet with its noises' bright threads
+    const bool second = whose == 4;
+    float4 albedo = albedoTex.Sample(samplerAniso, uv + float2(second ? 0.01 : -0.01, 0) * s);
     float4 albedo2 = albedoTex.Sample(samplerAniso, uv + float2(-0.002, 0) * s);
-    float3 spec = specularTex.Sample(samplerAniso, uv * 2 + float2(0, 0.0012) * s).rgb;
-    float3 spec2 = specularTex.Sample(samplerAniso, uv + float2(0.001, -0.0015) * s).rgb;
+    float3 spec = specularTex.Sample(samplerAniso, uv * (second ? 4 : 2) + float2(0, 0.0012) * s).rgb;
+    float3 spec2 = specularTex.Sample(samplerAniso, uv + float2(0.001, second ? -0.003 : -0.0015) * s).rgb;
     float3 a = albedo2.b * spec2.g * 3, b = spec2.g * albedo.a, d = (albedo2.g - spec2.b) * spec.b * albedo.a;
     float3 c = float3(0.05, 0, 0.3) + d - a * b;
     float3 weak = lerp(float3(0.2, 0, 0), c, 0.5);

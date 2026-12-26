@@ -363,6 +363,9 @@
 //           those near what the camera looks at all of them)
 // --merge-bright  [mergeflux] lights merged in crowded squares as bright as all of them at their middle, as before
 //           (Lights::mergeFlux)
+// --dome-cover 0..3  [domecover] of our shields' domes over each other: 0 all of each, as before; 1 none where another's near
+//           side lies nearer; 2 the nearest surface alone, as the original; 3 all, what is behind them bent once
+//           (EnergyShields::cover); --dome-cover-original 0: the original look's as before 2026-12-25 (World::originalDomesNearest)
 // --energy-shields  shields that look like energy (World::energyShields, energy_shields.h; modern look): a bubble bends
 //           what is behind it, rings run across it from each hit, its pattern flares where hit and as it weakens, its
 //           light falls on what is inside it; --energy-shield-health h: how much of its shield a bubble whose unit is
@@ -1403,6 +1406,7 @@ struct Options {
   int clearStream = -1;                 // [clearstream] --clear-stream <bits> (clear_stream.h: 15 all, 0 off; -1 the streams' own)
   std::vector<std::string> tracksTest;  // --tracks-test
   bool energyShields = false;           // --energy-shields
+  int domeCover = -1, domeCoverOriginal = -1;  // [domecover] --dome-cover, --dome-cover-original
   float energyShieldHealth = -1;        // --energy-shield-health
   int energyTest = 0;                   // --energy-test
   int energyShell = 1;                  // --energy-shell plain|lit ([litshell])
@@ -2429,6 +2433,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--aeon-build-look") o->aeonBuildLook = v;
     else if (a == "--sera-build") o->seraBuild = std::string(v) == "new", o->remasteredBuild |= o->seraBuild;  // [serabuild]
     else if (a == "--sera-build-plates") sscanf(v, "%f,%f", &o->seraReach, &o->seraTurn);
+    else if (a == "--dome-cover") o->domeCover = atoi(v);  // [domecover]
+    else if (a == "--dome-cover-original") o->domeCoverOriginal = atoi(v);
     else if (a == "--dome-flow") o->domeFlow = static_cast<float>(atof(v)), o->energyShields |= o->domeFlow > 0;  // [aeondomes]
     else if (a == "--dome-rings") o->domeRings = static_cast<float>(atof(v)), o->energyShields |= o->domeRings > 0;
     else if (a == "--fx-build-side") o->fx.buildSide = static_cast<float>(atof(v));  // (buildfx)
@@ -3502,6 +3508,8 @@ int main(int argc, char** argv) {
   world.plantsReact = opt.plantsReact;                                       // [plants]
   if (opt.plantsRegrow > 0) world.plantLife.regrow = opt.plantsRegrow;      // [plants]
   world.energyShields = opt.energyShields;
+  if (opt.domeCover >= 0) world.energy.cover = opt.domeCover;  // [domecover]
+  if (opt.domeCoverOriginal >= 0) world.originalDomesNearest = opt.domeCoverOriginal != 0;
   world.personalShieldsAtRest = opt.shieldsAtRest;  // [shieldhit]
   world.warpInColours = opt.warpInColours;          // [warpin]
   world.effectsKeepLasting = opt.effectsKeepLasting;  // [stalelast]
