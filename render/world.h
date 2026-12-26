@@ -2186,6 +2186,7 @@ class World {
   // (gfx MemoryBudget); while the card's use is within a gigabyte of 85 % of what the system grants this program, nothing
   // more is asked for ahead, and what would have been is made at its first use, as before. True where the card does not say.
   bool aheadRoom_ = true;
+  bool aheadRoomTold_ = true;  // [aheadroom] (as the log last said it)
   int streamRoomFrames_ = 0;   // [texstream] (TextureCache::StreamStep: whether the card is short of room, looked at every 30 frames)
   bool streamShort_ = false;
   int aheadRoomFrames_ = 0;
