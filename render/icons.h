@@ -111,6 +111,12 @@ class StrategicIcons {
   // [markzoom] A mark is twice its picture's size up to this zoom (Measure: about the camera's distance), then smaller in
   // step with the zoom, never under markSmall times its picture. markZoom 0: twice at every zoom, as before.
   float markZoom = 260.0f, markSmall = 0.75f;
+  // [offmark] (issue 15, NukemD: the mark over a unit whose shield or stealth is off "looks super pixelated", "absurdly big at some
+  // zoom levels") The mark drawn by us, a smooth sign made at the very size it is shown at, in the original's measure: its
+  // picture is a sign 9 pixels wide straddling the top of the unit's symbol, 8 above its middle, drawn at the symbols' own
+  // size. Ours is 14 symbol pixels wide close to the camera and goes down to 7 far out (by markZoom, as above: as small there as
+  // Chris had it since 2026-12-03), and stands on the symbol's top. false: the game's picture enlarged, as before 2026-12-25.
+  bool ownMark = true;
   // A picture from anywhere in the game's files, for AddUnder (`path` whole); -1 when it is not there.
   // `size`: made that many pixels across first (averaged down; 0: as it is), since symbols are
   // drawn pixel for pixel.
@@ -204,6 +210,9 @@ class StrategicIcons {
   std::unordered_map<std::string, std::unique_ptr<ShotKind>> shotKinds_;
   int Icon(const std::string& name, const char* suffix = "_rest");
   int Load(const std::string& key, const std::string& path, int size = 0);  // into the symbols' texture; known by `key`
+  int Put(const std::string& key, int width, int height, const uint8_t* pixels);  // (the same for pixels at hand: RGBA rows)
+  int OwnMark(int size);  // [offmark] our sign, `size` screen pixels wide
+  float marksMadeFor_ = -1;  // [offmark] the scale (pixel_) whose sizes were all made
 
   gfx::Device* device_;
   const moho::Vfs* vfs_;
