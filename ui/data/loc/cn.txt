@@ -2091,6 +2091,48 @@ tr: 请让 FAF 修复它：关闭游戏，启动 FAF，并在其中打开任意�
 en: A file of the game is damaged
 tr: 游戏文件已损坏
 
+en: Real Ocean
+tr: 真实海洋
+
+en: A sea of real waves: they rise and roll with the wind, break into white crests and foam, and lift what floats on them. Off: a flat sea.
+tr: 由真实波浪构成的海面：波浪随风起伏翻滚，碎成白色浪尖与泡沫，并托起漂浮其上的物体。关闭：平坦的海面。
+
+en: Clearer shallows you can see the bed through. With the Real Ocean on, also the waves' net of light on the bed, calmer and rougher lanes along the wind, and short waves crossing. Off: the water as it was before.
+tr: 更清澈的浅水，可以看见水底。开启“真实海洋”时，还会显示水底的光网、顺着风向的平缓与湍急水道，以及交错的短波。关闭：水面恢复原样。
+
+en: The net of light on a shallow sea floor follows the waves above it. Needs the Real Ocean. A change shows from the next map.
+tr: 浅海海底的光网会随上方的波浪变化。需要开启“真实海洋”。更改后从下一张地图开始显示。
+
+en: Gusts of wind, smooth streaks and light through the wave crests on open water; it shows most from high up. Needs the Real Ocean. A change shows from the next map.
+tr: 开阔水面上的阵风、平滑水带和透过浪尖的光；从高处看最明显。需要开启“真实海洋”。更改后从下一张地图开始显示。
+
+en: Ships swing after the waves, lean in their turns and answer their guns and hits. A look only: nothing aims or moves differently. Needs the Real Ocean. Off: ships lie on the waves as they did before.
+tr: 舰船随波浪摇摆、转弯时倾斜，并因开炮与受击而晃动。仅为外观：不影响瞄准与移动。需要开启“真实海洋”。关闭：舰船像以前一样浮在波浪上。
+
+en: Fine grain in the remastered units' paint, and small scratches on their bare metal. Seen only at the nearest zoom, not at play zoom. Off: as before.
+tr: 重制版单位涂装上的细微颗粒，以及裸露金属上的细小划痕。仅在镜头拉到最近时可见，正常游戏视角下不可见。关闭：与以前一样。
+
+en: Gateway and Warp-in
+tr: 量子闸道与入场特效
+
+en: The quantum gateway's field remade, and a commander's warp-in in its faction's colours. Off: the original's field and the game's blue flashes. Needs the Remastered look and Remastered Effects.
+tr: 重制量子闸道的力场，并让指挥官以其阵营色传送入场。关闭：原版的力场与游戏的蓝色闪光。需要重制版外观与重制版特效。
+
+en: Opens the chosen section with all its options and scrolls to it. The command palette finds an option by its name.
+tr: 展开所选分类的全部选项并跳转到该处。命令面板可按名称查找选项。
+
+en: All Sections Open
+tr: 展开所有分类
+
+en: Fewer
+tr: 收起
+
+en: %d more
+tr: 另有 %d 项
+
+en: The ground under the shallow water drawn soaked and dark like the wet beach above it, so the water meets the shore. Off: the earlier look, the shallows bright past the wet band. Needs Weather Effects.
+tr: 浅水下的地面被画成浸湿变暗的颜色，与上方湿润的沙滩一致，使水面与海岸自然相接。关闭：旧外观，浅水区在湿润带之外显得明亮。需要开启“天气特效”。
+
 en: Your last game has no replay: its file could not be written.
 tr: 上一局没有重播：无法写入其文件。
 
