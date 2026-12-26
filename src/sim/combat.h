@@ -368,7 +368,8 @@ struct PatrolBox {
 };
 // CUnitPatrolTask::FindTarget 0x61b710: the primary weapon's best enemy among the cached blips that touch the
 // box, within GuardScanRadius.
-Unit* PatrolFindTarget(Sim& sim, Unit* u, const PatrolBox& box);
+// (letGo: an enemy left out while it is within 10 of letGoAt; 0: none)
+Unit* PatrolFindTarget(Sim& sim, Unit* u, const PatrolBox& box, uint32_t letGo = 0, const Vec3& letGoAt = {});
 BuildTask* MakeAttackTaskOn(Sim& sim, Unit* u, Entity* e, bool viaBlip = false, bool pastDeath = false, uint32_t fakeId = 0);
 // What the attack task's attacker-event listener (0x5f3ee0) wrote through the task's +0x28 into its parent's result
 // word (the dispatcher's +0x2c for a head attack and for a patrol's child): 1 (event 8), 2 (events 2, 3, 4, 5, 7 by
