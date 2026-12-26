@@ -2110,3 +2110,6 @@ tr: 或者保持完整清晰度並降低設定：%s。
 
 en: Use FSR 3
 tr: 使用 FSR 3
+
+en: Lower the settings
+tr: 降低設定

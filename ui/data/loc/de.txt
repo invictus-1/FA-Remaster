@@ -2114,3 +2114,6 @@ tr: Oder volle Schärfe mit niedrigeren Einstellungen: %s.
 
 en: Use FSR 3
 tr: FSR 3 nutzen
+
+en: Lower the settings
+tr: Einstellungen senken

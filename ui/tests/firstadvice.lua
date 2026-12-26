@@ -138,7 +138,7 @@ ForkThread(function()
     for _, n in names do real[n] = rawget(_G, n) end
     local host = { pending = false, text = "", started = 0, given = false, compiled = 10, compiling = 1, presetNow = false, ms = -1, msNow = -1, preset = 4 }
     rawset(_G, 'moho64ui_SuggestedPreset', function(now, streaming, scale, fsr3)
-        if scale then  -- [fsr] (as if they were set)
+        if scale and not host.older then  -- [fsr] (as if they were set)
             host.asked = tostring(scale) .. " " .. tostring(fsr3)
             return { preset = host.fsrPreset, texture_level = 0, shadow_quality = 3, reason = "made up", pending = false, card_ms = host.fsrMs, card_ms_now = host.fsrMs }
         end
@@ -236,6 +236,7 @@ ForkThread(function()
     local screen = { 2560, 1440 }
     rawset(_G, 'moho64ui_WindowPixels', function() return screen[1], screen[2] end)
     rawset(_G, 'moho64ui_RayTracingSupported', function() return true end)
+    import("/moho64ui/lua/fsrnotice.lua").State.state = 'kept'  -- (the 4K screen's own question is fsr_4k.lua's)
     local function set(changes)
         local c = logic.GetCurrent()
         for key, value in import("/lua/options/options.lua").RemasterPresetValues(changes.remaster_preset or 4) or {} do c[key] = value end
@@ -288,6 +289,22 @@ ForkThread(function()
     check("the first match's check is left to run", tostring(options().remaster_first_start_advice) .. " " .. tostring(options().remaster_first_start_check), "2 nil")
     case(2560, 1440, 2, 15, 25, 4, 14)
     check("Lower settings: the preset, no FSR 3", press("other") .. " " .. five(options()), "used false 2 0 3 1 0")
+    for _, way in { { ENTER, "used false 4 0 3 0.67 1" }, { ESC, "kept false 4 0 3 1 0" } } do
+        case(2560, 1440, 2, 15, 25, 4, 14)
+        moho64ui_Key(way[1])
+        WaitFrames(3)
+        check(way[1] == ENTER and "Enter: FSR 3" or "Escape: nothing", Advice.State.state .. " " .. tostring(up(Advice.Controls.box)) .. " " .. five(options()), way[2])
+    end
+    host.older = true
+    check("a program that does not know the question: the box as before", case(2560, 1440, 2, 15, 25, 4, 14), "asking 2 buttons")
+    close()
+    host.older = false
+    check("started at Low on built-in graphics and too slow: FSR 3 recommended", case(2560, 1440, 1, 30, 30, 1, 17, { remaster_preset = 1, remaster_first_start_low = 2 }), "asking 2 buttons")
+    LOG("TEST note the box after a start at Low: " .. Advice.State.text)
+    check("and set", press("use") .. " " .. five(options()), "used false 1 0 3 0.67 1")
+    local o2 = options()
+    o2.remaster_first_start_low = nil
+    Prefs.SetToCurrentProfile('options', o2)
     case(3440, 1440, 2, 15, 25, 3, 14)
     check("FSR 3 that holds only High: named", string.find(Advice.State.text, "sharpened up to your screen, with Remastered Preset High.", 1, true) ~= nil, true)
     check("and set", press("use") .. " " .. five(options()), "used false 3 0 3 0.67 1")

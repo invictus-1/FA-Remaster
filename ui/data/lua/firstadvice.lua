@@ -54,7 +54,7 @@ local kLowOwn = { { 'texture_level', 1, 0 }, { 'shadow_quality', 1, 3 }, { 'anti
 local kCheckKey = 'remaster_first_start_check'  -- (the first match's check: the hook of /lua/ui/game/gamemain.lua)
 kSpeedKey = 'remaster_card_speed'  -- (all profiles: one result per card and driver)
 local kBudgetMs = 1000 / 60
-local kSlowMs = kBudgetMs * 1.15  -- (the renderer's "near enough": WorldPicture::SuggestedPreset's kNear)
+local kSlowMs = 16.7 * 1.15  -- (the renderer's "near enough": WorldPicture::SuggestedPreset's kNear)
 local kFsrPixels = 3300000  -- (2560 x 1440, in a window on such a desktop too; 2560 x 1080 is below)
 -- How many looks (two seconds apart) the test waits for the shader compiler to fall quiet before the advice goes on by
 -- memory alone (a first start compiles for a minute and more).
@@ -398,7 +398,7 @@ function Show(want, lines, speedKnown, fsr)
         title = "Recommended settings for this PC", lines = lines,
         white = fsr and 3 or table.getn(lines) == 4 and 3 or table.getn(lines) == 3 and 2 or 1,  -- (the recommendation itself)
         yes = fsr and "Use FSR 3" or want and "Use recommended" or "<LOC _Ok>", no = want and "Keep my settings" or false,
-        other = fsr and "Lower settings" or false,
+        other = fsr and "Lower the settings" or false,
         answer = function(used, no, other)
             local chosen = other and want or used and (fsr or want) or false
             used = chosen and true or false
