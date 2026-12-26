@@ -583,6 +583,7 @@ struct PatrolData {
   std::vector<std::pair<uint32_t, Vec3>> letGo;
   Vec3 chaseAt{};          // (ours, PatrolStuck) where the unit last got on in its chase, and in which beat
   uint32_t chaseSince = 0;
+  bool wasStuck = false;   // an enemy of this leg was let go of because the unit got no nearer
 };
 const BuildTask* PatrolChildTask(const BuildTask& t) { return t.pdata ? t.pdata->child : nullptr; }
 // For the unit inspector (sim/describe.h): reads the patrol's data, writes only *out.
@@ -817,24 +818,30 @@ static bool PatrolStrayed(const Sim& sim, Unit* u, const BuildTask& t) {
 
 // The same repair for a chase that gets nowhere: an enemy on a cliff or behind a wall, near but out of the gun's reach. The
 // attack task's state 3 then asks the navigator for the same goal again every beat, for good, and the patrol stood
-// there for the rest of the game. True: no step of 2 in 10 seconds (3 once an enemy was let go of on this leg: beside it stand
-// more of the kind). With the target in reach the child sleeps in
-// state 3 until its gun reports, or is in state 4: not stuck.
+// there for the rest of the game. True: no step of 2 in 10 seconds (3 once that happened on this leg: beside such an enemy stand
+// more of the kind). With the target in reach the child sleeps in state 3 until its gun reports, or is in state 4: not
+// stuck, nor is a unit that cannot move just now (stunned, or packing up). Asked every beat of an attack child, so that the time
+// it stood and shot does not count when its target steps out of reach.
 static bool PatrolStuck(const Sim& sim, Unit* u, PatrolData& p) {
   const float x = u->position.x - p.chaseAt.x, z = u->position.z - p.chaseAt.z;
-  if (p.child->state != 3 || p.child->waitUntil == 0xffffffffu || x * x + z * z > 4.0f || p.chaseSince < p.childFrom) {
+  if (p.child->state != 3 || p.child->waitUntil == 0xffffffffu || u->stunned || u->immobile ||
+      u->unitStates.Has(US("Immobile")) || x * x + z * z > 4.0f ||
+      p.chaseSince < p.childFrom) {
     p.chaseAt = u->position;
     p.chaseSince = sim.tick();
     return false;
   }
-  return sim.tick() - p.chaseSince >= (p.letGo.empty() ? 100u : 30u);
+  return sim.tick() - p.chaseSince >= (p.wasStuck ? 30u : 100u);
 }
 
 int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   PatrolData& p = *t.pdata;
   const bool strayed = PatrolStrayed(sim, u, t);
-  if (sim.fixes && (t.type == CommandType::Patrol || t.type == CommandType::FormPatrol) && p.child && p.child->adata &&
-      p.child->state <= 3 && sim.tick() >= p.childFrom && (PatrolStuck(sim, u, p) || strayed)) {
+  const bool chase = sim.fixes && (t.type == CommandType::Patrol || t.type == CommandType::FormPatrol) && p.child && p.child->adata &&
+                     sim.tick() >= p.childFrom;
+  const bool stuck = chase && PatrolStuck(sim, u, p);
+  if (chase && p.child->state <= 3 && (stuck || strayed)) {
+    if (stuck) p.wasStuck = true;
     if (const Entity* e = sim.FindEntity(p.child->goalId)) {
       const uint32_t id = p.child->goalId;
       auto it = std::find_if(p.letGo.begin(), p.letGo.end(), [id](const auto& g) { return g.first == id; });
@@ -1039,6 +1046,7 @@ void RetargetPatrolTasks(Sim& sim, UnitCommand& c) {
     }
     PatrolSearchBox(sim, u, p);
     p.letGo.clear();
+    p.wasStuck = false;
     BuildTask* ch = p.child;
     if (ch && ch->type == CommandType::Reclaim && !ch->pdata && !ch->gdata && !ch->adata) {
       const bool asleep = TaskThreadAsleepOnMove(u, ch);  // (asked before the event changes the child)
