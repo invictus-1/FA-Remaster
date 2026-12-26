@@ -347,6 +347,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     surround.Forget();                 // (surround: looked for when it is first wanted)
     water.ocean.outside.heights = {};  // [seastrip] (its picture is gone with it: Begin says the new one)
     water.ocean.outside.scale = 0;
+    horizon.land.heights = {}, horizon.land.scale = 0;  // [fogland] (the same)
     surroundTried_ = false;
     ForgetSurroundScenery();
     // [surahead] the surround read ahead, on a thread of its own beside the rest of the load: the files' reading and
