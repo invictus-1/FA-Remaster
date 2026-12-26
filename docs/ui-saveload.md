@@ -25,6 +25,9 @@ Chris, 2026-12-07: "Yes, switch on". `MOHO64UI_SAVES=0` switches it off for a te
   have is left as a new game has it.
 - **Loading** (`LoadSavedGame`, `AskLoad`, `LaunchSaved`): from the main menu, or over a running game, which ends first.
   The whole file is checked first (the engine's CheckSavedGame), so a damaged one does not cost the running game.
+- **The graphics card lost for good** (`GameSession::RecoverPictures`, `ui::RescueGame`, 2026-12-26): before the program
+  closes, the running game is saved as "Rescued Game" (one file, written over the next time), and the closing message says so.
+  Not a replay, a game of several players or one that is over. Tests: `device_lost.lua`'s case "fail", then `rescued.lua`.
 - **Records:** a loaded game's replay holds the whole game from its first beat. It has no replay proof file.
 - **The scripts' part:** `ui/data/lua/savedgame.lua`, `ui/data/hook/lua/UserSync.lua`.
 - **For anyone who sets a string or a list in a `Sim` from outside:** do it inside `simheap::InGame`, or it lies outside the

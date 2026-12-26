@@ -2154,8 +2154,29 @@ tr: 画面看起来几乎相同，而每秒帧数会高出许多。
 en: Turn it on
 tr: 开启它
 
+en: Rescued Game
+tr: 抢救的存档
+
+en: Your game was saved first: you can load it from the main menu as "%s".
+tr: 您的游戏已先行保存：可在主菜单中载入「%s」。
+
 en: Real ocean
 tr: 真实海洋
+
+en: Use AMD FSR 3: the world is drawn a little smaller and sharpened up to your screen, and every look stays.
+tr: 使用 AMD FSR 3：以稍低的分辨率绘制世界，再锐化放大至您的屏幕，所有画面效果保持不变。
+
+en: Use AMD FSR 3: the world is drawn a little smaller and sharpened up to your screen, with %s.
+tr: 使用 AMD FSR 3：以稍低的分辨率绘制世界，再锐化放大至您的屏幕，并采用 %s。
+
+en: Or keep the full sharpness with lower settings: %s.
+tr: 或者保持完整清晰度并降低设置：%s。
+
+en: Use FSR 3
+tr: 使用 FSR 3
+
+en: Lower the settings
+tr: 降低设置
 
 en: Flowing
 tr: 流动

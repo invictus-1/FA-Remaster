@@ -212,9 +212,39 @@ function HideGameUI(state)
     RemasterGameHideGameUI(state)
     RemasterFirstShown()
 end
+-- The pictures of the panels a selection opens, read and decoded on another thread while the screen is made (ours, only
+-- about time): the match's first selection read 71 of them in its frame, 5.4 ms of 19 (measured 2026-12-26), more on a
+-- slower PC. The player's skin's panels, the orders as they first show, the faction's icons. Gives how many were asked for.
+function RemasterPanelPicturesAhead()
+    local prefetch = rawget(_G, 'moho64ui_PrefetchTextures')
+    if not prefetch then return 0 end
+    local files = {}
+    local function Add(folder, pattern)
+        for _, file in DiskFindFiles(folder, pattern) or {} do table.insert(files, file) end
+    end
+    local _, _, skin = string.find(import("/lua/ui/uiutil.lua").UIFile('/game/orders-panel/order-panel_bmp.dds'), '^(.*/)orders%-panel/')
+    for _, folder in { 'orders-panel', 'unit-build-over-panel', 'construct-panel', 'construct-sm_btn', 'construct-tab_btn', 'construct-tech_btn' } do
+        Add(skin .. folder, '*.dds')
+    end
+    Add('/textures/ui/common/game/orders', '*_btn_up.dds')
+    Add('/textures/ui/common/game/orders', '*_btn_dis.dds')
+    for _, folder in { 'unit_view_icons', 'unit-over' } do Add('/textures/ui/common/game/' .. folder, '*.dds') end
+    -- (the build menus': the skin's faction's icons, the marks on them, the four grounds they stand on)
+    local _, _, faction = string.find(skin, '/ui/(%a+)/')
+    local letter = ({ uef = 'e', cybran = 'r', aeon = 'a', seraphim = 's' })[string.lower(faction or '')]
+    if letter then
+        for _, first in { 'u', 'x' } do Add('/textures/ui/common/icons/units', first .. letter .. '*_icon.dds') end
+    end
+    Add('/textures/ui/common/icons/units', '*_up.dds')
+    Add('/textures/ui/common/game/strategicicons', '*_rest.dds')
+    prefetch(files)
+    return table.getn(files)
+end
 local RemasterGameCreateUI = CreateUI
 function CreateUI(isReplay)
     RemasterScreenShown = false  -- (a new screen)
+    local ok, why = pcall(RemasterPanelPicturesAhead)
+    if not ok then WARN("FA Remastered: the panels' pictures could not be read ahead: " .. tostring(why)) end
     return RemasterGameCreateUI(isReplay)
 end
 

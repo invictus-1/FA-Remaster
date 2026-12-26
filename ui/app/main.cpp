@@ -1199,8 +1199,8 @@ int main(int argc, char** argv) {
   cfg.recoverDevice = [&session](const std::string& mode, std::string* why) { return session.AskDeviceRecovery(mode, why); };
   cfg.deviceState = [&session](lua_State* L) { session.PushDeviceState(L); };
   cfg.cardMemoryNow = [&session](double* total, double* budget, double* used) { return session.CardMemoryNow(total, budget, used); };
-  cfg.suggestedPreset = [&session](int presetNow, int streamingSide, ui::PresetAdvice* a) {
-    return session.SuggestedPreset(presetNow, streamingSide, &a->preset, &a->textureLevel, &a->shadowQuality, &a->reason, &a->pending, &a->cardMs,
+  cfg.suggestedPreset = [&session](int presetNow, int streamingSide, float asUpscale, int asTemporal, ui::PresetAdvice* a) {
+    return session.SuggestedPreset(presetNow, streamingSide, asUpscale, asTemporal, &a->preset, &a->textureLevel, &a->shadowQuality, &a->reason, &a->pending, &a->cardMs,
                                    &a->cardMsNow);
   };
   // [speedtest] (ui/REQUESTS.md 97: moho64ui_StartSpeedTest and the others, the first start's advice)
@@ -2018,6 +2018,9 @@ int main(int argc, char** argv) {
     ok = false;  // (the run's exit code says so)
     ui::RequestExit();
   };
+  session.rescueGame = [&]() -> std::string {
+    return game ? ui::RescueGame(game->L(), [&session] { session.FinishSave(true); }) : std::string();
+  };
   int done = 0;
   if (windowed) {  // live: real time, the mouse, until the window is closed (or for --frames frames)
     // The world is shown by the renderer in the game's window itself, the interface laid over it
@@ -2192,6 +2195,7 @@ int main(int argc, char** argv) {
     int longFrames = 0, gameFrom = -1000;
     bool wasInGame = false;
     double longestFrameMs = 0;
+    const double longMs = ui::LongFramesVariable() > 0 ? ui::LongFramesVariable() : 100.0;  // (MOHO64UI_LONG_FRAMES=<ms>: that)
     auto msBetween = [](Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
     for (; done < o.frames && !ui::ExitRequested(); ++done) {
       ui::NoteFrame();  // (the freeze watch, user/events.h)
@@ -2227,7 +2231,7 @@ int main(int argc, char** argv) {
       const bool inGame = static_cast<bool>(game);
       if (inGame && !wasInGame) gameFrom = done;
       wasInGame = inGame;
-      if (frameMs + roundBeatMs > 100.0) {
+      if (frameMs + roundBeatMs > longMs) {
         const bool first = inGame && done - gameFrom <= 5;
         if (!first) ++longFrames, longestFrameMs = (std::max)(longestFrameMs, frameMs + roundBeatMs);
         // (with MOHO64UI_LONG_FRAMES set: what ran long in it, as a window's long frames are told: the engine functions
@@ -2255,7 +2259,7 @@ int main(int argc, char** argv) {
       session.ServeDevice();  // (the frame's end: a picture drawn in it found the graphics device lost, GameSession::ServeDevice)
       if (realTime) std::this_thread::sleep_until(last + std::chrono::microseconds(16667));
     }
-    Logf(LogLevel::Info, "moho64ui: long frames (over 100 ms of the interface's work): %d, the longest %.0f ms", longFrames, longestFrameMs);
+    Logf(LogLevel::Info, "moho64ui: long frames (over %.0f ms of the interface's work): %d, the longest %.0f ms", longMs, longFrames, longestFrameMs);
   }
   ui::EndFrames();  // (the freeze watch: what follows is the program's end, not a frame)
   if (o.frames) Logf(LogLevel::Info, "moho64ui: ran %d frames", done);

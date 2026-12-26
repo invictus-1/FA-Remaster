@@ -3018,10 +3018,14 @@ bool GameSession::ServeSave() {
 }
 
 // A save asked for in the game's last moment, before its next beat (ServeSave waits for that): written now.
-void GameSession::FinishSave() {
+void GameSession::FinishSave(bool tell) {
   if (worker_) worker_->Wait();
-  if (!save_ || save_->writing || !sim_ || !last_) return;
-  save_->done = nullptr;  // (the interface that asked goes)
+  if (!save_ || !sim_ || !last_) return;
+  if (save_->writing) {  // (written by now)
+    if (tell) ServeSave();
+    return;
+  }
+  if (!tell) save_->done = nullptr;  // (the interface that asked goes)
   save_->after = beatsBegun_ - 1;
   const bool thread = beatsOnThread;
   beatsOnThread = false;
@@ -5511,9 +5515,15 @@ void GameSession::RecoverPictures() {
             "Start again with a lower Remastered Preset or a smaller resolution."
         : mapGone ? "FA Remastered has to close: the graphics device was lost and made again, but the map could not be opened again (%s)."
                 : "FA Remastered has to close: the graphics device was lost and could not be made again (%s).";
-    const std::string sentence = FilledNotice(text, {result.error});
+    std::string sentence = FilledNotice(text, {result.error}), shown = FilledNotice(InLoadedLanguage(text), {result.error});
     if (tooMuch) Logf(LogLevel::Info, "moho64ui: the graphics device: %s", result.error.c_str());
-    if (closeProgram) closeProgram(sentence, FilledNotice(InLoadedLanguage(text), {result.error}));
+    // (the game itself is whole: kept first, so that the player can go on with it)
+    if (const std::string name = rescueGame ? rescueGame() : std::string(); !name.empty()) {
+      const std::string saved = "Your game was saved first: you can load it from the main menu as \"%s\".";
+      sentence += " " + FilledNotice(saved, {name});
+      shown += " " + FilledNotice(InLoadedLanguage(saved), {name});
+    }
+    if (closeProgram) closeProgram(sentence, shown);
     else Logf(LogLevel::Error, "moho64ui: %s", sentence.c_str());
     return;
   }
@@ -5663,7 +5673,7 @@ bool GameSession::CardMemoryNow(double* totalMB, double* budgetMB, double* usedM
 #endif
 }
 
-bool GameSession::SuggestedPreset(int presetNow, int streamingSide, int* preset, int* textureLevel, int* shadowQuality, std::string* reason, bool* pending,
+bool GameSession::SuggestedPreset(int presetNow, int streamingSide, float asUpscale, int asTemporal, int* preset, int* textureLevel, int* shadowQuality, std::string* reason, bool* pending,
                                   float* cardMs, float* cardMsNow) const {
 #ifdef MOHO64UI_WORLD_PICTURE
   const render::WorldPicture* picture = windowPicture_ ? &windowPicture_->picture : picture_ ? &picture_->picture : nullptr;
@@ -5671,13 +5681,13 @@ bool GameSession::SuggestedPreset(int presetNow, int streamingSide, int* preset,
   // (the renderer's cardMsNow for the five presets only: Custom, 5, is asked as none)
   // (the renderer's request 102: by the late game's need with or without Texture Streaming, the player's unless asked)
   const int side = streamingSide >= 0 ? streamingSide : Looks().TextureStreamingSide();
-  const render::WorldPicture::PresetSuggestion s = picture->SuggestedPreset(presetNow >= 0 && presetNow <= 4 ? presetNow : -1, side);
+  const render::WorldPicture::PresetSuggestion s = picture->SuggestedPreset(presetNow >= 0 && presetNow <= 4 ? presetNow : -1, side, asUpscale, asTemporal);
   if (s.preset < 0) return false;  // (no device yet)
   *preset = s.preset, *textureLevel = s.textureLevel, *shadowQuality = s.shadowQuality, *reason = s.reason;
   *pending = s.pending, *cardMs = s.cardMs, *cardMsNow = s.cardMsNow;
   return true;
 #else
-  (void)presetNow, (void)streamingSide, (void)preset, (void)textureLevel, (void)shadowQuality, (void)reason, (void)pending, (void)cardMs, (void)cardMsNow;
+  (void)presetNow, (void)streamingSide, (void)asUpscale, (void)asTemporal, (void)preset, (void)textureLevel, (void)shadowQuality, (void)reason, (void)pending, (void)cardMs, (void)cardMsNow;
   return false;
 #endif
 }

@@ -215,7 +215,7 @@ class UserState {
     // The renderer's suggestion for this card (GameSession::SuggestedPreset; moho64ui_SuggestedPreset, the Options'
     // recommendation). Unset, or false from it: none known. [speedtest] `presetNow` the Remastered Preset set (for
     // cardMsNow); PresetAdvice below.
-    std::function<bool(int presetNow, int streamingSide, PresetAdvice* advice)> suggestedPreset;  // (streamingSide: -1 the player's)
+    std::function<bool(int presetNow, int streamingSide, float asUpscale, int asTemporal, PresetAdvice* advice)> suggestedPreset;  // (streamingSide, asUpscale, asTemporal: -1 the player's)
     // [speedtest] The card's speed test (GameSession::StartSpeedTest and the others; ui/REQUESTS.md 97): unset, start
     // false: none (no picture drawn into the window).
     std::function<bool()> startSpeedTest;
@@ -599,6 +599,9 @@ void RegisterSpecialFileBindings(lua_State* L);
 // a Windows device. The game's dialogs
 // let no other through (filepicker.IsFilenameInvalid).
 bool PlainFileName(const std::string& name);
+// Ours: the running game saved as the program has to close (savedgame.lua, RescueFile). `writeNow` writes a save asked for
+// at once. The saved game's name; empty: none was written (the log says why).
+std::string RescueGame(lua_State* L, const std::function<void()>& writeNow);
 void InstallUnitCategoryFunctions(lua_State* L);
 // Orders (user_units.cpp): an order with a place as its target for the selected units of the
 // player's army ("Move", "Attack", "Patrol", "AggressiveMove", or "BuildMobile" with the
