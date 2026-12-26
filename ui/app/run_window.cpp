@@ -800,9 +800,22 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
             std::snprintf(buf, sizeof buf, "%s%s %.1f", i ? ", " : "; in it: ", longFrames.notes[i].Text().c_str(), longFrames.notes[i].ms);
             line += buf;
           }
+          // the interface's pictures first asked for in it, read and decoded on the spot (the three longest; with the variable
+          // set to a threshold, up to 80)
+          if (auto& reads = TextureReads(); !reads.empty()) {
+            double all = 0;
+            for (const auto& r : reads) all += r.second;
+            std::stable_sort(reads.begin(), reads.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+            std::snprintf(buf, sizeof buf, "; %d of the interface's pictures read %.1f:", static_cast<int>(reads.size()), all), line += buf;
+            for (size_t i = 0; i < reads.size() && i < (LongFramesVariable() > 0 ? 80u : 3u); ++i) {
+              std::snprintf(buf, sizeof buf, "%s %s %.1f", i ? "," : "", reads[i].first.c_str(), reads[i].second);
+              line += buf;
+            }
+          }
           Logf(LogLevel::Info, "%s", line.c_str());
         }
         longFrames.notes.clear();
+        TextureReads().clear();
         longFrames.cardMs = -1;
         parts = Parts{};
       }

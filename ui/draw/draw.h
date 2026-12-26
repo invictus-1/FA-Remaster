@@ -8,6 +8,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace moho {
@@ -134,6 +135,9 @@ bool SavePngPixels(const std::string& hostPath, const uint32_t* pixels, int widt
 // Decode a texture file's top mip level (.dds: DXT1/3/5, BC7 and uncompressed formats; .png, .bmp, .tga;
 // known by content, not by name). An image that cannot be read is empty. Images are cached per file.
 const Image& LoadTexture(const Vfs* vfs, const std::string& vpath);
+// What LoadTexture read and decoded itself since the last TextureReads().clear(), each file with its ms (an image taken from
+// those decoded ahead is not among them): a long frame's line names them. The thread that draws alone.
+std::vector<std::pair<std::string, double>>& TextureReads();
 // Decode a texture file's bytes (the formats LoadTexture reads). False when they cannot be read.
 bool DecodeImage(const std::string& data, Image& out);
 // Texture files decoded ahead on the calling thread (ours, only about time: the skirmish lobby's faction painting,
