@@ -553,7 +553,7 @@ void MovementDust::Begin(double clock, bool on, const Weather& w, Vec3 eye) {
   // what the weather leaves of the dust: none on wet ground (it dries in two minutes after rain), none while it rains,
   // none where snow lies, little while it snows
   const float wet = std::clamp(w.wet, 0.0f, 1.0f);
-  dryness_ = std::pow(1 - wet, 1.5f) * std::clamp(1 - 4 * w.rain, 0.0f, 1.0f) * (1 - std::clamp(w.snowLying, 0.0f, 1.0f)) * (1 - 0.7f * std::clamp(4 * w.snow, 0.0f, 1.0f));  // [wetdust] (the snow's share comes and goes with it, no jump: the dust in the air takes it too)
+  dryness_ = std::pow(1 - wet, 1.5f) * std::clamp(1 - 4 * w.rain, 0.0f, 1.0f) * (1 - std::clamp(w.snowLying, 0.0f, 1.0f)) * (1 - 0.7f * std::clamp(20 * w.snow, 0.0f, 1.0f));  // [wetdust] (the snow's share comes and goes with it, no jump: the dust in the air takes it too)
   // contrails: longer and thicker in damp, cold air (clouds, fog, rain, snow, a cold climate, the night); shorter in a dry one
   float damp = 0.3f + 0.45f * w.clouds + 0.5f * w.fog + 0.25f * wet + 0.35f * w.rain + 0.3f * w.snow + 0.15f * (1 - w.daylight);
   if (w.cold) damp += 0.3f;

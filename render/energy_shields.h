@@ -119,6 +119,7 @@ class EnergyShields {
     bend = 1, veil = restLines = farSide = restShimmer = contactGlow = 1, weakFlicker = 0.85f, weakFlickerRate = 9;
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;
     sunGlint = 1, lowSunGlint = true;  // [shellglint]
+    wideGlint = false, calmThreads = 0;  // [wideglint] [calmthreads]
   }
   // [clearshell] The map's ground (Terrain::HeightTexture, HeightUnit; the map's width and height), for steadyUnits; none: all of
   // what is behind bends.

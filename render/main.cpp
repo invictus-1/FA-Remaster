@@ -386,7 +386,7 @@
 //           clearer look of 2026-11-03 (Chris's big test); --energy-bend b: how much what is behind bends (0.35; 1 as of
 //           2026-10-28; 0 none); --energy-steady on|off: what stands off the ground (units) is never bent (on);
 //           --energy-light l, --energy-veil v, --energy-lines l, --energy-far f: EnergyShields' light, veil, restLines, farSide
-//           [shellglint] --energy-glint old|wide|<strength> (wide: [wideglint] a soft sheen in place of the disc): the sun's mirror image on the lit shell as before (old: at full, and
+//           [shellglint] --energy-glint old|wide|<strength> (wide: [wideglint] a soft sheen in place of the disc, the default since 2026-12-26; a number: the disc that strong): the sun's mirror image on the lit shell as before (old: at full, and
 //           while the sun is low), or that strength (0.35 unless given), gone while the sun is low (EnergyShields::sunGlint,
 //           lowSunGlint)
 //           [rainhits] --energy-rain all: rain's faint shimmer all over a shield's upper side, as on 2026-11-03 (default: from
