@@ -37,6 +37,14 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 108. To the engine: a part of a file read (2026-12-25; for the hitch at a new kind's first sight; a fall-back without it)
+**What:** `std::optional<std::string> Vfs::ReadPart(std::string_view vpath, uint64_t offset, uint64_t size) const;` beside ReadFile, safe on several threads at
+once as that is: these bytes of the file as ReadFile would give it. Nothing where that is not cheap or not known (an archive's packed entry, a file whose first eight
+bytes are kPartMark, an offset past the end): the caller then reads the whole. A loose file and an archive's STORED entry should answer it.
+**Why:** a new kind's five 4K textures are 22 MB each, read whole in the frame (33 to 138 MB a kind, 13 to 62 ms in Chris's game of 25 December), and with texture
+streaming only the levels up to 512 are used: some 0.35 MB at each file's end. The header (148 bytes) and that end are enough.
+**Also please say:** are the release's packs stored or packed for .dds? Packed ones have to be unpacked whole, on the pool and ahead of time.
+
 ## 107. To the ui: the open sea's new look as a player's option (2026-12-23; with the merge of `deepsea`; nothing breaks without it)
 
 Chris, 2026-12-23, of its film beside today's sea: "Yes, turn it on". It is on in the renderer from the merge on. The same call as
