@@ -112,3 +112,53 @@ do
         Platoon.__spec[name] = Platoon[name]
     end
 end
+
+-- An engineer with a list of things to build stood for the rest of the match with the list in hand when an order came to nothing: whoever
+-- he was to capture or reclaim was gone or dead before he came, or the building he was to help with was done. Only a building order was
+-- looked after, and that no longer once he was on his way. Now an engineer (not a commander: its own thread sees to that) who has a list
+-- and stands idle for five to ten seconds goes at the first thing on it again, and after the second time in vain at the next one.
+do
+    local process = Platoon.ProcessBuildCommand
+
+    local function Stands(eng)
+        return eng:IsIdleState() and not eng.ProcessBuild and not eng.NotBuildingThread and not eng.GoingHome and not eng:IsUnitState('Attached')
+    end
+
+    -- (still the job that was looked after, and the same thing first on its list)
+    local function Same(eng, group, first)
+        return not eng:IsDead() and eng.PlatoonHandle == group and eng:GetAIBrain():PlatoonExists(group)
+            and eng.EngineerBuildQueue and eng.EngineerBuildQueue[1] == first
+    end
+
+    local function Again(eng, group, first, done)
+        if Same(eng, group, first) then return group.ProcessBuildCommand(eng, done) end
+        if not eng:IsDead() then eng.ProcessBuild = nil end
+    end
+
+    local function Look(eng, look, group, first)
+        local stood = 0
+        while true do
+            WaitSeconds(5)
+            if eng:IsDead() or eng.LookAfter ~= look or not Same(eng, group, first) then return end
+            stood = Stands(eng) and stood + 1 or 0
+            if stood == 2 then
+                if eng.InVain ~= first then eng.InVain, eng.InVainTimes = first, 0 end
+                eng.InVainTimes = eng.InVainTimes + 1
+                eng.ProcessBuild = eng:ForkThread(Again, group, first, eng.InVainTimes > 2)
+                return
+            end
+        end
+    end
+
+    function Platoon.ProcessBuildCommand(eng, done)
+        if eng then eng.LookAfter = nil end      -- (one look at a time: none while the next order is chosen, which may wait for transports)
+        process(eng, done)
+        if eng and not eng:IsDead() and eng.PlatoonHandle and eng.EngineerBuildQueue and eng.EngineerBuildQueue[1]
+            and not EntityCategoryContains(categories.COMMAND, eng) then
+            local look = {}
+            eng.LookAfter = look
+            eng:ForkThread(Look, look, eng.PlatoonHandle, eng.EngineerBuildQueue[1])
+        end
+    end
+    Platoon.__spec.ProcessBuildCommand = Platoon.ProcessBuildCommand
+end
