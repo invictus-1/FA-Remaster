@@ -56,8 +56,8 @@
 // --formation-ghosts <n>,<x>,<z>  [formlook] the places of the game's first n finished units that move, as if a formation were held: each
 //           shown that far from where it stands (World::Ghost::formation)
 // --veil-cyan  [violetveil] a Cybran unit's stealth veil pale cyan as the other factions', as before (World::violetVeil off)
-// --cloak-look <0|1>, --stealth-look <0|1>  [stealthlook] World::cloakLook, stealthLook (0: units cloaked or hidden from radar
-//           drawn as any other, as before)
+// --cloak-look <0|1>, --stealth-look <0|1|2>  [stealthlook] World::cloakLook, stealthLook (0: units cloaked or hidden from radar
+//           drawn as any other, as before; 2: [calmveil] the stealth veil a faint steady edge, World::calmVeil)
 // --window-cycle  with --map and --screenshot <name>.png: one window shown by a menu's picture (the interface
 //           alone), then a game's (the map), then a menu's again, each closed before the next opens on it, as
 //           the interface does; what each showed is written as <name>_menu1.png, _game.png, _menu2.png
@@ -262,6 +262,9 @@
 //           --clouds-deep-look name=value,... tunes it (DeepClouds::Set)
 // --cloud-zoom  (cloudzoom) zooming out through the clouds (cloud_zoom.h, World::cloudZoom; with --clouds-3d): the game's
 //           camera rises through the cloud layer as it zooms out, the clouds then lie below it, thinning the higher it is;
+//           --cloud-far-pace <units a second> how fast the clouds drift seen from high up (World::cloudFarPace; 0: as from close);
+//           --cloud-steady <0..3> no smears behind the clouds in a zoom (Clouds::steadyZoom; 3, the default; 1 their own history
+//           alone, 2 the upscaler's mask alone, 0 as before);
 //           --cloud-zoom-look name=value,... tunes it (CloudZoom's numbers, cloud_zoom.h: band, erode, keep, partErode,
 //           partKeep, partFrom, partTo, near, gain, lumps, powder, fine, fineSize, history, letGo, inside, insideFade,
 //           lift, liftMost)
@@ -383,7 +386,7 @@
 //           clearer look of 2026-11-03 (Chris's big test); --energy-bend b: how much what is behind bends (0.35; 1 as of
 //           2026-10-28; 0 none); --energy-steady on|off: what stands off the ground (units) is never bent (on);
 //           --energy-light l, --energy-veil v, --energy-lines l, --energy-far f: EnergyShields' light, veil, restLines, farSide
-//           [shellglint] --energy-glint old|<strength>: the sun's mirror image on the lit shell as before (old: at full, and
+//           [shellglint] --energy-glint old|wide|<strength> (wide: [wideglint] a soft sheen in place of the disc, the default since 2026-12-26; a number: the disc that strong): the sun's mirror image on the lit shell as before (old: at full, and
 //           while the sun is low), or that strength (0.35 unless given), gone while the sun is low (EnergyShields::sunGlint,
 //           lowSunGlint)
 //           [rainhits] --energy-rain all: rain's faint shimmer all over a shield's upper side, as on 2026-11-03 (default: from
@@ -645,7 +648,7 @@
 //           that runs up the beaches and drains back, burst on the rocks and throw spray up them; ships at speed throw
 //           spray off their bows; by the weather's wind (calm on a still day, most in a storm: --weather storm).
 //           --surf-rough r: the sea that rough (0 still .. 1 a storm) whatever the weather; --surf-strength n: the white
-//           water times n (1); --surf-spray n: the spray times n (1); --surf-break n: the depth a wave breaks at, as a
+//           water times n (1); --surf-spray n: the spray times n (1); --bow-spray n: the ships' alone; --surf-break n: the depth a wave breaks at, as a
 //           share of its height (2); --surf-test <unit>=<n>[,...]: that many ships of each driven round loops at their
 //           top speed over deep water near where the camera looks (within --surf-test-radius r, 60), with or without
 //           --surf; --surf-view n: in place of the water 1 the shore field, 2 the waves, [shore] 3 (with
@@ -1316,7 +1319,7 @@ struct Options {
   float rippleTest = 0, rippleTestRadius = 0.5f, rippleTestStrength = 1;  // --ripple-test
   float rippleSpeed = -1, rippleHalfLife = -1, rippleView = 0;  // --ripple-speed, --ripple-half-life, --ripple-view
   bool surf = false;                    // --surf
-  float surfRough = -1, surfStrength = -1, surfSpray = -1, surfBreak = -1;  // --surf-rough, --surf-strength, --surf-spray, --surf-break
+  float surfRough = -1, surfStrength = -1, surfSpray = -1, bowSpray = -1, surfBreak = -1;  // --surf-rough, --surf-strength, --surf-spray, --surf-break
   bool oceanWaves = false;                                     // [ocean] --ocean
   bool oceanLift = false;                                      // [lift] --ocean-lift
   bool shipMotion = true;                                      // [shipmotion] --no-ship-motion
@@ -1421,6 +1424,8 @@ struct Options {
   float hoverExhaust = -1;              // --hover-exhaust ([hoverglow]; -1: its own; old: 1)
   float scathisStealth = -1;            // --scathis-stealth <share> ([scathisstealth]; -1: its own; 1: as before)
   int lowShore = -1;                    // --low-shore 0|1 ([lowshore] Water::lowShore)
+  float kickDust = -1;                  // --kick-dust ([wetdust]; -1: its own)
+  bool dryMoveDust = false;             // --dry-move-dust
   float harbourFoam = -1;               // --harbour-foam ([harbourfoam]; -1: its own)
   float dustNight = -1;                 // --dust-night ([dustnight]; -1: its own; old: 1)
   float volumeNight = -1;               // --volume-night ([volnight]; -1: its own; old: 1)
@@ -1433,6 +1438,7 @@ struct Options {
   float energyBend = -1;                // --energy-bend b ([clearshell]; -1: its own)
   int energySteady = -1;                // --energy-steady on|off ([clearshell]; -1: its own)
   float energyLight = -1, energyVeil = -1, energyLines = -1, energyFar = -1;  // --energy-light/-veil/-lines/-far ([clearshell])
+  float energyThreads = -1;             // --energy-threads <the brightest a thread may be> ([calmthreads]; -1: its own; 0: as they were)
   float energyGlint = -1;               // --energy-glint ([shellglint]; -1: its own, -2: old)
   bool pingTest = false;                // [pings] --ping-test
   bool unitScars = false, unitSnow = false;  // --unit-scars, --unit-snow
@@ -1514,6 +1520,8 @@ struct Options {
   std::string glowLightLook;            // --glow-light-look
   std::string cloudsDeepLook;           // --clouds-deep-look
   std::string cloudZoomLook;             // --cloud-zoom-look
+  int cloudSteady = 3;                   // [cloudsmear] --cloud-steady
+  float cloudFarPace = 4;                // [cloudpace] --cloud-far-pace
   std::string zoomPath;                 // --cam-zoom-path
   int motionView = 0;                   // --motion-view
   bool plantMotion = true;              // [leftover] --no-plant-motion
@@ -1526,6 +1534,7 @@ struct Options {
   bool layersCut = true;                // [layercut] --layers-all
   float pan[2] = {0, 0};                // --pan
   float airDust = -1, airSun = -1, airLamps = -1;  // --air-dust, --air-sun, --air-lamps (negative: the default)
+  bool airRingMend = true;              // --air-rings 1: as before [airrings]
   int airAcross = 0, airDeep = 0;       // --air-cells
   float airKeep = -1;                   // [glitches] --air-keep
   float airLetGo = -1;                  // [glitches] --air-let-go
@@ -2006,6 +2015,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--fog-even") o->fogEven = true;  // [mistpatch]
     else if (a == "--beyond-land") o->beyondLand = true;
     else if (a == "--soft-edge") o->softEdge = true;
+    else if (a == "--dry-move-dust") o->dryMoveDust = true;  // [wetdust]
     else if (a == "--surround") o->surround = true;  // (beyondland; the default now)
     else if (a == "--no-surround") o->surround = false;
     else if (a == "--surround-blockout") o->surroundBlockOut = true;  // (surround: the detail look's switches)
@@ -2193,6 +2203,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--foam-patches") o->foamPatches = std::clamp(static_cast<float>(atof(v)), 0.0f, 1.0f);  // [foampatch]
     else if (a == "--ocean-tilt") o->oceanTilt = std::clamp(static_cast<float>(atof(v)), 0.0f, 6.0f);
     else if (a == "--surf-strength") o->surfStrength = std::max(0.0f, static_cast<float>(atof(v)));
+    else if (a == "--bow-spray") o->bowSpray = std::max(0.0f, static_cast<float>(atof(v)));  // [bowspray]
     else if (a == "--surf-spray") o->surfSpray = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--surf-break") o->surfBreak = std::max(0.1f, static_cast<float>(atof(v)));
     else if (a == "--surf-test") o->surfTest = v;
@@ -2214,12 +2225,14 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--energy-veil") o->energyVeil = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-lines") o->energyLines = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-far") o->energyFar = std::max(0.0f, static_cast<float>(atof(v)));
-    else if (a == "--energy-glint") o->energyGlint = std::string(v) == "old" ? -2.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [shellglint]
+    else if (a == "--energy-threads") o->energyThreads = std::max(0.0f, static_cast<float>(atof(v)));  // [calmthreads]
+    else if (a == "--energy-glint") o->energyGlint = std::string(v) == "old" ? -2.0f : std::string(v) == "wide" ? -3.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [shellglint]
     else if (a == "--building-glow") o->buildingGlow = std::string(v) == "old" ? -2.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [buildingglow]
     else if (a == "--status-lights") o->statusLights = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [statuslights]
     else if (a == "--volume-glow") o->volumeGlow = std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
     else if (a == "--volume-night") o->volumeNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
     else if (a == "--low-shore") o->lowShore = atoi(v);  // [lowshore]
+    else if (a == "--kick-dust") o->kickDust = static_cast<float>(atof(v));  // [wetdust]
     else if (a == "--harbour-foam") o->harbourFoam = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [harbourfoam]
     else if (a == "--dust-night") o->dustNight = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [dustnight]
     else if (a == "--scathis-stealth") o->scathisStealth = std::max(0.0f, static_cast<float>(atof(v)));  // [scathisstealth]
@@ -2339,6 +2352,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--air-cells") {
       if (sscanf(v, "%d,%d", &o->airAcross, &o->airDeep) != 2) return false;
     }
+    else if (a == "--air-rings") o->airRingMend = atoi(v) == 0;  // [airrings]
     else if (a == "--air-let-go") o->airLetGo = static_cast<float>(atof(v));  // [glitches]
     else if (a == "--air-places") o->airPlaces = atoi(v);  // [airsteady]
     else if (a == "--air-keep") o->airKeep = static_cast<float>(atof(v));  // [glitches]
@@ -2623,6 +2637,10 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     } else if (a == "--cine-cam") {
       if (sscanf(v, "%f,%f,%f,%f,%f,%f", &o->cine[0], &o->cine[1], &o->cine[2], &o->cine[3], &o->cine[4], &o->cine[5]) < 5) return false;
       o->hasCine = o->hasCineCam = true;
+    } else if (a == "--cloud-far-pace") {  // [cloudpace]
+      o->cloudFarPace = static_cast<float>(atof(v));
+    } else if (a == "--cloud-steady") {  // [cloudsmear]
+      o->cloudSteady = atoi(v);
     } else if (a == "--cloud-zoom-look") {  // (cloudzoom)
       o->cloudZoomLook = v;
     } else if (a == "--beyond-land-look") {  // (beyondland)
@@ -3397,6 +3415,7 @@ int main(int argc, char** argv) {
   world.water.ocean.tilt = opt.oceanTilt;
   world.water.surf.waitField = automatic;  // [surfwait] (a counted run: the surf's field there from its first frame, surf.h)
   if (opt.surfStrength >= 0) world.water.surf.strength = opt.surfStrength;
+  if (opt.bowSpray >= 0) world.water.surf.bowSpray = opt.bowSpray;  // [bowspray]
   if (opt.surfSpray >= 0) world.water.surf.sprayStrength = opt.surfSpray;
   if (opt.surfBreak > 0) world.water.surf.breakDepth = opt.surfBreak;
   world.water.surf.view = opt.surfView;
@@ -3537,6 +3556,8 @@ int main(int argc, char** argv) {
   if (opt.statusLights >= 0) world.particles.statusLights = opt.statusLights;  // [statuslights]
   if (opt.hoverExhaust >= 0) world.particles.hoverExhaust = opt.hoverExhaust;  // [hoverglow]
   if (opt.scathisStealth >= 0) world.scathisVeil = opt.scathisStealth;  // [scathisstealth]
+  if (opt.kickDust >= 0) world.particles.kickDust = opt.kickDust;  // [wetdust]
+  if (opt.dryMoveDust) world.wetMoveDust = false;
   if (opt.harbourFoam >= 0) world.particles.harbourFoam = opt.harbourFoam;  // [harbourfoam]
   if (opt.dustNight >= 0) world.particles.dustNight = opt.dustNight;  // [dustnight]
   if (opt.volumeNight >= 0) world.volumes.nightPower = opt.volumeNight;  // [volnight]
@@ -3554,8 +3575,11 @@ int main(int argc, char** argv) {
   if (opt.energyVeil >= 0) world.energy.veil = opt.energyVeil;
   if (opt.energyLines >= 0) world.energy.restLines = opt.energyLines;
   if (opt.energyFar >= 0) world.energy.farSide = opt.energyFar;
-  if (opt.energyGlint == -2) world.energy.sunGlint = 1, world.energy.lowSunGlint = true;  // [shellglint] (old)
-  else if (opt.energyGlint >= 0) world.energy.sunGlint = opt.energyGlint;
+  if (opt.energyGlint == -2) world.energy.sunGlint = 1, world.energy.lowSunGlint = true, world.energy.wideGlint = false;  // [shellglint] (old)
+  else if (opt.energyGlint == -3) world.energy.wideGlint = true;  // [wideglint]
+  else if (opt.energyGlint >= 0) world.energy.sunGlint = opt.energyGlint, world.energy.wideGlint = false;  // (0.35: as before the wide sheen)
+  if (opt.energyThreads == 0) world.energy.calmThreads = 0;
+  else if (opt.energyThreads > 0) world.energy.calmThreads = 1, world.energy.threadsAt = opt.energyThreads;  // [calmthreads]
   world.unitScars = opt.unitScars;
   world.models.lampScale = opt.lampScale;  // [unit lamps] (--lamp-scale)
   world.models.hitShapes = opt.unitScars;  // (units' models keep their triangles for where hits lie: unit_wear.h)
@@ -3638,6 +3662,8 @@ int main(int argc, char** argv) {
     fprintf(stderr, "render: --clouds-deep-look: %s\n", deepWhy.c_str());
     return 2;
   }
+  world.clouds.steadyZoom = opt.cloudSteady;  // [cloudsmear]
+  world.cloudFarPace = opt.cloudFarPace;      // [cloudpace]
   if (!opt.cloudZoomLook.empty()) {
     std::string why;
     if (!world.cloudZoomDraw.Set(opt.cloudZoomLook, &why)) {
@@ -3670,6 +3696,7 @@ int main(int argc, char** argv) {
   if (opt.airDust >= 0) world.air.dust = opt.airDust;
   if (opt.airSun >= 0) world.air.sunInAir = opt.airSun;
   if (opt.airLamps >= 0) world.air.lampsInAir = opt.airLamps;
+  world.air.ringMend = opt.airRingMend;  // [airrings]
   if (opt.airAcross > 0) world.air.across = opt.airAcross;
   if (opt.airReach >= 0) world.air.farthestPerHeight = opt.airReach;  // [airreach]
   if (opt.airLetGo >= 0) world.air.letGo = opt.airLetGo;  // [glitches]
@@ -3682,7 +3709,7 @@ int main(int argc, char** argv) {
   if (opt.gateSeat >= 0) world.padSeats.on = opt.gateSeat != 0;  // [gateseat]
   if (opt.ghostLook >= 0) world.ghostLook = opt.ghostLook;  // [glitches]
   if (opt.cloakLook >= 0) world.cloakLook = opt.cloakLook != 0;  // [stealthlook]
-  if (opt.stealthLook >= 0) world.stealthLook = opt.stealthLook != 0;
+  if (opt.stealthLook >= 0) world.stealthLook = opt.stealthLook != 0, world.calmVeil = opt.stealthLook == 2;  // ([calmveil])
   if (opt.veilCyan) world.violetVeil = false;  // [violetveil]
   if (opt.guidePull >= 0) world.guidePull = opt.guidePull;  // [glitches]
   if (opt.guidesInWater) world.guidesOverWater = false;     // [waterguide]

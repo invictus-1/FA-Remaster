@@ -76,6 +76,9 @@ class TextureCache {
   // A file's bytes: those read ahead (taken, and so let go of), else read now. Get reads through it,
   // and the models' meshes do.
   std::optional<std::string> ReadFile(const std::string& path);
+  // [partread] As ReadFile, for making a picture: what was read ahead may be a streamed texture's small levels alone, and so is what
+  // is read here where `smallAt` (StreamCap) says so.
+  std::optional<std::string> Taken(const std::string& path, int smallAt = 0);
   // Lets go of what was read ahead and not taken.
   void DropFetched() { fetched_.clear(); }
   // [sidefiles] Lets go of one file read ahead (Fetch) and not taken, as a ReadFile of it would, nothing read: for a file

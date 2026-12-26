@@ -348,6 +348,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     surround.Forget();                 // (surround: looked for when it is first wanted)
     water.ocean.outside.heights = {};  // [seastrip] (its picture is gone with it: Begin says the new one)
     water.ocean.outside.scale = 0;
+    horizon.land.heights = {}, horizon.land.scale = 0;  // [fogland] (the same)
     surroundTried_ = false;
     ForgetSurroundScenery();
     // [surahead] the surround read ahead, on a thread of its own beside the rest of the load: the files' reading and
@@ -2458,6 +2459,13 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const float grid[4] = {surround.Origin()[0], surround.Origin()[1], 1 / surround.Step(), 1 / static_cast<float>(surround.Samples())};
       std::copy(grid, grid + 4, water.ocean.outside.grid);
       if (!water.ocean.outside.at) water.ocean.outside.at = [this](float x, float z) { return surround.HeightAt(x, z); };
+      horizon.land.heights = surround.Heights();  // [fogland] (the fog banks end at the land that is there: Horizon::Land)
+      horizon.land.scale = surround.HeightUnit();
+      std::copy(grid, grid + 4, horizon.land.grid);
+      if (!horizon.land.at) horizon.land.at = water.ocean.outside.at;
+    } else {
+      horizon.land.heights = {};
+      horizon.land.scale = 0;
     }
     c.beyond[0] = static_cast<float>(map.width);
     c.beyond[1] = static_cast<float>(map.height);
@@ -2772,6 +2780,20 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       SkyLight lit = skyLight;
       lit.color = lit.color * (1 + 0.4f * stormSunNow_);
       SetSky(lit, &c);
+      // [cloudpace] (cloudFarPace) from high up the clouds drift faster, so that they are seen to move; the way they went more is
+      // added up frame by frame, so nothing jumps as the camera zooms, and stands still with the view's clock. Everything that
+      // reads where the clouds are (skyClouds: they, their shadows on ground and sea) goes with it.
+      if (!sidePicture && !extraView && !photo) {
+        const float went = std::clamp(c.time - cloudRunAt_, 0.0f, 0.25f);
+        cloudRunAt_ = c.time;
+        const float t = std::clamp((camera.Eye().y - 400.0f) / 800.0f, 0.0f, 1.0f), high = t * t * (3 - 2 * t);
+        const float own = std::hypot(0.25f, 0.11f);  // (SetSky's own pace, units a second)
+        cloudRun_ += went * high * std::max(cloudFarPace / own - 1, 0.0f);
+        if (cloudFarPace > own) cloudRunShape_ += went * high * 0.012f;
+      }
+      c.skyClouds[1] += 0.25f * cloudRun_;
+      c.skyClouds[2] += 0.11f * cloudRun_;
+      c.skyClouds[3] += cloudRunShape_;
     }
     if (skyTables && look == Look::Modern) {  // the sky from tables: what reads the computed sky reads its view (view.h, ComputedSky)
       c.skyTable[0] = 1;
@@ -2868,6 +2890,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (timeOfDay >= 0 && look == Look::Modern)
       weatherNow = {wet, rain, snow, snowLying, cloudCover, fog, skyLight.daylight, climateNow == Climate::Cold, climateNow == Climate::Dry};
     dust.Begin(clock_, dustNow_, weatherNow, camera.Eye());
+    particles.moveDust = wetMoveDust && dustNow_ ? std::max(dust.Dryness(), 0.08f) : 1.0f;  // [wetdust]
   }
   {  // [horizon] the weather on the horizon (horizon.h): what of it this frame, by the weather just reckoned
     horizonNow_ = false;
@@ -5657,7 +5680,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         // [violetveil] (a Cybran unit's: the original's violet crackle; the others' the pale cyan shimmer)
         const bool violet = violetVeil && UnitFaction(blueprint) == "cybran";
         Vec3 tint = violet ? Vec3{0.46f, 0.30f, 0.95f} : Vec3{0.35f, 0.62f, 0.78f};
-        if (violet && blueprint.size() == 7 && (blueprint[0] | 32) == 'u' && (blueprint[1] | 32) == 'r' && (blueprint[2] | 32) == 'l' && blueprint.compare(3, 4, "0401") == 0) tint = tint * scathisVeil;  // [scathisstealth]
+        if (violet && !calmVeil && blueprint.size() == 7 && (blueprint[0] | 32) == 'u' && (blueprint[1] | 32) == 'r' && (blueprint[2] | 32) == 'l' && blueprint.compare(3, 4, "0401") == 0) tint = tint * scathisVeil;  // [scathisstealth]
         // ([veilshake] no key of its own: Chris's second test, 2026-11-04, "stealth overlay shakes units and structures up and
         // down very fast". The veil is the unit's own model again, so with the unit's key it took the unit's place in the
         // motion's memory (MeshRenderer::Prepare keeps one place per key, the last model added under it: the veil, 1.035 the
@@ -5665,7 +5688,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         // higher, and every pixel of it carried that motion: the upscaler's history pulled from above it and the generated
         // frames drew it halfway, a shake up and down at the screen's rate. The veil is see-through and draws no motion of
         // its own (DrawMotion takes the solid models alone), so it needs no key.)
-        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
+        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, calmVeil ? 1.46875f : violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
         meshes.SeeThroughGhost();
       }
       if (model->plasma.radius > 0 && u.fractionComplete >= 1 && !u.dead && u.Seen() && !cloaked) AddPlasma(model, drawAt, drawTurn, pose, u.id);  // [plasma]
@@ -6145,6 +6168,12 @@ void World::PrepareAhead() {
   if (aheadRoomFrames_++ % 60 == 0) {  // (room on the card for what is made ahead: aheadRoom_)
     uint64_t budget = 0, used = 0;
     aheadRoom_ = !device_->MemoryBudget(&budget, &used) || budget == 0 || used + (uint64_t{1} << 30) < budget / 100 * 85;
+    if (aheadRoom_ != aheadRoomTold_) {  // [aheadroom] (Chris's game of 2026-12-25: every new kind a long frame, and nothing said why)
+      aheadRoomTold_ = aheadRoom_;
+      printf("render: card: %s: this program uses %.0f MB of the %.0f it may use now (what other programs hold is not in it)\n",
+             aheadRoom_ ? "room again, units are made ahead" : "no room to make units ahead: each kind is made when it is first seen",
+             static_cast<double>(used) / 1048576.0, static_cast<double>(budget) / 1048576.0);
+    }
   }
   AheadBegun();  // [spikes]
   textures.MakeAheadStep(1.0);  // [spikes] (what was made ahead off the frames' thread, finished: about a millisecond at most)
@@ -7454,7 +7483,7 @@ void World::Render() {
     outlines.Masks(&meshes, screenView_, post.Depth(), view.width, view.height, camera.zNear, temporalNow_);
   }
   Stage("finishing (exposure, bloom)");
-  post.shown = !meshes.motion ? gfx::Texture{} : motionView == 5 ? post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); }) : motion.Check(motionView, view, post.Color());
+  post.shown = !meshes.motion ? gfx::Texture{} : motionView == 5 ? post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); cloudZoomDraw.DrawReactive(view, clouds, motion.Texture(), post.Color()); }) : motion.Check(motionView, view, post.Color());
   if (rayView && rays.Available() && !post.shown) {  // the ray tracing scene's check view (RaysReady above)
     Stage("ray tracing check view");
     lights.Bind();
@@ -7481,7 +7510,7 @@ void World::Render() {
                                     static_cast<float>(map.height), terrain.HeightUnit(), 0.5f);
       in.steady = fsr3Steady;
     }
-    in.reactive = post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); });  // ([rainreactive])
+    in.reactive = post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); cloudZoomDraw.DrawReactive(view, clouds, motion.Texture(), post.Color()); });  // ([rainreactive] [cloudsmear])
     in.jitterX = motion.jitterX;
     in.jitterY = motion.jitterY;
     in.exposure = view.constants.look > 0.5f ? view.constants.modern[2] : 1.0f;

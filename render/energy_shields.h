@@ -93,6 +93,12 @@ class EnergyShields {
   // true: as before (Classic1028; viewer --energy-glint old).
   float sunGlint = 0.35f;
   bool lowSunGlint = false;
+  // [wideglint] the sun's image on every faction's shell as on the Aeon's: a wide soft sheen broken by its pattern, not a small disc,
+  // which the picture's glow made a white ball hanging at each dome (seen from the usual height, 2026-12-26). False: the disc.
+  bool wideGlint = true;  // (Chris, 26 December: agreed)
+  // [calmthreads] How far the bright threads of the base game's patterns on the domes (not the Aeon's) are brought down toward what
+  // the game itself shows of them (0: none; 1: a thread at most `threadsAt` bright): laid on as light they stood out twice as much.
+  float calmThreads = 1, threadsAt = 0.1f;  // (Chris, 26 December, of the film of both: "Calmer is best")
   // [rainhits] (Chris's second test of 2026-11-04: the rain's shimmer "very good, exactly what I want", but from where the
   // rain hits, not all over) rainShimmer's faint light along the lines from where the drops meet the shell's upper side:
   // a ring running out from each, more of them the harder it rains (energy_shields.cpp, RainHits). False: the shimmer all
@@ -113,6 +119,7 @@ class EnergyShields {
     bend = 1, veil = restLines = farSide = restShimmer = contactGlow = 1, weakFlicker = 0.85f, weakFlickerRate = 9;
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;
     sunGlint = 1, lowSunGlint = true;  // [shellglint]
+    wideGlint = false, calmThreads = 0;  // [wideglint] [calmthreads]
   }
   // [clearshell] The map's ground (Terrain::HeightTexture, HeightUnit; the map's width and height), for steadyUnits; none: all of
   // what is behind bends.

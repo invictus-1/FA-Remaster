@@ -116,6 +116,21 @@ ForkThread(function()
     local full, light, off = Part('atmosphere', { remaster_deep_clouds = 2 }), Part('atmosphere', { remaster_deep_clouds = 1 }), Part('atmosphere', { remaster_deep_clouds = 0 })
     check("Deeper Clouds: Full needs more than Light, Light more than Off", full > light and light > off, true)
 
+    -- the Real Ocean and Weather Effects each a part of their own; the surf goes with whichever is on
+    local function Sea(ocean, weather, detail)
+        local set = { remaster_real_ocean = ocean, remaster_weather_effects = weather, texture_level = detail or 0 }
+        return Part('real_ocean', set) or -1, Part('weather_effects', set) or -1
+    end
+    local oceanBoth, weatherBoth = Sea(1, 1)
+    local oceanOnly, weatherNone = Sea(1, 0)
+    local oceanNone, weatherOnly = Sea(0, 1)
+    local oceanOff, weatherOff = Sea(0, 0)
+    LOG(string.format("TEST note: ocean and weather in MB: both %.0f %.0f, ocean alone %.0f, weather alone %.0f", oceanBoth, weatherBoth, oceanOnly, weatherOnly))
+    check("both on: each has its part", oceanBoth > 0 and weatherBoth > oceanBoth, true)
+    check("the ocean off: nothing of it, the weather's stays", oceanNone .. " " .. tostring(weatherOnly == weatherBoth), "0 true")
+    check("the weather off: nothing of it, the ocean has the surf too", weatherNone .. " " .. tostring(oceanOnly > oceanBoth), "0 true")
+    check("both off: nothing", oceanOff .. " " .. weatherOff, "0 0")
+
     -- a change in the dialog, before Apply: Texture Detail High -> Low lowers the estimate
     Choose('texture_level', 0)
     Wait(40)

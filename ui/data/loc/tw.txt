@@ -2155,3 +2155,6 @@ tr: 搶救的存檔
 
 en: Your game was saved first: you can load it from the main menu as "%s".
 tr: 您的遊戲已先行儲存：可在主選單中載入「%s」。
+
+en: Real ocean
+tr: 真實海洋
