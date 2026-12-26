@@ -53,9 +53,11 @@ class DeepClouds {
     Vec3 lastEye;
     uint32_t frame = 0;
     bool restart = false;          // the light volume made whole
+    bool steadyZoom = true;        // [cloudsmear] (Clouds::steadyZoom)
   };
   bool Build(const View& view, const Camera& camera, const Frame& f);
   gfx::Texture Picture() const { return out_[now_]; }
+  gfx::Texture PictureBefore() const { return hadLast_ ? out_[1 - now_] : gfx::Texture{}; }  // [cloudsmear] (the frame before's; none: this is the first at its size)
 
   // The look, changeable between frames.
   int shrink = 2;            // the march at the picture's size / this (1 to 4; a modest card's step: 3 or 4)
@@ -83,7 +85,7 @@ class DeepClouds {
   gfx::Device* device_;
   gfx::Pipeline noiseMake_, lightMake_, march_, gather_;
   gfx::Texture fine_, light_, raw_, rawAt_, out_[2], outAt_[2];
-  bool tried_ = false, noiseMade_ = false, haveLight_ = false, haveLast_ = false;
+  bool tried_ = false, noiseMade_ = false, haveLight_ = false, haveLast_ = false, hadLast_ = false;
   int width_ = 0, height_ = 0, by_ = 0, now_ = 0;
   int lightFrom_[2] = {};
   float lightLayer_[2] = {};

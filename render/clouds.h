@@ -124,6 +124,14 @@ class Clouds {
   Zoom zoom;
   bool DeepNow() const { return built_ && deepNow_; }  // [deepclouds] drawn by deepLook this frame
   bool Zoomed() const { return built_ && zoomedNow_; }  // this frame's Picture() holds clouds over the ground too
+  // [cloudsmear] A zoom through or above the clouds without smears behind them (Chris, 2026-12-25: "scrolling up and down the
+  // clouds drag causing smears"): the deep clouds' own history (clouds_deep.cpp, DeepGather), and what CloudZoom::DrawReactive
+  // tells the temporal upscaler. Only while the eye moves: a camera that stands has the picture of before. Bits: 1 the
+  // history, 2 the upscaler's mask; 3 both; 0 as before (the viewer's --cloud-steady).
+  // Of this frame: the frame before's clouds (none: there were none over the ground) and how far the eye went since.
+  int steadyZoom = 3;
+  gfx::Texture PictureBefore() const { return !Zoomed() || !beforeNow_ ? gfx::Texture{} : deepNow_ ? deepLook.PictureBefore() : marched_[1 - now_]; }
+  float EyeWent() const { return eyeWent_; }
   // The layer's underside as the march has it for an eye at that height (the lightning's flash is put in it).
   float Underside(float eyeY) const { return zoom.on && (marchZoom_ || deepNow_) && eyeY > base - 40 ? base : std::max(base, eyeY + 40); }
 
@@ -163,6 +171,8 @@ class Clouds {
   // finer coverage picture round the camera it reads, and where the eye was the frame before
   gfx::Pipeline marchZoom_;
   bool zoomTried_ = false, zoomedNow_ = false;
+  bool beforeNow_ = false;  // [cloudsmear] (this frame's: PictureBefore, EyeWent)
+  float eyeWent_ = 0;
   gfx::Texture coverFine_;
   Vec3 lastEye_{0, 0, 0};
 };

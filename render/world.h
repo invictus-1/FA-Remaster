@@ -465,6 +465,10 @@ class World {
   // alone: over our darker hull it adds as much now as over the original's model (1: as before, viewer --scathis-stealth).
   // The veil is ours in both: the original draws nothing for radar stealth itself.
   float scathisVeil = 0.84f;
+  // [calmveil] (issue 15, a player with a whole Cybran base in a stealth field: too restless, hard to read at night, and dear;
+  // Chris, 2026-12-25: "for the stealth on but calmer ... after video I'll judge") every stealth veil as a faint steady edge in
+  // its colour, violet or cyan, without the threads, flares and running bands. The viewer's --stealth-look 2.
+  bool calmVeil = false;
   struct StealthField {  // [stealthlook] (a radar stealth field of the player's side, this frame)
     float x, z, radius;
   };
@@ -917,6 +921,10 @@ class World {
   // Volumetric clouds (clouds.h; the lighting upgrade): the layer of clouds under a computed sky as real
   // volumes, lit by the sun, in place of the sky pass's own. Modern look; off by default.
   bool volumetricClouds = false;
+  // [cloudpace] How fast the clouds drift seen from high up (the eye 1200 and more over the ground; from 400 down their own pace),
+  // world units a second. Chris, 2026-12-25: "clouds outside the main map do nothing lets have them move around a bit so it isn't
+  // static": at their own 0.27 (his choice of 13 November, seen from close) they go some 0.4 pixels a second there. 0: as before.
+  float cloudFarPace = 4;  // (Chris, 26 December: "Pace 4 I'd say is good")
   // [deepclouds] The volumetric clouds seen deeper (clouds_deep.h; Chris, 2026-12-21): crisp billowed edges, their own shade,
   // light scattered on inside them, high thin cloud. Only their look: where they are and their shadows on the ground stay (over maps larger than 1024 both reach further, in coarser cells: Clouds::coverReach_).
   // Off by default (a new look he has not seen yet).
@@ -1383,6 +1391,8 @@ class World {
   // (movement dust) Dust, spray and contrails of what moves (movement_dust.h; Chris, 2026-10-17): vehicles raise dust on
   // dry ground (none on grass, wet ground or in rain), hover units throw spray over water, high aircraft draw contrails.
   // Modern look; off by default.
+  // [wetdust] (the game's dust under what moves, as wet as the ground: Particles::moveDust; false: as before)
+  bool wetMoveDust = true;
   bool movementDust = false;
   MovementDust dust;
   // Explosions as real volumes (volume_blasts.h; Chris, 2026-10-17, the next looks' item 13): big blasts drawn as lit
@@ -2192,9 +2202,11 @@ class World {
   // (gfx MemoryBudget); while the card's use is within a gigabyte of 85 % of what the system grants this program, nothing
   // more is asked for ahead, and what would have been is made at its first use, as before. True where the card does not say.
   bool aheadRoom_ = true;
+  bool aheadRoomTold_ = true;  // [aheadroom] (as the log last said it)
   int streamRoomFrames_ = 0;   // [texstream] (TextureCache::StreamStep: whether the card is short of room, looked at every 30 frames)
   bool streamShort_ = false;
   int aheadRoomFrames_ = 0;
+  float cloudRun_ = 0, cloudRunShape_ = 0, cloudRunAt_ = 0;  // [cloudpace] (how far they went more, in seconds of their own pace; their shapes; the clock then)
   void SmoothProps(double clock);  // [plants] (props the game moves beat by beat, drawn between the beats)
   struct PropBeat {
     uint32_t tick = 0xffffffffu;  // (the beat it is drawn toward)

@@ -622,7 +622,11 @@ class WorldPicture {
   };
   // `streamingSide`: the player's texture streaming as SetTextureStreaming takes it (any side above 0: on, counted at 512's
   // measures; 0 off); -1: this picture's own.
-  PresetSuggestion SuggestedPreset(int presetNow = -1, int streamingSide = -1) const;
+  // [fsradvice] `asUpscale`, `asTemporal`: the answer for another Render Scale than the picture's own, nothing set by it (the first
+  // start's box: what would FSR 3 allow?): the share as SetUpscale takes it, below 0 the picture's; FSR 3's own cost counted (1) or
+  // not (0) whatever the anti-aliasing is now, below 0 as the picture has it. The time and the preset by speed go by them; the memory
+  // does not (at 1440p and 4K FSR 3's own pictures take about what the smaller scene and the MSAA it replaces give back).
+  PresetSuggestion SuggestedPreset(int presetNow = -1, int streamingSide = -1, float asUpscale = -1, int asTemporal = -1) const;
   PresetSuggestion SuggestedByMemory(int streamingSide = -1) const;  // (its first half: by memory and ray tracing alone)
   // [speedtest] (speed_test.h) The card's speed test: a fixed piece of work beside the frames of the next second or so, timed
   // by the card's own clock. A host starts it in its menu, with a picture open and shown, when no shader is being compiled;
@@ -666,6 +670,7 @@ class WorldPicture {
     bool atmosphere = true;           // SetAtmosphere (light in the air, the volumetric clouds, the sky from tables, ...)
     bool groundDetail = true;         // SetGroundDetail
     bool weatherEffects = true;       // SetWeatherEffects (the real ocean and the surf with them)
+    int realOcean = -1;               // [oceanown] SetRealOcean: -1 never set (with weatherEffects), 0 off, 1 on
     // [newlooks] SetNewLook's values: kDeepClouds (0 off, 1 on, 2 the cheaper step; counted with the atmosphere only), kEffectsLight
     int deepClouds = 1;
     bool effectsLight = true;

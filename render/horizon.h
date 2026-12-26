@@ -24,6 +24,7 @@
 #pragma once
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <string>
 
 #include "camera.h"
@@ -37,6 +38,16 @@ class Horizon {
  public:
   // [whitecaps] The ocean whose lifted waves the floes ride (ocean.h; World sets it each frame; none: on the still water).
   const class Ocean* ride = nullptr;
+  // [fogland] The heights of the land really standing past the edge (a sculpted surround's: World sets it as Ocean::outside;
+  // scale 0: none, the ground out there is the map mirrored). The fog banks end at the land, and the icebergs keep to deep
+  // water: read from the mirrored map they ended in hard edges on the open sea, along shores that are not there.
+  struct Land {
+    gfx::Texture heights;                 // (one value a sample, times `scale`; the north row first)
+    float scale = 0;
+    float grid[4] = {0, 0, 1, 1};         // the first sample's place (x, z); samples a world unit; 1 / the samples across
+    std::function<float(float, float)> at;  // the ground's height at a place
+  };
+  Land land;
   explicit Horizon(gfx::Device* device) : device_(device) {}
 
   // What the weather is this frame, as the world has it (World::Begin).
@@ -114,7 +125,8 @@ class Horizon {
     float right[4];   // the camera's right x tan(half the view's width)
     float up[4];      // its up x tan(half the view's height)
     float ahead[4];   // xyz its forward; w its near distance
-    float ground[4];  // x the ground's height unit; y the clouds' shadows carried over the far sea (0..1); zw unused
+    float ground[4];  // x the ground's height unit; y the clouds' shadows carried over the far sea (0..1); z the banks' slow change; w Land::scale
+    float land[4];    // [fogland] Land::grid
   } k_ = {};
   struct Shower {
     float at[4];    // x, z where it meets the sea; its radius; how strong (0..1)
@@ -128,6 +140,7 @@ class Horizon {
   bool onWater_ = false, inAir_ = false;
   // the icebergs' places, found once a map (where the sea is deep enough), and for which map and seed
   float placedFor_[4] = {-1, -1, -1, -1};
+  bool placedByLand_ = false;  // [fogland]
   Berg placed_[kMostBergs] = {};
   int placedCount_ = 0;
   // MOHO64_DEBUG_HORIZON: where the showers and icebergs are, said when their number changes

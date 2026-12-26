@@ -4,7 +4,7 @@ The other tracks write what they need from the renderer into their own request f
 (`ui/REQUESTS.md`, "To the renderer track"). The renderer track answers here, so that no file has two
 writers. Newest first.
 
-## ui 104: the real ocean with a value of its own (2026-12-25; branch realocean, compiled file by file, not built or seen)
+## ui 104: the real ocean with a value of its own (2026-12-25; branch realocean, not in main yet)
 
 `WorldPicture::SetRealOcean(bool)`. Never called: the ocean goes with `SetWeatherEffects`, as before. Once called it decides alone
 (`oceanWaves`, `oceanLift`, the foam patches), in either order. The surf and the remade wakes come with either of the two. From the code:
@@ -17,6 +17,10 @@ writers. Newest first.
 | Wet shorelines, the soaked bed (Shore Soak) | nothing: the surf runs up a beach that stays dry | whole |
 
 A caller that switches the weather effects off for a scene of its own switches the ocean off there too.
+
+The memory estimate: `CardMemoryChoice::realOcean`, -1 (never set, counted in the part `weather_effects` as before), 0 off, 1 on. With 0
+or 1 the ocean is a part of its own, `real_ocean`: about 61 MB with High textures, 52 with Low; 9 more for the surf where the weather
+effects are off. With Low textures the old figure for the weather effects was about 45 MB too small; mended.
 
 ## 2026-12-24: request 103, the game's own model where ours cannot be read (ui)
 
