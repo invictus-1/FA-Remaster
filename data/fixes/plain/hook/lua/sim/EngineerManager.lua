@@ -56,3 +56,14 @@ do
         return old(self, unit)
     end
 end
+
+-- What an engineer has built is handed to its base, whoever owns it. An engineer that helped with a building of an ally's (its own plan met one
+-- on the place, or it repaired it) so took the ally's building, and all that one built later, into the computer player's base: it gave
+-- orders to a human ally's factories, engineers and support commanders and threw away the player's own (issue 15). A base takes its own only.
+do
+    local old = EngineerManager.AddUnit
+    EngineerManager.AddUnit = function(self, unit, dontAssign)
+        if unit:GetAIBrain() ~= self.Brain then return end
+        return old(self, unit, dontAssign)
+    end
+end
