@@ -1598,6 +1598,13 @@ int main(int argc, char** argv) {
   // nothing else of FAF's loading screen or gamemain.lua waits on those frames.) Without a window both halves run in
   // one frame.
   std::unique_ptr<ui::UserState> starting;  // between the two: the game's state, its screen not made yet
+  // The session's picture opened while its interface is up already: given to it (it had none, or was made without).
+  auto pictureIfDue = [&] {
+    session.OpenPictureIfDue();
+    if (ui::WorldSource* world = session.world())
+      for (ui::UserState* state : {game.get(), starting.get()})
+        if (state && state->config().world != world) state->SetWorld(world);
+  };
   bool startingUp = false;
   bool aheadDue = false;  // (the beats behind the loading screen still to be begun once the first is through)
   std::function<void()> finishGameInterface;
@@ -2031,7 +2038,7 @@ int main(int argc, char** argv) {
         session.OpenWindowPicture([&] {
           if (front) front->RunString("pcall(function() import('/moho64ui/lua/firstadvice.lua').StartLow() end)", "=(first start)");
         });
-        session.OpenPictureIfDue();   // (a game loaded before the window: its map begun behind it too)
+        pictureIfDue();   // (a game loaded before the window: its map begun behind it too)
       };
       hooks.direct = [&]() { return session.DrawsToWindow(); };
       hooks.present = [&](const ui::SoftwareTarget& layer, const ui::IntRect& changed) { session.PresentToWindow(layer, changed); };
@@ -2087,7 +2094,7 @@ int main(int argc, char** argv) {
                            // showing it, PresentToWindow; here for the pictures read back, --gdi and a window whose
                            // picture would not open: between the interface's drawing, which drew them, and the next)
                            if (!session.DrawsToWindow()) session.ServeDevice();
-                           timed("(host: the picture opened)", [&] { session.OpenPictureIfDue(); });
+                           timed("(host: the picture opened)", pictureIfDue);
                            if (session.Loading()) ++loadingDrawn;
                            timed("(host: the sounds)", [&] {
                              listen();

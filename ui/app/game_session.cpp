@@ -5901,8 +5901,8 @@ void GameSession::OpenPictureIfDue() {
       (!windowPicture_->picture.MapReady() || BeatRunning()))
     return;
 #endif
+  WaitForWorker();  // (GameStarted reads the simulation, and a beat under way looks at pictureDue_)
   pictureDue_ = false;
-  WaitForWorker();  // (GameStarted reads the simulation)
   OpenPicture();
 }
 
@@ -5952,7 +5952,7 @@ void GameSession::OpenPicture() {
       const bool fromMenu = keepMenuMap_;
       keepMenuMap_ = false;
       const Kind kept = fromMenu ? Kind::Menu : Kind::Left;
-      if (wp.pending == Kind::None && wp.shows == kept && wp.shownMap == map_ && wp.picture.RestartMap()) {
+      if (wp.pending == Kind::None && wp.shows == kept && wp.shownMap == map_ && !std::getenv("MOHO64UI_NO_RESTART_MAP") && wp.picture.RestartMap()) {
         wp.shows = Kind::Game;
         wp.fading = false;
         auto pic = std::make_unique<Picture>(&wp.picture);
@@ -7204,6 +7204,13 @@ void GameSession::NotePictureBeat() {
     sim_->TakeHits();
     sim_->TakeImpacts();
     sim_->TakeHealth();
+  }
+  // (and when none is to come any more, its map could not be opened: the effects and the props' changes asked for it)
+  if (!pictureDue_) {
+    std::vector<EffectEvent> effects;
+    std::vector<PropEvent> props;
+    if (sim_->collectEffects) EffectEvents(*sim_, &effects);
+    if (sim_->collectProps) PropEvents(*sim_, &props);
   }
 }
 

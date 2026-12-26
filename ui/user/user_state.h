@@ -401,6 +401,9 @@ class UserState {
   // commandSource, ownArmy, world, pace and timeline, and its head size (the window may have been resized meanwhile).
   // Until then it has only the simulation itself (liveSim, for its bindings), which it may look at on that thread.
   void LinkSession(const Config& links);
+  // The session's picture of the world opened after that (GameSession::OpenPictureIfDue: a game loaded before the window
+  // was there, or a jump back whose map could not be started over): from now on it is this state's world.
+  void SetWorld(WorldSource* world) { config_.world = world; }
   // Scripts compiled ahead (ours, only about time): each named file is made into its chunk now, as the engine's
   // doscript would make it later (LoadScriptWithHooks: the file, its hooks, as one chunk), and kept; this state's
   // doscript takes a kept chunk instead of compiling the file again, once. Used on the loading thread for the files the

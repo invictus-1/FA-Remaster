@@ -69,6 +69,7 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `MENUFLIGHT_THREADS` | test | the threads of the flight's simulation | suite (the flight jobs) |
 | `NET_BEAT_LOG` | look | a network game's beats: who was waited for and how long | suite/netlat_tools |
 | `NET_EJECT_RULE` | test | `original`: the original's rule for a client that stops mid-beat, to show the desync ours avoids | net_game_run.sh |
+| `NO_RESTART_MAP` | test | a jump back in a replay never starts the map shown over (as where the renderer cannot): it is opened again behind and given to the interface once it is ready | suite/rewind_window.sh |
 | `NOTICE_CAPTURE` | test | the recovery notice's frame, read back from the screen and saved (`<file.png>`) | - |
 | `OVERLAY_LOG` | look | the statistics overlay's lines in the log too (runs without a screen) | tests/dualhead.lua's runs |
 | `POINTS_LOG` | look | each model that is put together with the game's own points as it is read: its time, its size, and whether the first thread waited for it (`app/game_points.cpp`) | measuring scripts |
