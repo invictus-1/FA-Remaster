@@ -449,8 +449,9 @@ class Surf {
   // Tuning (viewer --surf-*): how much white water (1 as tuned), how much spray, and the depth a wave breaks at as a
   // share of its height.
   float strength = 1, sprayStrength = 1, breakDepth = 2.0f;
-  // [bowspray] the spray at ships' bows alone, times this (1: as before; big ships in a calm sea pushed a white ball before them)
-  float bowSpray = 1;
+  // [bowspray] the spray at ships' bows alone, times this (1: as before; big ships in a calm sea pushed a white ball before them).
+  // 0.3 since 2026-12-26 (Chris, of the film of both: "Less spray looks better")
+  float bowSpray = 0.3f;
   // A view for checking (viewer --surf-view n): the water shows 1 the field (red how steep the shore is, green how open
   // the water, blue bands of four world units of distance from the waterline), 2 the waves (red where the water stands
   // up, blue down, green the white water); [shore] 3 with World::waterDetail, over the beach the wetness the surf lays
