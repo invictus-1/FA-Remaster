@@ -2158,3 +2158,18 @@ tr: 您的遊戲已先行儲存：可在主選單中載入「%s」。
 
 en: Real ocean
 tr: 真實海洋
+
+en: Use AMD FSR 3: the world is drawn a little smaller and sharpened up to your screen, and every look stays.
+tr: 使用 AMD FSR 3：以稍低的解析度繪製世界，再銳化放大至您的螢幕，所有畫面效果保持不變。
+
+en: Use AMD FSR 3: the world is drawn a little smaller and sharpened up to your screen, with %s.
+tr: 使用 AMD FSR 3：以稍低的解析度繪製世界，再銳化放大至您的螢幕，並採用 %s。
+
+en: Or keep the full sharpness with lower settings: %s.
+tr: 或者保持完整清晰度並降低設定：%s。
+
+en: Use FSR 3
+tr: 使用 FSR 3
+
+en: Lower the settings
+tr: 降低設定
