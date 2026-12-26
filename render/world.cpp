@@ -5679,7 +5679,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         // [violetveil] (a Cybran unit's: the original's violet crackle; the others' the pale cyan shimmer)
         const bool violet = violetVeil && UnitFaction(blueprint) == "cybran";
         Vec3 tint = violet ? Vec3{0.46f, 0.30f, 0.95f} : Vec3{0.35f, 0.62f, 0.78f};
-        if (violet && blueprint.size() == 7 && (blueprint[0] | 32) == 'u' && (blueprint[1] | 32) == 'r' && (blueprint[2] | 32) == 'l' && blueprint.compare(3, 4, "0401") == 0) tint = tint * scathisVeil;  // [scathisstealth]
+        if (violet && !calmVeil && blueprint.size() == 7 && (blueprint[0] | 32) == 'u' && (blueprint[1] | 32) == 'r' && (blueprint[2] | 32) == 'l' && blueprint.compare(3, 4, "0401") == 0) tint = tint * scathisVeil;  // [scathisstealth]
         // ([veilshake] no key of its own: Chris's second test, 2026-11-04, "stealth overlay shakes units and structures up and
         // down very fast". The veil is the unit's own model again, so with the unit's key it took the unit's place in the
         // motion's memory (MeshRenderer::Prepare keeps one place per key, the last model added under it: the veil, 1.035 the
@@ -5687,7 +5687,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         // higher, and every pixel of it carried that motion: the upscaler's history pulled from above it and the generated
         // frames drew it halfway, a shake up and down at the screen's rate. The veil is see-through and draws no motion of
         // its own (DrawMotion takes the solid models alone), so it needs no key.)
-        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
+        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, calmVeil ? 1.46875f : violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
         meshes.SeeThroughGhost();
       }
       if (model->plasma.radius > 0 && u.fractionComplete >= 1 && !u.dead && u.Seen() && !cloaked) AddPlasma(model, drawAt, drawTurn, pose, u.id);  // [plasma]

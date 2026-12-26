@@ -56,8 +56,8 @@
 // --formation-ghosts <n>,<x>,<z>  [formlook] the places of the game's first n finished units that move, as if a formation were held: each
 //           shown that far from where it stands (World::Ghost::formation)
 // --veil-cyan  [violetveil] a Cybran unit's stealth veil pale cyan as the other factions', as before (World::violetVeil off)
-// --cloak-look <0|1>, --stealth-look <0|1>  [stealthlook] World::cloakLook, stealthLook (0: units cloaked or hidden from radar
-//           drawn as any other, as before)
+// --cloak-look <0|1>, --stealth-look <0|1|2>  [stealthlook] World::cloakLook, stealthLook (0: units cloaked or hidden from radar
+//           drawn as any other, as before; 2: [calmveil] the stealth veil a faint steady edge, World::calmVeil)
 // --window-cycle  with --map and --screenshot <name>.png: one window shown by a menu's picture (the interface
 //           alone), then a game's (the map), then a menu's again, each closed before the next opens on it, as
 //           the interface does; what each showed is written as <name>_menu1.png, _game.png, _menu2.png
@@ -3700,7 +3700,7 @@ int main(int argc, char** argv) {
   if (opt.gateSeat >= 0) world.padSeats.on = opt.gateSeat != 0;  // [gateseat]
   if (opt.ghostLook >= 0) world.ghostLook = opt.ghostLook;  // [glitches]
   if (opt.cloakLook >= 0) world.cloakLook = opt.cloakLook != 0;  // [stealthlook]
-  if (opt.stealthLook >= 0) world.stealthLook = opt.stealthLook != 0;
+  if (opt.stealthLook >= 0) world.stealthLook = opt.stealthLook != 0, world.calmVeil = opt.stealthLook == 2;  // ([calmveil])
   if (opt.veilCyan) world.violetVeil = false;  // [violetveil]
   if (opt.guidePull >= 0) world.guidePull = opt.guidePull;  // [glitches]
   if (opt.guidesInWater) world.guidesOverWater = false;     // [waterguide]
