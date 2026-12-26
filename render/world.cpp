@@ -6277,6 +6277,12 @@ void World::PrepareAhead() {
     device_->BeginBackgroundPipelines();
     water.ocean.PreparePipelines();
     water.PrepareOcean(waterRipples, winterWater, surf, waterDetail, oceanLift);
+    // [oceanhitch] (2026-12-26: switched on in a match the first frame waited 0.45 s for the light on the bed and 0.29 s for the
+    // floes on the waves; for later: no loading screen waits for them)
+    device_->BeginLaterPipelines();
+    if (water.bedLight && look == Look::Modern) water.ocean.bed.Prepare();
+    if (oceanLift && horizonWeather && terrain.beyondReach > 0 && look == Look::Modern) horizon.PrepareRide();
+    device_->EndLaterPipelines();
     device_->EndBackgroundPipelines();
   }
   // [snowhitch] the low plants under the snow ([undersnow]: the models' nine pipelines with UNDER_SNOW, made the first frame the

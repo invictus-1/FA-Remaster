@@ -105,9 +105,12 @@ class Horizon {
   // [session] Its pipelines and its noise made now (World::PrepareAhead: in the background, while the weather on the horizon
   // is on and none is shown yet): the first frame with weather after a game's start made them (2 ms each at 4K).
   void PrepareAhead() { Make(); }
+  // [oceanhitch] The floes' on the lifted waves as well (World::PrepareAhead, while the ocean is off)
+  void PrepareRide() { Make(), MakeRide(); }
 
  private:
   bool Make();
+  void MakeRide();
   gfx::Device* device_;
   bool tried_ = false, made_ = false;
   gfx::Pipeline bergPipeline_, floePipeline_, bankPipeline_, showerPipeline_;
