@@ -510,7 +510,8 @@ class GameSession {
   // Custom); `pending` the speed test is under way (ask again); `cardMs` / `cardMsNow` about how long the card takes for
   // the world's picture with the preset suggested / with `presetNow`, milliseconds (below 0: not known).
   // `streamingSide`: Texture Streaming's side to advise for (512 on, 0 off; -1 the player's: LookSettings).
-  bool SuggestedPreset(int presetNow, int streamingSide, int* preset, int* textureLevel, int* shadowQuality, std::string* reason, bool* pending,
+  // `asUpscale`, `asTemporal`: the speed as if this Render Scale and FSR 3 (0 or 1) were set (-1: as they are).
+  bool SuggestedPreset(int presetNow, int streamingSide, float asUpscale, int asTemporal, int* preset, int* textureLevel, int* shadowQuality, std::string* reason, bool* pending,
                        float* cardMs, float* cardMsNow) const;
   // [speedtest] The card's speed test (WorldPicture::StartSpeedTest; ui/REQUESTS.md 97), on the window's own picture only
   // (the one drawn into the window: the test runs beside its frames): false without one. Asked by the first start's advice

@@ -2102,3 +2102,15 @@ tr: Es sieht fast genauso aus und bringt deutlich mehr Bilder pro Sekunde.
 
 en: Turn it on
 tr: Einschalten
+
+en: Use AMD FSR 3: the world is drawn a little smaller and sharpened up to your screen, and every look stays.
+tr: AMD FSR 3 nutzen: Die Welt wird etwas kleiner gezeichnet und scharf auf Ihre Bildschirmgröße hochgerechnet, alle Effekte bleiben.
+
+en: Use AMD FSR 3: the world is drawn a little smaller and sharpened up to your screen, with %s.
+tr: AMD FSR 3 nutzen: Die Welt wird etwas kleiner gezeichnet und scharf auf Ihre Bildschirmgröße hochgerechnet, mit %s.
+
+en: Or keep the full sharpness with lower settings: %s.
+tr: Oder volle Schärfe mit niedrigeren Einstellungen: %s.
+
+en: Use FSR 3
+tr: FSR 3 nutzen

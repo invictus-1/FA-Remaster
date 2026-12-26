@@ -215,7 +215,7 @@ class UserState {
     // The renderer's suggestion for this card (GameSession::SuggestedPreset; moho64ui_SuggestedPreset, the Options'
     // recommendation). Unset, or false from it: none known. [speedtest] `presetNow` the Remastered Preset set (for
     // cardMsNow); PresetAdvice below.
-    std::function<bool(int presetNow, int streamingSide, PresetAdvice* advice)> suggestedPreset;  // (streamingSide: -1 the player's)
+    std::function<bool(int presetNow, int streamingSide, float asUpscale, int asTemporal, PresetAdvice* advice)> suggestedPreset;  // (streamingSide, asUpscale, asTemporal: -1 the player's)
     // [speedtest] The card's speed test (GameSession::StartSpeedTest and the others; ui/REQUESTS.md 97): unset, start
     // false: none (no picture drawn into the window).
     std::function<bool()> startSpeedTest;

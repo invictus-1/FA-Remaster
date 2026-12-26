@@ -29,6 +29,10 @@
 -- begun without the menu or before its next look), noted in the profile (remaster_first_start_low). The Intel graphics of a 2019 laptop took 901 ms for
 -- a picture at Ultra, and Linux resets such a chip after 640. The box then comes as ever, says why it started so, and may
 -- offer more, but only by the card's measured speed. Every other PC starts at the highest as before.
+-- [fsr] (Chris, 2026-12-25: "Yes, offer it") On a screen of about 1440 lines (kFsrPixels up to a 4K one, where FSR 3 is on by
+-- itself), where the card's measured speed says that it does not hold 60 frames a second at the settings as they are: FSR 3 with
+-- Render Scale Quality is offered beside the lower preset, as a choice of its own; where even the lowest suggestion is too slow
+-- without it, it is part of the recommendation. Never set without a click, not at 1080 lines (about 720 would be drawn).
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 -- How things stand, for the tests: state 'off' (not tried yet), 'waiting' (no graphics device to ask yet), 'none'
@@ -39,6 +43,7 @@ Controls = { box = false }
 
 local kKey = 'remaster_first_start_advice'
 local kKeys = { 'remaster_preset', 'texture_level', 'shadow_quality' }
+local kFsrKeys = { 'remaster_upscale', 'remaster_temporal_upscale' }  -- [fsr]
 local kLowKey = 'remaster_first_start_low'  -- (this profile was started at Low: the kind of its graphics then, 2 or 3)
 local kUntouchedKey = 'remaster_untouched'  -- (nothing chosen yet: /lua/options/optionslogic.lua's hook)
 -- What of the game's own graphics settings goes down with Low there, in the order of the mark's bits (1, 2, 4 ...): as the
@@ -49,6 +54,8 @@ local kLowOwn = { { 'texture_level', 1, 0 }, { 'shadow_quality', 1, 3 }, { 'anti
 local kCheckKey = 'remaster_first_start_check'  -- (the first match's check: the hook of /lua/ui/game/gamemain.lua)
 kSpeedKey = 'remaster_card_speed'  -- (all profiles: one result per card and driver)
 local kBudgetMs = 1000 / 60
+local kSlowMs = kBudgetMs * 1.15  -- (the renderer's "near enough": WorldPicture::SuggestedPreset's kNear)
+local kFsrPixels = 3300000  -- (2560 x 1440, in a window on such a desktop too; 2560 x 1080 is below)
 -- How many looks (two seconds apart) the test waits for the shader compiler to fall quiet before the advice goes on by
 -- memory alone (a first start compiles for a minute and more).
 kQuietLooks = 90
@@ -264,6 +271,28 @@ function Offer(s, current, noRays)
     return want
 end
 
+-- [fsr] What FSR 3 with Render Scale Quality allows on this card: a table as Offer's with those two keys in it, or nil. `s` the
+-- suggestion as things are set, `ask(preset, streaming, scale, fsr3)` the host's. Second result: true when it is a choice beside
+-- the lower preset `want` (FSR 3 lets the card keep more looks), false when it belongs into the recommendation (the card is too slow
+-- even for what is suggested without it).
+function FsrOffer(s, current, want, ask, noRays)
+    local options = import("/lua/options/options.lua")
+    local pixels = options.RemasterScreenPixels()
+    if pixels < kFsrPixels or options.RemasterLargeScreen() then return nil end
+    if current.remaster_look == 'original' or (current.remaster_preset or 4) == 0 or current.remaster_preset == 5 then return nil end
+    if (current.remaster_upscale or 1) ~= 1 or (current.remaster_temporal_upscale or 0) ~= 0 then return nil end
+    if not s.card_ms or s.card_ms <= 0 or not s.card_ms_now or s.card_ms_now <= kSlowMs then return nil end
+    local values = options.RemasterLargeScreenValues
+    local t = ask(current.remaster_preset, nil, values.remaster_upscale, values.remaster_temporal_upscale)
+    if not t or not t.preset or t.preset < 0 or not t.card_ms or t.card_ms <= 0 then return nil end
+    local with = Offer(t, current, noRays) or
+        { remaster_preset = current.remaster_preset or 4, texture_level = current.texture_level or 0, shadow_quality = current.shadow_quality or 3 }
+    for key, value in values do with[key] = value end
+    if want and with.remaster_preset > want.remaster_preset and s.card_ms <= kSlowMs then return with, true end
+    if s.card_ms > kSlowMs and t.card_ms < s.card_ms then return with, false end
+    return nil
+end
+
 -- An option's value in the Options dialog's own words ("Remastered Preset High").
 local function Named(key, value)
     local ok, item = pcall(function() return import('/lua/options/optionslogic.lua').FindOptionItem(key) end)
@@ -282,19 +311,27 @@ function Joined(parts)
     return text
 end
 
--- The box's lines for an offer: what the card is (its memory in GB when `cardMB` is known, ray tracing or not when
--- `rayTracing` is not nil, and [speedtest] about how long it takes a frame at the settings as they are when `cardMsNow`
--- is known and past the renderer's "near enough", 16.7 x 1.15), what is recommended (only what would change), and where to change it later.
-function Lines(want, current, cardMB, rayTracing, cardMsNow)
-    local card = {}
-    if cardMB and cardMB > 0 then table.insert(card, string.format(LOC("has %.0f GB of memory"), cardMB / 1024)) end
-    if rayTracing == false then table.insert(card, LOC("does not do ray tracing")) end
-    local slow = cardMsNow and cardMsNow > kBudgetMs * 1.15  -- (the renderer's "near enough": WorldPicture::SuggestedPreset's kNear)
-    if slow then table.insert(card, string.format(LOC("would take about %.0f ms a frame at these settings"), cardMsNow)) end
+-- What of `want` would change, in the Options' words; `noFsr`: without FSR 3's own two rows.
+function Changes(want, current, noFsr)
     local changes = {}
     for _, key in kKeys do
         if want[key] ~= current[key] then table.insert(changes, Named(key, want[key])) end
     end
+    for _, key in noFsr and {} or kFsrKeys do
+        if want[key] ~= nil and want[key] ~= current[key] then table.insert(changes, Named(key, want[key])) end
+    end
+    return changes
+end
+
+-- The box's lines for an offer: what the card is (its memory in GB when `cardMB` is known, ray tracing or not when
+-- `rayTracing` is not nil, and [speedtest] about how long it takes a frame at the settings as they are when `cardMsNow`
+-- is known and past the renderer's "near enough", 16.7 x 1.15), what is recommended (only what would change), and where to change it later.
+function Lines(want, current, cardMB, rayTracing, cardMsNow, fsr)
+    local card = {}
+    if cardMB and cardMB > 0 then table.insert(card, string.format(LOC("has %.0f GB of memory"), cardMB / 1024)) end
+    if rayTracing == false then table.insert(card, LOC("does not do ray tracing")) end
+    local slow = cardMsNow and cardMsNow > kSlowMs
+    if slow then table.insert(card, string.format(LOC("would take about %.0f ms a frame at these settings"), cardMsNow)) end
     local lines = { LOC("FA Remastered starts with every look at its highest.") }
     if slow then
         table.insert(lines, string.format(LOC("Your graphics card %s; 60 frames a second need under 16.7."), Joined(card)))
@@ -303,7 +340,17 @@ function Lines(want, current, cardMB, rayTracing, cardMsNow)
     else
         table.insert(lines, LOC("A large game at these settings may need more than your graphics card has."))
     end
-    table.insert(lines, string.format(LOC("Recommended for this PC: %s."), table.concat(changes, ", ")))
+    if fsr then  -- [fsr] (two ways to choose from)
+        local less = Changes(fsr, current, true)
+        if table.getn(less) == 0 then
+            table.insert(lines, LOC("Use AMD FSR 3: the world is drawn a little smaller and sharpened up to your screen, and every look stays."))
+        else
+            table.insert(lines, string.format(LOC("Use AMD FSR 3: the world is drawn a little smaller and sharpened up to your screen, with %s."), table.concat(less, ", ")))
+        end
+        table.insert(lines, string.format(LOC("Or keep the full sharpness with lower settings: %s."), table.concat(Changes(want, current), ", ")))
+    else
+        table.insert(lines, string.format(LOC("Recommended for this PC: %s."), table.concat(Changes(want, current), ", ")))
+    end
     table.insert(lines, LOC("You can change this at any time in Options."))
     return lines
 end
@@ -312,10 +359,7 @@ end
 function LinesAfterLow(want, current)
     local lines = { LOC("The graphics of this PC are built into its processor, so FA Remastered started with low settings.") }
     if want then
-        local changes = {}
-        for _, key in kKeys do
-            if want[key] ~= current[key] then table.insert(changes, Named(key, want[key])) end
-        end
+        local changes = Changes(want, current)
         for i = 3, table.getn(kLowOwn) do
             local key = kLowOwn[i][1]
             if want[key] ~= nil then table.insert(changes, Named(key, want[key])) end
@@ -338,6 +382,9 @@ function Use(want)
     for _, own in kLowOwn do
         if want[own[1]] ~= nil then current[own[1]] = want[own[1]] end
     end
+    for _, key in kFsrKeys do
+        if want[key] ~= nil then current[key] = want[key] end
+    end
     logic.SetCurrent(current)
 end
 
@@ -345,23 +392,27 @@ end
 -- changes nothing (and, where `speedKnown`, the box resting on the card's measured speed, marks the first match's
 -- check done). Of the game's own parts (its Popup, its text, its buttons), as the report's box.
 -- [builtin] Without a `want` (a profile started at Low, nothing else to recommend) the box only says so: one button, OK.
-function Show(want, lines, speedKnown)
+-- [fsr] With `fsr` (what FSR 3 allows, a choice beside `want`) three buttons: FSR 3 first, for Enter too.
+function Show(want, lines, speedKnown, fsr)
     return Box({
         title = "Recommended settings for this PC", lines = lines,
-        white = table.getn(lines) == 4 and 3 or table.getn(lines) == 3 and 2 or 1,  -- (the recommendation itself)
-        yes = want and "Use recommended" or "<LOC _Ok>", no = want and "Keep my settings" or false,
-        answer = function(used)
-            used = used and want and true or false
-            if used then Use(want) end
+        white = fsr and 3 or table.getn(lines) == 4 and 3 or table.getn(lines) == 3 and 2 or 1,  -- (the recommendation itself)
+        yes = fsr and "Use FSR 3" or want and "Use recommended" or "<LOC _Ok>", no = want and "Keep my settings" or false,
+        other = fsr and "Lower settings" or false,
+        answer = function(used, no, other)
+            local chosen = other and want or used and (fsr or want) or false
+            used = chosen and true or false
+            if used then Use(chosen) end
             MarkAsked(used and 2 or 1, not used and speedKnown)  -- (kept, by the card's speed: the first match does not ask either)
             State.state = used and 'used' or 'kept'
-            LOG("FA Remastered: the first start's recommendation: " .. (used and "used" or "kept as it was"))
+            LOG("FA Remastered: the first start's recommendation: " .. (used and (chosen == fsr and "FSR 3 used" or "used") or "kept as it was"))
         end,
     })
 end
 
 -- A box of ours on the main menu, one at a time (cardnotice.lua's too): title, lines (sentences, wrapped here; number `white`
 -- in white), one button or two (yes, no). answer(true) once for yes and Enter, answer(false, true) for no, answer(false) for Escape and a click beside it.
+-- [fsr] A third button between the two (other): answer(false, false, true).
 function Box(spec)
     if Controls.box and not IsDestroyed(Controls.box) then return Controls.box end
     local Popup = import("/lua/ui/controls/popups/popup.lua").Popup
@@ -395,24 +446,30 @@ function Box(spec)
     end
     local use = UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', spec.yes)
     local keep = spec.no and UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', spec.no) or false
+    local other = keep and spec.other and UIUtil.CreateButtonWithDropshadow(content, '/BUTTON/large/', spec.other) or false
     LayoutHelpers.AtBottomIn(use, content, 10)
     LayoutHelpers.AtHorizontalCenterIn(use, content)
     if keep then
         LayoutHelpers.AtBottomIn(keep, content, 10)
         -- (their middles 300 apart, or as far as they are wide: the original's button is wider than FAF's; the box as wide as both)
-        content.Width:Set(function() return math.max(LayoutHelpers.ScaleNumber(width + 40), use.Width() + keep.Width() + LayoutHelpers.ScaleNumber(24)) end)
+        local count = other and 3 or 2
+        content.Width:Set(function() return math.max(LayoutHelpers.ScaleNumber(width + 40), use.Width() * count + LayoutHelpers.ScaleNumber(12 * count)) end)
         local function middle() return content.Left() + content.Width() / 2 end
-        local function away(button) return math.max(LayoutHelpers.ScaleNumber(150), button.Width() / 2) end
+        local function away(button) return other and button.Width() + LayoutHelpers.ScaleNumber(4) or math.max(LayoutHelpers.ScaleNumber(150), button.Width() / 2) end
         use.Left:Set(function() return math.floor(middle() - away(use) - use.Width() / 2) end)
         keep.Left:Set(function() return math.ceil(middle() + away(keep) - keep.Width() / 2) end)
     end
     local box = Popup(parent, content)
-    box.texts, box.content, box.use, box.keep = texts, content, use, keep
+    box.texts, box.content, box.use, box.keep, box.other = texts, content, use, keep, other
+    if other then
+        LayoutHelpers.AtBottomIn(other, content, 10)
+        LayoutHelpers.AtHorizontalCenterIn(other, content)
+    end
     local answered, escaped = false, false
-    local function Answer(used, no)
+    local function Answer(used, no, third)
         if answered then return end
         answered = true
-        spec.answer(used, no)
+        spec.answer(used, no, third)
         if not IsDestroyed(box) then box:Close() end
     end
     -- (the game's popup takes its escape handler off the stack twice when Escape closes it by that handler: once here)
@@ -433,6 +490,7 @@ function Box(spec)
     end
     use.OnClick = function() Answer(true) end
     if keep then keep.OnClick = function() Answer(false, true) end end
+    if other then other.OnClick = function() Answer(false, false, true) end end
     UIUtil.MakeInputModal(box, function() Answer(true) end, function() Answer(false) end)
     Controls.box = box
     return box
@@ -477,6 +535,8 @@ function Try()
     end
     if StillLow(current) then
         local want = OfferAfterLow(s, current)
+        local with, beside = FsrOffer(s, current, want, ask)
+        if with and not beside then want = with end  -- [fsr] (too slow even at Low: FSR 3 with it)
         local lines = LinesAfterLow(want, current)
         State.want, State.text, State.state = want or false, table.concat(lines, " "), 'asking'
         State.speedKnown = false  -- (the first match still measures: Low is where it starts)
@@ -484,7 +544,10 @@ function Try()
         Show(want, lines, false)
         return State.state
     end
-    local want = Offer(s, current, rawget(_G, 'moho64ui_RayTracingSupported') and moho64ui_RayTracingSupported() == false)
+    local noRays = rawget(_G, 'moho64ui_RayTracingSupported') and moho64ui_RayTracingSupported() == false
+    local want = Offer(s, current, noRays)
+    local with, beside = FsrOffer(s, current, want, ask, noRays)  -- [fsr]
+    if with and not beside then want, with = with, nil end
     if not want then
         MarkAsked(1)
         State.state = 'none'
@@ -493,10 +556,11 @@ function Try()
     end
     local now = rawget(_G, 'moho64ui_CardMemoryNow') and moho64ui_CardMemoryNow()
     local rays = rawget(_G, 'moho64ui_RayTracingSupported') and moho64ui_RayTracingSupported()
-    local lines = Lines(want, current, now and now.total, rays, s.card_ms_now and s.card_ms_now > 0 and s.card_ms_now or nil)
+    local lines = Lines(want, current, now and now.total, rays, s.card_ms_now and s.card_ms_now > 0 and s.card_ms_now or nil, with)
+    State.fsr = with or false
     State.want, State.text, State.state = want, table.concat(lines, " "), 'asking'
     State.speedKnown = (s.card_ms or -1) > 0
     LOG("FA Remastered: the first start's recommendation: asking (" .. tostring(s.reason) .. "): " .. lines[3])
-    Show(want, lines, State.speedKnown)
+    Show(want, lines, State.speedKnown, with)
     return State.state
 end
