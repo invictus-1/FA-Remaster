@@ -581,6 +581,8 @@ struct PatrolData {
   // (ours, PatrolStrayed) the enemies this leg let go of, and where each stood then: not taken again while it stays there, or
   // a unit whose only way to them leads round a cliff would run there and back for good
   std::vector<std::pair<uint32_t, Vec3>> letGo;
+  Vec3 chaseAt{};          // (ours, PatrolStuck) where the unit last got on in its chase, and in which beat
+  uint32_t chaseSince = 0;
 };
 const BuildTask* PatrolChildTask(const BuildTask& t) { return t.pdata ? t.pdata->child : nullptr; }
 // For the unit inspector (sim/describe.h): reads the patrol's data, writes only *out.
@@ -813,10 +815,26 @@ static bool PatrolStrayed(const Sim& sim, Unit* u, const BuildTask& t) {
   return past * past + off * off > r * r;
 }
 
+// The same repair for a chase that gets nowhere: an enemy on a cliff or behind a wall, near but out of the gun's reach. The
+// attack task's state 3 then asks the navigator for the same goal again every beat, for good, and the patrol stood
+// there for the rest of the game. True: no step of 2 in 10 seconds (3 once an enemy was let go of on this leg: beside it stand
+// more of the kind). With the target in reach the child sleeps in
+// state 3 until its gun reports, or is in state 4: not stuck.
+static bool PatrolStuck(const Sim& sim, Unit* u, PatrolData& p) {
+  const float x = u->position.x - p.chaseAt.x, z = u->position.z - p.chaseAt.z;
+  if (p.child->state != 3 || p.child->waitUntil == 0xffffffffu || x * x + z * z > 4.0f || p.chaseSince < p.childFrom) {
+    p.chaseAt = u->position;
+    p.chaseSince = sim.tick();
+    return false;
+  }
+  return sim.tick() - p.chaseSince >= (p.letGo.empty() ? 100u : 30u);
+}
+
 int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   PatrolData& p = *t.pdata;
   const bool strayed = PatrolStrayed(sim, u, t);
-  if (strayed && p.child && p.child->adata && p.child->state <= 3 && sim.tick() >= p.childFrom) {
+  if (sim.fixes && (t.type == CommandType::Patrol || t.type == CommandType::FormPatrol) && p.child && p.child->adata &&
+      p.child->state <= 3 && sim.tick() >= p.childFrom && (PatrolStuck(sim, u, p) || strayed)) {
     if (const Entity* e = sim.FindEntity(p.child->goalId)) {
       const uint32_t id = p.child->goalId;
       auto it = std::find_if(p.letGo.begin(), p.letGo.end(), [id](const auto& g) { return g.first == id; });
