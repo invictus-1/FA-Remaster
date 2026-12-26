@@ -57,7 +57,7 @@ local function Line(grid, title)
     local _, lines = grid:GetDimensions()
     for i = 1, lines do
         local label = grid:GetItem(1, i)._label
-        if label:GetText() == title or label._tipText == title then return i end
+        if label:GetText() == title or label:GetText() == LOC(title) or label._tipText == title then return i end
     end
 end
 local function Index(items, pred)
