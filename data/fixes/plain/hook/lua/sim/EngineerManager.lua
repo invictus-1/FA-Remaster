@@ -62,21 +62,29 @@ end
 -- orders to a human ally's factories, engineers and support commanders and threw away the player's own (issue 15). A base takes its own only.
 -- What belongs to another computer player goes to that one's own base, if it stands in one: its builder may be dead, and nobody else would.
 do
-    local finished = EngineerManager.UnitConstructionFinished
-    EngineerManager.UnitConstructionFinished = function(self, unit, building)
-        finished(self, unit, building)
-        local owner = building:GetAIBrain()
-        if owner == self.Brain or not owner.BuilderManagers or building.BuilderManagerData or building:IsDead() then return end
+    -- (a second later: an engineer of the owner's that worked on it too has told its base by then. The original calls this also when the work
+    -- was only broken off)
+    local function ToItsOwner(building, owner)
+        WaitSeconds(1)
+        if building:IsDead() or building:GetFractionComplete() < 1 or building.BuilderManagerData then return end
         local at = building:GetPosition()
         for _, base in owner.BuilderManagers do
             local place = base.EngineerManager and base.EngineerManager:GetLocationCoords()
             if place and VDist2(at[1], at[3], place[1], place[3]) <= base.EngineerManager:GetLocationRadius() then
-                if EntityCategoryContains(categories.FACTORY * categories.STRUCTURE, building) and base.FactoryManager then
+                if EntityCategoryContains(categories.FACTORY, building) and base.FactoryManager then
                     base.FactoryManager:AddFactory(building)
                 end
                 base.EngineerManager:AddUnit(building)
                 return
             end
+        end
+    end
+    local finished = EngineerManager.UnitConstructionFinished
+    EngineerManager.UnitConstructionFinished = function(self, unit, building)
+        finished(self, unit, building)
+        local owner = building:GetAIBrain()
+        if owner ~= self.Brain and owner.BuilderManagers and EntityCategoryContains(categories.STRUCTURE, building) then
+            ForkThread(ToItsOwner, building, owner)
         end
     end
 
