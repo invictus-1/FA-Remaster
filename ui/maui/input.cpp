@@ -1,5 +1,6 @@
 #include "maui/input.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -137,17 +138,17 @@ bool SendEvent(lua_State* L, Control* c, const UiEvent& e) { return c->HandleEve
 
 bool KeyEvent(lua_State* L, UiManager& ui, UiEvent e) {
   e.x = e.y = -1;
-  // The key map comes first and never keeps the key from the controls (FA exe 0x838d10: the mapped command is run at
-  // once, UI_Lua's text by SCR_LuaDoString in its handler 0x835370, and the event is passed on). But a control that
-  // the key's own action made and gave the keyboard does not get the key press that made it (2026-11-11): Escape on
-  // the main menu runs uimain.EscapeHandler, the menu's exit question comes up as an input-modal dialog whose Escape
-  // means "No" (uiutil.MakeInputModal), and ours handed it the same key down: the question was answered and gone
-  // within the frame, so Escape on the menu seemed to do nothing. In the original the question stays (Chris's picture
-  // of that day). INFERRED how the original keeps the key from the new control (its handlers' order is not read): the
-  // controls that had the keyboard before the key map ran are the ones the key down goes to.
+  // READ 2026-12-25, the order in the original: the frame's own handler is put on the window after the key map's
+  // (0x84cc32, then 0x84cf66: the last one put there is asked first). It gives a key to the control with the keyboard, else
+  // to the input-modal one, and an input-modal one keeps it whatever it answers (0x7a5083 to 0x7a50a2: no Skip): the
+  // key map (0x838d10) hears only what no window holds. So Escape in the Options over the main menu closes them and does
+  // not ask about leaving the game too, and no order's key works behind an open dialog.
+  // A control that the key's own action made does not get the key press that made it (2026-11-11: Escape on the main
+  // menu brings the exit question, whose own Escape means "No"): in the original it was not there yet when the frame's
+  // handler was asked. Here the key map is asked first, so the controls that had the keyboard before are remembered.
   const Control* focusBefore = ui.focus && !ui.focus->dead() ? ui.focus : nullptr;
   const Control* captureBefore = ui.inputCapture.empty() ? nullptr : ui.inputCapture.back();
-  if (e.type == EventType::KeyDown) KeyMapKeyDown(L, e.rawKeyCode, e.shift, e.ctrl, e.alt, e.repeat);
+  if (e.type == EventType::KeyDown) KeyMapKeyDown(L, e.rawKeyCode, e.shift, e.ctrl, e.alt, e.repeat, captureBefore != nullptr);
   else if (e.type == EventType::KeyUp) KeyMapKeyUp(L, e.rawKeyCode);
   if (ui.focus && !ui.focus->dead()) {
     if (e.type == EventType::KeyDown && ui.focus != focusBefore) return true;  // (focused by the key's own action)
@@ -182,12 +183,13 @@ void WindowFocus(lua_State* L, UiManager& ui, bool inFront) {
   if (!inFront) KeyMapAllKeysUp(L);
 }
 
-void PostEvent(lua_State* L, Control* c, const UiEvent& e) {
+bool PostEvent(lua_State* L, Control* c, const UiEvent& e) {
   while (c) {
     Control* parent = c->parent();  // taken first: the script may destroy or move the control
-    if (c->dead() || SendEvent(L, c, e)) return;
+    if (c->dead() || SendEvent(L, c, e)) return true;
     c = parent;
   }
+  return false;
 }
 
 Control* ControlAt(UiManager& ui, int head, float x, float y) {
@@ -381,11 +383,46 @@ void MouseButton(lua_State* L, UiManager& ui, UiEvent e, bool pressed, bool doub
   if (target && !target->dead()) PostEvent(L, target, e);
 }
 
+// The wheel. Ours beyond the original (2026-12-25, a player without FAF): a list or page with a scroll bar scrolls
+// under the wheel also where its script does not see to it. The original scrolls only under the bar itself, in item
+// lists and where a script does it; the plain game's options and mods list, and with FAF too the objectives and the
+// transmission log, had nothing. The scripts come first and as before: only when none of them took the event, nor moved
+// the list (most scroll it and still say they did not handle the event), does it go one line on.
 void MouseWheel(lua_State* L, UiManager& ui, UiEvent e) {
   Control* target = Target(ui, e);
   if (!target || target->dead()) return;
   e.type = EventType::WheelRotation;
-  PostEvent(L, target, e);
+  // the lists round the place, the innermost first (a dialog that holds the mouse ends them: none behind it), each with its
+  // values before; the one to scroll: the first that can go further that way
+  struct Round {
+    Control* list;
+    float before[4];
+  };
+  const bool down = e.wheelRotation <= 0;
+  std::vector<Round> round;
+  Control* list = nullptr;
+  const Control* const holds = ui.inputCapture.empty() ? nullptr : ui.inputCapture.back();
+  std::vector<Control*> all, scrolled;
+  if (Control* root = target->root()) Collect(root, all);
+  for (Control* c : all)
+    if (Control* s = c->ScrollsUpAndDown()) scrolled.push_back(s);
+  if (!scrolled.empty())
+    for (Control* c = target; c; c = c == holds ? nullptr : c->parent()) {
+      if (c->dead() || std::find(scrolled.begin(), scrolled.end(), c) == scrolled.end() || !c->IsScrollable(L, 0)) continue;
+      Round r{c, {}};
+      c->GetScrollValues(L, 0, r.before);
+      if (!list && (down ? r.before[3] < r.before[1] : r.before[2] > r.before[0])) list = c;
+      round.push_back(r);
+    }
+  if (target->dead()) return;
+  if (PostEvent(L, target, e) || !list || list->dead()) return;
+  for (const Round& r : round) {  // (any of them moved by a script: that was this notch)
+    float after[4] = {};
+    if (r.list->dead()) return;
+    r.list->GetScrollValues(L, 0, after);
+    if (!std::equal(after, after + 4, r.before)) return;
+  }
+  if (!list->dead()) list->ScrollLines(L, 0, down ? 1.0f : -1.0f);
 }
 
 namespace {
