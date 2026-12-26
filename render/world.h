@@ -1245,6 +1245,7 @@ class World {
   // of 255 came out as a share of 0.4 %, so all eight layers were read at every pixel). Modern look. On by default (Chris,
   // 2026-12-20, after the pictures side by side; 0.1-0.2 ms less at 4K on Seton's); off (the viewer's --layers-all): as before.
   bool layersCut = true;
+  bool standRows = true;  // [standrows] (false: every structure looked up every frame, as before; MOHO64_DEBUG_STOOD=1 compares the two)
   // [plants] Plants that react (plants.h, `plantLife`; Chris, 2026-10-18): grass and the plants laid over where units drive,
   // rising again over seconds; bushes, ferns, saplings and the like bending under them and springing back; the grass, the
   // plants and the undergrowth burnt black, then brown and lower where explosions and fires were, growing back over
@@ -1814,6 +1815,22 @@ class World {
   void ForgetUnderfoot(uint32_t i);  // [simunder]
   void ClearUnderStructure(uint32_t id, const Model* model, Vec3 position, const Quat& orientation);
   void ReleaseClearings();
+  // [standrows] A structure stands where it stood: both of the above and LevelUnder had it looked up in two tables a frame,
+  // and ReleaseClearings went through all of one, to find nothing changed. The frame's structures are kept in a row, in the
+  // order of the frame's units (their ids rising), and gone along with them: x, z are where levelled_ has it (`level`),
+  // `clearing` its own in clearings_ (nodes stay where they are; whoever clears either table drops the rows too).
+  // Its stamp is written only for a frame in which some structure may be gone (ReleaseClearings).
+  struct Stood {
+    uint32_t id = 0;
+    float x = 0, z = 0;
+    bool level = false;
+    Clearing* clearing = nullptr;
+  };
+  std::vector<Stood> stood_, stoodNext_;
+  size_t stoodAt_ = 0, stoodCleared_ = 0;
+  bool stoodWalk_ = false;  // (this frame clearings_ is gone through whole: a dying one's or a remembered one's among them)
+  void BeginStand();
+  void Stand(uint32_t id, const Model* model, Vec3 position, const Quat& orientation);
   std::deque<FramePropEvent> propEvents_;  // told, and not yet due
   // [scars] the props whose changes were applied in the last seconds (entity id -> when), and whether an entity is a prop
   // (standing, made in the game, or changed or gone just now or about to be: Effects::isProp)

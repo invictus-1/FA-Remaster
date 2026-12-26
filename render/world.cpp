@@ -557,6 +557,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     propCellsZ_ = std::max(1, static_cast<int>(std::ceil(static_cast<float>(map.height) / kPropCell)));
     propCells_.assign(static_cast<size_t>(propCellsX_) * static_cast<size_t>(propCellsZ_), {});
     clearings_.clear();  // [underfoot] (nothing taken from the new map's squares yet)
+    stood_.clear();      // [standrows]
     decorUnder_.clear();
     for (size_t i = 0; i < props_.size(); ++i) ListProp(&props_[i], static_cast<uint32_t>(i), false);
     textures.DropFetched();
@@ -709,6 +710,7 @@ void World::RestartGame() {
   }
   lift.Reset();  // [lift]
   levelled_.clear();
+  stood_.clear();  // [standrows]
   stances_.clear();
   padSeats.Forget();  // [gateseat]
   raysGround_ = false, ceilingOf_ = 0;
@@ -729,6 +731,7 @@ void World::RestartGame() {
   }
   for (size_t i = 0; i < props_.size(); ++i) ListProp(&props_[i], static_cast<uint32_t>(i), false);
   clearings_.clear();
+  stood_.clear();  // [standrows]
   decorUnder_.clear();
   propEvents_.clear();
   propsKept_.clear();  // [devicelost] (the new game's own from here; its looks come with its SetLooks)
@@ -3721,7 +3724,70 @@ void World::KeepMapEffects() {
   }
 }
 
+// [standrows] (world.h)
+static bool CheckStood() {
+  static const bool on = getenv("MOHO64_DEBUG_STOOD") != nullptr;
+  return on;
+}
+
+void World::BeginStand() {
+  if (!standRows) stood_.clear();
+  stoodNext_.clear();
+  stoodAt_ = stoodCleared_ = 0;
+  stoodWalk_ = !standRows;
+}
+
+void World::Stand(uint32_t id, const Model* model, Vec3 position, const Quat& orientation) {
+  const bool levels = model->ok && lift.On();  // [lift]
+  if (!standRows) {
+    if (levels) LevelUnder(id, model, position, orientation);
+    ClearUnderStructure(id, model, position, orientation);
+    return;
+  }
+  const bool clears = clearUnderStructures && !props_.empty() && !propCells_.empty() && model->ok;  // (ClearUnderStructure's own)
+  if (!levels && !clears) return;
+  while (stoodAt_ < stood_.size() && stood_[stoodAt_].id < id) ++stoodAt_;
+  Stood row;
+  if (stoodAt_ < stood_.size() && stood_[stoodAt_].id == id) row = stood_[stoodAt_];
+  row.id = id;
+  if (CheckStood()) {
+    static long long asked = 0, differ = 0;
+    const auto levelled = levelled_.find(id);
+    const auto clearing = clearings_.find(id);
+    if ((row.level && (levelled == levelled_.end() || levelled->second.x != row.x || levelled->second.z != row.z)) ||
+        (row.clearing && (clearing == clearings_.end() || &clearing->second != row.clearing)))
+      if (++differ <= 20) printf("STOOD differs: structure %u\n", id);
+    if (++asked % 100000 == 0) printf("STOOD %lld structures looked up both ways, %lld differ\n", asked, differ);
+  }
+  if (levels && !(row.level && row.x == position.x && row.z == position.z)) {
+    LevelUnder(id, model, position, orientation);
+    row.level = true, row.x = position.x, row.z = position.z;
+  }
+  if (!clears) {
+    row.clearing = nullptr;  // (given back at the frame's end)
+  } else {
+    if (!row.clearing) {
+      ClearUnderStructure(id, model, position, orientation);
+      const auto own = clearings_.find(id);
+      row.clearing = own == clearings_.end() ? nullptr : &own->second;
+    }
+    if (row.clearing) ++stoodCleared_;
+  }
+  stoodNext_.push_back(row);
+}
+
 void World::ReleaseClearings() {
+  if (standRows) {
+    stood_.swap(stoodNext_);
+    // (each of the rows has one of its own and there are as many of them as there are at all: none is gone)
+    const bool whole = !stoodWalk_ && stoodCleared_ == clearings_.size();
+    if (whole && !CheckStood()) return;
+    for (const Stood& row : stood_)
+      if (row.clearing) row.clearing->stamp = frameStamp_;
+    if (whole)
+      for (const auto& c : clearings_)
+        if (c.second.stamp != frameStamp_) printf("STOOD differs: structure %u is gone and was not missed\n", c.first);
+  }
   for (auto it = clearings_.begin(); it != clearings_.end();) {
     if (it->second.stamp == frameStamp_) {
       ++it;
@@ -4260,6 +4326,7 @@ void World::OpenOverlay(const std::string& mapPath) {
   heightsFile_.clear();
   lift = GroundLift();
   levelled_.clear();
+  stood_.clear();  // [standrows]
   painted_ = PaintedMasks();  // [paint]
   paintSet_ = {};
   overlayProps_ = OverlayProps();  // [props]
@@ -5291,13 +5358,14 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     for (const FrameUnit& u : frame.units)
       if (!u.dead && u.stealthField > 0 && ourSide(u)) stealthFields_.push_back({u.position[0], u.position[2], u.stealthField});
   BeginUnits(frame);  // [unitwork]
+  BeginStand();       // [standrows]
   for (const FrameUnit& u : frame.units) {
     if (u.recon == 0xff) noFocus = true;
     if (u.dead) {
       if (u.Seen()) remembered_.erase(u.id);  // (the army saw it go)
       if (!clearings_.empty()) {  // [underfoot] (a structure dying still stands over what it took until its death is over)
         auto clearing = clearings_.find(u.id);
-        if (clearing != clearings_.end()) clearing->second.stamp = frameStamp_;
+        if (clearing != clearings_.end()) clearing->second.stamp = frameStamp_, stoodWalk_ = true;
       }
       // A unit that is dying is there until its death is over: a plane falling out of the sky, a ship
       // going down, a walker toppling. Drawn as the simulation moves and poses it, without anything
@@ -5417,8 +5485,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
                              : Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); });
     if (freshModel && debrisWarm_ && model) debris.Warm(model);  // [groundfix] (a kind first drawn: where its paint glows, read ahead)
     // [underfoot] a structure standing or being built (seen, or as last seen): the map's decor under it taken away
-    if (building && model && model->ok && lift.On()) LevelUnder(u.id, model, position, orientation);  // [lift]
-    if (building && model) ClearUnderStructure(u.id, model, position, orientation);
+    if (building && model) Stand(u.id, model, position, orientation);  // ([lift], [standrows])
     // Its bars, as the original draws them (Chris's pictures of it, 2026-10-13): the life bar under
     // the unit, about as wide as the unit, black with a filling that is green, yellow at middling
     // health and red when low, on every unit near enough to be a model (and on a selected or
@@ -5774,7 +5841,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
                    model->scrolls ? r.treads : nullptr, it->first + 1);
         if (r.wearKept && r.hasWear) meshes.Wear(r.wear);
       }
-      if (model && model->ok) ClearUnderStructure(it->first, model, r.position, r.orientation);  // [underfoot] (as it was last seen)
+      if (model && model->ok) ClearUnderStructure(it->first, model, r.position, r.orientation), stoodWalk_ = true;  // [underfoot] (as it was last seen)
     }
     ++it;
   }
