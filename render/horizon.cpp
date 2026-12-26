@@ -27,7 +27,9 @@ cbuffer Horizon : register(b1) {
   float4 hzRight;   // the camera's right x tan(half the view's width)
   float4 hzUp;      // its up x tan(half the view's height)
   float4 hzAhead;   // xyz its forward; w its near distance
-  float4 hzGround;  // x the ground's height unit; y how much of the clouds' shadow is carried over the far sea; z the banks' slow change
+  float4 hzGround;  // x the ground's height unit; y how much of the clouds' shadow is carried over the far sea; z the banks' slow change;
+                    // w what the heights of the land past the edge are multiplied by (0: none, [fogland])
+  float4 hzLand;    // [fogland] xy its first sample's place; z samples a world unit; w 1 / the samples across
 };
 Texture2D hzNoise : register(t0);  // tiling noise, two channels (0..1)
 
@@ -355,6 +357,7 @@ float4 PS(FloeOut i) : SV_Target {
 // in, beyond the map's edge only (not where the line goes over the map), as far as the scene's depth.
 const char kBanks[] = R"hlsl(
 Texture2D<float> hzHeights : register(t3);  // the ground's heights (Terrain::HeightTexture), in units of hzGround.x
+Texture2D<float> hzLandHeights : register(t4);  // [fogland] those of the land really standing past the edge
 
 // How thick the fog is at a place (share of light lost per world unit).
 float BankAt(float3 p) {
@@ -370,8 +373,13 @@ float BankAt(float3 p) {
   float bar = lerp(0.62, 0.5, hzFog.w) - 0.08 * far;  // (more fog: more of the sea under banks, never all; more toward the horizon)
   float banks = smoothstep(bar - 0.1, bar + 0.38, field) * from * (0.6 + 0.4 * far);
   // only over the sea (the mist lies on low land)
-  float2 m = MirrorUv(p.xz / hzArea.xy) * hzArea.xy;
-  float ground = hzHeights.SampleLevel(samplerLinearClamp, (m + 0.5) / (hzArea.xy + 1), 0) * hzGround.x;
+  float ground;
+  [branch] if (hzGround.w > 0) {  // [fogland]
+    ground = hzLandHeights.SampleLevel(samplerLinearClamp, ((p.xz - hzLand.xy) * hzLand.z + 0.5) * hzLand.w, 0) * hzGround.w;
+  } else {
+    float2 m = MirrorUv(p.xz / hzArea.xy) * hzArea.xy;
+    ground = hzHeights.SampleLevel(samplerLinearClamp, (m + 0.5) / (hzArea.xy + 1), 0) * hzGround.x;
+  }
   banks *= saturate((hzArea.w - ground) * 0.3);
   float top = hzFog.y * (0.4 + 0.8 * banks);  // (the thicker, the higher)
   return hzFog.x * banks * (1 - smoothstep(top * 0.3, top, p.y - hzArea.w));
@@ -772,7 +780,9 @@ bool Horizon::Begin(const MapData& map, float reach, const Weather& weather, flo
 
   // the icebergs: placed once for the map and the seed where the sea is deep enough (as the map has it there,
   // mirrored), well out from the edge; they rise as the snow comes, rock a little and drift to and fro
-  if (placedFor_[0] != W || placedFor_[1] != H || placedFor_[2] != level || placedFor_[3] != static_cast<float>(seed & 0xffffff)) {
+  const bool byLand = land.scale > 0 && land.at;  // [fogland]
+  if (placedByLand_ != byLand || placedFor_[0] != W || placedFor_[1] != H || placedFor_[2] != level || placedFor_[3] != static_cast<float>(seed & 0xffffff)) {
+    placedByLand_ = byLand;
     placedFor_[0] = W;
     placedFor_[1] = H;
     placedFor_[2] = level;
@@ -788,7 +798,7 @@ bool Horizon::Begin(const MapData& map, float reach, const Weather& weather, flo
         bool deep = true;
         for (int a = 0; a < 5 && deep; ++a) {  // (its middle and round it: in deep water)
           const float px = x + (a == 1 ? 2.0f : a == 2 ? -2.0f : 0.0f) * radius, pz = z + (a == 3 ? 2.0f : a == 4 ? -2.0f : 0.0f) * radius;
-          deep = map.Height(Mirror(px, W), Mirror(pz, H)) < level - 4;
+          deep = (byLand ? land.at(px, pz) : map.Height(Mirror(px, W), Mirror(pz, H))) < level - 4;
         }
         if (!deep) continue;
         Berg& b = placed_[placedCount_++];
@@ -876,10 +886,13 @@ void Horizon::DrawOnWater(const View& view) {
 void Horizon::DrawInAir(const View& view, gfx::Texture sceneDepth, gfx::Texture heights, float heightUnit) {
   if (!made_ || !inAir_) return;
   k_.ground[0] = heightUnit;
+  k_.ground[3] = land.heights ? land.scale : 0.0f;  // [fogland]
+  std::memcpy(k_.land, land.grid, sizeof k_.land);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetTexture(0, noise_);
   device_->SetTexture(2, sceneDepth);
   device_->SetTexture(3, heights);
+  device_->SetTexture(4, land.heights);  // [fogland]
   if (k_.fog[0] > 0 && heights) {
     device_->SetPipeline(bankPipeline_);
     device_->SetConstants(0, &view.constants, sizeof view.constants);
@@ -894,6 +907,7 @@ void Horizon::DrawInAir(const View& view, gfx::Texture sceneDepth, gfx::Texture 
     device_->Draw(static_cast<uint32_t>(showerCount_) * 6);
   }
   device_->SetTexture(2, {});  // (the scene's depth is drawn into again)
+  device_->SetTexture(4, {});
 }
 
 bool Horizon::Set(const std::string& list, std::string* why) {

@@ -2457,6 +2457,13 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const float grid[4] = {surround.Origin()[0], surround.Origin()[1], 1 / surround.Step(), 1 / static_cast<float>(surround.Samples())};
       std::copy(grid, grid + 4, water.ocean.outside.grid);
       if (!water.ocean.outside.at) water.ocean.outside.at = [this](float x, float z) { return surround.HeightAt(x, z); };
+      horizon.land.heights = surround.Heights();  // [fogland] (the fog banks end at the land that is there: Horizon::Land)
+      horizon.land.scale = surround.HeightUnit();
+      std::copy(grid, grid + 4, horizon.land.grid);
+      if (!horizon.land.at) horizon.land.at = water.ocean.outside.at;
+    } else {
+      horizon.land.heights = {};
+      horizon.land.scale = 0;
     }
     c.beyond[0] = static_cast<float>(map.width);
     c.beyond[1] = static_cast<float>(map.height);
