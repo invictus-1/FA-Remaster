@@ -576,7 +576,8 @@ target in reach asks for it (`LeashOrInvisible` 0x5d8ad0); while it still runs a
 and a tank on patrol followed a scout across the map (a player's report, issue 15; in the test 262 units from its route).
 
 With the engine's fixes the chase ends when the unit is farther from its patrol's present leg than that radius, or than twice
-the radius in which it looks for enemies, whichever is larger; it then goes on with its patrol. Only a patrol (`Patrol`,
+the radius in which it looks for enemies, whichever is larger; it then goes back to its patrol and takes no new enemy until it is
+within that distance. One that took its enemy up farther out, on its way to the route, may go 10 farther than there. Only a patrol (`Patrol`,
 `FormPatrol`): an attack-move, an attack order and a guard are as before, and a unit that has its target in reach and shoots keeps
 the original's leash until its gun loses the target. An enemy it cannot get near enough to
 shoot at (on a cliff, or beyond a wall and out of its gun's reach) held a patrol for the rest of the game; it is let go of after
