@@ -45,7 +45,7 @@ cbuffer DeepClouds : register(b2) {
   float4 deepPart;    // x, y where that is whole and gone (half heights off the middle); z clouds nearer than this fade; w how much a cloud narrows upward
   int4 lightFrom;     // xy the light volume's first cell (whole cells of the world); zw the frame's before
   float4 lightNow;    // x a cell's width; y which cells are made this frame (of kLightTurns); z 1: all of them; w kLightTurns
-  float4 deepLeft;    // the eye coming up to the layer: x how much of the whole picture is left (a storm's), y how far up, 0..1
+  float4 deepLeft;    // the eye coming up to the layer: x how much of the whole picture is left (a storm's), y how far up, 0..1; [cloudsmear] z 1: its history in a zoom as below
 };
 static const float3 kLightCells = float3(256, 24, 256);
 Texture3D fineNoise : register(t5);
@@ -348,15 +348,26 @@ float SceneAlong(int2 pixel, float3 d) {
   float at = atWeight > 1e-5 ? atSum / atWeight : 0;
   float4 result = now;
   [branch] if (deepMore.w > 0) {
-    float4 clip = at > 0 ? mul(lastViewProj, float4(cameraPosition + d * at, 1)) : mul(lastViewProj, float4(d, 0));
+    // [cloudsmear] While the eye moves near, in or above the layer (nothing of this where it stands: the same picture then):
+    // a place with no cloud now is looked up where the layer's middle lay, not by its direction alone. By the direction the
+    // clouds that had just left it in a zoom stood still on the screen there, and were kept: long smears behind each cloud.
+    // And what is kept outside what the pixels round about show now is measured by the eye's exposure: 0.004 of light is
+    // nothing by day, but as bright as a faint cloud by night.
+    float from = at, slackLight = 0.004;
+    float eyeWent = length(cameraPosition - deepLast.xyz);
+    [branch] if (deepLeft.z > 0.5 && deepPixel.w > 0.5 && eyeWent > 0) {
+      if (from <= 0 && abs(d.y) > 1e-4) from = max((bottom + cloudUp.w * 0.5 - cameraPosition.y) / d.y, 0);
+      if (from > 0) slackLight = lerp(0.004, 0.001 / max(modern.z, 0.25), saturate(eyeWent / from * 200));
+    }
+    float4 clip = from > 0 ? mul(lastViewProj, float4(cameraPosition + d * from, 1)) : mul(lastViewProj, float4(d, 0));
     if (clip.w > 1e-4) {
       float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
       int2 lastPixel = int2(uv * deepSize.xy);
       if (all(uv >= 0) && all(uv < 1) && lastAtIn.Load(int3(lastPixel, 0)) >= 0) {
         float4 last = lastIn.SampleLevel(samplerLinearClamp, uv, 0);
-        float4 slack = (high - low) * 0.3 + 0.004;
+        float4 slack = (high - low) * 0.3 + float4(slackLight.xxx, 0.004);
         last = clamp(last, low - slack, high + slack);  // (what no pixel round about shows now is not kept)
-        float moved = at > 0 ? length(cameraPosition - deepLast.xyz) / at : 0;
+        float moved = from > 0 ? eyeWent / from : 0;
         float take = saturate((1 - deepMore.w) * 2.4 * exp(-nearest * 0.9) + (1 - deepMore.w) * 0.2 + moved * 6);
         result = lerp(last, now, take);
       }
@@ -486,7 +497,7 @@ bool DeepClouds::Build(const View& view, const Camera& camera, const Frame& f) {
   std::memcpy(n.last, last, sizeof last);
   std::memcpy(n.thin, thin, sizeof thin);
   std::memcpy(n.part, part, sizeof part);
-  n.left[0] = f.left, n.left[1] = f.up;
+  n.left[0] = f.left, n.left[1] = f.up, n.left[2] = f.steadyZoom ? 1.0f : 0.0f;  // [cloudsmear]
   const int from[2] = {static_cast<int>(std::floor(f.at[0] / kLightCell)) - kLightAcross / 2, static_cast<int>(std::floor(f.at[1] / kLightCell)) - kLightAcross / 2};
   // (all of it anew when there is none yet, at a cut, and when the layer itself moved: a rising eye lifts it without the zoom)
   const float under = f.zoomed ? f.base : std::max(f.base, eye.y + 40);
@@ -538,6 +549,7 @@ bool DeepClouds::Build(const View& view, const Camera& camera, const Frame& f) {
   device_->SetStorage(7, {});
   device_->SetStorage(8, {});
   for (int slot : {0, 1, 3, 4, 5, 6, 7, 8, 9, 10}) device_->SetTexture(slot, {});
+  hadLast_ = haveLast_;  // [cloudsmear]
   haveLast_ = true;
   return true;
 }

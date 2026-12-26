@@ -39,6 +39,33 @@ float4 PS(float4 position : SV_Position) : SV_Target {
 }
 )hlsl";
 
+// [cloudsmear] CloudZoom::DrawReactive. What the clouds add and what of the scene comes through, now and at the place under
+// them the frame before: the change of the light seen, brought into 0..1 as the mask's own rule does (post.cpp, Squeezed).
+const char kReactiveShader[] = R"hlsl(
+cbuffer CloudsMoved : register(b1) { float4 moved; };  // x how much of it counts (the eye's way since the frame before); y, z the change where the mask begins and where it is whole
+Texture2D cloudPicture : register(t0);
+Texture2D cloudsBefore : register(t1);
+Texture2D<float2> sceneMotion : register(t2);
+Texture2D scene : register(t3);
+
+float4 VS(uint id : SV_VertexID) : SV_Position {
+  float2 uv = float2((id << 1) & 2, id & 2);
+  return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+
+float4 PS(float4 position : SV_Position) : SV_Target {
+  float2 uv = position.xy * viewport.zw, then = uv + sceneMotion.Load(int3(position.xy, 0));
+  if (any(then < 0) || any(then > 1)) discard;  // (the upscaler has nothing of it)
+  float4 now = cloudPicture.SampleLevel(samplerLinearClamp, uv, 0), before = cloudsBefore.SampleLevel(samplerLinearClamp, then, 0);
+  float3 seen = scene.Load(int3(position.xy, 0)).rgb * modern.z;
+  float3 under = max(seen - now.rgb * modern.z, 0) / max(now.a, 0.05);  // (the scene without them)
+  float3 change = abs((now.rgb - before.rgb) * modern.z + under * (now.a - before.a));
+  float bright = 1 + max(max(seen.r, seen.g), seen.b);
+  float share = 0.9 * moved.x * smoothstep(moved.y, moved.z, max(max(change.r, change.g), change.b) / bright);
+  return float4(share, 0, 0, share);
+}
+)hlsl";
+
 // The zoom's march through the layer (MarchZoom; cloud_zoom.h, MakeCloudZoomMarch).
 const char kMarchShader[] = R"hlsl(
 // The layer stays where it is and the eye goes into it and above it. The view is marched through the layer wherever it
@@ -292,6 +319,26 @@ void CloudZoom::Lay(const View& view, gfx::Texture clouds, gfx::Texture sceneDep
   device_->SetTexture(1, {});
 }
 
+void CloudZoom::DrawReactive(const View& view, const Clouds& clouds, gfx::Texture motion, gfx::Texture scene) {  // [cloudsmear]
+  const gfx::Texture before = clouds.PictureBefore();
+  const float went = clouds.EyeWent();
+  if (!(clouds.steadyZoom & 2) || !before || went <= 0 || !motion || !scene) return;
+  PrepareAhead();
+  if (!reactive_) return;
+  // (whole once the eye went a 500th of its way to the layer's middle)
+  const float away = std::max(std::fabs(view.eye.y - (clouds.base + clouds.Thick() * 0.5f)), 50.0f);
+  const float moved[4] = {std::min(went / away * 500, 1.0f), 0.001f, 0.008f, 0};
+  device_->SetPipeline(reactive_);
+  device_->SetConstants(0, &view.constants, sizeof view.constants);
+  device_->SetConstants(1, moved, sizeof moved);
+  device_->SetTexture(0, clouds.Picture());
+  device_->SetTexture(1, before);
+  device_->SetTexture(2, motion);
+  device_->SetTexture(3, scene);
+  device_->Draw(3);
+  for (int slot = 0; slot < 4; ++slot) device_->SetTexture(slot, {});
+}
+
 void CloudZoom::PrepareAhead() {
   if (!tried_) {  // (made the first time it is wanted, or ahead: a small pass)
     tried_ = true;
@@ -309,6 +356,14 @@ void CloudZoom::PrepareAhead() {
     std::string error;
     pipeline_ = device_->CreatePipeline(pd, &error);
     if (!pipeline_) fprintf(stderr, "render: cloud zoom: %s\n", error.c_str());
+    if (gSceneSamples == 1) {  // [cloudsmear] (the temporal upscaler takes one sample a pixel)
+      const std::string mask = std::string(kViewShaderBlock) + kReactiveShader;
+      pd.name = "clouds that moved over the scene, into the reactive mask";
+      pd.vertexSource = pd.pixelSource = mask;
+      pd.colorFormat = gfx::Format::R8;
+      reactive_ = device_->CreatePipeline(pd, &error);
+      if (!reactive_) fprintf(stderr, "render: cloud zoom cannot mark the upscaler's reactive mask (%s)\n", error.c_str());
+    }
   }
 }
 

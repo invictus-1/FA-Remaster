@@ -7420,7 +7420,7 @@ void World::Render() {
     outlines.Masks(&meshes, screenView_, post.Depth(), view.width, view.height, camera.zNear, temporalNow_);
   }
   Stage("finishing (exposure, bloom)");
-  post.shown = !meshes.motion ? gfx::Texture{} : motionView == 5 ? post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); }) : motion.Check(motionView, view, post.Color());
+  post.shown = !meshes.motion ? gfx::Texture{} : motionView == 5 ? post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); cloudZoomDraw.DrawReactive(view, clouds, motion.Texture(), post.Color()); }) : motion.Check(motionView, view, post.Color());
   if (rayView && rays.Available() && !post.shown) {  // the ray tracing scene's check view (RaysReady above)
     Stage("ray tracing check view");
     lights.Bind();
@@ -7447,7 +7447,7 @@ void World::Render() {
                                     static_cast<float>(map.height), terrain.HeightUnit(), 0.5f);
       in.steady = fsr3Steady;
     }
-    in.reactive = post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); });  // ([rainreactive])
+    in.reactive = post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); cloudZoomDraw.DrawReactive(view, clouds, motion.Texture(), post.Color()); });  // ([rainreactive] [cloudsmear])
     in.jitterX = motion.jitterX;
     in.jitterY = motion.jitterY;
     in.exposure = view.constants.look > 0.5f ? view.constants.modern[2] : 1.0f;
