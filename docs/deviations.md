@@ -578,9 +578,10 @@ and a tank on patrol followed a scout across the map (a player's report, issue 1
 With the engine's fixes the chase ends when the unit is farther from its patrol's present leg than that radius, or than twice
 the radius in which it looks for enemies, whichever is larger; it then goes on with its patrol. Only a patrol (`Patrol`,
 `FormPatrol`): an attack-move, an attack order and a guard are as before, and a unit that has its target in reach and shoots keeps
-the original's leash until its gun loses the target. An enemy it cannot get at (on a cliff, behind
-a wall, out of its gun's reach) held a patrol for the rest of the game; it is let go of after 10 seconds without a step, the
-next one on that leg after 3. An enemy let go of is not taken again on the same leg while it stays
+the original's leash until its gun loses the target. An enemy it cannot get near enough to
+shoot at (on a cliff, or beyond a wall and out of its gun's reach) held a patrol for the rest of the game; it is let go of after
+10 seconds without a step, the next such one on that leg after 3. The time a unit stands and shoots, is stunned or packs up does
+not count. An enemy let go of is not taken again on the same leg while it stays
 within 10 of where it was, so that a patrol does not run round a cliff and back for good. `src/sim/commands.cpp`, `PatrolStrayed`.
 
 ## Looked broken, left alone
