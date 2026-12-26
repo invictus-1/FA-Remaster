@@ -9,6 +9,7 @@
 --   moho64ui --init <init.lua> --prefs <a copy> --stage frontend --no-world --lua ui/tests/rewind.lua
 --            --game-lua ui/tests/rewind.lua --frames 30000 --log out.log [-- /replay <file> /far 2400 /back 1200]
 --            [-- /rewind_reload]   (with MOHO64UI_REWIND_RELOAD=1)
+-- In a window (--window, without --no-world) also that the world is there again, with MOHO64UI_NO_RESTART_MAP=1 too.
 -- (from Git Bash with MSYS_NO_PATHCONV=1 and C:/ paths: else its "/..." words are made into paths)
 -- The replay: MP_REPLAY_FILE if a wrapper sets it, the game's command line's "/replay <file>", else the lab's 1v1
 -- (beside a worktree in the lab); where it is not there the test is skipped. Its players' names stay in the lab.
@@ -43,6 +44,12 @@ local function seeking() local s = moho64ui_ReplayTimeline() return s and s.seek
 local function waitJump(frames)
     WaitFrames(2)
     return WaitFor(function() return not seeking() end, frames)
+end
+-- (whether the interface has a picture of the world: the follow camera refuses without one)
+local function world()
+    local ok, why = moho64ui_FollowCamSet(0)
+    moho64ui_FollowCamSet()
+    return why ~= "there is no picture of the world"
 end
 local phaseKey = "moho64ui_test_rewind_phase"
 
@@ -82,7 +89,7 @@ local function first()
     -- (an army other than the first watched, to see it kept)
     SetFocusArmy(1)
     WaitFor(function() return GetFocusArmy() == 1 end, 60)
-    SetPreference(phaseKey, { phase = 2, lineBack = lines[back], lineLater = lines[later], from = GameTick(), failed = failed })
+    SetPreference(phaseKey, { phase = 2, lineBack = lines[back], lineLater = lines[later], from = GameTick(), failed = failed, world = world() })
     SavePreferences()
     moho64ui_ReplayWatchForTests({ back, later })  -- (the lines taken again from here: those of the run after the jump)
     local ok, why = Timeline.Seek(back)
@@ -115,6 +122,12 @@ local function second(note)
     check("and at /back + 300", lines[later], note.lineLater)
     LOG("TEST note: the state line at /back: " .. string.sub(tostring(lines[back]), 1, 60) .. " ...")
     WaitFrames(30)
+    -- (in a window: the map shown is started over, or, where the renderer cannot (MOHO64UI_NO_RESTART_MAP makes it so),
+    -- opened again behind and given to this interface once it is ready)
+    LOG("TEST note: a picture of the world: before " .. tostring(note.world or false) .. ", now " .. tostring(world()))
+    if note.world then
+        check("the world is there again", WaitFor(world, 60000), true)
+    end
     check("the army watched is kept", GetFocusArmy(), 1)
     check("the replay plays on", GameTick() > later, true)
 end
