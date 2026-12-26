@@ -61,6 +61,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       effects(&particles, &ribbons, &decals, &lights, &models),
       icons(device, vfs),
       draw(device),
+      drawOnWater(device),
       ao(device),
       post(device),
       sunMask(device),  // [shadowmask]
@@ -229,7 +230,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       if (open) device->EndPipelineBatch(nullptr);
     }
   } batch{device_};
-  if (!draw.Init(error) || !meshes.Init(error) || !particles.Init(error) || !ribbons.Init(error) || !decals.Init(error) || !icons.Init(error) ||
+  if (!draw.Init(error) || !drawOnWater.Init(error) || !meshes.Init(error) || !particles.Init(error) || !ribbons.Init(error) || !decals.Init(error) || !icons.Init(error) ||
       !ao.Init(error) || !air.Init(error) || !clouds.Init(error) || !motion.Init(error) || !post.Init(error) || !upscaler.Init(error) || !skyDraw.Init(error) || !falling.Init(error) || !sight.Init(error) || !shafts.Init(error) || !tracks.Init(error) || !wakes.Init(error) || !ranges.Init(error) || !placedDraw.Init(error) || !orders.Init(error) || !outlines.Init(error)) {
     *error = "shader: " + *error;
     return false;
@@ -3369,8 +3370,20 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     return (c & 0xff000000u) | (dim(c) << 16) | (dim(c >> 8) << 8) | dim(c >> 16);
   };
   const Vec3 lift{0, 0.15f, 0};
+  // [waterguide] whether a line's end lies on the water: at its surface, the ground there under it (a building on the sea bed has
+  // its guide down there, with the ground)
+  const bool waves = guidesOverWater && haveMap_ && map.water.present;
+  auto afloat = [&](Vec3 p) {
+    return waves && p.y > map.water.elevation - 0.05f && p.y < map.water.elevation + 0.05f &&
+           map.Height(Clamp(p.x, 0, static_cast<float>(map.width)), Clamp(p.z, 0, static_cast<float>(map.height))) < map.water.elevation;
+  };
   for (const Line& l : lines) {
-    if (l.width > 1.25f && guidePull > 0) {  // [glitches] over the ground cover, with a dark edge
+    if (l.width > 1.25f && (afloat(l.a) || afloat(l.b))) {  // [waterguide]
+      const float pull = std::max(guidePull, 0.0f);
+      const uint32_t c = swapped(l.color);
+      if (pull > 0) drawOnWater.WideLine(l.a + lift, l.b + lift, 0xff000000u | ((((c >> 16) & 0xffu) / 5) << 16) | ((((c >> 8) & 0xffu) / 5) << 8) | ((c & 0xffu) / 5), l.width + 2, pull * 0.97f);
+      drawOnWater.WideLine(l.a + lift, l.b + lift, c, l.width, pull);
+    } else if (l.width > 1.25f && guidePull > 0) {  // [glitches] over the ground cover, with a dark edge
       const uint32_t c = swapped(l.color);  // (the edge: its own colour at a fifth, so a red guide's edge is a dark red)
       const uint32_t dark = 0xff000000u | ((((c >> 16) & 0xffu) / 5) << 16) | ((((c >> 8) & 0xffu) / 5) << 8) | ((c & 0xffu) / 5);
       draw.WideLine(l.a + lift, l.b + lift, dark, l.width + 2, guidePull * 0.97f);
@@ -7178,6 +7191,7 @@ void World::Render() {
       post.ContinueScene();
       lights.Bind();
     }
+    if (drawOnWater.Any()) drawOnWater.Flush(view);  // [waterguide]
     if (ranges.Any() && map.water.present) {
       post.BeginColorOnly();
       ranges.Lay(view, camera, post.Depth(), true);

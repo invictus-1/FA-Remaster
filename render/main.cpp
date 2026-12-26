@@ -51,6 +51,8 @@
 //           its site round it, 4 pixels wide, as the interface sets them while it is placed (green; red when `blocked`); may
 //           be given again for more. --ghost-look <0|1>: World::ghostLook (1 see-through, 0 the solid one as before);
 //           --guide-pull <units>: World::guidePull (0: the outline in the ground cover, as before)
+//           [waterguide] --guides-in-water: over water the outline before the water, as before (World::guidesOverWater); --guides-on-bed: it
+//           on the ground under the water, as the interface laid it until 2026-12-25
 // --formation-ghosts <n>,<x>,<z>  [formlook] the places of the game's first n finished units that move, as if a formation were held: each
 //           shown that far from where it stands (World::Ghost::formation)
 // --veil-cyan  [violetveil] a Cybran unit's stealth veil pale cyan as the other factions', as before (World::violetVeil off)
@@ -1703,6 +1705,7 @@ struct Options {
   bool veilCyan = false;                 // [violetveil] --veil-cyan
   bool streamNoJoin = false;             // [streamjoin] --stream-no-join
   float guidePull = -1;                  // [glitches] --guide-pull
+  bool guidesInWater = false, guidesOnBed = false;  // [waterguide]
   std::string hide;    // --hide: kinds of effect left out
   std::string picture; // --picture
   std::string views;    // [views] --views
@@ -1916,6 +1919,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ground-parallax-steep") o->parallaxSteep = true;  // [reliefsteep]
     else if (a == "--remastered-tarmacs") o->remasteredTarmacs = true;  // [tarmac]
     else if (a == "--no-read-ahead") o->readAhead = false;  // [hitches]
+    else if (a == "--guides-in-water") o->guidesInWater = true;  // [waterguide]
+    else if (a == "--guides-on-bed") o->guidesOnBed = true;
     else if (a == "--mud-mask") o->mudMask = true;  // [ground mud]
     else if (a == "--rain-ground") o->rainGround = true;  // [rain ground]
     else if (a == "--snow-ground") o->snowGround = true;  // [snow ground]
@@ -3675,6 +3680,7 @@ int main(int argc, char** argv) {
   if (opt.stealthLook >= 0) world.stealthLook = opt.stealthLook != 0;
   if (opt.veilCyan) world.violetVeil = false;  // [violetveil]
   if (opt.guidePull >= 0) world.guidePull = opt.guidePull;  // [glitches]
+  if (opt.guidesInWater) world.guidesOverWater = false;     // [waterguide]
   if (opt.airDeep > 0) world.air.deep = opt.airDeep;
   world.ribbons.tracers = opt.tracers;
   world.ribbons.contrailVapour = opt.contrailVapour;  // [contrailvapour]
@@ -5761,8 +5767,8 @@ int main(int argc, char** argv) {
             World::Line line;
             line.a = {cx[side] + (cx[side + 1] - cx[side]) * t0, 0, cz[side] + (cz[side + 1] - cz[side]) * t0};
             line.b = {cx[side] + (cx[side + 1] - cx[side]) * t1, 0, cz[side] + (cz[side + 1] - cz[side]) * t1};
-            line.a.y = groundHeight(line.a.x, line.a.z);
-            line.b.y = groundHeight(line.b.x, line.b.z);
+            line.a.y = opt.guidesOnBed ? world.BedHeight(line.a.x, line.a.z) : groundHeight(line.a.x, line.a.z);
+            line.b.y = opt.guidesOnBed ? world.BedHeight(line.b.x, line.b.z) : groundHeight(line.b.x, line.b.z);
             line.color = free ? 0xff10d010u : 0xffe02020u;
             line.width = 4;
             world.lines.push_back(line);

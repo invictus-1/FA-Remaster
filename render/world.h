@@ -284,6 +284,7 @@ class World {
   Vec3 IconColor(uint32_t army, Vec3 own) const { return army < iconColors.size() ? iconColors[army] : own; }
   // The height of what one stands on there: the ground, or the water's surface over it.
   float GroundHeight(float x, float z) const;
+  float BedHeight(float x, float z) const { return haveMap_ ? map.Height(x, z) : 0; }  // (the ground alone, also under the water)
 
   // --- a frame ---
   // `time`: seconds, for surfaces that move by themselves (water). `clock`: the game's time in
@@ -475,6 +476,10 @@ class World {
   // line up"), with a dark edge a pixel wide either side so that their green reads on green ground. 0: as before (in the
   // ground cover, no edge).
   float guidePull = 1.2f;
+  // [waterguide] (issue 15, NukemD: "It makes it hard to place structures on the water since you can't see the build outline") A
+  // guide's line that lies on the water's surface is drawn after the water, over its waves and its foam; false: before it, with
+  // the ground, as before 2026-12-25 (the lifted waves covered it in pieces).
+  bool guidesOverWater = true;
   // Lines between places of the world and rings lying on the ground (order lines, ranges).
   // Colours are 0xAARRGGBB.
   struct Line {
@@ -893,6 +898,7 @@ class World {
   Effects effects;
   StrategicIcons icons;
   DebugDraw draw;
+  DebugDraw drawOnWater;  // [waterguide] the guides on the water's surface, drawn after it
   AmbientOcclusion ao;
   Post post;
   // [shadowmask] The sun's shadow on the ground worked out once a visible pixel (sun_mask.h): before the scene, the ground's
