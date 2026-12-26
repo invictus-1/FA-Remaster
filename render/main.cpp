@@ -838,6 +838,7 @@
 //           ladder of sizes kept while they serve (World::shadowZoomSteps, shadows.h's Shadows::zoomSteps; the default)
 // --no-ray-refit, --ray-refit  [cardcost] the ray tracing scene built anew every frame (as before), or refitted where only
 //           where things stand changed (World::rayRefit, the default; ray_scene.h's RayScene::refit; the same picture)
+// --no-shots-ahead  [shotahead] what the units' weapons fire made as it first flies, as before (World::shotsAhead)
 // --effects-threads <n>  [fxthreads] the kept effects moved on n threads (Effects::stepThreads; the same frame): 1 (the
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
@@ -1234,6 +1235,7 @@ struct Options {
   int shadowKeep = -1;                  // [cardcost] --shadow-keep (-1: World's own)
   bool shadowZoomSmooth = false;        // [shadowstep] --shadow-zoom-smooth
   int recordThreads = 0;                // --record-threads [mcrec]
+  bool shotsAhead = true;               // --no-shots-ahead [shotahead]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int bandThreads = 0;                  // --band-threads [bandpool]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
@@ -1931,6 +1933,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ground-parallax-steep") o->parallaxSteep = true;  // [reliefsteep]
     else if (a == "--remastered-tarmacs") o->remasteredTarmacs = true;  // [tarmac]
     else if (a == "--no-read-ahead") o->readAhead = false;  // [hitches]
+    else if (a == "--no-shots-ahead") o->shotsAhead = false;  // [shotahead]
     else if (a == "--guides-in-water") o->guidesInWater = true;  // [waterguide]
     else if (a == "--guides-on-bed") o->guidesOnBed = true;
     else if (a == "--mark-of-game") o->markOfGame = true;  // [offmark]
@@ -3747,6 +3750,7 @@ int main(int argc, char** argv) {
   if (opt.shadowKeep >= 0) world.shadowKeep = opt.shadowKeep;
   if (opt.shadowZoomSmooth) world.shadowZoomSteps = false;  // [shadowstep]
   world.meshes.recordThreads = opt.recordThreads;  // [mcrec]
+  world.shotsAhead = opt.shotsAhead;       // [shotahead]
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
   world.ribbons.layThreads = opt.bandThreads;  // [bandpool]
   world.ribbons.layCheck = getenv("MOHO64_DEBUG_BANDCHECK") != nullptr;

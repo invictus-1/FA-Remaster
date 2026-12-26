@@ -6156,7 +6156,7 @@ bool World::LeanSettings() const {
 void World::PrepareAhead() {
   decals.tarmacs.readAhead = readAhead;
   models.readAhead = readAhead && haveMap_ && !sidePicture;
-  models.shotsAhead = models.readAhead && aheadRoom_ && effectsLook != EffectsLook::Original;  // [shotahead]
+  models.shotsAhead = shotsAhead && models.readAhead && aheadRoom_ && effectsLook != EffectsLook::Original;  // [shotahead]
   if (textures.streaming && !sidePicture) {  // [texstream] (textures.h; short of room by the same measure as what is made ahead)
     if (streamRoomFrames_++ % 30 == 0) {
       uint64_t budget = 0, used = 0;

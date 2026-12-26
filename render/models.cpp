@@ -1442,6 +1442,7 @@ void ModelCache::FilesOf(const std::string& id, const std::string& stem, std::ve
 void ModelCache::AskShot(const std::string& blueprint, const std::string& unit) {
   std::string path = moho::Vfs::Normalize(blueprint);
   if (path.size() < 4 || path.compare(path.size() - 3, 3, ".bp") != 0) return;  // (a weapon that fires none)
+  if (path.compare(0, 9, "/effects/") == 0) return;  // (an effect's entity: World asks for it as one, another model than Blueprint's)
   if (shotsAsked_.insert(path).second) shots_.push_back({path, std::string(), {}, {}});
   const std::string base = ShotBase(path);
   if (!unit.empty() && vfs_->Exists("/preview/" + base + "/by_unit/" + unit + "/" + base + "_lod0.scm") && shotsAsked_.insert(path + "#" + unit).second)
@@ -2180,7 +2181,7 @@ bool ModelCache::AheadStep() {
     }
     ++k;
   }
-  return !shots_.empty() && ShotStep();  // [shotahead] (after the units' own)
+  return shotsAhead && !shots_.empty() && ShotStep();  // [shotahead] (after the units' own; those asked for wait while there is no room)
 }
 
 void ModelCache::PrefetchBlueprints(const std::vector<std::string>& blueprintPaths) {
