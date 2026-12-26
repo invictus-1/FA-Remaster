@@ -108,6 +108,7 @@ class Air {
   // through them is near the mean in every frame), and the sky's light takes the cell's thickness as it is. The mean
   // is what it was. `steady` false: one place, one start for all, the sky's light by the place, as before.
   bool steady = true;
+  bool ringMend = true;  // [airrings] no rings round the point under the eye while the camera zooms (air.cpp, Gather)
   int places = 4;
   // [sunlight] The light shafts (sunlight.h, World::lightShafts), set by the world before Build: the low band's haze and
   // the haze under the clouds thicken the air, and the band's sunlight near the eye is left to the shafts' pass; `heights`
