@@ -1,0 +1,86 @@
+-- FSR 3 by itself on a 4K screen (Chris, 2026-12-25; /lua/options/options.lua RemasterLargeScreen, /moho64ui/lua/fsrnotice.lua).
+-- On the main menu, the screen by --size; the case after "--":
+--   /fsr new      a profile without options: at 3840x2160 (and 3840x2054) Render Scale Quality and FSR 3 on before the menu
+--                 is up, and never asked; at 2560x1440 both off, no box
+--   /fsr old      a profile that has both rows as they were: at 4K the box by itself; Keep changes nothing and stays kept
+--   /fsr use      the same, "Turn it on"
+--   /fsr original the original's look: nothing by itself, no box
+--   moho64ui --own ui/data --init <init.lua> --prefs <a copy> --stage frontend --no-world --size 3840x2160
+--            --lua ui/tests/fsr_4k.lua --frames 1200 -- /fsr new
+local failed = 0
+local function check(what, got, want)
+    if got == want then LOG("TEST ok   " .. what)
+    else failed = failed + 1 LOG("TEST FAIL " .. what .. ": got " .. tostring(got) .. ", want " .. tostring(want)) end
+end
+local case = (GetCommandLineArg("/fsr", 1) or {})[1]
+local Prefs, logic = import("/lua/user/prefs.lua"), import("/lua/options/optionslogic.lua")
+local Options = import("/lua/options/options.lua")
+local Notice, Advice = import("/moho64ui/lua/fsrnotice.lua"), import("/moho64ui/lua/firstadvice.lua")
+local function saved() return Prefs.GetFromCurrentProfile('options') or {} end
+local function two(t) return tostring(t.remaster_upscale) .. " " .. tostring(t.remaster_temporal_upscale) end
+local function up() return Advice.Controls.box and not IsDestroyed(Advice.Controls.box) and true or false end
+local function inForce() local on = moho64ui_Looks().temporalUpscale return (on == true or on == 1) and "on" or "off" end
+local function profile(options)
+    Prefs.SetToCurrentProfile('options', options)
+    Notice.State.state = 'off'
+end
+
+ForkThread(function()
+    WaitSeconds(1)
+    if not Prefs.ProfilesExist() then Prefs.CreateProfile("Tester") end
+    local width, height = moho64ui_WindowPixels(0)
+    local large = width * height >= 7000000
+    check("a 4K screen or not", Options.RemasterLargeScreen(), large)
+    if case == 'new' then
+        profile({})
+        logic.GetCurrent()
+        check("a new profile", two(saved()), large and "0.67 1" or "1 0")
+        logic.Apply(true)
+        check("in force", inForce(), large and "on" or "off")
+        check("noted: not asked later", saved().remaster_fsr_told, large and 1 or nil)
+        WaitSeconds(5)
+        check("no box", Notice.State.state .. " " .. tostring(up()), (large and "before" or "off") .. " false")
+        -- (the player switches it off again: that is his choice)
+        local current = logic.GetCurrent()
+        current.remaster_upscale, current.remaster_temporal_upscale = 1, 0
+        logic.SetCurrent(current)
+        WaitSeconds(5)
+        check("switched off by the player: it stays off, no box", two(saved()) .. " " .. tostring(up()), "1 0 false")
+        profile({ remaster_look = 'original', remaster_preset = 0 })
+        logic.GetCurrent()
+        check("the original's look: both off", two(saved()), "1 0")
+        profile({ remaster_whatsnew_seen = 1 })
+        logic.GetCurrent()
+        check("What's new's own note is no choice", two(saved()), large and "0.67 1" or "1 0")
+    elseif case == 'original' then
+        profile({ remaster_look = 'original', remaster_preset = 0, remaster_upscale = 1, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
+        WaitSeconds(5)
+        check("the original's look: no box", Notice.State.state .. " " .. tostring(up()) .. " " .. two(saved()), "off false 1 0")
+    else
+        profile({ remaster_preset = 4, remaster_upscale = 0.59, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
+        WaitSeconds(5)
+        check("a Render Scale of the player's own: kept, no box", two(saved()) .. " " .. tostring(up()), "0.59 0 false")
+        profile({ remaster_preset = 4, remaster_upscale = 1, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
+        WaitSeconds(5)
+        check("both as they were: the box by itself", Notice.State.state .. " " .. tostring(up()), large and "asking true" or "off false")
+        check("nothing changed without a click", two(saved()), "1 0")
+        local box = Advice.Controls.box
+        if large and box and not GetCommandLineArg("/pic", 0) then
+            local wide = 0
+            for _, t in box.texts do wide = math.max(wide, t.Width()) end
+            check("every line inside the box", wide <= box.content.Width(), true)
+            local button = case == 'use' and box.use or box.keep
+            local x, y = button.Left() + button.Width() / 2, button.Top() + button.Height() / 2
+            moho64ui_MouseMove(x, y)
+            moho64ui_MouseButton("Left", true, x, y)
+            moho64ui_MouseButton("Left", false, x, y)
+            WaitSeconds(1)
+            check("answered by the mouse", Notice.State.state .. " " .. tostring(up()), (case == 'use' and "used" or "kept") .. " false")
+            check("the options", two(saved()) .. " " .. inForce(), case == 'use' and "0.67 1 on" or "1 0 off")
+            Notice.State.state = 'off'  -- (as at the next start)
+            WaitSeconds(5)
+            check("never again", Notice.State.state .. " " .. tostring(up()), "before false")
+        end
+    end
+    LOG("TEST done: " .. failed .. " failed")
+end)

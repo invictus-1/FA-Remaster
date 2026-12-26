@@ -27,6 +27,9 @@ function GetCurrent()
             bit = bit * 2
         end
         options[kUntouched] = had
+        -- (a 4K screen: this profile gets FSR 3 by its defaults and is not asked about it later: /moho64ui/lua/fsrnotice.lua)
+        local large = rawget(import("/lua/options/options.lua"), 'RemasterLargeScreen')
+        if large and large() then options.remaster_fsr_told = 1 end
         Prefs.SetToCurrentProfile('options', options)
     end)
     if not marked then WARN("FA Remastered: the options' first look: " .. tostring(why)) end

@@ -199,8 +199,8 @@ tr: Vulkan
 en: Render Scale
 tr: 渲染比例
 
-en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size.
-tr: 画面在放大至屏幕分辨率前的渲染比例：比例越低，帧率越高，但画面越模糊。由 AMD FSR 1 放大，或当“时域超分辨率（FSR 3）”开启时由 FSR 3 放大。关闭：以屏幕原始尺寸绘制。
+en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.
+tr: 画面在放大至屏幕分辨率前的渲染比例：比例越低，帧率越高，但画面越模糊。由 AMD FSR 1 放大，或当“时域超分辨率（FSR 3）”开启时由 FSR 3 放大。关闭：以屏幕原始尺寸绘制。在 4K 屏幕上，游戏初始即为“画质”：画面几乎相同，帧率高得多。
 
 en: Ultra Quality
 tr: 极致画质
@@ -217,8 +217,8 @@ tr: 性能
 en: Temporal Upscaling (FSR 3)
 tr: 时域超分辨率（FSR 3）
 
-en: Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: "Off from the next game" or "On from the next game".
-tr: 以较低分辨率绘制画面，再用 AMD FSR 3 锐化放大至屏幕，以取代抗锯齿。只有在显卡是瓶颈时才会提高帧率；而大规模后期对局中瓶颈通常是处理器。对局中，凡需改变画面抗锯齿的开关都从下一局开始生效（在地图打开时设定），选项也会注明：「从下一局开始关闭」或「从下一局开始开启」。
+en: Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. On a 4K screen the game starts with it on: almost the same picture at a much higher frame rate. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: "Off from the next game" or "On from the next game".
+tr: 以较低分辨率绘制画面，再用 AMD FSR 3 锐化放大至屏幕，以取代抗锯齿。在 4K 屏幕上，游戏初始即为开启：画面几乎相同，帧率高得多。只有在显卡是瓶颈时才会提高帧率；而大规模后期对局中瓶颈通常是处理器。对局中，凡需改变画面抗锯齿的开关都从下一局开始生效（在地图打开时设定），选项也会注明：「从下一局开始关闭」或「从下一局开始开启」。
 
 en: Atmosphere
 tr: 大气
@@ -2090,3 +2090,15 @@ tr: 请让 FAF 修复它：关闭游戏，启动 FAF，并在其中打开任意�
 
 en: A file of the game is damaged
 tr: 游戏文件已损坏
+
+en: A faster picture on your 4K screen
+tr: 让您的 4K 屏幕画面更流畅
+
+en: FA Remastered can draw the world a little smaller and sharpen it up to your screen with AMD FSR 3.
+tr: FA Remastered 可以用稍低的分辨率绘制世界，再用 AMD FSR 3 锐化放大至您的屏幕。
+
+en: It looks almost the same and gives many more frames a second.
+tr: 画面看起来几乎相同，而每秒帧数会高出许多。
+
+en: Turn it on
+tr: 开启它

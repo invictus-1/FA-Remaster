@@ -332,6 +332,8 @@ function CreateUI(...)
                 pcall(function() import("/moho64ui/lua/cardnotice.lua").Try() end)
                 -- (files of the installed parts that are gone: /moho64ui/lua/partsnotice.lua)
                 pcall(function() import("/moho64ui/lua/partsnotice.lua").Try() end)
+                -- (a 4K screen drawn at its own size: FSR 3 offered, once per profile; before the recommendation, which counts with it)
+                pcall(function() import("/moho64ui/lua/fsrnotice.lua").Try() end)
                 -- (the first start's recommendation, once per profile: /moho64ui/lua/firstadvice.lua)
                 pcall(function() import("/moho64ui/lua/firstadvice.lua").Try() end)
             end

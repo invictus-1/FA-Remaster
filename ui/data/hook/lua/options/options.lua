@@ -375,7 +375,7 @@ local looks = {
     {
         title = "Render Scale",
         key = 'remaster_upscale',
-        tip = "How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size.",
+        tip = "How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_upscale"),
@@ -395,7 +395,7 @@ local looks = {
         -- the next map loaded as that setting.)
         title = "Temporal Upscaling (FSR 3)",
         key = 'remaster_temporal_upscale',
-        tip = "Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: \"Off from the next game\" or \"On from the next game\".",
+        tip = "Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. On a 4K screen the game starts with it on: almost the same picture at a much higher frame rate. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: \"Off from the next game\" or \"On from the next game\".",
         type = 'toggle',
         default = 0,
         set = Look("remaster_temporal_upscale"),
@@ -1371,6 +1371,29 @@ for _, item in looks do
         item.default = nil
         setmetatable(item, { __index = function(t, k)
             if k == 'default' then return moho64ui_RayTracingSupported() == false and 0 or 1 end
+        end })
+    end
+end
+
+-- A 4K screen (Chris, 2026-12-25: "it legit looks the same but runs far better", on every card): there the Render Scale is
+-- Quality and FSR 3 on by default, for a profile that has neither yet (optionslogic.GetCurrent reads `default` once for each
+-- key a profile lacks, at the program's start: before any map) and for the Options' Reset. Not with the original's look.
+-- A profile that has them already is asked once: /moho64ui/lua/fsrnotice.lua. By the window's pixels, from 7 million on (a window on a 4K desktop, 3840 x 2054, too).
+function RemasterLargeScreen()
+    if not rawget(_G, 'moho64ui_WindowPixels') then return false end
+    local width, height = moho64ui_WindowPixels(0)
+    return width * height >= 7000000
+end
+RemasterLargeScreenValues = { remaster_upscale = 0.67, remaster_temporal_upscale = 1 }
+for _, item in looks do
+    if RemasterLargeScreenValues[item.key] then
+        local large, own = RemasterLargeScreenValues[item.key], item.default
+        item.default = nil
+        setmetatable(item, { __index = function(t, k)
+            if k ~= 'default' then return nil end
+            local saved = import('/lua/user/prefs.lua').GetFromCurrentProfile('options') or {}
+            if saved.remaster_look == 'original' or saved.remaster_preset == 0 then return own end
+            return RemasterLargeScreen() and large or own
         end })
     end
 end
