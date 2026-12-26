@@ -1558,6 +1558,13 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
     // body, bent by a second slow wave), so it does not swim with the camera, and steady at any frame rate.
     [branch] if (i.color.a > 1.1) {
       float rim = pow(1 - facing, 2.5);
+      // [calmveil] (World::calmVeil; Add's `built` 1.46875; issue 15: a whole base under the crackle or the shimmer was restless
+      // and hard to read at night) the veil of every faction as a faint steady edge in its colour, nothing running over the
+      // body: only a very slow and weak breathing, nine seconds long, the same on all. No noise is worked out for it.
+      [branch] if (i.color.a > 1.45) {
+        float edgeNight = look > 0.5 && falling.w > 0 ? pow(falling.w, 1.3) : 1;  // (as the crackle's: the armour is to read)
+        return float4(tint * (1.15 * edgeNight), saturate((0.03 + 0.36 * rim) * (0.94 + 0.06 * sin(time * 0.7))));
+      }
       float wave = sin(i.world.y * 7 - time * 2.2 + sin(i.world.x * 1.7 + i.world.z * 1.3 + time * 0.7) * 2.5) * 0.5 + 0.5;
       float shimmer = smoothstep(0.55, 1, wave);
       // [veilnight] (its own light, of one strength: faint against the day's picture, but in the night's, which is shown

@@ -5650,7 +5650,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         // higher, and every pixel of it carried that motion: the upscaler's history pulled from above it and the generated
         // frames drew it halfway, a shake up and down at the screen's rate. The veil is see-through and draws no motion of
         // its own (DrawMotion takes the solid models alone), so it needs no key.)
-        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
+        meshes.Add(model, Mat4::FromTRS(drawAt, drawTurn, model->scale * 1.035f), color, calmVeil ? 1.46875f : violet ? 1.4375f : 1.375f, &pose, &tint, nullptr, 0);
         meshes.SeeThroughGhost();
       }
       if (model->plasma.radius > 0 && u.fractionComplete >= 1 && !u.dead && u.Seen() && !cloaked) AddPlasma(model, drawAt, drawTurn, pose, u.id);  // [plasma]

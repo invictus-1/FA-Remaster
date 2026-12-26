@@ -464,6 +464,10 @@ class World {
   // alone: over our darker hull it adds as much now as over the original's model (1: as before, viewer --scathis-stealth).
   // The veil is ours in both: the original draws nothing for radar stealth itself.
   float scathisVeil = 0.84f;
+  // [calmveil] (issue 15, a player with a whole Cybran base in a stealth field: too restless, hard to read at night, and dear;
+  // Chris, 2026-12-25: "for the stealth on but calmer ... after video I'll judge") every stealth veil as a faint steady edge in
+  // its colour, violet or cyan, without the threads, flares and running bands. The viewer's --stealth-look 2.
+  bool calmVeil = false;
   struct StealthField {  // [stealthlook] (a radar stealth field of the player's side, this frame)
     float x, z, radius;
   };
