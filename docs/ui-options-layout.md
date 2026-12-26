@@ -86,7 +86,7 @@ The 42 Video options (type, default; "preset" = one of the 30 keys `remasterPres
 | 39 | Ghost Look | remaster_ghost_look | toggle | On | yes |
 | 40 | Guide over Grass | remaster_guide | toggle | On | yes |
 | 41 | Cloak Look | remaster_cloak_look | toggle | On | yes |
-| 42 | Stealth Veil | remaster_stealth_veil | toggle | On | yes |
+| 42 | Stealth Veil | remaster_stealth_veil | Off / Flowing / Calm | Flowing | yes |
 
 ### 1.2 How the options reach the program: the tab does not matter
 

@@ -180,6 +180,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.guidePull = looks.guideOverGrass ? 1.2f : 0.0f;                // (Guide over Grass)
   w.cloakLook = looks.cloakLook;                                   // (Cloak Look)
   w.stealthLook = looks.stealthLook;                               // (Stealth Veil)
+  w.calmVeil = looks.calmVeil;                                     // (its Calm; else it flows, World::flowVeil)
   // (ren_DecalFadeFraction: the decals fade by distance as the original's CWldTerrainDecal::GetLODAlpha 0x89d400,
   // render 33; 0.5 stock, 0.25 once FAF's gamemain.lua has set it)
   w.decalFadeFraction = looks.decalFadeFraction;
