@@ -270,7 +270,7 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       in >> file_;
       pixels_.clear();
       picture->CaptureNextWindowFrame(&pixels_);
-    } else if (what == "do" || what == "theirs") {
+    } else if (what == "do" || what == "theirs" || what == "start") {  // (start: the next step does not wait for it)
       std::string name, values, why;
       in >> name;
       std::getline(in, values);
@@ -278,8 +278,8 @@ void TestScript::Step(render::WorldPicture* picture, maptool::MapCommands* comma
       render::ReadJson(values.empty() ? "{}" : values, &v, &why);
       commands->Run(name, v, [name](bool ok, const std::string& json) {
         std::printf("takumi test: %s%s: %.60000s\n", name.c_str(), ok ? "" : " failed", json.c_str());
-      }, what == "do" ? "window" : "channel");
-      wait_ = 5, quiet_ = true;
+      }, what == "theirs" ? "channel" : "window");
+      if (what != "start") wait_ = 5, quiet_ = true;
     } else if (what == "say") {
       std::printf("takumi test: %s | undo %d redo %d unsaved %d | %.0f frames a second\n", whole.c_str() + 4, commands->UndoSteps(), commands->RedoSteps(), commands->Unsaved() ? 1 : 0, static_cast<double>(io.Framerate));
     } else if (what == "close") {

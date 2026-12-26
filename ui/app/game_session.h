@@ -125,6 +125,7 @@ class GameSession {
   // LoadSavedGame: the file is checked first (false with the dialog's code and a text). With no game running it is
   // launched; else the running game ends between two frames (TakeSessionRequest gives 4) and the host calls LaunchSaved.
   bool AskLoad(lua_State* L, const std::string& file, std::string* code, std::string* why);
+  void FinishSave();  // before the game or the program ends: a save asked for and not begun yet is written
   // Why the replay or saved game refused last cannot be opened, where the player can do something about it: whose game
   // files it was made with ("faf", "plain", "original"), "map:<its map, which is not installed>", or "mods:<those not
   // installed, or only in another version>"; "": it was refused for something else, or not at all. Told once.

@@ -9,6 +9,7 @@
 --             that, and that savedgame.lua logged no item differing); played to tick 900
 --   ingame:   another live game (seed 8): at tick 100 FAF's quick load; then as load
 --   replay:   the front end: LastGame (a loaded game's record) played to tick 890
+--   fromreplay: the front end: that replay again, and at tick 50 the quick save loaded out of it; then as load
 --   dialog:   a live game (seed 8) paused at tick 100, saved through FAF's save dialog, and played on; at tick 200 that
 --             save loaded through FAF's load dialog, over the running game, and played to tick 900
 --             Before it a save that cannot be written (a folder of its name is in the way) says so
@@ -57,7 +58,7 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
             local ok, code, text = LoadSavedGame(File(quick, campaign and "CampaignSave"))
             check("the save loads", ok and true or tostring(code) .. " " .. tostring(text), true)
             if not ok then Finish() end
-        elseif case == "replay" then
+        elseif case == "replay" or case == "fromreplay" then
             check("the loaded game's replay starts", LaunchReplaySession(File("LastGame", "Replay")) and true, true)
         elseif case == "campaign" then
             local s = import("/lua/ui/maputil.lua").LoadScenario("/maps/X1CA_002/X1CA_002_scenario.lua")
@@ -288,6 +289,16 @@ ForkThread(function()
         check("played on to the end", Tick(last), true)
         return Finish()
     end
+    if case == "fromreplay" then
+        Tick(50)
+        check("a replay runs", SessionIsReplay(), true)
+        check("which cannot be saved", moho64ui_SaveBlocked() ~= nil, true)
+        local ok, code, text = LoadSavedGame(File(quick))
+        check("the save is taken out of it", ok and true or tostring(code) .. " " .. tostring(text), true)
+        if ok then WaitSeconds(20) end
+        check("the replay was left for the saved game", false, true)
+        return Finish()
+    end
     if case == "ingame" then
         Tick(100)
         local ok, code = LoadSavedGame(File("damaged"))
@@ -310,6 +321,9 @@ ForkThread(function()
         local said = false
         InternalSaveGame(File("Blocked"), "Blocked", function(worked, text) said = tostring(worked) .. " " .. tostring(text) end)
         check("a save says the same", said, "false " .. tostring(moho64ui_SaveBlocked()))
+        local ok, code, text = LoadSavedGame(File(quick))
+        check("a load is refused before the game is left", tostring(ok and true or false) .. " " .. tostring(code), "false InternalError")
+        check("for the memory too", string.find(tostring(text), "memory") ~= nil, true)
         if Arg("/savepicture") then return Finish() end
         tabs.CollapseWindow()
         check("the game plays on", Tick(300), true)
