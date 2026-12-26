@@ -18,7 +18,7 @@ local Prefs, logic = import("/lua/user/prefs.lua"), import("/lua/options/options
 local Options = import("/lua/options/options.lua")
 local Notice, Advice = import("/moho64ui/lua/fsrnotice.lua"), import("/moho64ui/lua/firstadvice.lua")
 local function saved() return Prefs.GetFromCurrentProfile('options') or {} end
-local function two(t) return tostring(t.remaster_upscale) .. " " .. tostring(t.remaster_temporal_upscale) end
+local function two(t) return string.format("%.2f", t.remaster_upscale or -1) .. " " .. tostring(t.remaster_temporal_upscale) end
 local function up() return Advice.Controls.box and not IsDestroyed(Advice.Controls.box) and true or false end
 local function inForce() local on = moho64ui_Looks().temporalUpscale return (on == true or on == 1) and "on" or "off" end
 local function profile(options)
@@ -35,7 +35,7 @@ ForkThread(function()
     if case == 'new' then
         profile({})
         logic.GetCurrent()
-        check("a new profile", two(saved()), large and "0.67 1" or "1 0")
+        check("a new profile", two(saved()), large and "0.67 1" or "1.00 0")
         logic.Apply(true)
         check("in force", inForce(), large and "on" or "off")
         check("noted: not asked later", saved().remaster_fsr_told, large and 1 or nil)
@@ -46,10 +46,10 @@ ForkThread(function()
         current.remaster_upscale, current.remaster_temporal_upscale = 1, 0
         logic.SetCurrent(current)
         WaitSeconds(5)
-        check("switched off by the player: it stays off, no box", two(saved()) .. " " .. tostring(up()), "1 0 false")
+        check("switched off by the player: it stays off, no box", two(saved()) .. " " .. tostring(up()), "1.00 0 false")
         profile({ remaster_whatsnew_seen = 1 })
         logic.GetCurrent()
-        check("What's new's own note is no choice", two(saved()), large and "0.67 1" or "1 0")
+        check("What's new's own note is no choice", two(saved()), large and "0.67 1" or "1.00 0")
     elseif case == 'look' then
         profile({})
         logic.GetCurrent()
@@ -60,7 +60,7 @@ ForkThread(function()
             logic.SetCurrent(c)
             return two(saved()) .. " " .. inForce()
         end
-        local on, off = large and "0.67 1 on" or "1 0 off", "1 0 off"
+        local on, off = large and "0.67 1 on" or "1.00 0 off", "1.00 0 off"
         logic.Apply(true)
         check("a new profile", two(saved()) .. " " .. inForce(), on)
         check("the original's look chosen: both off", look(0), off)
@@ -78,7 +78,7 @@ ForkThread(function()
             for key, value in Options.RemasterPresetValues(0) do set[key] = value end
             set.remaster_preset = 0
             logic.SetCurrent(set)
-            check("Apply with the original's look: off, in the dialog's set too", two(saved()) .. " " .. two(set), "1 0 1 0")
+            check("Apply with the original's look: off, in the dialog's set too", two(saved()) .. " " .. two(set), "1.00 0 1.00 0")
             logic.SetCurrent(set)
             check("then OK: still off", two(saved()) .. " " .. inForce(), off)
             for key, value in Options.RemasterPresetValues(4) do set[key] = value end
@@ -107,7 +107,7 @@ ForkThread(function()
         for key, value in Options.RemasterPresetValues(4) do c[key] = value end
         c.remaster_preset, c.remaster_upscale, c.remaster_temporal_upscale, c.remaster_fsr_told = 4, 1, 0, 3
         logic.SetCurrent(c)
-        check("a settings file that says off: off with our look", two(saved()) .. " " .. Saved(), "1 0 1")
+        check("a settings file that says off: off with our look", two(saved()) .. " " .. Saved(), "1.00 0 1")
         logic.ResetToDefaults()
         c = logic.GetCurrent()
         c.remaster_upscale, c.remaster_temporal_upscale = 1, 0
@@ -125,11 +125,11 @@ ForkThread(function()
         check("the screen's own does not", string.find((File.Text(logic.GetCurrent())), "remaster_upscale", 1, true) == nil, true)
         profile({ remaster_look = 'original', remaster_preset = 0 })
         logic.GetCurrent()
-        check("an older profile with the original's look", two(saved()), "1 0")
+        check("an older profile with the original's look", two(saved()), "1.00 0")
     elseif case == 'original' then
         profile({ remaster_look = 'original', remaster_preset = 0, remaster_upscale = 1, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
         WaitSeconds(5)
-        check("the original's look: no box", Notice.State.state .. " " .. tostring(up()) .. " " .. two(saved()), "off false 1 0")
+        check("the original's look: no box", Notice.State.state .. " " .. tostring(up()) .. " " .. two(saved()), "off false 1.00 0")
     elseif case ~= 'old' and case ~= 'use' then
         check("a case of this test", tostring(case), "one of its five")
     else
@@ -137,6 +137,7 @@ ForkThread(function()
         WaitSeconds(5)
         check("a Render Scale of the player's own: kept, no box", two(saved()) .. " " .. tostring(up()), "0.59 0 false")
         profile({ remaster_preset = 4, remaster_upscale = 1, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
+        logic.Apply(true)  -- (in force too, as at a start)
         -- (another screen of the menu is open, as the Options: not over it)
         local Menu = import("/lua/ui/menus/main.lua")
         Menu.MenuHide()  -- (as the Options' button does)
@@ -149,7 +150,7 @@ ForkThread(function()
         check("nor while a new resolution is asked about", Notice.State.state .. " " .. tostring(up()), "off false")
         WaitSeconds(6)
         check("both as they were: the box by itself", Notice.State.state .. " " .. tostring(up()), large and "asking true" or "off false")
-        check("nothing changed without a click", two(saved()), "1 0")
+        check("nothing changed without a click", two(saved()), "1.00 0")
         local box = Advice.Controls.box
         if large and box and not GetCommandLineArg("/pic", 0) then
             local wide = 0
@@ -162,7 +163,7 @@ ForkThread(function()
             moho64ui_MouseButton("Left", false, x, y)
             WaitSeconds(1)
             check("answered by the mouse", Notice.State.state .. " " .. tostring(up()), (case == 'use' and "used" or "kept") .. " false")
-            check("the options", two(saved()) .. " " .. inForce(), case == 'use' and "0.67 1 on" or "1 0 off")
+            check("the options", two(saved()) .. " " .. inForce(), case == 'use' and "0.67 1 on" or "1.00 0 off")
             Notice.State.state = 'off'  -- (as at the next start)
             WaitSeconds(5)
             check("never again", Notice.State.state .. " " .. tostring(up()), "before false")
