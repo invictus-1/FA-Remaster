@@ -22,7 +22,7 @@ Controls = { box = false }
 local kNotCarried = {
     primary_adapter = true, secondary_adapter = true, remaster_graphics_card = true,
     remaster_first_start_check = true, remaster_first_start_advice = true, remaster_whatsnew_seen = true,
-    remaster_first_start_low = true, remaster_untouched = true,
+    remaster_first_start_low = true, remaster_untouched = true, remaster_fsr_told = true,
 }
 -- (the Graphics API is a choice on Windows alone: a file saved elsewhere does not say Vulkan, which would switch the
 -- Windows PC that loads it though the player never chose it)
@@ -75,12 +75,21 @@ function Text(current)
         "# One line an option: its name, =, its value. Lines that start with # are notes.",
         "# Not in here, because they belong to a PC and not to you: the screen's resolution and the key bindings.",
     }
+    -- (Render Scale and FSR 3 as this PC's screen has them by itself are the screen's and not the player's: on by default on a 4K
+    -- one alone, options.lua RemasterLargeScreen; changed by the player they go with the file)
+    local screens, own = rawget(import("/lua/options/options.lua"), 'RemasterLargeScreenValues') or {}, {}
+    for _, tab in Rows() do
+        for _, item in tab.items do
+            if screens[item.key] ~= nil and current[item.key] ~= item.default then screens = {} end
+        end
+    end
+    for key in screens do own[key] = true end
     local count = 0
     for _, tab in Rows() do
         table.insert(lines, "")
         table.insert(lines, "# " .. tab.tab)
         for _, item in tab.items do
-            local text = ValueText(current[item.key])
+            local text = not own[item.key] and ValueText(current[item.key]) or nil
             if text then
                 table.insert(lines, item.key .. " = " .. text)
                 count = count + 1
@@ -285,6 +294,8 @@ function Load(name)
         for key, value in take do logic.SetValue(key, value, true) end
     end
     for key, value in take do current[key] = value end
+    -- (the file says how the picture is scaled: the look chosen with it changes nothing of that, optionslogic.lua FollowLook)
+    if values.remaster_upscale ~= nil and values.remaster_temporal_upscale ~= nil then current.remaster_fsr_told = 3 end
     if not set and counts.taken > 0 then logic.SetCurrent(current) end
     State.loaded = counts
     LOG(string.format("FA Remastered: the settings file: %s read: %d taken, %d as they were, %d unknown, %d not a value the option takes, %d lines not read",

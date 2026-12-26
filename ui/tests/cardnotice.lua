@@ -23,6 +23,13 @@ local function up() return Advice.Controls.box and not IsDestroyed(Advice.Contro
 
 ForkThread(function()
     WaitSeconds(6)
+    -- (the message waits for the list of cards, three looks at most: longer where the card is busy)
+    local waited = 6
+    while turn ~= 5 and turn ~= 7 and Notice.State.state == 'off' and waited < 16 do
+        WaitSeconds(0.5)
+        waited = waited + 0.5
+    end
+    LOG("TEST note the message's state after " .. waited .. " s: " .. Notice.State.state)
     local kind, taken, passed = moho64ui_CardConcern()
     if turn ~= 3 and turn ~= 5 and turn ~= 7 then  -- (the message is up: said in this run)
         check("said once in a run", kind, nil)

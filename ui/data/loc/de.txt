@@ -199,8 +199,8 @@ tr: Vulkan
 en: Render Scale
 tr: Render-Skalierung
 
-en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size.
-tr: Wie groß die Welt gezeichnet wird, bevor sie auf Bildschirmgröße hochskaliert wird: Kleiner heißt höhere Bildrate, aber weicheres Bild. Hochskaliert wird mit AMD FSR 1 oder, wenn „Temporales Upscaling (FSR 3)“ an ist, mit FSR 3. Aus: in Bildschirmgröße gezeichnet.
+en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.
+tr: Wie groß die Welt gezeichnet wird, bevor sie auf Bildschirmgröße hochskaliert wird: Kleiner heißt höhere Bildrate, aber weicheres Bild. Hochskaliert wird mit AMD FSR 1 oder, wenn „Temporales Upscaling (FSR 3)“ an ist, mit FSR 3. Aus: in Bildschirmgröße gezeichnet. Auf einem 4K-Bildschirm startet das Spiel mit „Qualität“: fast dasselbe Bild bei deutlich höherer Bildrate.
 
 en: Ultra Quality
 tr: Ultra-Qualität
@@ -217,8 +217,8 @@ tr: Leistung
 en: Temporal Upscaling (FSR 3)
 tr: Temporales Upscaling (FSR 3)
 
-en: Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: "Off from the next game" or "On from the next game".
-tr: Zeichnet die Welt kleiner und rechnet sie mit AMD FSR 3 scharf auf Bildschirmgröße hoch, anstelle von Anti-Aliasing. Erhöht die Bildrate nur, wenn die Grafikkarte bremst; spät in einem großen Spiel ist es meist der Prozessor. Muss dafür im laufenden Spiel das Anti-Aliasing geändert werden, gilt der Wechsel erst ab dem nächsten Spiel (es wird beim Öffnen einer Karte festgelegt), und die Auswahl zeigt es an: „Ab dem nächsten Spiel aus“ oder „Ab dem nächsten Spiel an“.
+en: Draws the world smaller and sharpens it up to the screen with AMD FSR 3, in place of anti-aliasing. On a 4K screen the game starts with it on: almost the same picture at a much higher frame rate. Raises the frame rate only where the graphics card is what holds it back; in a big late game the processor usually is. In a game, a switch that needs the picture's anti-aliasing changed takes effect from the next game (it is set when a map opens), and the choice says so: "Off from the next game" or "On from the next game".
+tr: Zeichnet die Welt kleiner und rechnet sie mit AMD FSR 3 scharf auf Bildschirmgröße hoch, anstelle von Anti-Aliasing. Auf einem 4K-Bildschirm ist es beim ersten Start an: fast dasselbe Bild bei deutlich höherer Bildrate. Erhöht die Bildrate nur, wenn die Grafikkarte bremst; spät in einem großen Spiel ist es meist der Prozessor. Muss dafür im laufenden Spiel das Anti-Aliasing geändert werden, gilt der Wechsel erst ab dem nächsten Spiel (es wird beim Öffnen einer Karte festgelegt), und die Auswahl zeigt es an: „Ab dem nächsten Spiel aus“ oder „Ab dem nächsten Spiel an“.
 
 en: Atmosphere
 tr: Atmosphäre
@@ -2090,3 +2090,15 @@ tr: Lassen Sie sie von FAF reparieren: Beenden Sie das Spiel, starten Sie FAF un
 
 en: A file of the game is damaged
 tr: Eine Datei des Spiels ist beschädigt
+
+en: A faster picture on your screen
+tr: Ein schnelleres Bild auf Ihrem Bildschirm
+
+en: FA Remastered can draw the world a little smaller and sharpen it up to your screen with AMD FSR 3.
+tr: FA Remastered kann die Welt etwas kleiner zeichnen und sie mit AMD FSR 3 scharf auf Ihre Bildschirmgröße hochrechnen.
+
+en: It looks almost the same and gives many more frames a second.
+tr: Es sieht fast genauso aus und bringt deutlich mehr Bilder pro Sekunde.
+
+en: Turn it on
+tr: Einschalten
