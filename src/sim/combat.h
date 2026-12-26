@@ -352,6 +352,7 @@ void EndUnitManipulators(Unit* u);
 // Attack commands (CUnitAttackTargetTask), run as the unit's command task.
 BuildTask* StartAttackTask(Sim& sim, Unit* u, const UnitCommand& c);
 float GuardScanRadiusOf(Unit* u);
+float GuardReturnRadiusOf(Unit* u);  // AI.GuardReturnRadius, bp+0x464
 // The unit's blueprint in PATROLHELPER / COMMAND / SACU_BEHAVIOR, from its combat data (filled once per blueprint, as
 // COMMAND / BENIGN / STRUCTURE are): the patrol's reclaim helper asks them at every scan (commands.cpp
 // PatrolReclaimTarget), and BpInCategory looks the name up in a map keyed by string each time.
@@ -367,7 +368,8 @@ struct PatrolBox {
 };
 // CUnitPatrolTask::FindTarget 0x61b710: the primary weapon's best enemy among the cached blips that touch the
 // box, within GuardScanRadius.
-Unit* PatrolFindTarget(Sim& sim, Unit* u, const PatrolBox& box);
+// (letGo: enemies left out while they are within 10 of the place beside them)
+Unit* PatrolFindTarget(Sim& sim, Unit* u, const PatrolBox& box, const std::vector<std::pair<uint32_t, Vec3>>& letGo);
 BuildTask* MakeAttackTaskOn(Sim& sim, Unit* u, Entity* e, bool viaBlip = false, bool pastDeath = false, uint32_t fakeId = 0);
 // What the attack task's attacker-event listener (0x5f3ee0) wrote through the task's +0x28 into its parent's result
 // word (the dispatcher's +0x2c for a head attack and for a patrol's child): 1 (event 8), 2 (events 2, 3, 4, 5, 7 by

@@ -1198,8 +1198,10 @@ void Particles::Emit(Emitter* emitter, int tick) {
     else pool = 0;
   }
   const float wanted = std::max(0.0f, read(bp.emitRate)) * share * pool * pool + emitter->carry;
-  const int count = static_cast<int>(std::min(wanted, 100000.0f));  // ([lightcheck] a mod's rate of millions would stop the game)
-  emitter->carry = wanted < 100000 ? wanted - static_cast<float>(count) : 0;
+  // ([lightcheck] a mod's rate of millions would stop the game; and what lives has an end, room_: rates and lifetimes together have none)
+  const int whole = wanted > 0 ? static_cast<int>(std::min(wanted, 100000.0f)) : 0, count = std::min(whole, room_);
+  room_ -= count;
+  emitter->carry = wanted < 100000 ? wanted - static_cast<float>(whole) : 0;
   const double tickStart = emitter->started + static_cast<double>(tick) * kTick;
   const float scale = emitter->scale * emitter->trySize;
   const Vec3 forward = Rotate(emitter->orientation, {0, 0, 1});
@@ -1208,7 +1210,7 @@ void Particles::Emit(Emitter* emitter, int tick) {
     const float fraction = bp.interpolateEmission ? static_cast<float>(i) / static_cast<float>(count) : 0;
     x = curveTime(static_cast<float>(tick) + fraction);
     const float life = read(bp.particleLifetime) * kTick;
-    if (life <= 0) continue;
+    if (!(life > 0)) continue;  // (no number too: it would live for ever)
     // where it starts: its place in the emitter's own frame, then anywhere on the emitter's disc
     // (a level disc, denser toward the middle)
     // ([emitahead] with it: thrown from where the emitter is, and moved to where it is at the birth: Release)
@@ -1456,12 +1458,13 @@ void Particles::Update(double now, const View* view) {
                 flashes.end());
   puffs_.erase(std::remove_if(puffs_.begin(), puffs_.end(), [now](const Puff& p) { return now - p.born > kPuffSeconds || now < p.born - 1; }),
                puffs_.end());
+  room_ = std::max(kMostLiving - liveParticles, 0);
   for (Emitter& e : emitters_) {
     // every whole tick of the emitter's own time that has begun, up to its lifetime
     const int due = static_cast<int>((now - e.started) / kTick) + 1;
-    const int last = e.lifetime < 0 ? due : std::min(due, std::max(1, static_cast<int>(std::ceil(e.lifetime))));
+    const int last = e.lifetime < 0 || e.lifetime >= static_cast<float>(due) ? due : std::max(1, static_cast<int>(std::ceil(e.lifetime)));  // (a lifetime past any whole number: for ever)
     // one that is behind makes up only its last ticks: at most 24, and no more than a particle lives
-    const int makeUp = std::min(24, static_cast<int>(std::ceil(e.blueprint->longestLife)));
+    const int makeUp = static_cast<int>(std::ceil(std::min(24.0f, e.blueprint->longestLife)));
     if (last - e.ticksDone > makeUp + 1) e.ticksDone = last - makeUp - 1;
     if (e.hidden) {  // what it hangs on is not seen: nothing now, and nothing made up later
       ++quietEmitters;

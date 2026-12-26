@@ -68,7 +68,7 @@ void GroundLift::Reset() {
 }
 
 float GroundLift::Ground(float x, float z) const {
-  if (!map_) return 0;
+  if (!map_ || std::isnan(x) || std::isnan(z)) return 0;  // (a script may put something at no number; a clamp lets that through, and it would be an index)
   x = std::clamp(x, 0.0f, static_cast<float>(map_->width));
   z = std::clamp(z, 0.0f, static_cast<float>(map_->height));
   const int ix = std::min(static_cast<int>(x), map_->width - 1), iz = std::min(static_cast<int>(z), map_->height - 1);
@@ -80,7 +80,7 @@ float GroundLift::Ground(float x, float z) const {
 }
 
 float GroundLift::At(Vec3 p) const {
-  if (!map_) return 0;
+  if (!map_ || std::isnan(p.x) || std::isnan(p.z)) return 0;
   const float ground = Ground(p.x, p.z);
   const float x = std::clamp(p.x, 0.0f, static_cast<float>(map_->width)), z = std::clamp(p.z, 0.0f, static_cast<float>(map_->height));
   float stands = map_->Height(x, z) - ground;  // (the simulation's ground, or the water: a ship does not fly)

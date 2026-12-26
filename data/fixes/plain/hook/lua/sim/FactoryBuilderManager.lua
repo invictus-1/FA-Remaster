@@ -15,3 +15,12 @@ do
         return Best(self, kind, params, JobFits)
     end
 end
+
+-- A base takes its own factories only, not an ally's that one of its engineers helped to build: see EngineerManager.lua beside this.
+do
+    local old = FactoryBuilderManager.AddFactory
+    FactoryBuilderManager.AddFactory = function(self, unit)
+        if unit:GetAIBrain() ~= self.Brain then return end
+        return old(self, unit)
+    end
+end

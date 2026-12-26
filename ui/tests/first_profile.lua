@@ -49,6 +49,11 @@ ForkThread(function()
     -- (as main.cpp does it once the graphics device is known: a world may begin behind the dialog)
     local rays = function() return moho64ui_Looks().rayTracing == true or moho64ui_Looks().rayTracing == 1 end
     check("nothing is saved for nobody", import("/moho64ui/lua/firstadvice.lua").StartLow(), false)
+    -- (a 4K screen: FSR 3 with Render Scale Quality from the first picture on, options.lua RemasterLargeScreen)
+    local width, height = moho64ui_WindowPixels(0)
+    local large = width * height >= 7000000
+    local function upscaled() local on = moho64ui_Looks().temporalUpscale return on == true or on == 1 end
+    check("behind the dialog FSR 3 is on on a 4K screen alone", upscaled(), large)
     check("behind the dialog the looks are Low's only on such graphics", rays(), kind == "1")
     Click("<LOC PROFILE_0004>Create")
     moho64ui_Type("Newcomer")
@@ -70,6 +75,8 @@ ForkThread(function()
     local options = Prefs.GetFromCurrentProfile('options') or {}
     local low = kind ~= "1"
     check("the new profile's preset", options.remaster_preset, low and 1 or 4)
+    check("Render Scale and FSR 3 by the screen", string.format("%.2f", options.remaster_upscale or -1) .. " " .. tostring(options.remaster_temporal_upscale) .. " " .. tostring(upscaled()),
+        large and "0.67 1 true" or "1.00 0 false")
     check("noted", tostring(options.remaster_first_start_low), low and kind or "nil")
     check("the looks in force", moho64ui_Looks().rayTracing == true or moho64ui_Looks().rayTracing == 1, not low)
     LOG("TEST done: " .. failed .. " failed")

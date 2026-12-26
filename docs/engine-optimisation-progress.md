@@ -29,6 +29,8 @@ hunted one by one, only where they risk nothing; the time goes to the large piec
 | renderer | Depth laid first from 4 pixels instead of 32 | on every card since 12-24 (24b250c5; first only on a UHD 630: 900 tanks 1246 to about 750 ms). RTX 4090, 1440p, 32 / 4: 16,000 units 14.24 / 11.16 ms of the card, a wood 6.47 / 6.25, a small battle the same |
 | renderer | Units' wear, dirt and wheels on several cores (12-24, c05a9a3b) | landed: 16,000 units, 12,042 drawn, 1440p, four pairs: processor a frame 18.34 -> 15.24 ms, of it listing the units 8.47 -> 6.14; 12.8 million results both ways, none different |
 | renderer | Large instanced draws split into small ones for such chips (12-23) | dropped: the chip lets nothing in between draws, only between passes |
+| renderer | Overlapping shields: only the nearest shell drawn, in our look (12-26) | no gain: six domes over each other cost 0.46 ms at 1440p and 0.92 at 4K on an RTX 4090; nearest only under 0.1 ms less at 1440p, slightly dearer at 4K: a question of looks alone |
+| renderer | A cheaper form of the stealth veil for Low and Medium (12-26, measured, not built) | not needed: the veil costs 0.25 ms at most (80 buildings, 100 units), the calm one the same |
 | visuals | Rebuilt far levels of 25 wrecks (12-22) | heavier than the wreck's own level 1, which is used instead |
 | visuals | Colour corrections of 207 far levels (12-22) | 19 of 178 filmed came nearer, not visible in the game |
 | visuals | Lighter mid levels of 94 units (12-22, live) | nothing measurable in a battle (10.5 to 11.3 ms before and after) |

@@ -568,6 +568,37 @@ changes its owner is tested as before. Tested: a second Cybran builder over the 
   82 to 120 either way). With "no air", seed 7: four of the six commanders idle for 305 to 320 of the first 420 seconds, rush,
   adaptive and tech alike (45 to 49 units with rush at 7 minutes); with the hook none, and no script error (95 to 105).
 
+### 26. A patrol lets go (2026-12-25)
+
+A unit on patrol that sees an enemy goes after it, and the original has a leash for that: farther than the blueprint's
+`AI.GuardReturnRadius` (50 unless it says otherwise) from where the fight began, it gives up. But only a unit that has its
+target in reach asks for it (`LeashOrInvisible` 0x5d8ad0); while it still runs after the target nothing limits the way,
+and a tank on patrol followed a scout across the map (a player's report, issue 15; in the test 262 units from its route).
+
+With the engine's fixes the chase ends when the unit is farther from its patrol's present leg than that radius, or than twice
+the radius in which it looks for enemies, whichever is larger; it then goes back to its patrol and takes no new enemy until it is
+within that distance. One that took its enemy up farther out, on its way to the route, may go 10 farther than there. Only a patrol (`Patrol`,
+`FormPatrol`): an attack-move, an attack order and a guard are as before, and a unit that has its target in reach and shoots keeps
+the original's leash until its gun loses the target. An enemy it cannot get near enough to
+shoot at (on a cliff, or beyond a wall and out of its gun's reach) held a patrol for the rest of the game; it is let go of after
+10 seconds without a step, the next such one on that leg after 3. The time a unit stands and shoots, is stunned or packs up does
+not count. An enemy let go of is not taken again on the same leg while it stays
+within 10 of where it was, so that a patrol does not run round a cliff and back for good. `src/sim/commands.cpp`, `PatrolStrayed`.
+
+### 27. A unit wedged beside a building gets free (2026-12-26)
+
+- **What is broken:** a path is tested from cell to cell, but a unit goes in a straight line from where it stands. One that stands at
+  the very edge of its cell clips the cell of the building beside it with that line, or with its first step the way it looks; the step is
+  taken back and the unit pushed straight back (0x6c29a7), and as that push is less than its brake it ends in a tiny step forward
+  again. So it trembles on the spot. Its walk is given up after 30 still beats and counts as done; an order to build then
+  fails, for the place is out of reach. Mostly a commander who has just put a generator beside himself: in four of twelve matches of computer
+  players one stood like that for one to three minutes, with the same order given some 200 times. A player's unit does the same.
+- **What we do:** with `Sim::fixes`, after six steps taken back within a distance of 1 (no more than 5 seconds between two) the unit is moved with each further one a
+  little (about two fifths of its longest step at most) toward the middle of its own cell. That cell is free, for it stands in it. After 40 such
+  steps on one spot it is left alone, and its walk ends as in the original. In six
+  matches of 15 minutes it happened 130 times before that a unit had 20 steps taken back on one spot, once after. `src/sim/motion.cpp`, the
+  blocked step. Without the fixes (replays of the original and of FAF) as before.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
@@ -749,6 +780,12 @@ Computer players that play as their scripts say (always on; what each does was c
 - An engineer that a base at sea hands over to the main base gets a job there. It got none and stood for the rest of the match. The next
   one is handed over when the first has arrived, is dead or two minutes have gone by (whether the main base is short of engineers is
   asked by who stands near it, so without that wait the base at sea sent off one after the other: 24 in two matches of an hour, now 5).
+- An engineer whose order came to nothing goes on with his list. Whoever he was to capture or reclaim was gone before he came, or the building
+  he was to help with was done: he stood for the rest of the match with the list in hand, since only a building order was looked after, and that
+  no longer once he was on his way. Idle for five to ten seconds he tries again now, and after the second time in vain the next thing. Counted
+  in matches of 25 minutes without FAF (engineer minutes in stands of a minute and more, waits for a transport among them): 415 -> 22 and 170 -> 11.
+- A balanced computer player's new base at an "Expansion Area" gets the small balanced plan. No plan answered for that place to him, and one was
+  drawn from all there are, harbours and main bases too: shipyards 138 away from a place whose circle is 100, and ships that never left.
 - A computer player's commander gets his upgrades (Chris, 2026-12-25). The game has the lists ready, two for each of three factions, but their
   priority was 0, and switched on as they were they would have done harm: "once" was noted in a list these players do not use, so that he
   would have gone through them again and again; one Cybran list asked for the UEF; the Aeon's beam wants the arm that the engineering suite
@@ -802,6 +839,15 @@ meant, the Czar as the one of X1CA_002 does it; always on, for the campaign is n
   not every time the first one comes (20, 10 or 5). QAI's Czar and the aircraft it lets out attack after its first hit; the Czar stayed where it was.
 - X1CA_006: the Order's cruisers come to a player with ships and more than 60, 40 or 20 aircraft, its destroyers for more than 8, 5
   or 3 ships (T2 and T3), not for more than 2, 5 or 10 of either: fewer cruisers than before, more destroyers on Hard; and its answer to battleships goes at the battleships, not at the experimentals again.
+
+From a player's report of 25 December (issue 15), always on:
+
+- The Scathis fires on sloping ground too: of 48 placed over a map 24 never fired (the barrel's end lay a few degrees short of the
+  arc). Its barrels no longer end up flat or in the ground after shots broken off (of 16, up to 6 after 12 minutes).
+- The heavy mobile artillery of the Aeon, UEF and Cybran fires where the ground falls 15 degrees or more toward its target: the barrel
+  stopped at 75 degrees over its own deck, and the gun held its target for good without a shot.
+- A computer player's base takes its own units only: an engineer of its that helped with an ally's building took that and all it
+  built later into the base, a human ally's too. A building of another computer player's goes to that one's own base.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).

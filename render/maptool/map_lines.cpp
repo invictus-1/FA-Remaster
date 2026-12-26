@@ -410,7 +410,7 @@ bool Cells(const JsonValue& file, bool up, int* side, std::vector<uint8_t>* insi
     for (const JsonValue* list : lists) {
       std::vector<Px>& ring = rings.emplace_back();
       for (const JsonValue& p : list->items)
-        if (p.items.size() >= 2) ring.push_back({static_cast<float>(p.items[0].number) * h, static_cast<float>(up ? 1 - p.items[1].number : p.items[1].number) * h});
+        if (p.items.size() >= 2 && std::abs(p.items[0].number) < 1000 && std::abs(p.items[1].number) < 1000) ring.push_back({static_cast<float>(p.items[0].number) * h, static_cast<float>(up ? 1 - p.items[1].number : p.items[1].number) * h});
       if (ring.size() < 3) rings.pop_back();
     }
     if (rings.empty()) continue;

@@ -769,7 +769,7 @@ static void UnboundKey(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bo
   lua_settop(L, top);
 }
 
-void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool repeat) {
+void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool repeat, bool modal) {
   // (a key action whose script error left its call by a jump never reached RunKeyAction's own reset: without this
   // every console command after it would go unnoted for the rest of the run)
   EventsFromKey() = false;
@@ -810,6 +810,7 @@ void KeyMapKeyDown(lua_State* L, int vk, bool shift, bool ctrl, bool alt, bool r
     PhotoModeKey(L, vk, repeat);
     return;
   }
+  if (modal) return;  // (an input-modal control keeps the key: input.cpp KeyEvent)
   if (repeat && !map.repeats.count(code)) return;
   if (it == map.actions.end()) {
     UnboundKey(L, vk, shift, ctrl, alt);

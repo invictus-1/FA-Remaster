@@ -219,6 +219,10 @@ struct UnitMotion {
   // CalcMoveCommon's hard rule: a step from a cell the footprint fits into one it does not is
   // undone and the unit is pushed back a little; while pushed it coasts.
   bool pushed = false, wasMoving = false;
+  // (docs/deviations.md 27, with Sim::fixes: steps blocked one after the other round one spot, that spot, the last one's beat)
+  int jamSteps = 0;
+  uint32_t jamTick = 0;
+  float jamX = 0, jamZ = 0;
 };
 
 // The passability grid of a motion blueprint's footprint, and of its AltFootprint (cached).

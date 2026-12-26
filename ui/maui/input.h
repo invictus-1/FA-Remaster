@@ -41,8 +41,8 @@ struct UiEvent {
 
 // self:HandleEvent(event) on one control: true when the script handled it.
 bool SendEvent(lua_State* L, Control* c, const UiEvent& e);
-// The control first, then its parents until one handles the event.
-void PostEvent(lua_State* L, Control* c, const UiEvent& e);
+// The control first, then its parents until one handles the event: true when one did (or was destroyed by it).
+bool PostEvent(lua_State* L, Control* c, const UiEvent& e);
 // The control an event at (x, y) goes to on a head: nullptr when there is none.
 Control* ControlAt(UiManager& ui, int head, float x, float y);
 
