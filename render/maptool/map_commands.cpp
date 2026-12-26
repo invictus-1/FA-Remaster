@@ -2153,17 +2153,21 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   if (std::ifstream painted(OverlayFile("paint.bin"), std::ios::binary); painted) {
     const std::string file((std::istreambuf_iterator<char>(painted)), std::istreambuf_iterator<char>());
     if (!ground_.paint->Read(file, why)) return *why = OverlayFile("paint.bin") + " cannot be read: " + *why, false;
+  } else if (FileThere(OverlayFile("paint.bin"))) {
+    return *why = HeldNow(OverlayFile("paint.bin")), false;
   }
   ground_.props = std::make_shared<render::OverlayProps>();
   const bool ownProps = ground_.own && FileThere(OwnFolder() + "/" + ground_.map + "/takumi/props.bin");  // [ownmap] (with those that really stand there)
   if (std::ifstream props(OverlayFile(ownProps ? "../takumi/props.bin" : "props.bin"), std::ios::binary); props) {
     const std::string file((std::istreambuf_iterator<char>(props)), std::istreambuf_iterator<char>());
     if (!ground_.props->Read(file, ground_.paint->width / ground_.paint->per, ground_.paint->height / ground_.paint->per, why)) return *why = OverlayFile("props.bin") + " cannot be read: " + *why, false;
+  } else if (const std::string file = OverlayFile(ownProps ? "../takumi/props.bin" : "props.bin"); FileThere(file)) {
+    return *why = HeldNow(file), false;
   }
   FetchOwnProps(ground_.own ? OwnFolder() + "/" + ground_.map + "/env/takumi_props" : OverlayFile("takumi_props"));  // [rocks]
   if (FileThere(OverlayFile("heights.bin")) && !ground_.sculpture->overlay.ReadHeights(OverlayFile("heights.bin"), why)) return *why = OverlayFile("heights.bin") + " cannot be read: " + *why, false;
   std::ifstream in(OverlayFile(), std::ios::binary);
-  if (!in) return true;  // (none saved)
+  if (!in) return !FileThere(OverlayFile()) || (*why = HeldNow(OverlayFile()), false);  // (none saved)
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   JsonValue json;
   if (!render::ReadJson(text, &json, why)) return *why = OverlayFile() + " cannot be read: " + *why, false;
@@ -3856,7 +3860,7 @@ std::string MapCommands::PaintFile(const std::string& unit, const char* what) co
 bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
   if (paints_.contains(unit)) return true;
   std::ifstream in(PaintFile(unit, ".json"), std::ios::binary);
-  if (!in) return true;
+  if (!in) return !FileThere(PaintFile(unit, ".json")) || (*why = HeldNow(PaintFile(unit, ".json")), false);
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   JsonValue v;
   const render::Model* model = picture_->world()->models.Unit(unit);
@@ -3872,6 +3876,7 @@ bool MapCommands::ReadPaint(const std::string& unit, std::string* why) {
       UnitStroke stroke;
       stroke.id = static_cast<uint32_t>(s["id"].NumberOr(0)), stroke.layer = paint->layers.back().id, stroke.kind = s["kind"].StringOr("line");
       if (!EditStroke(s, &stroke, why)) return false;
+      stroke.count = std::clamp(stroke.count, 0, 2000), stroke.lines = std::clamp(stroke.lines, 1, 5), stroke.slats = std::clamp(stroke.slats, 1, 40);  // (as paint_add takes them: a file may say anything)
       stroke.set = static_cast<uint32_t>(s["set"].NumberOr(0));  // [generate]
       bool whole = true;
       auto read = [&](const JsonValue& list, std::vector<PaintPoint>* points) {
@@ -3926,7 +3931,7 @@ bool MapCommands::KeepWhole(const std::string& file, const std::vector<std::stri
   for (int n = 1; aside.empty() || std::any_of(files.begin(), files.end(), [&](const std::string& f) { return there(f + aside); }); ++n) aside = ".whole" + std::to_string(n);
   for (const std::string& f : files)
     if (!error) std::filesystem::copy_file(std::filesystem::path(f), std::filesystem::path(f + aside), std::filesystem::copy_options::none, error);
-  if (error) return *why = file + " holds " + std::to_string(left->second) + " that have no place on the model any more, and no copy of it could be put aside: " + error.message(), false;
+  if (error) return *why = file + " holds " + std::to_string(left->second) + " that were left out as it was read, and no copy of it could be put aside: " + error.message(), false;
   *json = ",\"left_out\":" + std::to_string(left->second) + ",\"the_whole_file\":" + Quoted(file + aside);
   leftOut_.erase(left);
   return true;
@@ -4548,7 +4553,7 @@ std::vector<std::string> MapCommands::OwnMaps() const {
   std::vector<std::string> names;
   std::error_code no;
   for (auto it = std::filesystem::directory_iterator(OwnFolder(), no); !no && it != std::filesystem::directory_iterator(); it.increment(no)) {
-    const std::string name = it->path().filename().string();
+    const std::string name = NameOf(it->path().filename());
     if (FileThere(OwnFolder() + "/" + name + "/" + name + ".scmap")) names.push_back(name);
   }
   return names;

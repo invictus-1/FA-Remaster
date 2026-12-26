@@ -444,6 +444,8 @@ class Particles {
   const EmitterBlueprint* Blueprint(const std::string& path, const std::string& faction);
   Emitter* Find(uint32_t id);
   void Emit(Emitter* emitter, int tick);
+  static constexpr int kMostLiving = 4000000;  // (320 MB of them; the largest battles have a few hundred thousand)
+  int room_ = kMostLiving;                     // how many may still be born in this Update
   void Release(Emitter* emitter, double before, double now);  // [emitahead] what of its pending is due is born
   float Random();  // 0..1
 

@@ -29,7 +29,8 @@ struct CardSpeed {
   bool Known() const { return sums > 0 && memory > 0; }
   // About how long the card takes for the world's picture at `megapixels` with the interface's preset (0 Off, 1 Low, 2
   // Medium, 3 High, 4 Ultra), in milliseconds; below 0: not known (no result, or no such preset, or not measured yet).
-  double PresetMs(int preset, double megapixels) const;
+  // [fsradvice] `fsr3Megapixels`: the window's, where FSR 3 brings the picture up to it (its own passes cost by the window's size); 0: it does not.
+  double PresetMs(int preset, double megapixels, double fsr3Megapixels = 0) const;
   // A line of text a host keeps (the card, its driver, the version and the result), and the result read back from one: false,
   // and nothing changed, when the line is another card's, another driver's or another version's.
   std::string Text(const std::string& card) const;

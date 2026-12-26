@@ -494,7 +494,8 @@ void MovementDust::MakeGrid() {
 float MovementDust::DustAt(float x, float z) const {
   if (grid_.empty()) return 0;
   const float gx = std::clamp(x / cell_, 0.0f, static_cast<float>(gridW_ - 1)), gz = std::clamp(z / cell_, 0.0f, static_cast<float>(gridH_ - 1));
-  const int x0 = std::min(static_cast<int>(gx), gridW_ - 2 < 0 ? 0 : gridW_ - 2), z0 = std::min(static_cast<int>(gz), gridH_ - 2 < 0 ? 0 : gridH_ - 2);
+  // (the whole number is held too: a place that is no number passes the clamp above)
+  const int x0 = std::clamp(static_cast<int>(gx), 0, std::max(gridW_ - 2, 0)), z0 = std::clamp(static_cast<int>(gz), 0, std::max(gridH_ - 2, 0));
   const int x1 = std::min(x0 + 1, gridW_ - 1), z1 = std::min(z0 + 1, gridH_ - 1);
   const float fx = gx - static_cast<float>(x0), fz = gz - static_cast<float>(z0);
   auto at = [&](int i, int k) { return grid_[static_cast<size_t>(k) * gridW_ + i]; };
