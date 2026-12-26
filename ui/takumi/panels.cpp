@@ -194,6 +194,8 @@ struct Panels::Impl {
   int dragSteps = 0;        // MapCommands::UndoPlace before it
   unsigned dragNumber = 0;  // MapCommands::LastChange after its last value
   std::string dragCommand, dragValues;  // the newest, until the one before is done
+  std::string dragKind;     // its command and its values' names: another slider's is a step of its own
+  unsigned dragId = 0;
   int layer = 0;
   bool pickMaterial = false;
   bool pickMix = false, pickColour = false;  // the material chosen is mixed in; the next click on the ground takes a colour
@@ -326,7 +328,9 @@ struct Panels::Impl {
       ask = kAskTries;
       return 0;
     }
-    if (msg == WM_CLOSE && (commands->Unsaved() || PaintUnsaved() || PartsUnsaved()) && !sure) {
+    const bool sent = msg == WM_CLOSE && !dragCommand.empty();  // (a slider's value on its way)
+    if (sent) EndDrag();
+    if (msg == WM_CLOSE && (sent || commands->Unsaved() || PaintUnsaved() || PartsUnsaved()) && !sure) {
       ask = kAskClose;
       return 0;
     }
@@ -384,7 +388,9 @@ struct Panels::Impl {
     const char last = text.back();
     return last == '.' || last == '?' || last == '!' ? text : text + ".";
   }
-  void Say(const std::string& text, bool bad = false) {
+  std::string refused;  // why a slider's last value was not taken, as Save was pressed: said with every answer of that save
+  void Say(std::string text, bool bad = false) {
+    if (!refused.empty() && !bad) text = (text == "Saved" ? "Saved, but without the last change: " : text + " The last change is not in it: ") + refused, bad = true;
     if (script.Running()) std::printf("takumi test: notice: %s\n", text.c_str());
     notice = text;
     noticeBad = bad;
@@ -393,7 +399,12 @@ struct Panels::Impl {
   // rest: what takes long waits until the slider has been still for so many seconds, or is let go.
   void Send(const char* command, const std::string& values, const Slid& s, double rest = 0) {
     if (s.changed) {
-      if (!dragging) dragging = true, dragSteps = commands->UndoPlace(), dragNumber = commands->LastChange().number;
+      // (a value of the slider before that still waits for the command under way is sent first, never written over)
+      const std::string kind = std::string(command) + " " + Names(values);
+      if (dragging && (dragEnds || kind.substr(0, kind.find(' ')) != dragKind.substr(0, dragKind.find(' ')) ||
+                       (kind != dragKind && (!ImGui::IsMouseDown(0) || ImGui::IsMouseClicked(0)))))
+        EndDrag();
+      if (!dragging) dragging = true, ++dragId, dragKind = kind, dragSteps = commands->UndoPlace(), dragNumber = commands->LastChange().number;
       dragEnds = false;
       dragCommand = command;
       dragValues = "{" + values + "}";
@@ -402,20 +413,45 @@ struct Panels::Impl {
     if (s.done) dragEnds = true;
   }
   double dragMoved = 0, dragRest = 0;
+  static std::string Names(const std::string& values) {  // the names in "a":1,"b":"x"
+    std::string names;
+    for (size_t at = 0; (at = values.find('"', at)) != std::string::npos;) {
+      size_t end = at + 1;
+      while (end < values.size() && values[end] != '"') end += values[end] == '\\' ? 2 : 1;
+      if (end + 1 < values.size() && values[end + 1] == ':') names += values.substr(at + 1, end - at - 1) + ",";
+      at = std::min(end + 1, values.size());
+    }
+    return names;
+  }
+  // The value that waits is sent now, behind what is under way, and the next change is a new step.
+  // then: once it is done (at once when none waits). bad: in its place when the value was refused.
+  void EndDrag(std::function<void()> then = {}, std::function<void()> bad = {}) {
+    if (!dragCommand.empty()) SendDragged(std::move(then), std::move(bad));
+    else if (then) then();
+    dragging = dragEnds = false;
+  }
+  void SendDragged(std::function<void()> then = {}, std::function<void()> bad = {}) {
+    // (only its own last value is taken back: not when something else came between, or when it changed nothing; behind a
+    // command under way nothing is: that one's step is not known yet)
+    const bool lamp = dragCommand == "lights_set";
+    const bool again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light" || dragCommand == "part_thruster" || dragCommand == "part_thruster_section" || dragCommand == "part_flame" || dragCommand == "part_wing" || dragCommand == "lines_wipe" || dragCommand == "lines_generate";
+    if (commands->Busy() || commands->UndoPlace() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoPlace();
+    else if (again) dragValues.insert(1, "\"again\":true,");
+    else Run("undo", "{}");
+    // (none waits any more before it is run: one refused at once answers in here, and what follows asks for what waits)
+    const std::string command = std::exchange(dragCommand, {}), values = dragValues;
+    Run(command, values, [this, lamp, id = dragId, then](const JsonValue& v) {
+      if (id == dragId) dragNumber = commands->LastChange().number;
+      if (lamp && (id == dragId || !dragging)) TakeLights(v);
+      if (then) then();
+    }, std::move(bad));
+  }
   void Drag() {
+    if (mine.empty()) refused.clear();  // (that save is through)
     if (!dragging || commands->Busy()) return;
     if (!dragEnds && ImGui::IsMouseDown(0) && ImGui::GetTime() < dragMoved + dragRest) return;
     if (!dragCommand.empty()) {
-      // (only its own last value is taken back: not when something else came between, or when it changed nothing)
-      const bool lamp = dragCommand == "lights_set", again = lamp || dragCommand == "play_part" || dragCommand == "point_set" || dragCommand == "stand_set" || dragCommand == "paint_set" || dragCommand == "paint_layer" || dragCommand == "part_set" || dragCommand == "part_section" || dragCommand == "part_turret" || dragCommand == "part_fitting" || dragCommand == "part_tread" || dragCommand == "part_wheel" || dragCommand == "part_light" || dragCommand == "part_thruster" || dragCommand == "part_thruster_section" || dragCommand == "part_flame" || dragCommand == "part_wing" || dragCommand == "lines_wipe" || dragCommand == "lines_generate";
-      if (commands->UndoPlace() != dragSteps + 1 || commands->LastChange().number != dragNumber) dragSteps = commands->UndoPlace();
-      else if (again) dragValues.insert(1, "\"again\":true,");
-      else Run("undo", "{}");
-      Run(dragCommand, dragValues, [this, lamp](const JsonValue& v) {
-        dragNumber = commands->LastChange().number;
-        if (lamp) TakeLights(v);
-      });
-      dragCommand.clear();
+      SendDragged();
     } else if (dragEnds || !ImGui::IsMouseDown(0)) {
       dragging = dragEnds = false;
       stale = true;
@@ -423,15 +459,27 @@ struct Panels::Impl {
   }
 
   void Save(std::function<void()> then = {}) {
-    Run("overlay_save", "{}", [this, then](const JsonValue&) {
-      Say("Saved");
+    EndDrag();
+    Run("overlay_save", "{}", [this, then](const JsonValue& v) {
+      std::string kept;  // (props of a map's own that this map had and does not use any more: <work>/props_removed)
+      for (const JsonValue& one : v["other_props_kept"].items) kept += (kept.empty() ? "" : ", ") + one.text;
+      Say(kept.empty() ? "Saved" : "Saved. Its props before are kept in " + kept + ".");
       if (then) then();
     });
   }
   bool UnitUnsaved() const { return PaintUnsaved() || PartsUnsaved(); }
-  bool UnsavedHere() const { return page == kPageTextures ? UnitUnsaved() : commands->Unsaved() || (page == kPageUnit && UnitUnsaved()); }
+  bool UnsavedHere() const {
+    if (!dragCommand.empty()) return true;  // (a slider's value on its way)
+    return page == kPageTextures ? UnitUnsaved() : commands->Unsaved() || (page == kPageUnit && UnitUnsaved());
+  }
   // On the two pages of a unit its paint and its parts both, whichever page they were made on.
   void SaveHere() {
+    if (!dragCommand.empty())  // (what there is to save is known after it; that value refused, the rest is saved all the same)
+      return EndDrag([this] { SaveHere(); }, [this] {
+        if (!UnsavedHere()) return;  // (nothing else: the reason stays)
+        refused = notice;
+        SaveHere();
+      });
     const bool unit = page == kPageUnit;
     if ((!unit && page != kPageTextures) || !UnitUnsaved()) return Save();
     const std::string shown = commands->UnitShown();
@@ -457,12 +505,14 @@ struct Panels::Impl {
       if (game.Start(map, commands->Own(), options, words, &why)) Say("The game is starting.");
       else Say(why, true);
     };
-    if (commands->Unsaved()) Save(start);
+    if (commands->Unsaved() || !dragCommand.empty()) Save(start);
     else start();
   }
   void Open(const std::string& id, bool anyway = false) {
     mapMenu = false;
-    if (commands->Unsaved() && !anyway) {
+    const bool sent = !dragCommand.empty();  // (a slider's value on its way)
+    EndDrag();
+    if ((commands->Unsaved() || sent) && !anyway) {
       ask = kAskOpen;
       askMap = id;
       return;
@@ -841,11 +891,13 @@ struct Panels::Impl {
       const auto stage = commands->OnStage();
       if (titleOf != stage) titleOf = stage, std::snprintf(newTitle, sizeof newTitle, "%s", stage->title.c_str()), std::snprintf(newText, sizeof newText, "%s", stage->description.c_str());
       Search("##title", newTitle, sizeof newTitle, "Its name", false);
-      bool done = ImGui::IsItemDeactivatedAfterEdit();
+      const bool titled = ImGui::IsItemDeactivatedAfterEdit() && *newTitle;
       Gap(6);
       Search("##text", newText, sizeof newText, "What the lobby says about it", false);
-      done = ImGui::IsItemDeactivatedAfterEdit() || done;
-      if (done && *newTitle) Run("map_set", "{\"title\":" + maptool::Quoted(newTitle) + ",\"description\":" + maptool::Quoted(newText) + "}");
+      const bool told = ImGui::IsItemDeactivatedAfterEdit();
+      // (only what was written: the other may be longer than its field here)
+      if (titled) Run("map_set", "{\"title\":" + maptool::Quoted(newTitle) + "}");
+      if (told) Run("map_set", "{\"description\":" + maptool::Quoted(newText) + "}");
       Heading("Maps");
     } else {
       Gap(8);
@@ -1530,7 +1582,16 @@ struct Panels::Impl {
   std::optional<maptool::RockValues> rockLeft;   // not kept when the panel was left: the next one begins with it
   std::string rockPlain;                         // the rock as it was opened or kept last: another one is the player's own work
   static std::string RockText(const maptool::RockValues& r) { return r.kind + RockValuesText(r); }
-  bool RockUnkept() const { return rocking ? !rockKept && RockText(rock) != rockPlain : rockLeft && RockText(*rockLeft) != rockPlain; }
+  std::vector<maptool::RockValues> rocksOlder;   // left and not kept before that one: each comes back after the one after it
+  bool rockLeftOwn = false;                      // rockLeft was worked on, not only opened
+  bool RockOwn() const { return rocking && !rockKept && RockText(rock) != rockPlain; }
+  void LeaveRock() {  // (the panel is left: a rock not kept is there the next time)
+    const bool own = RockOwn();
+    if (rockKept || (rockLeft && rockLeftOwn && !own)) return;
+    if (rockLeft && rockLeftOwn) rocksOlder.push_back(*rockLeft);
+    rockLeft = rock, rockLeftOwn = own;
+  }
+  bool RockUnkept() const { return RockOwn() || (rockLeft && rockLeftOwn) || !rocksOlder.empty(); }
   std::string rockFacts, rockSeen;               // the kind the view was set for, and how far off it needs to be
   float rockNeeds = 0;
   std::vector<std::string> rockMaterials, rockSet;  // rockSet: what was kept of this one
@@ -1573,6 +1634,7 @@ struct Panels::Impl {
   // Coarse first where its stone is read already: it stands there at once, the whole one follows.
   void OpenRock(const std::string& name) {
     LetGo();
+    if (name.empty() && !rockLeft && !rocksOlder.empty()) rockLeft = rocksOlder.back(), rockLeftOwn = true, rocksOlder.pop_back();
     const std::string which = !name.empty() ? "\"name\":" + maptool::Quoted(name) : "\"kind\":" + maptool::Quoted(rockLeft ? rockLeft->kind : "boulder") + (rockLeft ? "," + RockValuesText(*rockLeft) : "");
     const bool draft = name.empty() && rockLeft && RockRead(*rockLeft);
     rockOpening = true;
@@ -1587,7 +1649,7 @@ struct Panels::Impl {
       if (rockKept) rockSet = {name};
       std::snprintf(rockName, sizeof rockName, "%s", name.c_str());
       TakeRock(v);
-      if (!name.empty() || !rockLeft) rockPlain = RockText(rock);
+      rockPlain = name.empty() && rockLeft && rockLeftOwn ? std::string() : RockText(rock);
       if (name.empty()) rockLeft.reset();
     }, [this, name] {
       rockOpening = false;
@@ -1607,7 +1669,7 @@ struct Panels::Impl {
   }
   // Away from the panel: the rock goes, its values stay for the next time.
   void CloseRock() {
-    if (!rockKept) rockLeft = rock;
+    LeaveRock();
     rocking = rockNew = rockWhole = false;
     Run("rock_close", "{}");
   }
@@ -1636,10 +1698,10 @@ struct Panels::Impl {
     Run("rock_set", "{" + values + (draft ? ",\"draft\":true}" : "}"), [this, draft](const JsonValue& v) { rockBusy = false, rockCoarse = draft, TakeRock(v); }, [this] { rockBusy = false; });
   }
   void KeepRock(const std::string& name) {
-    Run("rock_save", "{\"name\":" + maptool::Quoted(name) + "}", [this, name](const JsonValue&) {
-      rockKept = true;
+    Run("rock_save", "{\"name\":" + maptool::Quoted(name) + "}", [this, name, asked = RockText(rock)](const JsonValue&) {
+      rockKept = asked == RockText(rock);  // (a slider moved while it was written: that rock is not kept yet)
       rockSet = {name};
-      rockPlain = RockText(rock);
+      rockPlain = asked;
       Say("Kept. It is in Place under Yours, for every map.");
     });
   }
@@ -1899,6 +1961,7 @@ struct Panels::Impl {
     const std::string shown = commands->UnitShown();
     if (!shown.empty() && commands->PartsUnsaved(shown)) parted.insert(shown);
     if (shown == unitSeen) return;
+    if (!mine.empty()) return;  // (the window's own are not all done: the unit it asked for may be the next one shown)
     unitSeen = shown;
     if (shown.empty() || shown == unitAsked) return;
     if (page == kPageMap) unitAsked = shown;
@@ -2292,6 +2355,10 @@ struct Panels::Impl {
       return;
     }
     if (!holdLight) return;
+    if (light < 1) {  // (taken out meanwhile, by an undo or a chat)
+      holdLight = false;
+      return;
+    }
     if (!ImGui::IsMouseDown(0)) {
       holdLight = false;
       dragEnds = dragging;
@@ -7197,7 +7264,7 @@ struct Panels::Impl {
       if (Button("Close", {.width = 104})) {
         ask = kAskNothing;
         if (rocking) CloseRock();
-        rockLeft.reset();
+        rockLeft.reset(), rocksOlder.clear();
         PostMessageW(window, WM_CLOSE, 0, 0);
       }
       return EndPanel();
@@ -7227,21 +7294,23 @@ struct Panels::Impl {
     ImGui::PopTextWrapPos();
     Gap(20);
     const Ask what = ask;
-    auto on = [this, what] {
-      if (what == kAskOpen) return Open(askMap, true);
+    // (saved: what was changed while it was being saved is asked for once more; not saved: that was the answer)
+    auto on = [this, what](bool saved) {
+      if (what == kAskOpen) return Open(askMap, !saved);
       if (what == kAskNew) return MakeNew();
-      closing = true;
+      (saved ? triesGiven : closing) = true;
       PostMessageW(window, WM_CLOSE, 0, 0);
     };
     if (Button("Save", {.primary = true, .width = 104})) {
       ask = kAskNothing;
-      std::function<void()> then = on;
-      if (unit) then = [this, on] { SavePaint([this, on] { SaveParts(on); }); };
-      if (land) Save(then);
+      std::function<void()> then = [on] { on(true); };
+      if (unit) then = [this, on] { SavePaint([this, on] { SaveParts([on] { on(true); }); }); };
+      // (a command under way or waiting may be a change: the save waits behind it)
+      if (land || (commands->Busy() && !map.empty())) Save(then);
       else then();
     }
     ImGui::SameLine(0, S(8));
-    if (Button("Don't save", {.width = 104})) ask = kAskNothing, on();
+    if (Button("Don't save", {.width = 104})) ask = kAskNothing, on(false);
     ImGui::SameLine(0, S(8));
     if (Button("Cancel", {.width = 104}) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ask = kAskNothing;
     EndPanel();
@@ -7596,7 +7665,8 @@ struct Panels::Impl {
       layer = 0;
       paint = -1;
       pickMaterial = propsAsked = false;
-      if (rocking && !rockKept) rockLeft = rock;  // (as when its panel is left)
+      dragging = dragEnds = false, dragCommand.clear();  // (a value for the map before)
+      if (rocking) LeaveRock();  // (as when its panel is left)
       rocking = false;  // (the tool put it away)
       if (page == kPageSound) sound->Leave();
       page = kPageMap;

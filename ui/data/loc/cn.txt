@@ -2091,6 +2091,15 @@ tr: 请让 FAF 修复它：关闭游戏，启动 FAF，并在其中打开任意�
 en: A file of the game is damaged
 tr: 游戏文件已损坏
 
+en: Your last game has no replay: its file could not be written.
+tr: 上一局没有重播：无法写入其文件。
+
+en: The replay could not be saved: this game has none.
+tr: 无法保存重播：本局没有重播。
+
+en: The replay could not be saved: its file could not be written.
+tr: 无法保存重播：无法写入其文件。
+
 en: A faster picture on your screen
 tr: 让您的屏幕画面更流畅
 

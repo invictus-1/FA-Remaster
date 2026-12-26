@@ -26,6 +26,7 @@
 #include "sim/replay.h"
 #include "sim/session.h"
 #include "user/bindings.h"
+#include "user/notices.h"
 #include "user/replay_timeline.h"
 #include "user/user_state.h"
 
@@ -317,6 +318,7 @@ int l_CopyCurrentReplay(lua_State* L) {
   auto data = from.empty() ? std::nullopt : hostfs::ReadFile(from);
   if (!data) {
     Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: there is no replay of a game to keep");
+    AddMenuNotice("The replay could not be saved: this game has none.");
     return 0;
   }
   std::error_code ec;
@@ -325,6 +327,7 @@ int l_CopyCurrentReplay(lua_State* L) {
   if (!hostfs::WriteFile(to + ".new", *data, true) || !hostfs::RenameOver(to + ".new", to)) {
     fs::remove(PathOf(to + ".new"), ec);
     Logf(LogLevel::Warning, "moho64ui: CopyCurrentReplay: cannot write %s", to.c_str());
+    AddMenuNotice("The replay could not be saved: its file could not be written.");
     return 0;
   }
   Logf(LogLevel::Info, "moho64ui: the replay is kept as %s", to.c_str());
