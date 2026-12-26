@@ -947,6 +947,8 @@ constexpr float kRangeTimes = 3;      // a level's range: this many of its patch
 constexpr float kMorphFrom = 0.75f;   // its vertices begin to slide at this share of its range ...
 constexpr float kMorphTo = 0.97f;     // ... and lie on the coarser grid from this share on
 constexpr float kLiftReach = 0.5f;    // (the waves' height a patch's box is given, world units: for culling)
+// [seaholes] how much higher than the water the sheet lies where it is not lifted, at most (water.cpp: kRise, kSurfRise, kSurfWetRise)
+constexpr float kSheetRise = 0.07f + 0.45f + 1.5f;
 }  // namespace
 
 bool Ocean::MakeGrid() {
@@ -1050,7 +1052,11 @@ void Ocean::Select(float x, float z, int level, const View& view, Vec3 eye, floa
   // shift sideways (the choppy sea's shift) by up to about twice the significant height, which the half unit given before
   // left out, so that a patch beside the view's edge whose waves showed in it was dropped
   const float pad = kLiftReach + 2 * hs_ * heightScale;
-  if (!view.BoxVisible({x - pad, level_ - pad, z - pad}, {x + size + pad, level_ + pad, z + size + pad})) return;
+  // [seaholes] and as high as the sheet is raised over the shallows for the surf's run-up and the wet beach, up to three quarters
+  // of the way to a low eye (water.cpp, SheetRoom): a camera a few units over the shore lost the water nearest to it, whose flat
+  // box lay below the picture while the raised sheet stood in it
+  const float top = level_ + std::max(pad, std::clamp((eye.y - level_) * 0.75f, 0.0f, kSheetRise));
+  if (!view.BoxVisible({x - pad, level_ - pad, z - pad}, {x + size + pad, top, z + size + pad})) return;
   const float away = Walk::Away(x, z, size, eye, level_);
   auto add = [&](float ax, float az, float s, int l) {
     nodes_.push_back({ax, az, s, static_cast<float>(l), Walk::Away(ax, az, s, eye, level_)});
@@ -1063,7 +1069,7 @@ void Ocean::Select(float x, float z, int level, const View& view, Vec3 eye, floa
   for (int c = 0; c < 4; ++c) {
     const float cx = x + ((c & 1) ? half : 0), cz = z + ((c & 2) ? half : 0);
     if (cx > mapW_ + reach || cz > mapH_ + reach || cx + half < -reach || cz + half < -reach) continue;
-    if (!view.BoxVisible({cx - pad, level_ - pad, cz - pad}, {cx + half + pad, level_ + pad, cz + half + pad})) continue;
+    if (!view.BoxVisible({cx - pad, level_ - pad, cz - pad}, {cx + half + pad, top, cz + half + pad})) continue;
     if (Walk::Away(cx, cz, half, eye, level_) <= ranges_[level - 1]) Select(cx, cz, level - 1, view, eye, reach);
     else add(cx, cz, half, level - 1);  // (beyond the finer range: its vertices slide fully onto this level's grid)
   }
