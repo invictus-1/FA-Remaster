@@ -135,7 +135,7 @@ class Ribbons {
       if (!t.points.empty()) h->Add(t.points.back().position), h->Add(t.points.back().born), h->Add(t.points.back().travelled);
     }
     h->Add(static_cast<uint64_t>(beams_.size()));
-    for (const PendingBeam& b : beams_) h->Add(b.start), h->Add(b.end), h->Add(b.color), h->Add(b.halfWidth);
+    h->Each(beams_, [](StateHasher& to, const PendingBeam& b) { to.Add(b.start), to.Add(b.end), to.Add(b.color), to.Add(b.halfWidth); });
   }
 
  private:

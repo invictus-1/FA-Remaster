@@ -1423,6 +1423,10 @@ void Effects::StepOnPool(const Frame& frame, int pieces, StepCounts* counts) {
 // [fxthreads] (checks) effects.h
 uint64_t Effects::StateHash() const {
   StateHasher h;
+  size_t rows = 0, wrong = 0;  // [fxtable] (every effect in one row, and that its own)
+  for (const Rest& r : rests_) rows += r.effect ? 1 : 0;
+  for (const auto& [id, e] : effects_) wrong += e.row >= rests_.size() || rests_[e.row].effect != &e || rests_[e.row].id != id || rests_[e.row].entity != e.entity ? 1 : 0;
+  if (wrong || rows != effects_.size()) printf("FXROWS: %zu effects, %zu rows, %zu wrong\n", effects_.size(), rows, wrong);
   h.Add(static_cast<uint64_t>(effects_.size()));
   for (const auto& kept : effects_) {
     const Effect& e = kept.second;
@@ -1434,9 +1438,8 @@ uint64_t Effects::StateHash() const {
     h.Add(e.model != nullptr);
   }
   h.Add(static_cast<uint64_t>(shotGlow_.size()));
-  for (const auto& g : shotGlow_) h.Add(g.first), h.Add(g.second.color), h.Add(g.second.scale), h.Add(g.second.count);
-  if (shotKinds)  // [shotlight]
-    for (const auto& g : shotGlow_) h.Add(g.second.trail);
+  h.Each(shotGlow_, [](StateHasher& to, const auto& g) { to.Add(g.first), to.Add(g.second.color), to.Add(g.second.scale), to.Add(g.second.count); });
+  if (shotKinds) h.Each(shotGlow_, [](StateHasher& to, const auto& g) { to.Add(g.first), to.Add(g.second.trail); });  // [shotlight]
   h.Add(stillSkipped), h.Add(unlistedHidden), h.Add(shotLights), h.Add(stillNot_[0]), h.Add(stillNot_[1]), h.Add(stillNot_[2]);
   particles_->HashInto(&h);
   ribbons_->HashInto(&h);
