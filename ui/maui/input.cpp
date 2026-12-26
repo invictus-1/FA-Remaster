@@ -392,25 +392,37 @@ void MouseWheel(lua_State* L, UiManager& ui, UiEvent e) {
   Control* target = Target(ui, e);
   if (!target || target->dead()) return;
   e.type = EventType::WheelRotation;
-  // the innermost list round the place that can go further that way; its first and last visible value before
+  // the lists round the place, the innermost first (a dialog that holds the mouse ends them: none behind it), each with its
+  // values before; the one to scroll: the first that can go further that way
+  struct Round {
+    Control* list;
+    float before[4];
+  };
   const bool down = e.wheelRotation <= 0;
+  std::vector<Round> round;
   Control* list = nullptr;
-  float before[4] = {};
+  const Control* const holds = ui.inputCapture.empty() ? nullptr : ui.inputCapture.back();
   std::vector<Control*> all, scrolled;
   if (Control* root = target->root()) Collect(root, all);
   for (Control* c : all)
     if (Control* s = c->ScrollsUpAndDown()) scrolled.push_back(s);
   if (!scrolled.empty())
-    for (Control* c = target; c && !list; c = c->parent()) {
+    for (Control* c = target; c; c = c == holds ? nullptr : c->parent()) {
       if (c->dead() || std::find(scrolled.begin(), scrolled.end(), c) == scrolled.end() || !c->IsScrollable(L, 0)) continue;
-      c->GetScrollValues(L, 0, before);
-      if (down ? before[3] < before[1] : before[2] > before[0]) list = c;
+      Round r{c, {}};
+      c->GetScrollValues(L, 0, r.before);
+      if (!list && (down ? r.before[3] < r.before[1] : r.before[2] > r.before[0])) list = c;
+      round.push_back(r);
     }
   if (target->dead()) return;
   if (PostEvent(L, target, e) || !list || list->dead()) return;
-  float after[4];
-  list->GetScrollValues(L, 0, after);
-  if (std::equal(after, after + 4, before)) list->ScrollLines(L, 0, down ? 1.0f : -1.0f);
+  for (const Round& r : round) {  // (any of them moved by a script: that was this notch)
+    float after[4] = {};
+    if (r.list->dead()) return;
+    r.list->GetScrollValues(L, 0, after);
+    if (!std::equal(after, after + 4, r.before)) return;
+  }
+  if (!list->dead()) list->ScrollLines(L, 0, down ? 1.0f : -1.0f);
 }
 
 namespace {
