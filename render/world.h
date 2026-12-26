@@ -1237,6 +1237,10 @@ class World {
   // weakens, and its light falls on what is inside it. Drawn by `energy` (at the end of the class) in place of the
   // plain bubble (not for the effects stand's original side). Modern look; off by default.
   bool energyShields = false;
+  // [domecover] The original look's domes: the surface nearest the eye alone, as the original draws them (each shield's second
+  // mesh, "ShieldFill", hides what is behind it; dome_cover.h). False: both sides of every dome over each other, as before
+  // 2026-12-25. (Our own look's: energy.cover.)
+  bool originalDomesNearest = true;
   // [shieldhit] Personal shields at rest (Chris, 2026-11-09, of the Dragonite's after its lattice was made finer: "just
   // needs to be off unless hit"). A unit whose script has put its personal shield's mesh on it (a commander's upgrade, an
   // Obsidian, a Harbinger, a mod's Dragonite) is drawn in the modern look with its faction's shield light along its

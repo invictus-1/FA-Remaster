@@ -2990,6 +2990,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // leaves the sparks under way as they are
   buildNow_ = remasteredBuild && look == Look::Modern && effectsLook == EffectsLook::Remastered && !sidePicture;
   meshes.shieldsAdd = look == Look::Original;  // [shieldglow]
+  meshes.domesNearestOnly = look == Look::Original && originalDomesNearest;  // [domecover]
   meshes.remasteredGate = remasteredGate && look == Look::Modern && effectsLook == EffectsLook::Remastered;  // [glitches]
   build.Begin(clock, buildNow_, sidePicture);
   meshes.remasteredBuild = buildNow_ && meshes.PrepareBuild();
@@ -6008,6 +6009,16 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       for (int k = 0; k < 3; ++k) at.m[row][k] *= f.scale[k];
     // [pings] a mesh of the CommandFeedback family (FAF's pings): drawn by that shader's rules after the water (placed.h)
     if (placedDraw.TakeModel(model, at)) continue;
+    // [domecover] a shield's second mesh, which the original draws into the depth alone (never drawn here: ModelLod::hidden)
+    if (!model->lods.empty() && model->lods[0].hidden) {
+      if (meshes.domesNearestOnly) {
+        const Vec3 middle = (model->boundsMin + model->boundsMax) * 0.5f, size = model->boundsMax - model->boundsMin;
+        const Vec4 c = at * Vec4{middle.x, middle.y, middle.z, 1};
+        const float scale = std::sqrt(at.m[0][0] * at.m[0][0] + at.m[1][0] * at.m[1][0] + at.m[2][0] * at.m[2][0]);
+        if (const float radius = std::max(size.x, size.z) * 0.5f * scale; radius > 0) meshes.domeFills.push_back({c.x, c.y, c.z, radius});
+      }
+      continue;
+    }
     // [energy shields] a bubble of energy (energy_shields.h) in place of the plain one; its flashes give it its hits (below)
     const bool energyHere = energyShields && look == Look::Modern && !f.original && !model->lods.empty();
     if (energyHere && model->lods[0].shield) {
@@ -6034,6 +6045,11 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     }
     // (keyed apart from the units: the top bit set)
     meshes.Add(model, at, f.army == 0xff || !teamed ? Vec3{1, 1, 1} : colorOf(f.army), 1, nullptr, nullptr, nullptr, (f.id + 1) | 0x80000000u);
+  }
+  if (meshes.domeFills.size() > MeshRenderer::kMostDomeFills) {  // [domecover] (the nearest first: they hide the others)
+    const Vec3 eye = placing.Eye();
+    std::partial_sort(meshes.domeFills.begin(), meshes.domeFills.begin() + MeshRenderer::kMostDomeFills, meshes.domeFills.end(),
+                      [&](const Vec4& a, const Vec4& b) { return Length(Vec3{a.x, a.y, a.z} - eye) < Length(Vec3{b.x, b.y, b.z} - eye); });
   }
   impactBorn_.swap(impactBornNext_);
   for (const AeonFlash& f : aeonFlashes_)  // [aeondomes] (an Aeon dome shows a hit by its rings alone)
