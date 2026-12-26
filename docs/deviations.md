@@ -585,6 +585,20 @@ shoot at (on a cliff, or beyond a wall and out of its gun's reach) held a patrol
 not count. An enemy let go of is not taken again on the same leg while it stays
 within 10 of where it was, so that a patrol does not run round a cliff and back for good. `src/sim/commands.cpp`, `PatrolStrayed`.
 
+### 27. A unit wedged beside a building gets free (2026-12-26)
+
+- **What is broken:** a path is tested from cell to cell, but a unit goes in a straight line from where it stands. One that stands at
+  the very edge of its cell clips the cell of the building beside it with that line, or with its first step the way it looks; the step is
+  taken back and the unit pushed straight back (0x6c29a7), and as that push is less than its brake it ends in a tiny step forward
+  again. So it trembles on the spot. Its walk is given up after 30 still beats and counts as done; an order to build then
+  fails, for the place is out of reach. Mostly a commander who has just put a generator beside himself: in four of twelve matches of computer
+  players one stood like that for one to three minutes, with the same order given some 200 times. A player's unit does the same.
+- **What we do:** with `Sim::fixes`, after six steps taken back within a distance of 1 (no more than 5 seconds between two) the unit is moved with each further one a
+  little (about two fifths of its longest step at most) toward the middle of its own cell. That cell is free, for it stands in it. After 40 such
+  steps on one spot it is left alone, and its walk ends as in the original. In six
+  matches of 15 minutes it happened 130 times before that a unit had 20 steps taken back on one spot, once after. `src/sim/motion.cpp`, the
+  blocked step. Without the fixes (replays of the original and of FAF) as before.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
