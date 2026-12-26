@@ -1438,7 +1438,7 @@ struct Options {
   float energyBend = -1;                // --energy-bend b ([clearshell]; -1: its own)
   int energySteady = -1;                // --energy-steady on|off ([clearshell]; -1: its own)
   float energyLight = -1, energyVeil = -1, energyLines = -1, energyFar = -1;  // --energy-light/-veil/-lines/-far ([clearshell])
-  float energyThreads = 0;              // --energy-threads <the brightest a thread may be> ([calmthreads]; 0: as they are)
+  float energyThreads = -1;             // --energy-threads <the brightest a thread may be> ([calmthreads]; -1: its own; 0: as they were)
   float energyGlint = -1;               // --energy-glint ([shellglint]; -1: its own, -2: old)
   bool pingTest = false;                // [pings] --ping-test
   bool unitScars = false, unitSnow = false;  // --unit-scars, --unit-snow
@@ -3578,7 +3578,8 @@ int main(int argc, char** argv) {
   if (opt.energyGlint == -2) world.energy.sunGlint = 1, world.energy.lowSunGlint = true, world.energy.wideGlint = false;  // [shellglint] (old)
   else if (opt.energyGlint == -3) world.energy.wideGlint = true;  // [wideglint]
   else if (opt.energyGlint >= 0) world.energy.sunGlint = opt.energyGlint, world.energy.wideGlint = false;  // (0.35: as before the wide sheen)
-  if (opt.energyThreads > 0) world.energy.calmThreads = 1, world.energy.threadsAt = opt.energyThreads;  // [calmthreads]
+  if (opt.energyThreads == 0) world.energy.calmThreads = 0;
+  else if (opt.energyThreads > 0) world.energy.calmThreads = 1, world.energy.threadsAt = opt.energyThreads;  // [calmthreads]
   world.unitScars = opt.unitScars;
   world.models.lampScale = opt.lampScale;  // [unit lamps] (--lamp-scale)
   world.models.hitShapes = opt.unitScars;  // (units' models keep their triangles for where hits lie: unit_wear.h)

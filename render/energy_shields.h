@@ -98,7 +98,7 @@ class EnergyShields {
   bool wideGlint = true;  // (Chris, 26 December: agreed)
   // [calmthreads] How far the bright threads of the base game's patterns on the domes (not the Aeon's) are brought down toward what
   // the game itself shows of them (0: none; 1: a thread at most `threadsAt` bright): laid on as light they stood out twice as much.
-  float calmThreads = 0, threadsAt = 0.08f;
+  float calmThreads = 1, threadsAt = 0.1f;  // (Chris, 26 December, of the film of both: "Calmer is best")
   // [rainhits] (Chris's second test of 2026-11-04: the rain's shimmer "very good, exactly what I want", but from where the
   // rain hits, not all over) rainShimmer's faint light along the lines from where the drops meet the shell's upper side:
   // a ring running out from each, more of them the harder it rains (energy_shields.cpp, RainHits). False: the shimmer all
