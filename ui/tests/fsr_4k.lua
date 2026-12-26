@@ -68,7 +68,48 @@ ForkThread(function()
         check("the original's look again", look(0), off)
         logic.ResetToDefaults()
         check("Reset from the original's look: as a new profile", two(saved()) .. " " .. inForce(), on)
+        -- (with the Options open: Apply, then OK, and what its rows say)
+        local dialogs, frame = import("/lua/ui/dialogs/options.lua"), GetFrame(0)
+        dialogs.CreateDialog(frame, function() end)
+        WaitFrames(5)
+        local set = dialogs.RemasterWorkingSet and dialogs.RemasterWorkingSet()
+        check("the Options dialog's own set is there", set and true or false, true)
+        if set then
+            for key, value in Options.RemasterPresetValues(0) do set[key] = value end
+            set.remaster_preset = 0
+            logic.SetCurrent(set)
+            check("Apply with the original's look: off, in the dialog's set too", two(saved()) .. " " .. two(set), "1 0 1 0")
+            logic.SetCurrent(set)
+            check("then OK: still off", two(saved()) .. " " .. inForce(), off)
+            for key, value in Options.RemasterPresetValues(4) do set[key] = value end
+            set.remaster_preset = 4
+            logic.SetCurrent(set)
+            check("our look again: as before", two(saved()) .. " " .. inForce(), on)
+        end
+        moho64ui_Key(27)
+        WaitFrames(5)
+        local real, Saved = moho64ui_WindowPixels, function() return tostring(saved().remaster_fsr_told) end
+        look(0)
+        rawset(_G, 'moho64ui_WindowPixels', function() return 1920, 1080 end)
+        check("our look again while the window is small: they come back all the same", look(4), on)
+        rawset(_G, 'moho64ui_WindowPixels', real)
+        look(0)
         local c = logic.GetCurrent()
+        c.remaster_upscale, c.remaster_temporal_upscale = 0.67, 1
+        logic.SetCurrent(c)
+        c = logic.GetCurrent()
+        c.remaster_upscale, c.remaster_temporal_upscale = 1, 0
+        logic.SetCurrent(c)
+        check("both changed by hand with the original's look, and off again: they stay off with ours", look(4) .. " " .. Saved(), off .. (large and " 1" or " nil"))
+        logic.ResetToDefaults()
+        look(0)
+        c = logic.GetCurrent()
+        for key, value in Options.RemasterPresetValues(4) do c[key] = value end
+        c.remaster_preset, c.remaster_upscale, c.remaster_temporal_upscale, c.remaster_fsr_told = 4, 1, 0, 3
+        logic.SetCurrent(c)
+        check("a settings file that says off: off with our look", two(saved()) .. " " .. Saved(), "1 0 1")
+        logic.ResetToDefaults()
+        c = logic.GetCurrent()
         c.remaster_upscale, c.remaster_temporal_upscale = 1, 0
         logic.SetCurrent(c)
         look(0)
@@ -90,7 +131,7 @@ ForkThread(function()
         WaitSeconds(5)
         check("the original's look: no box", Notice.State.state .. " " .. tostring(up()) .. " " .. two(saved()), "off false 1 0")
     elseif case ~= 'old' and case ~= 'use' then
-        check("a case of this test", tostring(case), "one of its six")
+        check("a case of this test", tostring(case), "one of its five")
     else
         profile({ remaster_preset = 4, remaster_upscale = 0.59, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
         WaitSeconds(5)
@@ -98,10 +139,11 @@ ForkThread(function()
         profile({ remaster_preset = 4, remaster_upscale = 1, remaster_temporal_upscale = 0, remaster_first_start_advice = 1 })
         -- (another screen of the menu is open, as the Options: not over it)
         local Menu = import("/lua/ui/menus/main.lua")
-        Menu.RemasterMenuAway = true
+        Menu.MenuHide()  -- (as the Options' button does)
         WaitSeconds(5)
+        check("the menu says so", Menu.RemasterMenuAway, true)
         check("no box while another screen is open", Notice.State.state .. " " .. tostring(up()), "off false")
-        Menu.RemasterMenuAway = false
+        Menu.MenuShow()
         logic.RemasterVerifyUntil = CurrentTime() + 5
         WaitSeconds(3)
         check("nor while a new resolution is asked about", Notice.State.state .. " " .. tostring(up()), "off false")

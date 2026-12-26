@@ -294,6 +294,8 @@ function Load(name)
         for key, value in take do logic.SetValue(key, value, true) end
     end
     for key, value in take do current[key] = value end
+    -- (the file says how the picture is scaled: the look chosen with it changes nothing of that, optionslogic.lua FollowLook)
+    if values.remaster_upscale ~= nil and values.remaster_temporal_upscale ~= nil then current.remaster_fsr_told = 3 end
     if not set and counts.taken > 0 then logic.SetCurrent(current) end
     State.loaded = counts
     LOG(string.format("FA Remastered: the settings file: %s read: %d taken, %d as they were, %d unknown, %d not a value the option takes, %d lines not read",
