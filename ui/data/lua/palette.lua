@@ -188,7 +188,7 @@ local function Gather()
                         Add(entries, { kind = 'option', id = 'option:' .. item.key, name = name, tabKey = tabKey,
                             tab = LOC(tab.title), section = section, optionKey = item.key, row = index,
                             value = ok2 and value or nil },
-                            name, { item.key, LOC(tab.title), section })
+                            name, { item.key, LOC(tab.title), section, item.remasterWords })
                     end
                 end
             end
@@ -644,7 +644,8 @@ function ShowOption(e)
         end)
         if not optionRow then return end
         local grid = optionRow:GetParent()
-        if grid and grid.ScrollSetTop then grid:ScrollSetTop('Vert', e.row - 2) end
+        local ShowRow = rawget(import("/lua/ui/dialogs/options.lua"), 'RemasterShowRow')  -- (opens the row's section)
+        if not (ShowRow and ShowRow(e.optionKey)) and grid and grid.ScrollSetTop then grid:ScrollSetTop('Vert', e.row - 2) end
         State.shownOption = e.optionKey
         local label = optionRow._label
         label:SetColor('ffffd36b')

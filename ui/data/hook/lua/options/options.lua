@@ -69,7 +69,7 @@ end
 local remasterPresets = {
     [0] = { remaster_look = 'original', remaster_effects = 0, remaster_effects_quality = 1, remaster_tracers = 0,
             remaster_rich_ground = 0, remaster_snow_tracks = 0, remaster_soft_shadows = 0,
-            remaster_ground_detail = 0, remaster_atmosphere = 0, remaster_weather_effects = 0,
+            remaster_ground_detail = 0, remaster_atmosphere = 0, remaster_weather_effects = 0, remaster_real_ocean = 0,
             remaster_water_ripples = 0, remaster_ray_tracing = 0, remaster_hidden_outlines = 0,
             remaster_battle_effects = 0, remaster_energy_shields = 0,
             remaster_ocean_glitter = 0, remaster_sea_sparkle = 0, remaster_unit_detail = 0, remaster_fine_metal = 0, remaster_deep_clouds = 0, remaster_effects_light = 0, remaster_shallow_light = 0, remaster_open_sea = 0, remaster_cloud_layout = 0, remaster_storm_clouds = 0, remaster_night_sky = 0, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 2, remaster_unit_glow = 100,
@@ -77,7 +77,7 @@ local remasterPresets = {
             remaster_cloak_look = 1, remaster_stealth_veil = 0 },
     [1] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 0.5,
             remaster_tracers = 1, remaster_rich_ground = 1, remaster_snow_tracks = 1, remaster_soft_shadows = 0,
-            remaster_ground_detail = 0, remaster_atmosphere = 0, remaster_weather_effects = 0,
+            remaster_ground_detail = 0, remaster_atmosphere = 0, remaster_weather_effects = 0, remaster_real_ocean = 0,
             remaster_water_ripples = 0, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
             remaster_battle_effects = 0, remaster_energy_shields = 0,
             remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 1, remaster_effects_light = 0, remaster_shallow_light = 1, remaster_open_sea = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 0, remaster_shore_soak = 0, remaster_shield_bend = 1, remaster_unit_glow = 75,
@@ -85,7 +85,7 @@ local remasterPresets = {
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
     [2] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 0.75,
             remaster_tracers = 1, remaster_rich_ground = 1, remaster_snow_tracks = 1, remaster_soft_shadows = 1,
-            remaster_ground_detail = 1, remaster_atmosphere = 0, remaster_weather_effects = 0,
+            remaster_ground_detail = 1, remaster_atmosphere = 0, remaster_weather_effects = 0, remaster_real_ocean = 0,
             remaster_water_ripples = 0, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
             remaster_battle_effects = 1, remaster_energy_shields = 1,
             remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 1, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_open_sea = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
@@ -93,7 +93,7 @@ local remasterPresets = {
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
     [3] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 1,
             remaster_tracers = 1, remaster_rich_ground = 1, remaster_snow_tracks = 1, remaster_soft_shadows = 1,
-            remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1,
+            remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1, remaster_real_ocean = 1,
             remaster_water_ripples = 1, remaster_ray_tracing = 0, remaster_hidden_outlines = 1,
             remaster_battle_effects = 1, remaster_energy_shields = 1,
             remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 2, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_open_sea = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
@@ -101,7 +101,7 @@ local remasterPresets = {
             remaster_cloak_look = 1, remaster_stealth_veil = 1 },
     [4] = { remaster_look = 'remastered', remaster_effects = 1, remaster_effects_quality = 1,
             remaster_tracers = 1, remaster_rich_ground = 1, remaster_snow_tracks = 1, remaster_soft_shadows = 1,
-            remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1,
+            remaster_ground_detail = 1, remaster_atmosphere = 1, remaster_weather_effects = 1, remaster_real_ocean = 1,
             remaster_water_ripples = 1, remaster_ray_tracing = 1, remaster_hidden_outlines = 1,
             remaster_battle_effects = 1, remaster_energy_shields = 1,
             remaster_ocean_glitter = 1, remaster_sea_sparkle = 0, remaster_unit_detail = 1, remaster_fine_metal = 1, remaster_deep_clouds = 2, remaster_effects_light = 1, remaster_shallow_light = 1, remaster_open_sea = 1, remaster_cloud_layout = 1, remaster_storm_clouds = 1, remaster_night_sky = 1, remaster_water_mirror = 1, remaster_shore_soak = 1, remaster_shield_bend = 1, remaster_unit_glow = 75,
@@ -562,6 +562,22 @@ local looks = {
         type = 'toggle',
         default = 1,
         set = Look("remaster_weather_effects"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
+        -- the renderer's WorldPicture::SetRealOcean (request 104): it hung on Weather Effects, whose tip did not name it, and
+        -- who lowered those lost the ocean and could not find out why. A profile without a value: as its Weather Effects are
+        title = "Real Ocean",
+        key = 'remaster_real_ocean',
+        tip = "Waves that rise and roll with the wind, white crests and foam on the sea. Off: the flat sea.",
+        type = 'toggle',
+        default = 1,
+        set = Look("remaster_real_ocean"),
         custom = {
             states = {
                 { text = "<LOC _Off>", key = 0 },
@@ -1120,7 +1136,7 @@ local looks = {
         -- the renderer's World::unitDetail (render 5ee436a; Chris: a factory's side 'feels too low res')
         title = "Close-up Detail",
         key = 'remaster_unit_detail',
-        tip = "A fine grain in remastered units' paint and relief, seen only at the nearest zoom where their textures are magnified; none at play zoom. Off: as before.",
+        tip = "Fine grain in the remastered units' paint, and small scratches on their bare metal. Seen only at the nearest zoom, not at play zoom. Off: as before.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_unit_detail"),
@@ -1136,6 +1152,7 @@ local looks = {
         -- 2026-12-09, after its cost: about 0.15 ms a frame with a unit filling the screen); in the presets as Close-up Detail.
         title = "Fine Metal Detail",
         key = 'remaster_fine_metal',
+        remasterWith = 'remaster_unit_detail',
         tip = "Fine grain and small scratches on units' bare metal, seen only close up; none at play zoom. Off: as before.",
         type = 'toggle',
         default = 1,
@@ -1165,9 +1182,9 @@ local looks = {
     {
         -- ours as an option (2026-11-17): the renderer's WorldPicture::SetStrongWaterMirror (render 507b42ca; Chris to
         -- the renderer: "Yes, default on"); off = the mirror as the remaster drew it before; set by no preset level
-        title = "Land Mirrored in Water",
+        title = "Reflections in Water",
         key = 'remaster_land_mirror',
-        tip = "On: without Ray Tracing the water mirrors the land and rocks beside it strongly, as the ray-traced mirror does. Off: the earlier look, where the water mirrors mostly the sky. With Ray Tracing on it changes nothing.",
+        tip = "The water mirrors the land and rocks beside it, and blasts, fire, beams, tracers, trails and shields; a small cost while a fight is over water. Off: it mirrors mostly the sky, and the land only with Ray Tracing on. Needs the Remastered look.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_land_mirror"),
@@ -1182,6 +1199,7 @@ local looks = {
         -- the renderer's World::waterFxMirror (its request 69, 2026-11-10; with the modern look, on maps with water)
         title = "Effects Mirrored in Water",
         key = 'remaster_water_mirror',
+        remasterWith = 'remaster_land_mirror',
         tip = "The water mirrors blasts, fire, beams, tracers, trails and shield shells. Off: the water mirrors none of them, the earlier look. Needs the Remastered look; a small cost while a fight is over water.",
         type = 'toggle',
         default = 1,
@@ -1274,9 +1292,9 @@ local looks = {
     },
     {
         -- the renderer's World::remasteredGate (with the modern look and the remastered effects)
-        title = "Remastered Gateway",
+        title = "Gateway and Warp-in",
         key = 'remaster_gateway',
-        tip = "The quantum gateway's field remade. Off: the original's texture. Needs the Remastered look and Remastered Effects.",
+        tip = "The quantum gateway's field remade, and a commander's warp-in in its faction's colours. Off: the original's field and the game's blue flashes. Needs the Remastered look and Remastered Effects.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_gateway"),
@@ -1291,6 +1309,7 @@ local looks = {
         -- the renderer's World::warpInColours (its request 67, 2026-11-10; with the modern look and the remastered effects)
         title = "Warp-in in Faction Colours",
         key = 'remaster_warpin_colours',
+        remasterWith = 'remaster_gateway',
         tip = "A commander warps in with its faction's colours: the shimmer on it and the flashes round it. Off: the earlier warp-in, the shield look on the commander and the game's blue flashes. Needs the Remastered look and Remastered Effects.",
         type = 'toggle',
         default = 1,
@@ -1393,6 +1412,19 @@ for _, item in looks do
     end
 end
 
+-- Real Ocean's first value for a profile that has none yet: what its Weather Effects say, which decided it until 2026-12-25.
+for _, item in looks do
+    if item.key == 'remaster_real_ocean' then
+        item.default = nil
+        setmetatable(item, { __index = function(t, k)
+            if k ~= 'default' then return nil end
+            local saved = import('/lua/user/prefs.lua').GetFromCurrentProfile('options')
+            if saved and saved.remaster_real_ocean == nil and saved.remaster_weather_effects == 0 then return 0 end
+            return 1
+        end })
+    end
+end
+
 -- The Remastered tab (Chris, 2026-11-08: the Video tab "getting kinda big ... keep the same theme/look"; the layout:
 -- docs/ui-options-layout.md, its recommendation (a)): the looks above in sections under the game's own header rows (FAF's
 -- Gameplay and Interface tabs have them). The Preset comes first (2026-11-11, the review's 4.2 item 11: the one
@@ -1401,26 +1433,46 @@ end
 -- (optionslogic.SetValue changes only an option whose control is on the page shown). The prefs keep the options as one
 -- flat table, not per tab (optionslogic.GetCurrent), so a player's values stay as they were. A look named in no
 -- section goes under a last header "More" (none today: ui/tests/lobby.lua keeps it so).
+--
+-- Since 2026-12-25 (Chris: "so that its easier to find things") a section shows the few rows most players look for; the
+-- second list, the fine single looks, opens with the button on its header (ui/data/hook/lua/ui/dialogs/options.lua). Those
+-- rows are made with the rest and only left out of the page's grid, so a preset level, Tab Defaults and the command palette
+-- reach them as ever. A row with `remasterWith` is never shown: the row it names sets it too (nobody would set the two
+-- apart; each keeps its own key, so an older profile's values stay as they are until that row is changed).
 local remasterSections = {  -- [texts]
     { "Preset", { 'remaster_preset', 'remaster_look' } },
-    { "Display & Performance", { 'remaster_frame_rate', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_graphics_card', 'remaster_upscale',
-                                 'remaster_temporal_upscale', 'remaster_frame_generation', 'remaster_texture_streaming' } },
-    { "Sky & Light", { 'remaster_atmosphere', 'remaster_deep_clouds', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky',
-                       'remaster_haze_mist', 'remaster_soft_shadows', 'remaster_outside_shadows', 'remaster_ray_tracing',
-                       'remaster_light_prototype' } },
-    { "Ground & Weather", { 'remaster_rich_ground', 'remaster_ground_detail', 'remaster_snow_tracks', 'remaster_snow_bake',
-                            'remaster_weather_effects', 'remaster_season', 'remaster_legacy_campaign' } },
-    { "Water", { 'remaster_clear_water', 'remaster_shallow_light', 'remaster_open_sea', 'remaster_ship_motion', 'remaster_ship_waves', 'remaster_clear_streams',
-                 'remaster_water_ripples', 'remaster_ocean_glitter', 'remaster_sea_sparkle', 'remaster_shore_soak',
-                 'remaster_land_mirror', 'remaster_water_mirror' } },
-    { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_battle_effects',
-                            'remaster_aeon_build', 'remaster_sera_build', 'remaster_effects_light', 'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields', 'remaster_gateway',
-                            'remaster_warpin_colours' } },
-    { "Units & Readability", { 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_unit_glow', 'remaster_lamp_colour', 'remaster_head_lamp_colour',
-                               'remaster_hidden_outlines', 'remaster_ghost_look', 'remaster_guide', 'remaster_cloak_look',
-                               'remaster_stealth_veil', 'remaster_wrecks_once_seen', 'remaster_wreck_poses',
-                               'remaster_allies_pause_marks' } },
+    { "Display & Performance", { 'remaster_frame_rate', 'remaster_upscale', 'remaster_temporal_upscale' },
+        { 'remaster_frame_generation', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_graphics_card', 'remaster_texture_streaming', 'remaster_snow_bake' } },
+    { "Sky & Light", { 'remaster_atmosphere', 'remaster_soft_shadows', 'remaster_ray_tracing' },
+        { 'remaster_deep_clouds', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky', 'remaster_haze_mist',
+          'remaster_outside_shadows', 'remaster_light_prototype' } },
+    { "Ground & Weather", { 'remaster_weather_effects', 'remaster_ground_detail', 'remaster_season' },
+        { 'remaster_rich_ground', 'remaster_snow_tracks', 'remaster_legacy_campaign' } },
+    { "Water", { 'remaster_real_ocean', 'remaster_clear_water', 'remaster_land_mirror' },
+        { 'remaster_water_mirror', 'remaster_water_ripples', 'remaster_ship_waves', 'remaster_ship_motion', 'remaster_open_sea', 'remaster_shallow_light',
+          'remaster_clear_streams', 'remaster_shore_soak', 'remaster_ocean_glitter', 'remaster_sea_sparkle' } },
+    { "Effects & Battle", { 'remaster_effects', 'remaster_effects_quality', 'remaster_battle_effects' },
+        { 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_effects_light', 'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields',
+          'remaster_aeon_build', 'remaster_sera_build', 'remaster_gateway', 'remaster_warpin_colours' } },
+    { "Units & Readability", { 'remaster_unit_glow', 'remaster_hidden_outlines', 'remaster_stealth_veil' },
+        { 'remaster_lamp_colour', 'remaster_head_lamp_colour', 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_cloak_look', 'remaster_ghost_look', 'remaster_guide',
+          'remaster_wrecks_once_seen', 'remaster_wreck_poses', 'remaster_allies_pause_marks' } },
     { "Picture & Camera", { 'remaster_photo_look', 'remaster_sharpen', 'remaster_lens' } },
+}
+-- Words a player may look for that the row's title has not: the command palette finds the row by them.
+local remasterWords = {
+    remaster_preset = "quality settings fidelity", remaster_look = "original classic", remaster_frame_rate = "fps limit cap vsync",
+    remaster_low_latency = "input lag delay", remaster_graphics_api = "directx dx12 d3d12", remaster_graphics_card = "gpu",
+    remaster_upscale = "resolution fsr fps", remaster_temporal_upscale = "fsr upscaler dlss fps", remaster_frame_generation = "fps fsr",
+    remaster_texture_streaming = "vram memory", remaster_atmosphere = "clouds fog sky sun rays volumetric", remaster_soft_shadows = "shadow",
+    remaster_ray_tracing = "rtx reflections", remaster_night_sky = "stars moon", remaster_haze_mist = "fog", remaster_weather_effects = "rain snow",
+    remaster_ground_detail = "grass plants craters", remaster_season = "autumn", remaster_real_ocean = "sea waves water foam", remaster_land_mirror = "mirror reflection",
+    remaster_water_ripples = "wakes rings", remaster_ship_waves = "wake foam", remaster_effects = "explosions smoke fire", remaster_effects_quality = "particles",
+    remaster_battle_effects = "explosions dust debris exhaust", remaster_energy_shields = "bubble", remaster_shield_bend = "distortion", remaster_contrail_vapour = "aircraft trail",
+    remaster_gateway = "teleport", remaster_unit_glow = "lamps lights", remaster_lamp_colour = "lamps lights team", remaster_head_lamp_colour = "headlights flashlight",
+    remaster_hidden_outlines = "silhouette behind trees", remaster_stealth_veil = "radar shimmer hidden", remaster_cloak_look = "invisible shimmer",
+    remaster_ghost_look = "build preview", remaster_guide = "build preview outline", remaster_unit_detail = "metal scratches texture", remaster_photo_look = "color grade vignette grain film",
+    remaster_sharpen = "blurry", remaster_lens = "depth of field dof",
 }
 local function Header(title)  -- (the game's header row: its box unseen, only its title; "expected everywhere": FAF's)
     return { title = title, type = 'header', default = '', key = '' }
@@ -1428,23 +1480,31 @@ end
 do
     local byKey, placed = {}, {}
     for _, item in looks do byKey[item.key] = item end
-    local items, headerRows, states = {}, {}, {}
+    local items, states = {}, {}
+    local function HeaderRow(title)  -- (the rows as the tab has them, the closed ones counted)
+        for i, one in items do
+            if one.type == 'header' and one.title == title then return i end
+        end
+    end
     -- "Go to Section" (Chris's "drop down menus that open up different remaster options"): the game's own drop-down,
-    -- its choice scrolls the tab to that section's header; it hides nothing (the presets and the command palette
-    -- need every row there). Nothing of it is applied (no set); each time the tab is made it shows the first section.
+    -- its choice opens that section and scrolls the tab to its header; the last one opens them all. Nothing of it is
+    -- applied (no set); each time the tab is made it shows the first section.
     local gotoItem = {
         title = "Go to Section",
         key = 'remaster_goto_section',
-        tip = "Scrolls this tab to the chosen section.",
+        tip = "Opens the chosen section with all its options and scrolls to it. The command palette finds an option by its name.",
         type = 'toggle',
         default = 1,
         remasterNotSearched = true,  -- (the command palette leaves it out: ui/data/lua/palette.lua)
         custom = { states = states },
         update = function(control, value)
-            local row = headerRows[value]
+            local title = states[value] and states[value].section  -- (nil: all of them)
             -- the combo's group, the row's box, the dialog's grid (FAF's CreateOption)
-            local grid = row and control:GetParent() and control:GetParent():GetParent()
+            local grid = control:GetParent() and control:GetParent():GetParent()
             grid = grid and grid:GetParent()
+            local GoTo = rawget(import('/lua/ui/dialogs/options.lua'), 'RemasterGoToSection')
+            if GoTo and GoTo(grid, title) then return end
+            local row = title and HeaderRow(title) or 1
             if grid and grid.ScrollSetTop then grid:ScrollSetTop('Vert', row) end
         end,
     }
@@ -1452,27 +1512,49 @@ do
         if gotoItem.change and gotoItem.control then gotoItem.change(gotoItem.control, 1, true) end
     end
     table.insert(items, gotoItem)
-    local function Section(title, keys)
+    local function Section(title, shown, more)
         table.insert(items, Header(title))
-        table.insert(states, { text = title, key = table.getn(states) + 1 })
-        headerRows[table.getn(states)] = table.getn(items)
-        for _, item in keys do
+        table.insert(states, { text = title, key = table.getn(states) + 1, section = title })
+        for _, item in shown do table.insert(items, item) end
+        for _, item in more do
+            item.remasterMore = true  -- (behind the header's button)
             table.insert(items, item)
-            placed[item.key] = true
+        end
+        for _, list in { shown, more } do
+            for _, item in list do placed[item.key] = true end
         end
     end
-    for _, section in remasterSections do
-        local keys = {}
-        for _, key in section[2] do
-            if byKey[key] and not placed[key] then table.insert(keys, byKey[key]) end
+    local function Rows(keys)
+        local out = {}
+        for _, key in keys or {} do
+            if byKey[key] and not placed[key] then table.insert(out, byKey[key]) end
         end
-        Section(section[1], keys)
+        return out
+    end
+    for _, section in remasterSections do
+        Section(section[1], Rows(section[2]), Rows(section[3]))
     end
     local more = {}
     for _, item in looks do
         if not placed[item.key] then table.insert(more, item) end
     end
-    if table.getn(more) > 0 then Section("More", more) end
+    if table.getn(more) > 0 then Section("More", more, {}) end
+    table.insert(states, { text = "All Sections Open", key = table.getn(states) + 1 })
+    for key, words in remasterWords do
+        if byKey[key] then byKey[key].remasterWords = words end
+    end
+    -- a row that stands for another too: what the player chooses there goes to both (a preset level sets each by its key)
+    for _, item in looks do
+        local main, key = byKey[item.remasterWith or false], item.key
+        if main then
+            item.remasterNotSearched = true
+            local own = main.update
+            main.update = function(control, value)
+                if own then own(control, value) end
+                import('/lua/options/optionslogic.lua').SetValue(key, value, true)
+            end
+        end
+    end
     options.remaster = { title = "Remastered", key = 'remaster', items = items }
     -- Graphics Card is a row only where there is a choice: more than one card that can be used, or a card kept that the
     -- player may want to give up. Asked each time before the rows are read, by the dialog and by the command palette: the
@@ -1492,9 +1574,6 @@ do
                 if one.key == 'remaster_graphics_api' then at = i + 1 end
             end
             table.insert(items, at, item)
-        end
-        for section, row in headerRows do  -- (where Go to Section scrolls to)
-            if row >= at then headerRows[section] = row + (wanted and 1 or -1) end
         end
         return wanted
     end

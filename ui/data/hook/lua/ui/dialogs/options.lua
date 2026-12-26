@@ -180,6 +180,123 @@ do
         end
     end
 
+    -- The Remastered tab's sections show a few rows each; the others (an item's `remasterMore`, options.lua) open with the
+    -- button on the section's header (Chris, 2026-12-25: "so that its easier to find things"). The dialog makes every row,
+    -- so that a preset level, which changes only options with a control, and Tab Defaults reach them all; here the grid is
+    -- laid again with the open ones. A row left out hangs unseen in the grid's own tree: gone with the dialog, and ended by
+    -- hand before the page changes (the dialog ends the grid's rows alone). `remasterWith`: a row never shown.
+    local RemasterOpen = {}  -- (section title -> true; kept while this interface lives)
+    local RemasterPage = false  -- the page shown, when it has sections that open: { grid, rows = { { control, item, section } } }
+
+    local function PageThere() return RemasterPage and not IsDestroyed(RemasterPage.grid) and RemasterPage or false end
+    -- the page's rows laid: the line of the grid each has (nil: left out)
+    local function LayPage(top)
+        local page = PageThere()
+        local grid, lines = page.grid, {}
+        for _, row in page.rows do
+            row.line = nil
+            if row.item.type == 'header' or not row.item.remasterWith and (not row.item.remasterMore or RemasterOpen[row.section]) then
+                table.insert(lines, row)
+                row.line = table.getn(lines)
+            end
+        end
+        grid:DeleteAll(true)  -- (hides them, ends none)
+        grid:AppendCols(1, true)
+        grid:AppendRows(table.getn(lines), true)
+        for line, row in lines do grid:SetItem(row.control, 1, line, true) end
+        grid:EndBatch()
+        grid:ScrollSetTop('Vert', top)
+        for _, row in page.rows do
+            if row.button then
+                row.button.label:SetText(RemasterOpen[row.section] and LOC("Fewer") or string.format(LOC("%d more"), row.more))
+                RemasterFitLabel(row.button.label, row.button.Width() - import('/lua/maui/layouthelpers.lua').ScaleNumber(6), 12)
+            end
+        end
+    end
+    -- a section opened or closed; its rows brought into view, the header at the least
+    local function OpenSection(title, on)
+        local page = PageThere()
+        local _, _, seen, seenEnd = page.grid:GetScrollValues('Vert')
+        RemasterOpen[title] = on or nil
+        LayPage(seen + 1)
+        local first, last
+        for _, row in page.rows do
+            if row.section == title and row.line then first, last = first or row.line, row.line end
+        end
+        if on and first and last > seenEnd then page.grid:ScrollSetTop('Vert', math.min(first, last - (seenEnd - seen) + 1)) end
+    end
+    -- after the dialog made a page's rows
+    local function BeginPage(gameSetNewPage, tabData)
+        RemasterPage = false
+        local more, section = {}, false
+        for _, item in (tabData and tabData.items) or {} do
+            if item.type == 'header' then section = item.title end
+            if item.remasterMore and not item.remasterWith then more[section] = (more[section] or 0) + 1 end
+        end
+        if not next(more) then return end
+        local grid = Upvalue(gameSetNewPage, 'optionGrid')
+        local _, lines = 0, 0
+        if grid then _, lines = grid:GetDimensions() end
+        if lines ~= table.getn(tabData.items) then
+            WARN("FA Remastered: the Options dialog's rows are not as our hook knows them: every section of the Remastered tab stays open")
+            return
+        end
+        local UIUtil = import('/lua/ui/uiutil.lua')
+        local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
+        local page = { grid = grid, rows = {} }
+        for i, item in tabData.items do
+            if item.type == 'header' then section = item.title elseif i == 1 then section = false end
+            local row = { control = grid:GetItem(1, i), item = item, section = section }
+            if item.type == 'header' and more[section] then
+                local title = section
+                row.more = more[section]
+                row.button = UIUtil.CreateButtonStd(row.control, '/dialogs/standard-small_btn/standard-small', "", 12, 2, 0, "UI_Opt_Mini_Button_Click", "UI_Opt_Mini_Button_Over")
+                LayoutHelpers.AtRightIn(row.button, row.control, 10)
+                LayoutHelpers.AtVerticalCenterIn(row.button, row.control)
+                row.button.OnClick = function(self, modifiers) OpenSection(title, not RemasterOpen[title]) end
+            end
+            table.insert(page.rows, row)
+        end
+        RemasterPage = page
+        LayPage(1)
+    end
+    local function EndPage()
+        local page = PageThere()
+        RemasterPage = false
+        for _, row in (page and page.rows) or {} do
+            if not row.line and not IsDestroyed(row.control) then row.control:Destroy() end
+        end
+    end
+    -- "Go to Section" (options.lua): that section opened, its header at the top; no title: all of them. False: not this grid
+    function RemasterGoToSection(grid, title)
+        local page = PageThere()
+        if not page or page.grid ~= grid then return false end
+        for _, row in page.rows do
+            if row.more and (not title or row.section == title) then RemasterOpen[row.section] = true end
+        end
+        LayPage(1)
+        for _, row in page.rows do
+            if title and row.item.type == 'header' and row.section == title then grid:ScrollSetTop('Vert', row.line) end
+        end
+        return true
+    end
+    -- an option's row brought into view, its section opened (the command palette; also for the tests): whether it was here
+    function RemasterShowRow(key)
+        local page = PageThere()
+        for _, row in (page and page.rows) or {} do
+            if row.item.key == key and not row.item.remasterWith then
+                if not row.line then OpenSection(row.section, true) end
+                page.grid:ScrollSetTop('Vert', row.line - 2)
+                return true
+            end
+        end
+        return false
+    end
+    function RemasterCloseSections()  -- (for the tests: as a new interface has them)
+        RemasterOpen = {}
+        if PageThere() then LayPage(1) end
+    end
+
     -- Cancel takes back what was tried on every tab. An option that is heard while it is dragged (the volumes) keeps what
     -- was before in its `init` and gives it back in its `cancel`; the game's dialog calls the first each time the tab is
     -- opened, so a second look at Sound took the tried volume for the old one, and the second for the tab shown only.
@@ -286,9 +403,12 @@ do
             end)
         end
         FitLit()
+        BeginPage(gameSetNewPage, (Upvalue(gameSetNewPage, 'currentTabButton') or {}).tabData)
         SetNewPage = function(tabControl)
+            EndPage()
             gameSetNewPage(tabControl)
             FitLit()
+            BeginPage(gameSetNewPage, tabControl.tabData)
         end
         -- The graphics-memory strip under the dialog, on its Video and Remastered tabs (ours; Chris's wish of 2026-11-14,
         -- /moho64ui/lua/memory_strip.lua): it reads the tab shown and the dialog's working set, both locals of the

@@ -4,7 +4,7 @@ What the interface needs from the other tracks: what, why, the smallest form of 
 track answers under the request.
 
 The closed requests (DONE, ANSWERED, DROPPED) are in `docs/archive/ui-requests-until-2026-12-12.md`, unchanged; a number
-named in the code or the notes that is not below is there. The next free number is 104.
+named in the code or the notes that is not below is there. The next free number is 105.
 
 ## To the engine track
 
@@ -55,6 +55,21 @@ what (2) costs a beat on replay 42's late part (it goes through all units), meas
 ui decides whether it runs in every game.
 
 ## To the renderer track
+
+### 104. The real ocean with a value of its own beside the weather effects (2026-12-25; wanted for the Remastered tab's new order)
+
+**OPEN.**
+- **What:** a setter of its own, `SetRealOcean(bool)`, with a `Bundles` value that begins at -1. At -1 the ocean goes with
+  `weatherEffects`, as today; 0 or 1 decides `oceanWaves`, `oceanLift` and `ocean.foamPatches` (world_picture.cpp:227-229)
+  alone. The same in the memory count (`weatherEffects` "with the real ocean and the surf", world_picture.h:664), if the
+  ocean's own textures are counted there.
+- **Why:** the ocean hangs on "Weather Effects", in another section, and its tip does not name it. Off at Low and Medium:
+  whoever lowers the details loses it and cannot find out why. It becomes a row of its own under Water.
+- **Ours:** the console command `remaster_real_ocean`; for a profile that has no value yet the row begins with what its
+  Weather Effects say, so that no player's picture changes. The preset levels keep it as today: off at Off, Low and Medium.
+- **To be answered:** which of these need the ocean, and which the weather effects themselves, now that they can stand
+  apart: Ship Motion, Open Sea, Light in the Shallows, Clear Water's crossing waves, `wakesRemade`, `surf`? The rows' tips
+  will name what each one needs.
 
 ### 103. DONE by the renderer 12-24 (main 9eaef959, two log lines, nothing to call): The game's own model where ours cannot be read (2026-12-24; not blocking; useful before the freeze)
 - **What:** when level 0 of a unit's model under `/preview` is there but cannot be read (`Vfs::ReadFile` gives nothing), draw the
