@@ -119,7 +119,7 @@
 //           case "name:key=value,..." with ';' between (photo_test.cpp, PhotoCases, says the keys)
 // --settings <bundles>  with --picture: the game's lighting settings, as the interface sets them (WorldPicture's
 //           bundles): any of atmosphere, soft-shadows, ray-tracing, weather-effects, ground-detail,
-//           frame-generation, with commas between; (photofix) battle-effects: the interface's Battle Effects, Energy
+//           frame-generation, real-ocean or no-real-ocean (neither: with weather-effects), with commas between; (photofix) battle-effects: the interface's Battle Effects, Energy
 //           Shields, Water Ripples and High shadows on the picture's world, as ui's game sets them; photo-look: its
 //           Photographic Look "Natural"
 // --hide <kinds>  leaves kinds of effect out, to find what draws what or what costs what: any of
@@ -3148,6 +3148,8 @@ int main(int argc, char** argv) {
         picture.SetSoftShadows(s.find(",soft-shadows,") != std::string::npos);
         picture.SetRayTracing(s.find(",ray-tracing,") != std::string::npos);
         picture.SetWeatherEffects(s.find(",weather-effects,") != std::string::npos);
+        if (s.find(",real-ocean,") != std::string::npos) picture.SetRealOcean(true);  // [oceanown] (neither: with the weather effects)
+        if (s.find(",no-real-ocean,") != std::string::npos) picture.SetRealOcean(false);
         picture.SetGroundDetail(s.find(",ground-detail,") != std::string::npos);
         picture.SetFrameGeneration(s.find(",frame-generation,") != std::string::npos);
       }
