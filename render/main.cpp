@@ -377,7 +377,7 @@
 //           clearer look of 2026-11-03 (Chris's big test); --energy-bend b: how much what is behind bends (0.35; 1 as of
 //           2026-10-28; 0 none); --energy-steady on|off: what stands off the ground (units) is never bent (on);
 //           --energy-light l, --energy-veil v, --energy-lines l, --energy-far f: EnergyShields' light, veil, restLines, farSide
-//           [shellglint] --energy-glint old|<strength>: the sun's mirror image on the lit shell as before (old: at full, and
+//           [shellglint] --energy-glint old|wide|<strength> (wide: [wideglint] a soft sheen in place of the disc): the sun's mirror image on the lit shell as before (old: at full, and
 //           while the sun is low), or that strength (0.35 unless given), gone while the sun is low (EnergyShields::sunGlint,
 //           lowSunGlint)
 //           [rainhits] --energy-rain all: rain's faint shimmer all over a shield's upper side, as on 2026-11-03 (default: from
@@ -2202,7 +2202,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--energy-veil") o->energyVeil = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-lines") o->energyLines = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-far") o->energyFar = std::max(0.0f, static_cast<float>(atof(v)));
-    else if (a == "--energy-glint") o->energyGlint = std::string(v) == "old" ? -2.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [shellglint]
+    else if (a == "--energy-glint") o->energyGlint = std::string(v) == "old" ? -2.0f : std::string(v) == "wide" ? -3.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [shellglint]
     else if (a == "--building-glow") o->buildingGlow = std::string(v) == "old" ? -2.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [buildingglow]
     else if (a == "--status-lights") o->statusLights = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [statuslights]
     else if (a == "--volume-glow") o->volumeGlow = std::max(0.0f, static_cast<float>(atof(v)));  // [volnight]
@@ -3537,6 +3537,7 @@ int main(int argc, char** argv) {
   if (opt.energyLines >= 0) world.energy.restLines = opt.energyLines;
   if (opt.energyFar >= 0) world.energy.farSide = opt.energyFar;
   if (opt.energyGlint == -2) world.energy.sunGlint = 1, world.energy.lowSunGlint = true;  // [shellglint] (old)
+  else if (opt.energyGlint == -3) world.energy.wideGlint = true;  // [wideglint]
   else if (opt.energyGlint >= 0) world.energy.sunGlint = opt.energyGlint;
   world.unitScars = opt.unitScars;
   world.models.lampScale = opt.lampScale;  // [unit lamps] (--lamp-scale)
