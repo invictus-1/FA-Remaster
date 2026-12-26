@@ -578,6 +578,10 @@ struct PatrolData {
   BuildTask* child = nullptr;
   uint32_t childFrom = 0;
   std::vector<uint32_t> tried;  // +0xc8: what the reclaim helper sent the unit to reclaim (never again)
+  // (ours, PatrolStrayed) the enemy this leg let go of, and where it stood then: not taken again while it stays there, or a
+  // unit whose only way to it leads round a cliff would run there and back for good
+  uint32_t letGo = 0;
+  Vec3 letGoAt{};
 };
 const BuildTask* PatrolChildTask(const BuildTask& t) { return t.pdata ? t.pdata->child : nullptr; }
 // For the unit inspector (sim/describe.h): reads the patrol's data, writes only *out.
@@ -814,6 +818,7 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
   PatrolData& p = *t.pdata;
   const bool strayed = PatrolStrayed(sim, u, t);
   if (strayed && p.child && p.child->adata && p.child->state <= 3 && sim.tick() >= p.childFrom) {
+    if (const Entity* e = sim.FindEntity(p.child->goalId)) p.letGo = p.child->goalId, p.letGoAt = e->position;
     EndBuildTask(sim, u, *p.child, false);
     if (t.ended) {  // (by a script the child's end called, as below)
       u->headAgain = true;
@@ -879,7 +884,7 @@ int TickPatrol(Sim& sim, Unit* u, BuildTask& t) {
       }
   }
   // (b) enemies
-  if (Unit* e = strayed ? nullptr : PatrolFindTarget(sim, u, p.box)) {
+  if (Unit* e = strayed ? nullptr : PatrolFindTarget(sim, u, p.box, p.letGo, p.letGoAt)) {
     u->leashPos = u->position;
     if (BuildTask* c = MakeAttackTaskOn(sim, u, e)) {
       u->dispatchResult = 0;  // (its CCommandTask ctor clears the parent's result, 0x5f095f)

@@ -4108,12 +4108,13 @@ Unit* GuardBestEnemy(Sim& sim, Unit* u, bool* viaBlip, bool* pastDeath, uint32_t
   return best;
 }
 
-Unit* PatrolFindTarget(Sim& sim, Unit* u, const PatrolBox& box) {
+Unit* PatrolFindTarget(Sim& sim, Unit* u, const PatrolBox& box, uint32_t letGo, const Vec3& letGoAt) {
   UnitWeapon* w = PrimaryWeapon(u);
   if (!w || !w->bp) return nullptr;
   std::vector<Unit*> cand;
   for (Unit* e : u->blipCache) {  // as the weapons last built it (not refreshed here)
     if (!e || e->dead || e->destroyQueued) continue;
+    if (letGo && EntityRef(e) == letGo && DistXZ(e->position, letGoAt) <= 10.0f) continue;
     WorldShape s;
     if (!GetWorldShape(e, &s)) continue;
     // 0x61b7f4..0x61b819: the entity's collision primitive (+0x178) tests itself against the task's box (+0x84, made by

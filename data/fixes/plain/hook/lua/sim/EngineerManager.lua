@@ -60,7 +60,26 @@ end
 -- What an engineer has built is handed to its base, whoever owns it. An engineer that helped with a building of an ally's (its own plan met one
 -- on the place, or it repaired it) so took the ally's building, and all that one built later, into the computer player's base: it gave
 -- orders to a human ally's factories, engineers and support commanders and threw away the player's own (issue 15). A base takes its own only.
+-- What belongs to another computer player goes to that one's own base, if it stands in one: its builder may be dead, and nobody else would.
 do
+    local finished = EngineerManager.UnitConstructionFinished
+    EngineerManager.UnitConstructionFinished = function(self, unit, building)
+        finished(self, unit, building)
+        local owner = building:GetAIBrain()
+        if owner == self.Brain or not owner.BuilderManagers or building.BuilderManagerData or building:IsDead() then return end
+        local at = building:GetPosition()
+        for _, base in owner.BuilderManagers do
+            local place = base.EngineerManager and base.EngineerManager:GetLocationCoords()
+            if place and VDist2(at[1], at[3], place[1], place[3]) <= base.EngineerManager:GetLocationRadius() then
+                if EntityCategoryContains(categories.FACTORY * categories.STRUCTURE, building) and base.FactoryManager then
+                    base.FactoryManager:AddFactory(building)
+                end
+                base.EngineerManager:AddUnit(building)
+                return
+            end
+        end
+    end
+
     local old = EngineerManager.AddUnit
     EngineerManager.AddUnit = function(self, unit, dontAssign)
         if unit:GetAIBrain() ~= self.Brain then return end
