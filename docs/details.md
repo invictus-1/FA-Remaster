@@ -96,14 +96,16 @@ its film.
 
 The remastered units try to stay faithful to the original designs. They are also practice at
 modelling for me and Claude, the AI this project is built with, so please don't expect anything
-revolutionary. So far every UEF unit and building has had its final polish (land, air, navy,
-experimentals, and all factories and structures from tier 1 to tier 3, the factories with working
-build machinery). In November the UEF land units and most UEF structures were rebuilt a second time, this
-time starting from the originals' exact shapes, with their fine detail as real parts, wheels and tracks
-that turn, and lamps for the night (weapon turrets included). The Cybran commander and the Cybran tier 1
-and 2 land units are done the same way, and there are first, rough versions of some other commanders. The models, the remade effects and the remade Seton's Clutch are not in this
-repository and are not released yet. In December the Cybran side was remade once more as one set. An early look:
-[pictures](pictures.md).
+revolutionary.
+
+**All four factions are done** (December 2026): every unit and building you can build in the original game, 362 in
+all, has a remastered model with wheels, tracks and turrets that move and lamps for the night, and all but one have a wreck
+of their own. The UEF
+and Cybran also have remade shots and hits, the Aeon and Seraphim remade effects and a build-up look of their own.
+Fine points are still being worked on.
+
+The models, the remade effects and the remade maps are not in this repository. They come with the first release. An
+early look: [pictures](pictures.md).
 
 ## Simulation (`src/`)
 
