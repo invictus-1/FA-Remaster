@@ -1577,6 +1577,33 @@ table.insert(options.ui.items, {
     },
 })
 
+-- Reload Bars (Chris, 2026-12-27; asked for by a player): when the bar of a unit that readies its next shot shows (the
+-- renderer's, by LookSettings::reloadBarsAlways). It stands with the game's own rows for life bars: after the last of
+-- them that this game's list has (without FAF there is only the one for attached units), else among ours.
+do
+    local row = {
+        title = "Reload Bars",
+        key = 'remaster_reload_bars',
+        tip = "Heavy artillery, battleships and other slow-firing units show a bar that fills until their next shot is ready: only while selected or under the mouse, or always, as in the original game.",
+        type = 'toggle',
+        default = 0,
+        set = function(key, value, startup)
+            ConExecute("remaster_reload_bars " .. tostring(value))
+        end,
+        custom = {
+            states = {
+                { text = "On Hover", key = 0 },
+                { text = "Always", key = 1 },
+            },
+        },
+    }
+    local at = table.getn(options.ui.items) + 1
+    for index, item in options.ui.items do
+        if item.key == 'show_attached_unit_lifebars' or item.key == 'gui_render_enemy_lifebars' then at = index + 1 end
+    end
+    table.insert(options.ui.items, at, row)
+end
+
 -- The original's path preview, which it has and never shows (Chris, 2026-10-23: "try it first ... I want to see it in
 -- action first"): while Shift is held, with the order lines, a line with an arrowhead from the largest selected unit
 -- (from its last order) to the place under the mouse, in the colour of the order a click there would give. The exe

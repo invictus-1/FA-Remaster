@@ -8,6 +8,9 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-27", lines = {
+        "New option: Reload Bars (Options, Interface). Always shows on all your heavy artillery, battleships and the like when their next shot is ready, as the original does. On Hover, as before, only on units selected or under the mouse. Asked for by NukemD, thank you!",
+    } },
     { date = "2026-12-26", lines = {
         "Fixed: without FAF, computer players took over an ally's units and buildings, yours too. They leave them alone now. Reported by NukemD, thank you!",
         "The mouse wheel scrolls every list that has a scroll bar. Without FAF that is new in the Options, the mods window and the unit restrictions. Reported by NukemD.",

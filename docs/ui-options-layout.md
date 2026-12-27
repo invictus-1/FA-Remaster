@@ -689,3 +689,13 @@ first and at its full size once it is drawn large (TextureCache::streaming); off
 
 Tests: `options_tabs.lua` (on at first; off and on by the console), `keys.lua` (the `remaster_t` names), the rows' count,
 now 70.
+
+## "Reload Bars" (built 2026-12-27; Chris's yes to a player's wish)
+
+**Reload Bars** (`remaster_reload_bars`, console the same with `hover|always` or `0|1`; the Interface tab, right after the
+game's own life bar rows: "Always Show Enemy Lifebars" with FAF, "Show Lifebars of Attached Units" without): the bar of a
+unit whose slow weapon readies its next shot. On Hover (the default, Chris's choice of 2026-10-14): only on a unit that is
+selected or under the mouse. Always: on every such unit of the player's, the original's way. `LookSettings::reloadBarsAlways`,
+taken at once.
+
+Tests: `options_tabs.lua` (its place, its choices, the row and the console), `keys.lua` (the name).

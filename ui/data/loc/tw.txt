@@ -2086,3 +2086,15 @@ tr: 請讓 FAF 修復它：關閉遊戲，啟動 FAF，並在其中開啟任一�
 
 en: A file of the game is damaged
 tr: 遊戲檔案已損毀
+
+en: Reload Bars
+tr: 裝填進度條
+
+en: On Hover
+tr: 游標停留時
+
+en: Always
+tr: 一律顯示
+
+en: Heavy artillery, battleships and other slow-firing units show a bar that fills until their next shot is ready: only while selected or under the mouse, or always, as in the original game.
+tr: 重型火砲、戰艦等射速較慢的單位會顯示一個進度條，填滿時下一發即準備就緒：僅在被選取或游標指向時顯示，或像原版遊戲那樣一律顯示。

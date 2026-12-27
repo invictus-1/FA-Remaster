@@ -335,7 +335,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
         "remaster_sea_sparkle", "remaster_clear_water", "remaster_ship_motion", "remaster_clear_streams", "remaster_ship_waves", "remaster_unit_detail", "remaster_fine_metal", "remaster_cloud_layout", "remaster_aeon_build", "remaster_sera_build", "remaster_deep_clouds", "remaster_effects_light", "remaster_shallow_light", "remaster_open_sea", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
-        "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_head_lamp_colour",
+        "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_reload_bars", "remaster_head_lamp_colour",
         "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds", "remaster_place_echo", "remaster_dense_shields", "remaster_light_prototype", "remaster_legacy_campaign", "remaster_texture_streaming", "remaster_snow_bake"};
     std::sort(all.begin(), all.end(), ConNameLess);
     return all;
@@ -427,6 +427,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "pictureSamples");  // (the game's picture now drawn: LookSettings::pictureSamples)
   lua_pushnumber(L, looks.pictureSamples);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "reloadBarsAlways");
+  lua_pushboolean(L, looks.reloadBarsAlways);
   lua_rawset(L, -3);
   lua_pushstring(L, "wreckPoses");
   lua_pushboolean(L, looks.wreckPoses);
@@ -1846,6 +1849,12 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
       if (v.rfind("EARLIER", 0) == 0 || v == "0") looks.aeonBuild = 0;
       else if (v.rfind("BLUE", 0) == 0 || v == "1") looks.aeonBuild = 1;
       else if (v.rfind("GOLD", 0) == 0 || v == "2") looks.aeonBuild = 2;
+      return;
+    }
+    if (key == "REMASTER_RELOAD_BARS") {  // (Reload Bars: hover or always; 0 / 1 too)
+      const std::string v = Upper(value);
+      if (v.rfind("HOVER", 0) == 0 || v == "0") looks.reloadBarsAlways = false;
+      else if (v.rfind("ALWAYS", 0) == 0 || v == "1") looks.reloadBarsAlways = true;
       return;
     }
     if (key == "REMASTER_SERA_BUILD") {  // (Seraphim Construction: earlier or light; 0 / 1 too)

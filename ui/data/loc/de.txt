@@ -2090,3 +2090,15 @@ tr: Lassen Sie sie von FAF reparieren: Beenden Sie das Spiel, starten Sie FAF un
 
 en: A file of the game is damaged
 tr: Eine Datei des Spiels ist beschädigt
+
+en: Reload Bars
+tr: Nachladebalken
+
+en: On Hover
+tr: Bei Mauskontakt
+
+en: Always
+tr: Immer
+
+en: Heavy artillery, battleships and other slow-firing units show a bar that fills until their next shot is ready: only while selected or under the mouse, or always, as in the original game.
+tr: Schwere Artillerie, Schlachtschiffe und andere langsam feuernde Einheiten zeigen einen Balken, der sich füllt, bis ihr nächster Schuss bereit ist: nur solange sie ausgewählt sind oder unter dem Mauszeiger liegen, oder immer, wie im Originalspiel.
