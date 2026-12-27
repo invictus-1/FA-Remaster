@@ -2397,6 +2397,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   screenBounce.Bind(&c, screenLightNow_, photo);
   // [glowlight] (not in a photo drawn as tiles: a fire lights the ground further than the tiles overlap, their edges would show)
   glowNow_ = glowLight && look == Look::Modern && haveMap_ && !sidePicture && !photoTiled && glow.Make();
+  glow.daylight = timeOfDay >= 0 ? skyLight.daylight : -1.0f;  // [glowroom] (Bind asks only whether there is an hour; this frame's: before After)
   glow.Bind(&c, glowNow_, photo);
   if (haveMap_ && !sidePicture && !extraView && !photo) TellLooks();  // [cardlog] (the looks the card decides, once they are chosen)
   if (temporalNow_)  // (the temporal upscaler: textures read for the screen's size and finer)
@@ -7427,6 +7428,7 @@ void World::Render() {
   if (glowNow_ && glow.Begun()) {  // [glowlight] what they added lights the next frame's surfaces
     Stage("light of effects");
     const bool samples = gSceneSamples > 1;
+    if (timeOfDay >= 0) glow.daylight = skyLight.daylight;  // [glowroom]
     if (!samples || post.CopyBehind()) glow.After(view, camera, samples ? post.Behind() : post.Color(), post.Depth());
     post.ContinueScene();
     lights.Bind();

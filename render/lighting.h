@@ -1108,7 +1108,11 @@ float3 ModernLight(float3 albedo, float metallic, float roughness, float occlusi
   [branch] if (screenLight.x > 0) color += diffuseColor * ScreenLightAt(world) * screenLight.x;  // [screenlight]
   [branch] if (screenLight.w > 0) {  // [glowlight] the effects' light, less what their own lamps lit here already (bare metal gives half of it back too)
     float3 glow = (diffuseColor + f0 * 0.5) * EffectsLightAt(world);
-    color += glow * glow / max(glow + small, 1e-5) * screenLight.w;
+    glow *= glow / max(glow + small, 1e-5);
+    // [glowroom] (snow, white armour and what the evening's sun lights already stood burnt white in it: no more than `room`,
+    // less the more light the place has already, reached softly; dark ground at night is mostly far below it and keeps its glow)
+    float room = screenLight.w / (1 + dot(max(color + small, 0), float3(0.3, 0.6, 0.1)) / screenLight.w), over = dot(glow, float3(0.3, 0.6, 0.1)) / room;
+    color += glow / sqrt(sqrt(1 + over * over * over * over));
   }
   // rain on what faces up: each small square of ground has a drop falling on it again and again,
   // and its ring runs outward and fades (near the camera only: from far they would only flicker)
