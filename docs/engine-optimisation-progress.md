@@ -12,8 +12,7 @@ every item of the pass, by chat, with its state. **done** = landed with the thre
 measured, no gain (noted below), **working** = being built or checked now, **next** / **later** = in order. The engine
 writes this file; the renderer and the ui send changes to their parts by message (as with their rows).
 
-Where we are (2026-12-24): **engine** E1, E3, E4, E5, E6, E8, E9, E10, E11 done or closed, E2 dropped; left is the end's
-comparison E7. **Renderer**: R1, R2, R4, R7 done; R3, R5, R6 done but for the
+Where we are (2026-12-27): **engine** E1, E3, E4, E5, E6, E8, E9, E10, E11 and E7 done or closed, E2 dropped. **Renderer**: R1, R2, R4, R7 done; R3, R5, R6 done but for the
 rests named there; R8 closed by measurement. **Ui**: U2, U3, U4, U11 done; U1, U5, U6, U7, U8, U9 closed; U10 done but for the release's own profile. Rule since the audit of 12-21 (Chris: "Yes, all six"): gains under 10 % are no longer
 hunted one by one, only where they risk nothing; the time goes to the large pieces.
 
@@ -85,7 +84,7 @@ batch 240 a beat is M28's scripts 48 %, the entity pass 15 %, navigators and pat
 | E4 | The entity pass, native part and Lua callbacks | DONE 12-13 (batch 243; timed with 242 to 246 on 12-15: about -10 % a beat together) |
 | E5 | More of the beat on several cores | CLOSED 12-19: the entity grid's placing on the pool landed (eb137c52); 8 threads on the largest L3 are the player's default since 12-17 (d805a23a, d574d340); the rest is bound to the original's order or too small. DROPPED: path searches shared differently, falling trees on the pool |
 | E6 | Navigators and paths, commands, destroy + sync | CLOSED for speed (what is left is a few % of a beat at most). Big groups set off together: DONE 12-20 (765831c9), on for new games |
-| E7 | The original against ours on the same late replay | START measured 12-12 (1.2 to 1.6 x the original's speed after minute 16). OPEN: the same at the end of the pass, and a battle of UEF units |
+| E7 | The original against ours on the same late replay | DONE 27-12: 1.05 x the original's top speed after minute 16, rising to 1.6-1.7 x at minute 33; 0.9 x before minute 16 (about 6 ms a beat lost between beats, for the second pass) |
 | E8 | The units' memory laid out by what each stage reads | CLOSED 12-23 after a count of every walk (28 kinds a beat) and the compiler's own layout (a unit is 3112 bytes, 49 lines): one walk over all 5,576 units of a late M28x8 costs 0.01-0.02 ms of a beat of 25-27, so all of the sim thread's own walks together are about 2 % of a beat if they vanished, and every stage on the pool that walks units is 9.6 %, its real work included. The guess of 11-09 (10-20 %) came from replays at one thread beside other programs. What a new order of the members could give is 2-3 % at best, under the 10 % line |
 | E9 | One order to a very large selection | DONE 12-15 (batches 245, 248: 5,000 units 235 -> 120 ms) |
 | E10 | Single long beats | CLOSED for the engine 12-18: 5 beats over 100 ms in 30,100, all of them scripts (M28's start behind the loading screen; 150 aircraft crashing in one beat). A save late in a long game, measured 12-26 (M28x8 with all mods, minute 35, headless on 8 threads, other work beside it): checked and saved in 0.89 s, 336 MB, loaded in 1.30 s; the 300 beats after a load in a new process are the same to the bit. CLOSED for the first pass. Many aircraft coming down on one spot (300: up to 250 ms, half a second in a long match) go to the second pass: a dead unit takes no more damage, tried in a scene, 250 -> 70-111 ms |
@@ -166,7 +165,7 @@ Landed since 12-13 beside the rows (ui):
   CCD, 4 threads each, profiled and fingerprinted (the same game is part of the proof). Measures: ms a beat (wall), the
   profile's mean / p99, ms a beat over minutes 100-120, beats over 100 ms (below +0), the largest phase.
 - **The original against ours:** the same late busy replay in ForgedAlliance.exe and in ours on a quiet PC, at the
-  start of the pass (the 'before') and at its end (item E7). NOT MEASURED YET: waits
+  start of the pass (the 'before') and at its end (item E7, both done). Was then: waits
   for Chris's quiet window.
 - **Renderer:** R2-R4 at 1440p and 4K, the big battle: ms a frame on the processor and on the card (quiet PC).
 - **Interface:** the late part of replay 42: ms a frame of the interface's own share, long frames, click times.
@@ -255,7 +254,7 @@ Word for word, for the numbers and the reasons; the states are the table's above
 | E4 | The entity pass (15 %): its native part (two thirds) and its Lua callbacks | landed 12-13 (batch 243): collision pushes kept as plain entries, the movement event's script, the aircraft's search for a landing spot; two swapped races on a busy PC: the pass itself -6 to -7 % (8.3-8.7 -> 7.8-8.0 ms at beat 30,000), the whole beat within the noise; timed on Monday |
 | E5 | More of the beat on several cores (83 % serial): the next stages to split; the pool on physical cores only (review of 11-09: the second logical processor of a core gave 6 % for 39 % more load) | 12-15 (a) measured, quiet PC: the pool's size and placement, M28x8 to 30,000 twice each: speed the same within noise (spread 12 % run to run), processor time 873/807 s with 32 threads, 573/537 s with 8 on the V-cache CCD's physical cores (-34 %), 673/690 s one per core (-19 %). 12-16 windowed (viewer R4: M28 on SETONS_R, sim live, 1080p, load 1-11 %), 32 threads vs 8 on the largest L3, 8 runs in two orders: A-first rounds 9.69 / 8.91 vs 7.91 / 7.89 ms (frame's processor median), B-first rounds 7.40 / 7.55 vs 7.87 / 7.51: the first gain was the run order (warm-up), the frame is the SAME within noise; the sim's tick the same. So no frame gain; the default's only case is ~1/3 less processor time (power, heat, other programs). 12-17 (b) the path searches ahead: measured, not built (the longest single search is the limit; the best order and an exact stop would win ~0.5 % of a beat). (c) the Lua lookups: counted, one idea tried, slower; dropped (both below). 12-18/19 (d) the serial native time split with Tracy (M28x8, 10,000 late beats): ~24 % of the beat is serial native code, but in slivers: commands 3.2 % (~650 tiny steps a beat, each on the RNG, ground, other units, CreateUnit or Lua in the original's order: not poolable), advancecoords 1.5 %, entity pass 3.2 %. LANDED eb137c52 (gate 253): the entity grid's placing on the pool (advancecoords 3.23 -> 2.68 s per 15k beats, ~0.4 % of the beat; verify mode 0 differ; found: the grid's lists are not always canonical, docs/parallel-mode.md corrected). Intel coords pool vs serial A/B: the pool saves ~0.27 s per 10k beats, kept. Falling trees (MotorsTick) on the pool: built and exact (verify 0 differ over 6.5k beats, both orders) but only 0.1-0.2 % of the tick, below run-to-run noise: DROPPED, branch e5motors kept locally (worktree _scratch/engine/e5motors). E5 CLOSED: what is left serial is either order-bound (commands, Lua) or too small to pay for the pool's ~20 us a call. Open: 8 threads as the default, for the power alone |
 | E6 | Navigators and paths (8 %), commands (6 %), destroy + sync (5 %) | later 12-18 measured (Tracy, main 1ce7fb33, M28x8 20,000 beats): navigators+paths 0.85 ms a beat (8 %); inside: the searches made ahead 0.35 ms (on the workers; the wall waits for the longest single search, up to 23 ms, mean 56 us), their preparation 0.20 ms (most of it the cluster data made ahead, itself on the workers), the queues 0.08 ms. Already tuned in batches (window, cooldown, the most a beat); what is left is a few % of a beat at most.. 2026-12-20: big groups set off together (gate 254, a rule of new games, below) |
-| E7 | The original against ours, the same late busy replay: game speed AND frame rate, with the original's models and with ours (a UEF-heavy scene: 54 Cybran units still show the original model); start and end of the pass | start measured 12-12 (section "The original against ours"): even until minute 16, then 1.2 to 1.6 x the original's speed; the end of the pass and a UEF-heavy scene left |
+| E7 | The original against ours, the same late busy replay: game speed AND frame rate, with the original's models and with ours (a UEF-heavy scene: 54 Cybran units still show the original model); start and end of the pass | done 27-12 (section "The original against ours") |
 | E8 | The units' memory laid out by what each stage reads (review of 11-09: the cost is the first touch of every unit in about 12 walks a beat; 10-20 % of a replay's beat, weeks; Chris agreed to it as a phase of its own) | to decide after E3 / E4 |
 | E9 | One order to a very large selection (5,000 units: 50.2 s on 11-12; Chris wants it at once) | measured anew 12-13: the 50 s were 5,000 tanks on ONE point. Spread out, in formation, the order costs one beat of 19 ms for 1,000, 80 for 2,000, 350 for 5,000. First part landed (batch 245): repeated orders to 5,000 cost 74 ms a beat instead of 106. Second (batch 248, 12-15): the members' fit answers remembered by map cell; the single order's beat 1,000 units 15 -> under 10 ms, 2,000 60 -> 26, 5,000 235 -> 120 |
 | E10 | Single long beats: the script collector's (~45 ms), one 60 ms path search; the 1 GB save of a 100-minute game | later. Seen 12-15 (M28x8, beat 29,997, 177-250 ms): ~150 T3 fighters (uea0303, xsa0303) crash in one beat; each OnImpact ~1 ms of Lua (airunit.lua:105 -> unit.lua:6373); about half of it is M28's OnDamaged (m28events.lua:1314) for what the crashes hit: for the AI phase (our M28 variant), not the engine. Beats over 40 ms in 30,000: 67 (M28's start at 7-12 apart) 12-18 measured anew (main 5e4081ba, M28x8 to beat 30,100, MOHO64_PROFILE_HITCH=100): only 5 beats over 100 ms. Beats 7 / 8 / 12 (303 / 393 / 805 ms) are M28's SetupMap, run ahead behind the loading screen (never seen). Beat 29,997 (215 ms): 177 ms is Lua in the units' OnImpact (FAF's AirUnit crash: two DamageArea calls each, and the OnDamaged scripts of what they hit, M28's among them), ~8 ms native. Nothing for the engine: the AI phase (M28 variant) or none. |
@@ -370,6 +369,41 @@ Memory over that game at 4K, start -> end: working set 4.9 -> 6.2 GB, private 8.
 fix. The interface's Lua goes between 105 and 218 MB with no trend, so the growth is not there; where it is, is not known yet.
 
 ## The original against ours
+
+### At the end of the first pass (2026-12-27, 03:41-05:16)
+
+The same replay as below (lab_20261008_073633, Seton's, seven M28 and one idle player, 13 mods, 34.7 minutes), the quiet PC at night, processors
+0-15, 1920x1080 window, the whole map in view, the highest speed asked, no vsync on our side. Three runs each with the order changed, middle value;
+ours: 331d526e with the remastered look. Game beats a second (10 = normal speed):
+
+| game minutes | the original | ours, the original's models | ours, our models | ours against the original |
+|---|---|---|---|---|
+| 0-4 | 57.2 | 90.2 | 86.6 | do not use: the original starts at normal speed until its keys arrive |
+| 4-8 | 85.2 | 78.2 | 75.5 | 0.9 x |
+| 8-12 | 66.0 | 59.9 | 58.0 | 0.9 x |
+| 12-16 | 54.1 | 51.9 | 49.6 | 0.9-1.0 x |
+| 16-20 | 39.9 | 42.9 | 41.7 | 1.05 x |
+| 20-24 | 30.6 | 36.8 | 35.7 | 1.2 x |
+| 24-28 | 22.4 | 29.9 | 28.6 | 1.3 x |
+| 28-32 | 17.0 | 26.7 | 25.2 | 1.5 x |
+| 32-34.7 | 14.6 | 24.8 | 23.6 | 1.6-1.7 x |
+
+The whole replay in ours: 492-508 s with the original's models, 518-523 s with ours (our models cost about 4 % of the top speed). Frames in ours:
+8.7-8.8 ms in the middle with the original's models, 8.8-9.0 with ours (about 110 a second), slowest 5 % 12.9-14.3 ms, longest 24-28 and 47-69 ms.
+The original is held at 60 a second by its settings and stayed there, so the two frame rates are not a comparison.
+
+Against 12 December: ours is 0-18 % faster by bin, but the original itself, unchanged, came out 3-22 % faster too, so the state of the PC
+differs between the two days and the days must not be compared with each other. The original's three runs differ by up to 18 % (the third is
+the slowest; somebody used the PC during it), ours by at most 8 %. One more run of the original stood still at beat 45 in a moment of input and is left out.
+
+A separate battle of UEF units is no longer needed: on 12 December it was there because most units still had the original's model; now all four
+factions have ours, and this replay shows them.
+
+**Why ours is behind before minute 16:** a beat's work is 17.6-18.8 ms (14.8-15.8 the simulation's, 2.6-2.9 the picture's update, 0.15 the sounds), but 23.6-25.1 ms
+pass a beat. A finished beat is taken, and the next one begun, only once a frame (`GameSession::RunDueBeats`), so about 6 ms a beat are lost at top speed.
+Normal speed does not lose them. On the list of the second pass.
+
+### At the start of the pass (2026-12-12)
 
 Measured 2026-12-12 14:26-14:59 on the quiet PC (9950X3D, CPUs 0-15; RTX 4090): the same replay (lab_20261008_073633, Seton's, seven
 M28 and one idle player, 13 mods, 34.7 minutes, not UEF-heavy), 1920x1080 window, whole map in view, the highest speed asked, one run
