@@ -617,10 +617,33 @@ within 10 of where it was, so that a patrol does not run round a cliff and back 
   there (`lua/AI/GridBrain.lua`, `CountReclaimingEngineers`). The platoon behaviour in use (`platoon-adaptive-reclaim.lua`) never takes
   anybody off that list; it is a weak table, so a dead one counts until the collector clears his entry. Reported and traced by axisrow (issue 34): after 33 minutes all 101 counted were dead. Cells stay full
   of them, and whether the next engineer goes hangs on the moment of a collection.
-- **What we do:** only the living are counted (`data/fixes/hook/lua/AI/GridBrain.lua`). A living one who has gone on to another cell still
-  counts in the old one too, as in FAF.
+- **What we do:** only the living are counted (`data/fixes/hook/lua/AI/GridBrain.lua`). (One who has gone on: 30.)
 - **Proof:** Seton's Clutch, three adaptive players, seed 7, 24,000 beats: with a whole collection forced at beat 18,000 the match went
   another way from beat 20,302 on; with the count of the living it is the same in every beat.
+
+### 30. FAF's computer players: transports, and engineers who have moved on (2026-12-27)
+
+FAF's scripts only; `data/fixes/hook`, always on in new games.
+
+- A loaded transport called home was given the order to unload as itself, not as a list of one, so nobody got it: the passengers stayed
+  aboard for as long as nobody else called for it. In 12 matches of eight computer players over 50 minutes 21 of 48 players had
+  passengers in their free transports, 41,355 passenger-seconds in all; with the repair 0 of 48. They are put down first, where the
+  transport is, or at the base when that cannot be done within 20 seconds; the transport is in a group of its own meanwhile.
+- A transport that gives up waiting for its passengers names its group in the log. In the pool of spare units there is no name: an
+  error, and the transport stood there for minutes. A transport shot down meanwhile broke the way home off for the others.
+- When a transport had no room for some of a group, the script named the computer player twice in handing them over: an error, and the
+  group's plan ended where it stood.
+- An engineer who reclaims counts in a cell only while he, and his group, are still at it there. Nothing took him out of the cell he had
+  left, and a few of these closed it to everybody else: 3,745 of 5,455 counted ones were gone. Over 20 matches 4.6 % more mass was
+  reclaimed (more in 13 of them); nothing else moved clearly.
+
+### 31. FAF's Cybran missile redirector survives a lost missile (2026-12-27)
+
+When another gun took the missile first, the redirector of the Loyalist, the cruiser and the carrier had no target as its shot came: an
+error in the middle of firing. The Loyalist's gun stayed in that state for good and its unit counted as busy (the ships' guns come out of
+it when they lose a target). With 16 Loyalists whose third shot is
+made to find no target all 16 were dead after 48 shots; with the repair they fired 349 in 450 seconds. For everybody, not only computer
+players.
 
 ## Looked broken, left alone
 
