@@ -749,6 +749,7 @@ void World::RestartGame() {
   hitsTaken = impactsTaken = hitsShown = impactsShown = propsChanged = propsGone = groundChanges = 0;
   shieldHits_.clear();
   warpSince_.clear();  // [warpin]
+  reloadSeen_.clear();  // [reloadbars]
   shellHits_.clear();
   impactBorn_.clear();
   impactBornNext_.clear();
@@ -5440,10 +5441,23 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       constexpr float kBarsTo = 200;
       const bool singled = isSelected || u.id == hover;
       const bool life = lifeBars && !kind->noLifeBar && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (singled || icons.Measure(position) < std::min(kind->fadeIn * 0.9f, kBarsTo));  // ([iconzoom] as the icons)
-      // (a firing cycle only on the unit under the mouse or selected: Chris, 2026-10-14, the Summit's
+      // (a firing cycle only on the unit under the mouse or selected, unless the player's option says always ([reloadbars],
+      // issue 15; off at first): Chris, 2026-10-14, the Summit's
       // reload bar "should only show if I put my cursor over it instead of at all times"; [silobar] not what such a unit builds:
       // a missile submarine's next missile and a carrier's aircraft show as every other unit's work does)
-      const bool work = workBars && !kind->noLifeBar && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || u.atWork || singled) && (singled || icons.Measure(position) < kBarsTo);
+      // ([reloadbars] always: while the cycle runs. The game's own script, unlike FAF's, stops a step short of 1 and leaves
+      // it there (mohodata.scd, defaultweapons.lua RenderClockThread): a loaded gun's bar would stand nearly full for good.)
+      const auto reloading = [&] {
+        auto [it, first] = reloadSeen_.try_emplace(u.id);
+        ReloadSeen& seen = it->second;
+        // (first asked for, or not for more than 5 beats - the bars were off, the game was set back: what it was then says
+        // nothing. Well short of full it is under way: the step left out is a tenth of a second of a cycle of 1 s or more.)
+        if (first || frame.tick - seen.looked > 5) seen = {u.workProgress, u.workProgress < 0.85f ? frame.tick : 0, 0};
+        if (seen.progress != u.workProgress) seen.progress = u.workProgress, seen.moved = frame.tick;
+        seen.looked = frame.tick;
+        return seen.moved != 0 && frame.tick - seen.moved <= 5;
+      };
+      const bool work = workBars && !kind->noLifeBar && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || u.atWork || (reloadBarsAlways && reloading()) || singled) && (singled || icons.Measure(position) < kBarsTo);
       if (life || work) {
         // (the size, height and place the unit's blueprint gives its life bar, in world units: the bar
         // lies that far from the unit's middle down the screen, along the ground)

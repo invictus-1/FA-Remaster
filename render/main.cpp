@@ -224,6 +224,7 @@
 // --icon-blink <seconds>  [hitblink] how long an own unit's symbol blinks after a hit (0: not at all)
 // --pause-mark-high  [pausemark2] the pause mark above the unit's top, as before (not centred on its icon place, the
 //           original's); --pause-marks-own: over the focus army's own units only (World::pauseMarksOnAllies off)
+// --reload-bars  [reloadbars] the reload bars always, not only on a selected unit or under the mouse (World::reloadBarsAlways)
 // --allies <army>,<army>,...  (checks) the armies allied with --focus's (from 1; World::alliedArmies, which the interface
 //           sets from the game): their life bars and pause marks show as the focus army's own
 // --shot-light-same  [shotlight] every shot's light the same, to all sides, by its ramp's colour alone, as before
@@ -1497,6 +1498,7 @@ struct Options {
   bool fogFrameDark = false;  // --fog-frame-dark [edgeframe]
   std::string shotIcons;  // [projicons] --shot-icons
   float iconBlink = 0.5f;  // [hitblink] --icon-blink
+  bool reloadBars = false;                             // [reloadbars] --reload-bars
   bool pauseMarkHigh = false, pauseMarksOwn = false;  // [pausemark2] --pause-mark-high, --pause-marks-own
   uint64_t allies = 0;                  // --allies
   bool rainUnderClouds = true;          // [rainover] --rain-under-shadow
@@ -1970,6 +1972,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--fog-frame-old") o->fogFrameOld = true;  // [fogframe]
     else if (a == "--fog-frame-dark") o->fogFrameDark = true;  // [edgeframe]
     else if (a == "--pause-mark-high") o->pauseMarkHigh = true;  // [pausemark2]
+    else if (a == "--reload-bars") o->reloadBars = true;  // [reloadbars]
     else if (a == "--pause-marks-own") o->pauseMarksOwn = true;  // [pausemark2]
     else if (a == "--rain-under-shadow") o->rainUnderClouds = false;  // [rainover]
     else if (a == "--plain-night") o->starryNight = false;  // [starry]
@@ -3614,6 +3617,7 @@ int main(int argc, char** argv) {
   world.sight.frameByEdge = !opt.fogFrameDark;  // [edgeframe]
   world.pauseMarkAtIcon = !opt.pauseMarkHigh;  // [pausemark2]
   world.pauseMarksOnAllies = !opt.pauseMarksOwn;
+  world.reloadBarsAlways = opt.reloadBars;
   if (opt.allies) world.alliedArmies = opt.allies;  // (--allies)
   world.rainUnderClouds = opt.rainUnderClouds;  // [rainover]
   world.starryNight = opt.starryNight;  // [starry]
