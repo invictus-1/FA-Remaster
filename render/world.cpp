@@ -5398,8 +5398,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     if (building && model) ClearUnderStructure(u.id, model, position, orientation);
     // Its bars, as the original draws them (Chris's pictures of it, 2026-10-13): the life bar under
     // the unit, about as wide as the unit, black with a filling that is green, yellow at middling
-    // health and red when low, on every unit near enough to be a model (and on a selected or
-    // pointed-at one at any distance); the work bar directly under it, black with an orange filling,
+    // health and red when low, on every unit near enough to be a model (and, our own rule, on a selected
+    // or pointed-at one at any distance); the work bar directly under it, black with an orange filling,
     // on the unit that does the work (of the army the picture is for: the others' work is not the
     // player's to see). And the game's pause mark over a paused unit, above its top.
     // (not on a unit whose script has hidden all of it: what a building is upgraded to stands in
@@ -5431,11 +5431,19 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
       const uint32_t army = (u.id >> 20) & 0xff;
       const bool friendly = own || (army < 64 && ((alliedArmies >> army) & 1) != 0);
-      const bool life = lifeBars && !kind->noLifeBar && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (isSelected || u.id == hover || icons.Measure(position) < kind->fadeIn * 0.9f);  // ([iconzoom] as the icons)
+      // [barsfar] (issue 15: orange bars over the little Cybran builders at any distance.) The work bar asked neither for the
+      // distance nor whether the blueprint hides the unit's bars. The original has one list for the health, the shield and the
+      // work, and a unit is in it only below 200 of the view's measure (its ui_LifebarRange: 0x85bff0 against 0xf57b74) and
+      // where its blueprint hides no bars (0x85c00d, 0x85c08c). The life bar keeps our nearer end, where the symbols come in,
+      // and 200 is its end too: FAF's newer builders have an IconFadeInZoom of 2000, so their life bars never ended.
+      // (Selected or pointed at, a unit keeps its bars at any distance here; the original has no such exception.)
+      constexpr float kBarsTo = 200;
+      const bool singled = isSelected || u.id == hover;
+      const bool life = lifeBars && !kind->noLifeBar && !photo && maxHealth > 0 && (friendly || lifeBarsOnEnemies) && (singled || icons.Measure(position) < std::min(kind->fadeIn * 0.9f, kBarsTo));  // ([iconzoom] as the icons)
       // (a firing cycle only on the unit under the mouse or selected: Chris, 2026-10-14, the Summit's
       // reload bar "should only show if I put my cursor over it instead of at all times"; [silobar] not what such a unit builds:
       // a missile submarine's next missile and a carrier's aircraft show as every other unit's work does)
-      const bool work = workBars && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || u.atWork || isSelected || u.id == hover);
+      const bool work = workBars && !kind->noLifeBar && own && !photo && u.workProgress > 0 && u.workProgress < 1 && (!kind->fireClock || u.atWork || singled) && (singled || icons.Measure(position) < kBarsTo);
       if (life || work) {
         // (the size, height and place the unit's blueprint gives its life bar, in world units: the bar
         // lies that far from the unit's middle down the screen, along the ground)

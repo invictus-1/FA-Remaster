@@ -54,7 +54,7 @@ class StrategicIcons {
     // missile launchers): its "work" is that cycle, which the original shows only on the unit under
     // the mouse or selected, not always as a build's.
     bool fireClock = false;
-    // [lifebarrule] No life bar over it, whatever is asked: its blueprint says LifeBarRender = false (ferry beacons) or
+    // [lifebarrule] No life, shield or work bar over it, whatever is asked: its blueprint says LifeBarRender = false (ferry beacons) or
     // Display.HideLifebars = true, as the original's icon pass reads them (0x85c00d, 0x85c08c).
     bool noLifeBar = false;
   };
