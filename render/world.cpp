@@ -125,6 +125,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
   wear.readBlueprint = dust.readBlueprint;  // [unit dirt] (how each kind of unit moves: what takes mud)
   water.surf.readBlueprint = dust.readBlueprint;  // ([surf] which units are ships, and how fast they go)
   volumes.rampGlow = [this](const std::string& ramp) { return lights.RampGlow(ramp); };    // (volume explosions: a nuke's flash's hue)
+  volumes.groundAt = [this](float x, float z) { return std::max(LandHeight(x, z), map.water.present ? map.water.elevation : -1e9f); };  // [airblast]
 }
 
 World::~World() {
