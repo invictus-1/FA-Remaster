@@ -8,15 +8,16 @@ simulation that uses more than one core. For solo play, with your own copy of th
 
 | | |
 |---|---|
-| ![UEF against Cybran on the land bridge: a Monkeylord under fire](docs/images/showcase/33_battle_land_bridge.jpg) | ![Where the stream runs into the sea, gunships on patrol](docs/images/showcase/34_stream_beach.jpg) |
+| ![UEF against Cybran on the land bridge: a Monkeylord under fire, a shield behind it](docs/images/showcase/33_battle_land_bridge.jpg) | ![Where the stream runs into the sea, gunships on patrol](docs/images/showcase/34_stream_beach.jpg) |
 | ![The river through the forest](docs/images/showcase/40_scenery_river.jpg) | ![Night on the land bridge, lit by the guns](docs/images/showcase/35_battle_night.jpg) |
 | ![A Percival fires across the river in a storm, the shot mirrored in the puddles](docs/images/showcase/36_battle_rain.jpg) | ![The rock hill above the bay](docs/images/showcase/47_scenery_rock_hill_bay.jpg) |
 | ![A Monkeylord fires across the snow at dusk](docs/images/showcase/37_battle_snow_dusk.jpg) | ![A UEF Percival against a Cybran Brick](docs/images/showcase/38_percival_against_brick.jpg) |
+| ![An Aeon Galactic Colossus burns a Monkeylord, Harbingers beside it](docs/images/showcase/49_aeon_battle.jpg) | ![A Seraphim Ythotha and its tanks attack a shielded Fatboy](docs/images/showcase/51_seraphim_battle.jpg) |
 
 <details>
 <summary><b>Original and remastered, side by side</b> (a minute, 14 MB)</summary>
 
-<p align="center"><img src="docs/images/showcase/before_after.webp" alt="Nine short scenes, the original on the left and FA Remastered on the right: the coast, a battle, a walker at the beach, a close-up of two walkers, ships, buildings being built, aircraft, a night march, a nuke" width="100%"></p>
+<p align="center"><img src="docs/images/showcase/before_after.webp" alt="Nine short scenes, the original on the left and FA Remastered on the right: the coast, a battle, a walker at the beach, Percivals and Bricks marching past, ships, buildings being built, aircraft, a night march, a nuke" width="100%"></p>
 
 The same units, orders and camera in both. FA Remastered runs with its Ultra preset; the original has no night.
 </details>
