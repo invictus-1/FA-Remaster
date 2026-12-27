@@ -631,7 +631,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       e.attached = true;
       e.model = nullptr;  // [fxtable] (what it hangs on now has another)
       e.position = V(event.position);
-      rests_[e.row].entity = e.entity;  // [fxtable]
+      rests_[e.row].entity = e.entity;  // [fxtable] (not its position: only an emitter's is asked for, and this is a beam)
       ++hanging_[e.entity];
     }
     return;
