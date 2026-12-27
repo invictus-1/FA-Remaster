@@ -271,6 +271,9 @@ class World {
   bool lifeBarsOnEnemies = false;
   int dyingDrawn = 0;    // units drawn in the last frame that are in their death (falling, sinking, toppling)
   bool workBars = true;  // the thin bar of a unit's work and the pause mark, also while the life bars are off
+  // [reloadbars] The reload bar (a weapon with RenderFireClock: the unit's "work" is its firing cycle) as every other work
+  // bar (WorldPicture::SetReloadBarsAlways); false: only on a selected unit or the one under the mouse.
+  bool reloadBarsAlways = false;
   // [pausemark2] The pause mark over the allies' paused units too, as the original (WorldPicture::SetAlliesPauseMarks;
   // false: over the focus army's own units only), and where it is drawn: centred on the unit's icon place, as the
   // original (false, the viewer's --pause-mark-high: above the unit's top and 16 pixels more, as before 2026-11-14).
@@ -1846,6 +1849,12 @@ class World {
     double clock = 0;
   };
   std::unordered_map<uint32_t, std::vector<ShieldHit>> shieldHits_;
+  struct ReloadSeen {
+    float progress = 0;
+    uint32_t moved = 0;   // the beat it last moved in; 0: not seen moving
+    uint32_t looked = 0;  // the beat it was last asked for
+  };
+  std::unordered_map<uint32_t, ReloadSeen> reloadSeen_;  // [reloadbars] (by unit, while reloadBarsAlways)
   std::unordered_map<uint32_t, double> warpSince_;  // [warpin] (each unit warping in: the clock when its phase mesh was first seen on it)
   std::vector<Vec4> shellHits_;  // (one unit's for its shell, made anew for each)
   const Model* PropModel(const std::string& blueprint, const std::string& mesh);
