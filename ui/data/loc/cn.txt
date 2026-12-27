@@ -2186,3 +2186,15 @@ tr: 平静
 
 en: Your own and allied units hidden from radar (their stealth on, or in a stealth field) wear a veil, so you see which are hidden. Flowing: Cybran units in violet threads with light crawling slowly along them, the others in a pale shimmer. Calm: a faint, steady edge on all, easier on the eye with many units. Off: as in the original game, no sign.
 tr: 你与盟友的单位若对雷达隐藏（开启匿踪或处于匿踪力场中），会带上一层帷幕，便于你分辨哪些已隐藏。流动：塞布兰单位带紫色丝线，光沿丝线缓缓移动，其他单位为淡淡微光。平静：所有单位只有淡而稳定的边缘光，单位很多时更护眼。关闭：与原版游戏一样，无任何标记。
+
+en: Reload Bars
+tr: 装填进度条
+
+en: On Hover
+tr: 悬停时
+
+en: Always
+tr: 始终
+
+en: Heavy artillery, battleships and other slow-firing units show a bar that fills until their next shot is ready: only while selected or under the mouse, or always, as in the original game.
+tr: 重型火炮、战列舰等射速较慢的单位会显示一个进度条，填满时下一发即准备就绪：仅在被选中或鼠标指向时显示，或像原版游戏那样始终显示。

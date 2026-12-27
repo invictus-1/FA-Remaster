@@ -218,6 +218,7 @@ void PictureLooks(render::WorldPicture& p, const LookSettings& looks) {
   p.SetHiddenOutlines(looks.hiddenOutlines);
   p.SetWrecksOnceSeen(looks.wrecksOnceSeen);
   p.SetAlliesPauseMarks(looks.alliesPauseMarks);
+  p.SetReloadBarsAlways(looks.reloadBarsAlways);
   p.SetWreckPoses(looks.wreckPoses);
   p.SetStrongWaterMirror(looks.strongWaterMirror);
   p.SetSnowBake(looks.snowBake);
@@ -815,6 +816,7 @@ struct GameSession::Picture : WorldSource {
     if (!lookApplied || looks.wrecksOnceSeen != lookNow.wrecksOnceSeen) picture.SetWrecksOnceSeen(looks.wrecksOnceSeen);
     // (Allies' Pause Marks, ours: the renderer's answer to ui request 54)
     if (!lookApplied || looks.alliesPauseMarks != lookNow.alliesPauseMarks) picture.SetAlliesPauseMarks(looks.alliesPauseMarks);
+    if (!lookApplied || looks.reloadBarsAlways != lookNow.reloadBarsAlways) picture.SetReloadBarsAlways(looks.reloadBarsAlways);  // (Reload Bars)
     if (!lookApplied || looks.wreckPoses != lookNow.wreckPoses) picture.SetWreckPoses(looks.wreckPoses);
     if (!lookApplied || looks.strongWaterMirror != lookNow.strongWaterMirror) picture.SetStrongWaterMirror(looks.strongWaterMirror);
     if (!lookApplied || looks.snowBake != lookNow.snowBake) picture.SetSnowBake(looks.snowBake);  // (render request 99)

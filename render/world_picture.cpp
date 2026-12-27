@@ -139,6 +139,7 @@ struct WorldPicture::Impl {
   uint64_t allies = 0;                 // SetAllies (bit n: army n + 1)
   bool lifeBarsOnEnemies = false;      // SetLifeBarsOnEnemies
   bool alliesPauseMarks = true;        // SetAlliesPauseMarks [pausemark2]
+  bool reloadBarsAlways = false;       // SetReloadBarsAlways [reloadbars]
   StrategicIcons::ShotSettings shotIcons;  // SetProjectileIcons [projicons]
   float iconBlink[2] = {0.5f, 0.6f};   // SetIconBlink [hitblink]
   bool wrecksOnceSeen = false;         // SetWrecksOnceSeen [wrecksseen]
@@ -456,6 +457,7 @@ struct WorldPicture::Impl {
       uint64_t allies = 0;
       bool lifeBarsOnEnemies = false, remasteredEffects = true, temporalUpscale = false, weather = false, wrecksOnceSeen = false;
       bool alliesPauseMarks = true;  // [pausemark2]
+      bool reloadBarsAlways = false;  // [reloadbars]
       StrategicIcons::ShotSettings shotIcons;  // [projicons]
       float iconBlink[2] = {0.5f, 0.6f};       // [hitblink]
       bool wreckPoses = true;        // [wreckpose]
@@ -1430,6 +1432,7 @@ void WorldPicture::Impl::AskWarm(Load& l) {
   s.allies = allies;
   s.lifeBarsOnEnemies = lifeBarsOnEnemies;
   s.alliesPauseMarks = alliesPauseMarks;
+  s.reloadBarsAlways = reloadBarsAlways;
   s.shotIcons = shotIcons;  // [projicons]
   s.iconBlink[0] = iconBlink[0], s.iconBlink[1] = iconBlink[1];  // [hitblink]
   s.wrecksOnceSeen = wrecksOnceSeen;
@@ -1482,6 +1485,7 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
     w.alliedArmies = s.allies;
     w.lifeBarsOnEnemies = s.lifeBarsOnEnemies;
     w.pauseMarksOnAllies = s.alliesPauseMarks;
+    w.reloadBarsAlways = s.reloadBarsAlways;
     w.icons.shots = s.shotIcons;  // [projicons]
     w.icons.blinkSeconds = s.iconBlink[0], w.icons.blinkRate = s.iconBlink[1];  // [hitblink]
     w.wrecksOnceSeen = s.wrecksOnceSeen;
@@ -2222,6 +2226,7 @@ void WorldPicture::Impl::GiveSettings(World& w) const {
   w.alliedArmies = allies;
   w.lifeBarsOnEnemies = lifeBarsOnEnemies;
   w.pauseMarksOnAllies = alliesPauseMarks;  // [pausemark2]
+  w.reloadBarsAlways = reloadBarsAlways;    // [reloadbars]
   w.icons.shots = shotIcons;  // [projicons]
   w.icons.blinkSeconds = iconBlink[0], w.icons.blinkRate = iconBlink[1];  // [hitblink]
   w.wrecksOnceSeen = wrecksOnceSeen;
@@ -2431,6 +2436,7 @@ void WorldPicture::SetAllies(const std::vector<int>& armies) {
 
 void WorldPicture::SetLifeBarsOnEnemies(bool on) { impl_->lifeBarsOnEnemies = on; }
 void WorldPicture::SetAlliesPauseMarks(bool on) { impl_->alliesPauseMarks = on; }
+void WorldPicture::SetReloadBarsAlways(bool on) { impl_->reloadBarsAlways = on; }
 void WorldPicture::SetProjectileIcons(const StrategicIcons::ShotSettings& settings) { impl_->shotIcons = settings; }  // [projicons]
 void WorldPicture::SetIconBlink(float seconds, float rate) { impl_->iconBlink[0] = seconds, impl_->iconBlink[1] = rate; }  // [hitblink]
 

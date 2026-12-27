@@ -715,3 +715,13 @@ knows it, every section stays open and the log says so.
 
 Tests: `options_tabs.lua` (the counts, the buttons, the greys, the pairs, the way to a closed row), `lobby.lua` (the sections,
 the ocean's first value and its console name), `palette.lua` (a closed row found by its name and by another word).
+
+## "Reload Bars" (built 2026-12-27; Chris's yes to a player's wish)
+
+**Reload Bars** (`remaster_reload_bars`, console the same with `hover|always` or `0|1`; the Interface tab, right after the
+game's own life bar rows: "Always Show Enemy Lifebars" with FAF, "Show Lifebars of Attached Units" without): the bar of a
+unit whose slow weapon readies its next shot. On Hover (the default, Chris's choice of 2026-10-14): only on a unit that is
+selected or under the mouse. Always: on every such unit of the player's, the original's way. `LookSettings::reloadBarsAlways`,
+taken at once.
+
+Tests: `options_tabs.lua` (its place, its choices, the row and the console), `keys.lua` (the name).

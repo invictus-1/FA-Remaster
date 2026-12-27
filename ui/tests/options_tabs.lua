@@ -216,6 +216,27 @@ ForkThread(function()
     ConExecute("remaster_head_lamp_colour team")
     looks = moho64ui_Looks()
     check("and back", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "false 2")
+    -- Reload Bars (2026-12-27): on the Interface tab right after the game's last life bar row, On Hover at first; the
+    -- row's own set and the console's words reach the program at once
+    do
+        local at, row, after = 0, nil, nil
+        for index, item in O.options.ui.items do
+            if item.key == 'show_attached_unit_lifebars' or item.key == 'gui_render_enemy_lifebars' then at, after = index, item.key end
+            if item.key == 'remaster_reload_bars' then row = item row.at = index end
+        end
+        local words = {}
+        for _, s in (row and row.custom.states) or {} do table.insert(words, s.text .. "=" .. s.key) end
+        check("Reload Bars: its two choices, On Hover the default", table.concat(words, " ") .. " | " .. tostring(row and row.default), "On Hover=0 Always=1 | 0")
+        check("it stands right after the game's life bar rows", row and row.at == at + 1 and after ~= nil, true)
+        local got = tostring(moho64ui_Looks().reloadBarsAlways)
+        for _, value in { 1, 0 } do row.set('remaster_reload_bars', value, false) got = got .. " " .. tostring(moho64ui_Looks().reloadBarsAlways) end
+        for _, word in { "always", "nonsense", "hover", "1", "0" } do
+            ConExecute("remaster_reload_bars " .. word)
+            got = got .. " " .. tostring(moho64ui_Looks().reloadBarsAlways)
+        end
+        check("off at first, then the row's Always and On Hover, then the console's words", got, "false true false true true false true false")
+        row.at = nil
+    end
     -- the row of 2026-11-17: Wreck Poses (on: the original's way), the program's setting following the console
     check("Wreck Poses on at first (the original's way)", moho64ui_Looks().wreckPoses, true)
     ConExecute("remaster_wreck_poses 0")

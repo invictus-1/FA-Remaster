@@ -2186,3 +2186,15 @@ tr: Ruhig
 
 en: Your own and allied units hidden from radar (their stealth on, or in a stealth field) wear a veil, so you see which are hidden. Flowing: Cybran units in violet threads with light crawling slowly along them, the others in a pale shimmer. Calm: a faint, steady edge on all, easier on the eye with many units. Off: as in the original game, no sign.
 tr: Eigene und verbündete Einheiten, die vor dem Radar verborgen sind (durch eigene Radartarnung oder in einem Tarnfeld), tragen einen Schleier, damit Sie sehen, welche verborgen sind. Fließend: Cybran-Einheiten in violetten Fäden, an denen langsam Licht entlangwandert, die übrigen in einem blassen Schimmer. Ruhig: bei allen ein schwacher, gleichmäßiger Rand, bei vielen Einheiten angenehmer fürs Auge. Aus: kein Zeichen, wie im Originalspiel.
+
+en: Reload Bars
+tr: Nachladebalken
+
+en: On Hover
+tr: Bei Mauskontakt
+
+en: Always
+tr: Immer
+
+en: Heavy artillery, battleships and other slow-firing units show a bar that fills until their next shot is ready: only while selected or under the mouse, or always, as in the original game.
+tr: Schwere Artillerie, Schlachtschiffe und andere langsam feuernde Einheiten zeigen einen Balken, der sich füllt, bis ihr nächster Schuss bereit ist: nur solange sie ausgewählt sind oder unter dem Mauszeiger liegen, oder immer, wie im Originalspiel.

@@ -826,6 +826,11 @@ struct LookSettings {
   // request 54, render e4a967c1; the mark itself now sits on the unit's icon place as the original's). Console
   // remaster_allies_pause_marks 0|1.
   bool alliesPauseMarks = false;
+  // Reload Bars (Chris, 2026-12-27; asked for by a player): the bar of a unit whose slow weapon readies its next shot
+  // (heavy artillery, battleships and the like): only on a unit selected or under the mouse (false, the default: Chris's
+  // choice of 2026-10-14) or on every such unit (true: the original's way). At once, no restart. Console
+  // remaster_reload_bars hover|always (0|1).
+  bool reloadBarsAlways = false;
   // Wreck Poses (the renderer's request of 2026-11-17, render 7b30aa05, with the engine's batch 173; by Chris's rule
   // that a look is a player's option): a unit's wreck keeps the pose its unit died in, as in the original (true, the
   // default: a tank's turret stays turned, a walker lies as it fell), or every wreck in its resting pose (false, as

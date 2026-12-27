@@ -405,6 +405,11 @@ class WorldPicture {
   // units and, as the original, over its allies' (ON at first); off: over its own units only. A player's option
   // (Chris, 2026-11-13). The mark is centred on the unit's icon place, as the original draws it.
   void SetAlliesPauseMarks(bool on);
+  // [reloadbars] The player's option "Reload Bars" (issue 15; Chris, 2026-12-27): true, a unit whose weapon shows its
+  // firing cycle (RenderFireClock: the Summit, missile launchers) has its reload bar as every other unit's work bar, by the
+  // same rules (SetWorkBars, own units, not past the bars' distance, none where the blueprint hides them); false, as at
+  // first: only while it is selected or under the mouse. Taken at the next frame.
+  void SetReloadBarsAlways(bool on);
   // [projicons] The shots seen from far up (a nuke's symbol, yellow squares), in every view and on the minimap: the
   // original's console switches in one struct (shot_icons.h names each), its values at first.
   // SetStrategicIcons(false) leaves them, as the original's switch does: `on` false for a picture without any.

@@ -8,6 +8,9 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-27", lines = {
+        "New option: Reload Bars (Options, Interface). Always shows on all your heavy artillery, battleships and the like when their next shot is ready, as the original does. On Hover, as before, only on units selected or under the mouse. Asked for by NukemD, thank you!",
+    } },
     { date = "2026-12-26", lines = {
         "The Remastered tab in the Options is shorter: each section shows its most important settings first, and a button beside its name brings the rest.",
         "On a 4K screen, FSR 3 is on by default: almost the same picture at a much higher frame rate. If you already have settings, the main menu asks you once. Options > Remastered > Temporal Upscaling (FSR 3).",
