@@ -8,15 +8,16 @@ simulation that uses more than one core. For solo play, with your own copy of th
 
 | | |
 |---|---|
-| ![UEF against Cybran on the land bridge: a Monkeylord under fire](docs/images/showcase/33_battle_land_bridge.jpg) | ![Where the stream runs into the sea, gunships on patrol](docs/images/showcase/34_stream_beach.jpg) |
-| ![The river through the forest](docs/images/showcase/40_scenery_river.jpg) | ![Night on the land bridge, lit by the guns](docs/images/showcase/35_battle_night.jpg) |
-| ![A Percival fires across the river in a storm, the shot mirrored in the puddles](docs/images/showcase/36_battle_rain.jpg) | ![The rock hill above the bay](docs/images/showcase/47_scenery_rock_hill_bay.jpg) |
-| ![A Monkeylord fires across the snow at dusk](docs/images/showcase/37_battle_snow_dusk.jpg) | ![A UEF Percival against a Cybran Brick](docs/images/showcase/38_percival_against_brick.jpg) |
+| ![Where the stream runs into the sea, gunships on patrol](docs/images/showcase/34_stream_beach.jpg) | ![UEF against Cybran on the land bridge: a Monkeylord under fire, a shield behind it](docs/images/showcase/33_battle_land_bridge.jpg) |
+| ![An Aeon Galactic Colossus burns a Monkeylord, Harbingers beside it](docs/images/showcase/49_aeon_battle.jpg) | ![A Seraphim Ythotha and its tanks attack a shielded Fatboy](docs/images/showcase/51_seraphim_battle.jpg) |
+| ![A UEF battleship passes the cliffs](docs/images/showcase/48_fleets_cliffs.jpg) | ![Night on the land bridge, lit by the guns](docs/images/showcase/35_battle_night.jpg) |
+| ![A Percival fires across the river in a storm, the shot mirrored in the puddles](docs/images/showcase/36_battle_rain.jpg) | ![A Monkeylord fires across the snow at dusk](docs/images/showcase/37_battle_snow_dusk.jpg) |
+| ![A Percival up close](docs/images/showcase/44_percival_armour.jpg) | ![Gunships over the coast at sunset](docs/images/showcase/45_gunships_sunset.jpg) |
 
 <details>
 <summary><b>Original and remastered, side by side</b> (a minute, 14 MB)</summary>
 
-<p align="center"><img src="docs/images/showcase/before_after.webp" alt="Nine short scenes, the original on the left and FA Remastered on the right: the coast, a battle, a walker at the beach, a close-up of two walkers, ships, buildings being built, aircraft, a night march, a nuke" width="100%"></p>
+<p align="center"><img src="docs/images/showcase/before_after.webp" alt="Nine short scenes, the original on the left and FA Remastered on the right: the coast, a battle, a walker at the beach, Percivals and Bricks marching past, ships, buildings being built, aircraft, a night march, a nuke" width="100%"></p>
 
 The same units, orders and camera in both. FA Remastered runs with its Ultra preset; the original has no night.
 </details>
@@ -37,20 +38,22 @@ The same units, orders and camera in both. FA Remastered runs with its Ultra pre
 |---|---|
 | **Playable now** | Skirmish against AI, the campaign, replays, mods, saving and loading |
 | **Same game as the original** | 16 test replays play out identically to their last beat, 22 high-level FAF games over their first 18 minutes |
-| **Remastered** | All UEF and nearly all Cybran units and buildings, Seton's Clutch, the first campaign mission's ground. The models are not released yet |
-| **In work** | Speed, our faster version of M28AI, the installer, the Linux port |
-| **Platform** | Windows comes first. **A Linux port is underway**, a Mac version is planned. [Where they stand](docs/details.md#platforms) |
+| **Remastered units** | **All four factions:** every unit and building you can build in the original game, and their wrecks |
+| **Remastered maps** | Seton's Clutch, with new mountains and cliffs, and two bigger versions of it: 20 km and 40 km |
+| **Coming with the first release** | The remastered models and maps, the installer, our faster version of M28AI |
+| **In work** | More speed, and a long hunt for bugs, with and without FAF |
+| **Platform** | Windows comes first. **The Linux port plays** and is being made ready for others to try; a Mac version is planned. [Where they stand](docs/details.md#platforms) |
 
 The campaign has been finished by test scripts on every difficulty with every faction, but not yet played through by
-hand. So far the game has only been played on one, fast PC. Expect rough edges.
+hand. So far the game has only been played on one fast PC and, for a short while, on an old Linux laptop. Expect rough edges.
 
 ## What's new
 
 - **The world:** day and night, rain, snow, fog and storms, a real ocean with waves that ships ride, clear shallows
   and streams, land beyond the map's edge.
 - **Light:** lamps on units, shots that light the battle at night, ray tracing, FSR 3 upscaling.
-- **Units:** remastered models that stay close to the originals, with working treads and turrets, lamps and fine
-  detail up close.
+- **Units:** remastered models for all four factions that stay close to the originals, with working treads and turrets,
+  lamps and fine detail up close. Aeon and Seraphim buildings take shape in a glow of their own.
 - **Playing:** a replay timeline with bookmarks, a second screen, a follow camera, saved games, bug reports with
   one key.
 - **Takumi:** our own [map and unit texture tool](render/maptool/README.md), in a first version.
@@ -80,8 +83,19 @@ So far, on a 16-core PC:
 | 16,000 units on screen at 1440p | 51 fps | 74 fps |
 | The longest hitch when a new kind of unit first appears | 22 ms | 2 ms |
 
-*Before* is our own engine in early December 2026. Against the original, on the same replay of a big game: even for
-the first 16 minutes, then 1.2 to 1.6 times its speed.
+*Before* is our own engine in early December 2026.
+
+**Against the original**, the same replay of a big game against seven AIs, both as fast as they can go (27 December 2026):
+
+| Minute of the game | FA Remastered against the original |
+|---|---|
+| 4 to 16 | about 10 % slower |
+| 16 to 20 | about even |
+| 20 to 28 | 1.2 to 1.3 times as fast |
+| 28 to 35 | 1.5 to 1.6 times as fast |
+
+The early minutes only matter when you speed the game up: at normal speed both have plenty to spare there. We know
+where that time goes, and it's the next thing on the list.
 Every step: [docs/engine-optimisation-progress.md](docs/engine-optimisation-progress.md).
 
 ## About this project

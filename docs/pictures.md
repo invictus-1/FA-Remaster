@@ -1,14 +1,20 @@
 # Pictures
 
-Filmed in our own engine on Seton's Clutch Remastered, December 2026, without the interface.
+Taken in our own engine on Seton's Clutch Remastered, 27 December 2026, without the interface.
 
 > **Early look.** Units, maps and effects are still being worked on and may change. The original look still works and
 > can be used as it is.
 
 ## The battle
 
-![UEF against Cybran on the land bridge: a Monkeylord under fire](images/showcase/33_battle_land_bridge.jpg)
-*UEF against Cybran on the land bridge: a Monkeylord under fire*
+![UEF against Cybran on the land bridge: a Monkeylord under fire, a shield behind it](images/showcase/33_battle_land_bridge.jpg)
+*UEF against Cybran on the land bridge: a Monkeylord under fire, a shield behind it*
+
+![An Aeon Galactic Colossus burns a Monkeylord, Harbingers beside it](images/showcase/49_aeon_battle.jpg)
+*An Aeon Galactic Colossus burns a Monkeylord, Harbingers beside it*
+
+![A Seraphim Ythotha and its tanks attack a shielded Fatboy](images/showcase/51_seraphim_battle.jpg)
+*A Seraphim Ythotha and its tanks attack a shielded Fatboy*
 
 ![Night on the land bridge, lit by the guns](images/showcase/35_battle_night.jpg)
 *Night on the land bridge, lit by the guns*
@@ -19,6 +25,17 @@ Filmed in our own engine on Seton's Clutch Remastered, December 2026, without th
 ![A Monkeylord fires across the snow at dusk](images/showcase/37_battle_snow_dusk.jpg)
 *A Monkeylord fires across the snow at dusk*
 
+![Shield domes over a battle in the rain](images/showcase/22_storm_battle.jpg)
+*Shield domes over a battle in the rain*
+
+![A UEF nuke at dusk, the mountains behind it](images/showcase/27_nuke.jpg)
+*A UEF nuke at dusk, the mountains behind it*
+
+## At sea and in the air
+
+![A UEF battleship passes the cliffs](images/showcase/48_fleets_cliffs.jpg)
+*A UEF battleship passes the cliffs*
+
 ![Both fleets under way on the open water](images/showcase/41_fleets_afternoon.jpg)
 *Both fleets under way on the open water*
 
@@ -27,17 +44,23 @@ Filmed in our own engine on Seton's Clutch Remastered, December 2026, without th
 
 ## Up close
 
-![A UEF Percival against a Cybran Brick](images/showcase/38_percival_against_brick.jpg)
-*A UEF Percival against a Cybran Brick*
-
 ![A Percival up close](images/showcase/44_percival_armour.jpg)
 *A Percival up close*
+
+![A UEF Percival against a Cybran Brick](images/showcase/38_percival_against_brick.jpg)
+*A UEF Percival against a Cybran Brick*
 
 ![Percivals and Titans at the edge of the wood](images/showcase/42_uef_close.jpg)
 *Percivals and Titans at the edge of the wood*
 
 ![Loyalists and a Monkeylord before the wood](images/showcase/43_cybran_close.jpg)
 *Loyalists and a Monkeylord before the wood*
+
+![A Galactic Colossus and two shielded Harbingers](images/showcase/50_aeon_close.jpg)
+*A Galactic Colossus and two shielded Harbingers*
+
+![A Ythotha and two Seraphim siege tanks](images/showcase/52_seraphim_close.jpg)
+*A Ythotha and two Seraphim siege tanks*
 
 ## The world
 
@@ -56,13 +79,5 @@ Filmed in our own engine on Seton's Clutch Remastered, December 2026, without th
 ![The rock hill above the bay](images/showcase/47_scenery_rock_hill_bay.jpg)
 *The rock hill above the bay*
 
-## From October
-
-![A storm over the battle](images/showcase/22_storm_battle.jpg)
-*A storm over the battle*
-
-![A strategic nuke over Seton's Clutch](images/showcase/27_nuke.jpg)
-*A strategic nuke over Seton's Clutch*
-
-![Rain over the meadows](images/showcase/31_scenery_rain.jpg)
-*Rain over the meadows*
+![A break in the rain over the meadow](images/showcase/31_scenery_rain.jpg)
+*A break in the rain over the meadow*
