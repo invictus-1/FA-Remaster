@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "app/flight_cost.h"
+#include "app/glide.h"
 #include "core/log.h"
 #include "draw/draw.h"
 #include "maui/world_source.h"
@@ -746,6 +747,16 @@ class GameSession {
   void CopyAllies();
   double leadBeats_ = 0;         // the beats' own share of it (the longest lately, fading)
   double lastFrameSeconds_ = 0;  // the last frame's real time (Advance's `seconds`)
+  Glide glide_;  // (the picture's own clock while the beats come late: glide.h)
+  double AskedTick() const;
+  void MoveShown(double seconds);
+  // The end of a running beat waited for when it is near and the game is behind (WaitForNearEnd), so that the next
+  // begins at once and not a frame later: how long the beats took lately, the frame's time outside Advance, the last
+  // beat waited for, and when the beat on the thread was over.
+  double beatSeconds_ = 0, outsideSeconds_ = 0;
+  std::chrono::steady_clock::time_point advanceEndedAt_{}, workerEndedAt_{};
+  uint32_t waitedFor_ = 0xffffffffu;
+  bool WaitForNearEnd();
   void StartBeatOnThread();
   void FinishBeat();
   void DeliverBeatSync();

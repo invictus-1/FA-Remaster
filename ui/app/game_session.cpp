@@ -1214,6 +1214,10 @@ class GameSession::BeatWorker {
     std::unique_lock<std::mutex> lock(mutex_);
     done_.wait(lock, [&] { return !running_.load(std::memory_order_acquire); });
   }
+  bool WaitFor(double seconds) {  // (at most that long; true when it is over)
+    std::unique_lock<std::mutex> lock(mutex_);
+    return done_.wait_for(lock, std::chrono::duration<double>(seconds), [&] { return !running_.load(std::memory_order_acquire); });
+  }
 
  private:
   void Run() {
@@ -2114,12 +2118,27 @@ int GameSession::SyncsOwed() const {
   return (BeatRunning() || beatToFinish_ ? 1 : 0) + static_cast<int>(syncsToGive_.size());
 }
 
-// The moment the picture shows: the simulation's tick and the part of the next beat that has passed
-// (while a beat runs on its thread: the tick it will reach).
+// The moment the picture shows: the one asked for, or while the beats come late the glide's (MoveShown).
+// MOHO64UI_GLIDE=0: the asked one then too, past the newest beat, as before.
 double GameSession::PictureTick() const {
+  static const bool glides = [] {
+    const char* v = std::getenv("MOHO64UI_GLIDE");
+    return !v || std::string(v) != "0";
+  }();
+  return sim_ && glide_.on && glides ? glide_.shown : AskedTick();
+}
+
+// The simulation's tick and the part of the next beat that has passed (while a beat runs on its thread: the tick it
+// will reach).
+double GameSession::AskedTick() const {
   if (!sim_) return 0.0;
   const double tick = BeatRunning() ? static_cast<double>(beatFrom_) + 1.0 : static_cast<double>(sim_->tick());
   return tick + due_ / 0.1;
+}
+
+// Each frame, after the beats' step (glide.h).
+void GameSession::MoveShown(double seconds) {
+  if (sim_) glide_.Move(BeatRunning() ? beatFrom_ : sim_->tick(), AskedTick(), seconds);
 }
 
 namespace {
@@ -5133,7 +5152,8 @@ void GameSession::PresentToWindow(const SoftwareTarget& target, const IntRect& c
     // (The picture shows moment - 1, between the beats round it: past the newest beat it stands still.)
     if (sim_) {
       const uint32_t newest = BeatRunning() ? beatFrom_ : sim_->tick();
-      if (moment - 1.0 > static_cast<double>(newest) + 1e-6) {
+      // (late, the glide: it stands when it has reached the newest beat before the next is in)
+      if (moment - 1.0 > static_cast<double>(newest) + (glide_.on ? -1e-6 : 1e-6)) {
         ++times.heldPictures;
         // (MOHO64UI_HELD_LOG=1: each held frame with where the beats stood, to find what holds them; 2026-10-28)
         static const bool heldLog = std::getenv("MOHO64UI_HELD_LOG") != nullptr;
@@ -6907,9 +6927,37 @@ void GameSession::HoldScans() {
     if (t) t->hold = waits;
 }
 
+// The game is behind and the running beat about to end: the frame about to be drawn would hold up the next beat until it
+// is shown (7 ms of a 9 ms frame, so some 6 ms lost a beat at the highest speed, the engine's measure of 2026-12-27: a
+// quarter of the time there). So this frame waits for that end, when less is left of the beat than half a frame, once a
+// beat. MOHO64UI_BEAT_WAIT=<part of a frame> another limit, 0 none.
+bool GameSession::WaitForNearEnd() {
+  static const double part = [] {
+    const char* v = std::getenv("MOHO64UI_BEAT_WAIT");
+    return v ? std::atof(v) : 0.5;
+  }();
+  if (part <= 0 || !window || !glide_.on || !worker_ || beatSeconds_ <= 0 || waitedFor_ == beatFrom_) return false;
+  const double limit = outsideSeconds_ * part;
+  const double left = beatSeconds_ - std::chrono::duration<double>(std::chrono::steady_clock::now() - beatBegunAt_).count();
+  if (left > limit || left < -0.25 * beatSeconds_) return false;  // (or it is far longer than the last ones: no telling when)
+  waitedFor_ = beatFrom_;
+  return worker_->WaitFor(limit);
+}
+
 void GameSession::Advance(double seconds) {
   HoldScans();
   if (!sim_) return;
+  const auto beganAt = std::chrono::steady_clock::now();
+  if (advanceEndedAt_ != std::chrono::steady_clock::time_point{})
+    outsideSeconds_ = std::min(0.1, std::chrono::duration<double>(beganAt - advanceEndedAt_).count());
+  struct AtEnd {  // (whichever way it returns)
+    GameSession& s;
+    double seconds;
+    ~AtEnd() {
+      s.MoveShown(seconds);
+      s.advanceEndedAt_ = std::chrono::steady_clock::now();
+    }
+  } atEnd{*this, seconds};
   CheckKeptMoments();
   if (!postgame_ && !play_ && GameOver()) GameMoments(false);  // (the game's moments looked for from its end on, for the score screen)
   if (net_) {  // (a network game's speed: the one its clients agreed on, held down by every client's maxSP)
@@ -6940,8 +6988,11 @@ void GameSession::Advance(double seconds) {
   // a window)
   if (FrameCost().fakeMs >= 0) FrameCost().Note(FrameCost().fakeMs);
   if (BeatRunning()) {  // (the beats' thread is busy: the time counts, nothing else is done)
-    if (!save_ || !save_->writing) AdvanceClock(seconds);  // (a save being written: the game stands still)
-    return;
+    const bool saving = save_ && save_->writing;  // (a save being written: the game stands still)
+    if (saving || !WaitForNearEnd()) {
+      if (!saving) AdvanceClock(seconds);
+      return;
+    }
   }
   if (beatToFinish_) FinishBeat();
   if (save_ && ServeSave()) return;
@@ -7021,6 +7072,9 @@ void GameSession::StartBeatOnThread() {
   if (!worker_) worker_ = std::make_unique<BeatWorker>();
   beatToFinish_ = true;
   beatBegunAt_ = std::chrono::steady_clock::now();
+  if (glide_.on && workerEndedAt_ != std::chrono::steady_clock::time_point{})  // (behind: what is lost between two beats)
+    Times().beatGaps += std::chrono::duration<double>(beatBegunAt_ - workerEndedAt_).count(), ++Times().gaps;
+  workerEndedAt_ = {};
   // (what the beats' thread needs of this one's for the beat's sounds: see DecideBeatSounds)
   const bool decideSounds = sounds != nullptr;
   if (decideSounds) loopEntities_ = sounds->LoopEntities(), seekingAtBeat_ = seekTo_ != 0;
@@ -7073,7 +7127,8 @@ void GameSession::StartBeatOnThread() {
       if (views->describeId != 0xffffffffu && DescribeUnit(*sim_, views->describeId, &d)) views->describeText = DescribeUnitText(d);
       views->taken = true;
     }
-    workerViewsSeconds_ = std::chrono::duration<double>(Clock::now() - tv).count();
+    workerEndedAt_ = Clock::now();
+    workerViewsSeconds_ = std::chrono::duration<double>(workerEndedAt_ - tv).count();
   });
 }
 
@@ -7119,6 +7174,7 @@ void GameSession::FinishBeat() {
   const double speed = std::pow(10.0, pace.rate / 10.0);
   const double took = (workerSimSeconds_ + workerPictureSeconds_ + workerFingerprintSeconds_ + workerSoundSeconds_ + workerViewsSeconds_) * speed;
   leadBeats_ = std::max(took * 1.3, leadBeats_ * 0.9);
+  beatSeconds_ += (beatSeconds_ > 0 ? 0.4 : 1.0) * (took / speed - beatSeconds_);  // (WaitForNearEnd)
   // (A beat starts only in a frame: one frame's time more, or it starts up to a frame late.)
   // At most one beat. (A lead of up to two beats was tried on 2026-10-28, a switch MOHO64UI_LEAD_BEATS=2: it did not
   // help, held frames 7,203 -> 6,612 within the swing between spans, docs/ui-benchmarks.md; the switch went on
