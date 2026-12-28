@@ -104,6 +104,8 @@ class CardScenery {
   // processor picks), not in the first frame the card picks (a zoom out past the switch: 5 ms with the driver's copy
   // kept, more on a new build).
   void PrepareAhead() { MakePipelines(); }
+  // [plantdraws] Whether those three are there (a pipeline asked for on the device's own thread may still be being made).
+  bool Ready();
 
   // After Pick: the indirect draws of a pass that may have instances, by model, level and near: each one level's list
   // (`record`: the byte offset of its arguments in Buffer(); the vertex shader reads its list's start four words after

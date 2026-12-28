@@ -716,6 +716,7 @@ class MeshRenderer {
   int cardTurn_ = 0, cardSwitches_ = 0;
   bool CardPays();
   void CardKeep();
+  bool CardAhead();  // [plantdraws]
   void CardGive();
   // its variants of the models' pipelines (each pipeline's id and its variant reading the card's instances), their
   // sources, which variants the last check found wanted (blasts', plants', snow's, build's, sway motion's), and whether they

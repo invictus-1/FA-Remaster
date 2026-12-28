@@ -483,6 +483,16 @@ bool CardScenery::MakePipelines() {
   return true;
 }
 
+bool CardScenery::Ready() {
+  if (made_ <= 0) return false;
+  for (gfx::Pipeline p : {pickCs_, basesCs_, layCs_}) {  // (one that could not be made: ready, but never made)
+    if (!device_->PipelineReady(p)) return false;
+    if (!device_->PipelineMade(p) && device_->IndirectDraws()) device_->SetPipeline(p);  // (tried once more here, with its message: Decals::Usable)
+    if (!device_->PipelineMade(p)) return false;
+  }
+  return true;
+}
+
 bool CardScenery::Pick(const std::vector<uint32_t>& listed, const Pass* passes, int count, bool divertStream, uint64_t frame) {
   const auto t0 = std::chrono::steady_clock::now();
   for (std::vector<Draw>& d : draws_) d.clear();
