@@ -12,5 +12,8 @@ namespace ui {
 // the same. Any thread.
 std::string MapSum(const Vfs& vfs, const std::string& map, const std::string& save, const std::string& script);
 
+// Whether a text is such a sum (one of a later build's way, or a damaged one, is not: nothing to compare).
+bool IsMapSum(const std::string& text);
+
 }  // namespace ui
 }  // namespace moho

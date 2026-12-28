@@ -2702,7 +2702,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   session.replay = true;     // (the simulation's SessionIsReplay)
   session.focusArmy = -1;    // the player watches: no army of his (INFERRED: the original's start)
   session.adjustableSpeed = true;
-  if (h->mapSum.compare(0, 2, "1:") == 0) mapSumThen_ = h->mapSum;  // (what the map was then: OpenRecords compares; "2:": a later build's way)
+  if (IsMapSum(h->mapSum)) mapSumThen_ = h->mapSum;  // (what the map was then: OpenRecords compares; "2:": a later build's way)
   // The mods are the header's (GameMods as the launch had them: a list of tables with a uid).
   std::vector<std::string> uids;
   const int top = lua_gettop(L);
@@ -2992,7 +2992,7 @@ bool GameSession::ServeSave() {
   if (!s.writing) {
     if (beatsBegun_ == s.after) return false;  // (the orders given before it go with the next beat)
     std::string header, text, data;
-    header = ReplayHeaderBytes(*last_, *sim_);
+    header = ReplayHeaderBytes(*last_, *sim_, mapSum_);
     std::string uids;
     for (const std::string& uid : lastUids_) uids += uid + "\n";
     for (const std::string& part : {std::string(kSavedText), header, uids, std::to_string(last_->focusArmy), std::to_string(last_->gameSpeed),
@@ -4131,6 +4131,7 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
   orders_.clear();
   const ReplayHeader& h = session.header;
   mapSum_ = mapSumRun_.valid() ? mapSumRun_.get() : std::string();
+  if (loaded_ && IsMapSum(h.mapSum)) mapSum_ = h.mapSum;  // (a loaded game's is in its save: the map it was begun on)
   if (session.replay && !mapSum_.empty() && !mapSumThen_.empty() && mapSum_ != mapSumThen_) {
     mapChanged_ = true;
     Logf(LogLevel::Warning, "moho64ui: the map %s has changed since this replay was recorded (its sum %s, then %s): the replay may go differently",
@@ -4164,7 +4165,7 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
     if (noTable_) {  // (a campaign's operation: no lobby's table says how it was launched; a replay file's header does)
       if (std::FILE* f = std::fopen((base + ".SCFAReplay").c_str(), "wb")) recordReplay_ = std::make_unique<RecordFile>(f, base + ".SCFAReplay");
       if (!recordReplay_) Logf(LogLevel::Warning, "moho64ui: cannot write %s.SCFAReplay", base.c_str());
-      else recordReplay_->Write(ReplayHeaderBytes(session, sim));
+      else recordReplay_->Write(ReplayHeaderBytes(session, sim, mapSum_));
     }
     if (std::FILE* f = std::fopen((base + ".seed").c_str(), "wb")) {
       std::fprintf(f, "seed %u\nmap %s\narmies %zu\nfocus army %d\n", h.seed, h.map.c_str(), h.armies.size(), session.focusArmy + 1);

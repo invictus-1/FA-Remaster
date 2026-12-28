@@ -61,4 +61,8 @@ std::string MapSum(const Vfs& vfs, const std::string& map, const std::string& sa
   return text;
 }
 
+bool IsMapSum(const std::string& text) {
+  return text.size() == 18 && text.compare(0, 2, "1:") == 0 && text.find_first_not_of("0123456789abcdef", 2) == std::string::npos;
+}
+
 }  // namespace moho::ui
