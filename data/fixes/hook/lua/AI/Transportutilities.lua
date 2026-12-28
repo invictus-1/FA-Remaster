@@ -26,7 +26,7 @@ do
     -- The nearest base with a factory where they can stand.
     local function BaseOnLand(aiBrain, passengers, from)
         local nearest, distance
-        for _, base in aiBrain.BuilderManagers do
+        for _, base in aiBrain.BuilderManagers or {} do
             if base.Position and base.FactoryManager and base.FactoryManager:GetNumCategoryFactories(categories.ALLUNITS) > 0
                 and Stands(passengers, base.Position) then
                 local d = VDist2(from[1], from[3], base.Position[1], base.Position[3])
@@ -89,7 +89,9 @@ do
                 end
             end
         end
-        return Home(aiBrain, free, move)
+        -- (Not with none: it would look through the idle transports at once, find the one just taken out of the pool, and, where
+        -- nobody aboard can be put down, send it here again, on and on within one beat.)
+        if table.getn(free) > 0 then return Home(aiBrain, free, move) end
     end
 end
 
