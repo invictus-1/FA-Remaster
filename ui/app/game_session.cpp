@@ -1216,6 +1216,10 @@ class GameSession::BeatWorker {
     std::unique_lock<std::mutex> lock(mutex_);
     done_.wait(lock, [&] { return !running_.load(std::memory_order_acquire); });
   }
+  bool WaitFor(double seconds) {  // (at most that long; true when it is over)
+    std::unique_lock<std::mutex> lock(mutex_);
+    return done_.wait_for(lock, std::chrono::duration<double>(seconds), [&] { return !running_.load(std::memory_order_acquire); });
+  }
 
  private:
   void Run() {
@@ -2116,9 +2120,19 @@ int GameSession::SyncsOwed() const {
   return (BeatRunning() || beatToFinish_ ? 1 : 0) + static_cast<int>(syncsToGive_.size());
 }
 
-// The moment the picture shows: the simulation's tick and the part of the next beat that has passed
-// (while a beat runs on its thread: the tick it will reach).
+// The moment the picture shows: the one asked for, or while the beats come late the glide's (MoveShown).
+// MOHO64UI_GLIDE=0: the asked one then too, past the newest beat, as before.
 double GameSession::PictureTick() const {
+  static const bool glides = [] {
+    const char* v = std::getenv("MOHO64UI_GLIDE");
+    return !v || std::string(v) != "0";
+  }();
+  return sim_ && glide_.on && glides ? glide_.shown : AskedTick();
+}
+
+// The simulation's tick and the part of the next beat that has passed (while a beat runs on its thread: the tick it
+// will reach).
+double GameSession::AskedTick() const {
   if (!sim_) return 0.0;
   const double tick = BeatRunning() ? static_cast<double>(beatFrom_) + 1.0 : static_cast<double>(sim_->tick());
   return tick + due_ / 0.1;
@@ -5167,7 +5181,8 @@ void GameSession::PresentToWindow(const SoftwareTarget& target, const IntRect& c
     // (The picture shows moment - 1, between the beats round it: past the newest beat it stands still.)
     if (sim_) {
       const uint32_t newest = BeatRunning() ? beatFrom_ : sim_->tick();
-      if (moment - 1.0 > static_cast<double>(newest) + 1e-6) {
+      // (late, the glide: it stands when it has reached the newest beat before the next is in)
+      if (moment - 1.0 > static_cast<double>(newest) + (glide_.on ? -1e-6 : 1e-6)) {
         ++times.heldPictures;
         // (MOHO64UI_HELD_LOG=1: each held frame with where the beats stood, to find what holds them; 2026-10-28)
         static const bool heldLog = std::getenv("MOHO64UI_HELD_LOG") != nullptr;
@@ -6941,9 +6956,47 @@ void GameSession::HoldScans() {
     if (t) t->hold = waits;
 }
 
+// Each frame, after the beats' step (glide.h).
+void GameSession::MoveShown(double seconds) {
+  if (!sim_ || (save_ && save_->writing)) return;  // (a save being written on the beats' thread: the game stands still)
+  glide_.Move(BeatRunning() ? beatFrom_ : sim_->tick(), AskedTick(), seconds);
+}
+
+// The window's loop calls it where a frame has been shown and the next one's time has not come (the frame rate's limit,
+// or the screen's): behind, a beat that ends meanwhile would lie there for the rest of the frame and up to the next
+// Advance (4.4 ms of an 11.5 ms beat at the highest speed, measured 2026-12-28). Here it is finished and the next begun
+// as Advance does it, on the same thread, no frame under way. Not in a network game or a jump, with a save asked for,
+// behind the loading screen (RunAhead) or while the beats are held.
+// MOHO64UI_BEAT_CATCH=0: never.
+void GameSession::CatchBeat(std::chrono::steady_clock::time_point until) {
+  static const bool on = [] {
+    const char* v = std::getenv("MOHO64UI_BEAT_CATCH");
+    return !v || std::string(v) != "0";
+  }();
+  if (!on || !window) return;
+  using Clock = std::chrono::steady_clock;
+  while (sim_ && worker_ && beatToFinish_ && glide_.on && !aheadTo_ && !holdBeats_ && !save_ && !net_ && !rewinding_ && !seekTo_ && !CatchingUp()) {
+    if (BeatRunning()) {
+      const double left = std::chrono::duration<double>(until - Clock::now()).count();
+      if (left <= 0 || !worker_->WaitFor(left)) return;
+    }
+    advanceBeganAt_ = Clock::now();  // (the gap's measure: StartBeatOnThread)
+    FinishBeat();
+    const bool begun = sim_ && RunDueBeats(false);
+    GiveBeatSync();
+    if (!begun) return;
+  }
+}
+
 void GameSession::Advance(double seconds) {
   HoldScans();
   if (!sim_) return;
+  advanceBeganAt_ = std::chrono::steady_clock::now();
+  struct AtEnd {  // (whichever way it returns)
+    GameSession& s;
+    double seconds;
+    ~AtEnd() { s.MoveShown(seconds); }
+  } atEnd{*this, seconds};
   CheckKeptMoments();
   if (!postgame_ && !play_ && GameOver()) GameMoments(false);  // (the game's moments looked for from its end on, for the score screen)
   if (net_) {  // (a network game's speed: the one its clients agreed on, held down by every client's maxSP)
@@ -7055,6 +7108,11 @@ void GameSession::StartBeatOnThread() {
   if (!worker_) worker_ = std::make_unique<BeatWorker>();
   beatToFinish_ = true;
   beatBegunAt_ = std::chrono::steady_clock::now();
+  // (behind: what is lost between two beats; more than a tenth of a second is a pause, a save or a network game's wait)
+  if (glide_.on && workerEndedAt_ != std::chrono::steady_clock::time_point{} && beatBegunAt_ - workerEndedAt_ < std::chrono::milliseconds(100))
+    Times().beatGaps += std::chrono::duration<double>(beatBegunAt_ - workerEndedAt_).count(),
+        Times().gapWork += std::chrono::duration<double>(beatBegunAt_ - std::max(advanceBeganAt_, workerEndedAt_)).count(), ++Times().gaps;
+  workerEndedAt_ = {};
   // (what the beats' thread needs of this one's for the beat's sounds: see DecideBeatSounds)
   const bool decideSounds = sounds != nullptr;
   if (decideSounds) loopEntities_ = sounds->LoopEntities(), seekingAtBeat_ = seekTo_ != 0;
@@ -7107,7 +7165,8 @@ void GameSession::StartBeatOnThread() {
       if (views->describeId != 0xffffffffu && DescribeUnit(*sim_, views->describeId, &d)) views->describeText = DescribeUnitText(d);
       views->taken = true;
     }
-    workerViewsSeconds_ = std::chrono::duration<double>(Clock::now() - tv).count();
+    workerEndedAt_ = Clock::now();
+    workerViewsSeconds_ = std::chrono::duration<double>(workerEndedAt_ - tv).count();
   });
 }
 

@@ -8,6 +8,10 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-28", lines = {
+        "When a battle is more than your PC can keep up with, units keep moving smoothly, only slower, instead of stopping and jumping.",
+        "Replays and games you speed up run faster, above all in their first minutes.",
+    } },
     { date = "2026-12-27", lines = {
         "New option: Reload Bars (Options, Interface). Always shows on all your heavy artillery, battleships and the like when their next shot is ready, as the original does. On Hover, as before, only on units selected or under the mouse. Asked for by NukemD, thank you!",
         "Fixed: the orange bars over the small Cybran builder drones no longer stay on the screen when you zoom far out, as in the original. Reported by NukemD.",

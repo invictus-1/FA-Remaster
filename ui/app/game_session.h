@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "app/flight_cost.h"
+#include "app/glide.h"
 #include "core/log.h"
 #include "draw/draw.h"
 #include "maui/world_source.h"
@@ -659,6 +660,9 @@ class GameSession {
   int SyncsOwed() const;
   // While a beat runs there: the time that passes (the picture's moment moves on; no beat starts).
   void AdvanceClock(double seconds);
+  // Behind, between two frames: a running beat that ends before `until` is finished and the next begun at once.
+  void CatchBeat(std::chrono::steady_clock::time_point until);
+  void MoveShown(double seconds);  // (the picture's clock while the beats come late, each frame: glide.h)
   // A beat still on its thread: wait for it and finish it (its sounds, its sync).
   void WaitForBeat();
   // The world picture's own numbers for the performance statistics (WorldPicture::LastStats: the
@@ -749,6 +753,10 @@ class GameSession {
   void CopyAllies();
   double leadBeats_ = 0;         // the beats' own share of it (the longest lately, fading)
   double lastFrameSeconds_ = 0;  // the last frame's real time (Advance's `seconds`)
+  Glide glide_;  // (the picture's own clock while the beats come late: glide.h)
+  double AskedTick() const;
+  // (the time lost between two beats of a game that is behind, for the window's totals: StartBeatOnThread)
+  std::chrono::steady_clock::time_point advanceBeganAt_{}, workerEndedAt_{};
   void StartBeatOnThread();
   void FinishBeat();
   void DeliverBeatSync();

@@ -2047,6 +2047,7 @@ int main(int argc, char** argv) {
       hooks.direct = [&]() { return session.DrawsToWindow(); };
       hooks.present = [&](const ui::SoftwareTarget& layer, const ui::IntRect& changed) { session.PresentToWindow(layer, changed); };
       hooks.waitForFrame = [&]() { session.WaitForNextFrame(); };
+      hooks.between = [&](std::chrono::steady_clock::time_point until) { session.CatchBeat(until); };
       // [head2] The second head's window: the renderer's second window on the window's picture (GameSession)
       hooks.secondOpened = [&](void* handle, int w, int h) { return session.UseSecondWindow(handle, w, h); };
       hooks.secondOn = [&]() { return session.SecondWindowOn(); };
@@ -2063,7 +2064,7 @@ int main(int argc, char** argv) {
       // MOHO64UI_BEAT_LOG=1 names each wait). MOHO64UI_SHOW_ONLY_DURING_BEATS=1: frames during a
       // beat only show the picture, as before.
       if (std::getenv("MOHO64UI_SHOW_ONLY_DURING_BEATS") != nullptr) hooks.busy = [&]() { return session.running() && session.BeatRunning(); };
-      hooks.clock = [&](double seconds) { session.AdvanceClock(seconds); };
+      hooks.clock = [&](double seconds) { session.AdvanceClock(seconds), session.MoveShown(seconds); };
     }
     // (the window's title while the picture is made anew after the graphics device was lost: GameSession::ServeDevice)
     hooks.prefsStale = [&]() { return frontStale && !game; };

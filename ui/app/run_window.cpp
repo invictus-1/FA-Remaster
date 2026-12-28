@@ -468,6 +468,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   MOHO_THREAD_NAME("ui");
   auto msSince = [](Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); };
   FramePace pace;  // (the frame cap: frame_pace.h)
+  SpareTime spareTime;  // (hooks.between with the screen's own rate: frame_pace.h)
   while ((maxFrames == 0 || frames < maxFrames) && !ExitRequested()) {
     const auto loopTop = Clock::now();
     NoteFrame();  // (the freeze watch, user/events.h; the parts below are its)
@@ -484,6 +485,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
       if (hooks.waitForFrame) hooks.waitForFrame();
     }
     parts.wait = msSince(loopTop);
+    spareTime.Waited(parts.wait);
     const auto pumpAt = Clock::now();
     bool pumped = true;
     {
@@ -830,7 +832,19 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     double period = pacing.verticalSync ? (direct ? 0.0 : 1.0 / std::max(24, refresh)) : pacing.frameMs / 1000.0;
     if (hooks.framePeriod) period = std::max(period, hooks.framePeriod());
     NoteFramePart("the wait for the next frame's time");
-    std::this_thread::sleep_until(pace.Next(Clock::now(), period));
+    const Clock::time_point next = pace.Next(Clock::now(), period);
+    if (hooks.between && !hooks.busy) {
+      // (With the screen's own rate the wait for the next frame is the renderer's, waitForFrame at the loop's top; the
+      // frames keep their times either way.)
+      const bool screens = direct && pacing.verticalSync;
+      const auto from = Clock::now();
+      const double spare = screens ? spareTime.Ms() : std::chrono::duration<double, std::milli>(next - from).count();
+      if (spare > 0) {
+        hooks.between(from + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(spare)));
+        if (screens) spareTime.Used(std::min(spare, msSince(from)));
+      }
+    }
+    std::this_thread::sleep_until(next);
   }
   EndFrames();
   if (longFrames.thresholdMs > 0) {  // (the long frames of the minute that had not ended, not written)
@@ -884,6 +898,9 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
            now.soundBeatMost * 1000.0, now.syncMost * 1000.0);
     Logf(LogLevel::Info, "moho64ui: window: %d of %d frames showed the world standing still (the next beat not there yet)",
          now.heldPictures - timesBefore.heldPictures, counted);
+    if (const int gaps = now.gaps - timesBefore.gaps; gaps > 0)
+      Logf(LogLevel::Info, "moho64ui: window: behind at %d beats: %.2f ms from one's end to the next one's start (%.2f of it the work between them)",
+           gaps, (now.beatGaps - timesBefore.beatGaps) * 1000.0 / gaps, (now.gapWork - timesBefore.gapWork) * 1000.0 / gaps);
   }
   if (!pointersShown.empty()) Logf(LogLevel::Info, "moho64ui: window: mouse pointers shown: %s", pointersShown.c_str());
   if (window2) {
