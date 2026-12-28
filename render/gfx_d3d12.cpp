@@ -629,6 +629,12 @@ class D3D12Device final : public Device {
   bool CreateTargets();
   void WaitFence(uint64_t value);
   void WaitIdle();
+  // [waitnames] a buffer or picture made on the card, timed for the log of long frames
+  template <class... A>
+  HRESULT Committed(A&&... a) {
+    HitchLog::Wait waited("making a buffer or picture on the card");
+    return device_->CreateCommittedResource(std::forward<A>(a)...);
+  }
   // [devicelost] The device's removal noticed and said (gfx.h, Device::Lost). Gone: whether the device is lost, by a
   // call's result (`hr`: one of DXGI's device-removed kind) or, whatever it is, by the device's own word
   // (GetDeviceRemovedReason); the first time, the reason is kept and one line said of it, with DRED's breadcrumbs where
@@ -1378,7 +1384,7 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
     D3D12_RESOURCE_DESC rd = BufferResourceDesc(static_cast<UINT64>(kFrames) * kMarks * 8);
     if (SUCCEEDED(queue_->GetTimestampFrequency(&frequency)) && frequency &&
         SUCCEEDED(device_->CreateQueryHeap(&qd, IID_PPV_ARGS(timeQueries_.Put()))) &&
-        SUCCEEDED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+        SUCCEEDED(Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                    IID_PPV_ARGS(timeReadback_.Put()))))
       ticksPerMs_ = static_cast<double>(frequency) / 1000.0;
     else
@@ -1499,7 +1505,7 @@ bool D3D12Device::CreateTargets() {
   clear.Format = kDepthFormat;
   clear.DepthStencil.Depth = 0.0f;
   D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
-  HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &dd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear,
+  HRESULT hr = Committed(&hp, D3D12_HEAP_FLAG_NONE, &dd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear,
                                                 IID_PPV_ARGS(depth_.Put()));
   if (FAILED(hr)) return Complain("creating the depth buffer", hr), false;
   device_->CreateDepthStencilView(depth_.Get(), nullptr, dsvStart_);
@@ -1669,7 +1675,7 @@ void D3D12Device::SwitchLatency() {
     D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_READBACK);
     D3D12_RESOURCE_DESC rd = BufferResourceDesc(16 * kFrames);
     if (FAILED(device_->CreateQueryHeap(&qd, IID_PPV_ARGS(latencyQueries_.Put()))) ||
-        FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(latencyTimes_.Put()))))
+        FAILED(Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(latencyTimes_.Put()))))
       latencyQueries_ = {}, latencyTimes_ = {};
   }
   if (generating_) StopPresenter();
@@ -2326,7 +2332,7 @@ bool D3D12Device::Stage(uint64_t size, uint64_t align, uint8_t** cpu, ID3D12Reso
     p.size = std::max<uint64_t>(32ull << 20, (size + 65535) / 65536 * 65536);
     D3D12_HEAP_PROPERTIES up = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     D3D12_RESOURCE_DESC rd = BufferResourceDesc(p.size);
-    HRESULT hr = device_->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+    HRESULT hr = Committed(&up, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
                                                   IID_PPV_ARGS(p.resource.Put()));
     void* mapped = nullptr;
     if (SUCCEEDED(hr)) hr = p.resource->Map(0, nullptr, &mapped);
@@ -2363,7 +2369,7 @@ bool D3D12Device::CutBlock(uint64_t size, int* block, uint64_t* offset) {
   D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
   D3D12_RESOURCE_DESC rd = BufferResourceDesc(b.size);
   // (buffers start in the common state and are promoted by their first use: the copy, later the draw)
-  HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr,
+  HRESULT hr = Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr,
                                                 IID_PPV_ARGS(b.resource.Put()));
   if (FAILED(hr)) {
     Complain("creating a block of buffers", hr);
@@ -2429,7 +2435,7 @@ Span D3D12Device::AllocateIn(FramePages<Page>& pages, size_t pageSize, size_t si
   const auto at = pages.Take(size, align, pageSize, [this](size_t bytes, Page* p) {
     D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
     D3D12_RESOURCE_DESC rd = BufferResourceDesc(bytes);
-    HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+    HRESULT hr = Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
                                                   IID_PPV_ARGS(p->resource.Put()));
     void* mapped = nullptr;
     if (SUCCEEDED(hr)) hr = p->resource->Map(0, nullptr, &mapped);
@@ -2457,7 +2463,7 @@ Buffer D3D12Device::CreateBuffer(const BufferDesc& desc) {
     D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
     D3D12_RESOURCE_DESC rd = BufferResourceDesc(desc.size);
     rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-    HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(rec.card.Put()));
+    HRESULT hr = Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(rec.card.Put()));
     if (FAILED(hr)) return Complain("making a card buffer", hr), Buffer{};
     if (desc.data || !desc.blank) {
       uint8_t* cpu = nullptr;
@@ -2600,7 +2606,7 @@ Texture D3D12Device::CreateTexture(const TextureDesc& desc) {
   rd.SampleDesc.Count = 1;
   D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
   const auto t0 = std::chrono::steady_clock::now();  // [hitches] (its parts' times, for the hitch log)
-  HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+  HRESULT hr = Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                 IID_PPV_ARGS(rec.resource.Put()));
   if (FAILED(hr)) return Complain("creating a texture", hr), Texture{};
   const auto t1 = std::chrono::steady_clock::now();
@@ -2740,7 +2746,7 @@ std::unique_ptr<Device::Prepared> D3D12Device::PrepareTexture(const TextureDesc&
   rd.Format = format;
   rd.SampleDesc.Count = 1;
   D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_DEFAULT);
-  HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(p->resource.Put()));
+  HRESULT hr = Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(p->resource.Put()));
   if (FAILED(hr)) return Complain("creating a texture", hr), nullptr;
   const UINT subresources = static_cast<UINT>(desc.mips * desc.layers);
   p->layouts.resize(subresources);
@@ -2749,7 +2755,7 @@ std::unique_ptr<Device::Prepared> D3D12Device::PrepareTexture(const TextureDesc&
   device_->GetCopyableFootprints(&rd, 0, subresources, 0, p->layouts.data(), rows.data(), rowBytes.data(), &p->total);
   D3D12_HEAP_PROPERTIES up = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
   D3D12_RESOURCE_DESC bd = BufferResourceDesc(std::max<uint64_t>(p->total, 256));
-  hr = device_->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(p->staging.Put()));
+  hr = Committed(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(p->staging.Put()));
   if (FAILED(hr)) return Complain("allocating a texture's upload buffer", hr), nullptr;
   uint8_t* mapped = nullptr;
   const D3D12_RANGE none = {0, 0};
@@ -2850,7 +2856,7 @@ std::unique_ptr<Device::Prepared> D3D12Device::PrepareBuffer(const BufferDesc& d
   p->desc.data = nullptr;
   D3D12_HEAP_PROPERTIES up = HeapProps(D3D12_HEAP_TYPE_UPLOAD);
   D3D12_RESOURCE_DESC bd = BufferResourceDesc(desc.size);
-  HRESULT hr = device_->CreateCommittedResource(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(p->staging.Put()));
+  HRESULT hr = Committed(&up, D3D12_HEAP_FLAG_NONE, &bd, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(p->staging.Put()));
   if (FAILED(hr)) return Complain("allocating a buffer's upload buffer", hr), nullptr;
   void* mapped = nullptr;
   const D3D12_RANGE none = {0, 0};
@@ -2922,7 +2928,7 @@ HRESULT D3D12Device::TargetResource(const TargetDesc& desc, Com<ID3D12Resource>*
     rd.Format = ToDxgi(desc.format);
     rd.SampleDesc.Count = 1;
     rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-    return device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
+    return Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd,
                                             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, nullptr,
                                             IID_PPV_ARGS(out->Put()));
   }
@@ -2940,7 +2946,7 @@ HRESULT D3D12Device::TargetResource(const TargetDesc& desc, Com<ID3D12Resource>*
   D3D12_CLEAR_VALUE clear = {};
   clear.Format = format;
   if (!depth) std::memcpy(clear.Color, desc.clearValue, sizeof clear.Color);
-  return device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
+  return Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd,
                                           D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, &clear,
                                           IID_PPV_ARGS(out->Put()));
 }
@@ -4244,7 +4250,7 @@ Com<ID3D12Resource> D3D12Device::RayBuffer(uint64_t size, D3D12_RESOURCE_STATES 
   D3D12_RESOURCE_DESC rd = BufferResourceDesc(size);
   rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
   Com<ID3D12Resource> r;
-  const HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, nullptr, IID_PPV_ARGS(r.Put()));
+  const HRESULT hr = Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, state, nullptr, IID_PPV_ARGS(r.Put()));
   if (FAILED(hr)) Complain("making a ray tracing structure's buffer", hr);
   return r;
 }
@@ -4631,7 +4637,7 @@ void D3D12Device::EndFrame(std::vector<uint8_t>* capture, bool present) {
       Retire(readback_.Get());
       D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_READBACK);
       D3D12_RESOURCE_DESC rd = BufferResourceDesc(total);
-      HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+      HRESULT hr = Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                     IID_PPV_ARGS(readback_.Put()));
       readbackSize_ = SUCCEEDED(hr) ? total : 0;
       if (FAILED(hr)) Complain("creating the read-back buffer", hr);
@@ -5221,7 +5227,7 @@ void D3D12Device::ShowExtras(bool present) {
         w.readback.Reset();
         D3D12_HEAP_PROPERTIES hp = HeapProps(D3D12_HEAP_TYPE_READBACK);
         D3D12_RESOURCE_DESC rd = BufferResourceDesc(total);
-        HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+        HRESULT hr = Committed(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
                                                       IID_PPV_ARGS(w.readback.Put()));
         w.readbackSize = SUCCEEDED(hr) ? total : 0;
       }

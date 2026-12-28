@@ -457,6 +457,7 @@ class Memory {
     VkMemoryAllocateFlagsInfo flags{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
     flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
     if (linear && deviceAddresses_) mai.pNext = &flags;
+    HitchLog::Wait waited("taking memory on the card");  // [waitnames]
     if (vkAllocateMemory(device_, &mai, nullptr, &b.memory) != VK_SUCCESS) {
       lock.lock();
       return false;
@@ -3312,6 +3313,7 @@ void VulkanDevice::FlushUploads() {
   VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
   si.commandBufferCount = 1;
   si.pCommandBuffers = &u.cmd;
+  HitchLog::Wait waited("handing copies to the card (vkQueueSubmit)");  // [waitnames]
   Seen(vkQueueSubmit(queue_, 1, &si, u.done), "a queue's submit", true);
   upload_ = (upload_ + 1) % kUploadBatches;
   uploadOpen_ = false;
