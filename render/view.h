@@ -232,7 +232,7 @@ struct ViewConstants {
   // [planet] xyz: what the planet's water colour adds to 1 (PlanetLight::water; 0: our own sea); w unused.
   float planetWater[4];
   // [screenlight] Bounce light from the screen (screen_light.h, World::screenLight): x how much of it a surface takes (0: none,
-  // exactly as without it); y, z the size of its picture of the frame before; w [glowlight] 1: the effects' light too (glow_light.h; the same size and frame). screenLast: world -> that frame's screen.
+  // exactly as without it); y, z the size of its picture of the frame before; w [glowlight] above 0: the effects' light too (glow_light.h; the same size and frame), and [glowroom] how bright it makes a surface at most. screenLast: world -> that frame's screen.
   float screenLight[4];
   Mat4 screenLast;
 };
@@ -306,7 +306,7 @@ cbuffer View : register(b0) {
                           // y [farform] how much of its form the sculpted land far out keeps in the far distance's tone;
                           // z [finemetal] the fine metal detail's strength (0: none); w [sloperelief] 1 = small shapes keep their form on a slope
   float4 planetWater;     // [planet] xyz: the water's own colour times 1 + this (the sky it mirrors: PlanetMirror); w: the sun's mirror image held under this (0: not)
-  float4 screenLight;     // [screenlight] bounce light from the screen: x how much (0: none); y, z its picture's size; w [glowlight] the effects' light
+  float4 screenLight;     // [screenlight] bounce light from the screen: x how much (0: none); y, z its picture's size; w [glowlight] the effects' light: how bright at most (0: none)
   row_major float4x4 screenLast;
 };
 // [sloperelief] The ground's materials are read lying flat; their normals are then turned with the ground (the turn that takes "up" to

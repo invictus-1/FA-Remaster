@@ -46,6 +46,10 @@ struct FrameUnit {
   // silo, repairs, captures or reclaims, or a factory it carries builds): workProgress is that work's, not the time a weapon
   // takes to reload, which the scripts show in the same number. False where nothing says it (a recording).
   bool atWork = false;
+  // [charge] How far its first weapon is loaded, 0 right after a shot .. 1 it may fire (the weapon's fire clock: a shot
+  // begins with it, also one that charges first). 1 too for a unit without one, for a weapon fired by hand alone (it keeps no
+  // clock) and where nothing says it (a recording).
+  float charge = 1;
   // Its shield, when it carries one (a generator's bubble, a personal shield): whether it has one
   // at all, and how much of it is left, 0..1, as the shield's script last said (0 with a shield:
   // it is down or switched off).

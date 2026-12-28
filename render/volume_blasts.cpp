@@ -52,12 +52,12 @@ cbuffer Volume : register(b1) {
   float4 volGrid;        // xyz the field's cells; w the time (seconds: the detail's drift)
   float4 volAtlas;       // the file: x slices across a frame, y frames across, z, w 1 / its width and height
   float4 volFrames;      // x the file's frame before this moment, y the one after, z how far toward it
-  float4 volLowA;        // the frame before's box: its low corner (world)
+  float4 volLowA;        // the frame before's box: its low corner (world); w [airblast] the file's unit (world: the blast's radius as it is drawn)
   float4 volSizeA;       // and its size
   float4 volLowB;        // the frame after's
   float4 volSizeB;
   float4 volLightCells;  // xyz the light's cells; w what its glow is multiplied by (the night's dimming of glowing effects)
-  float4 volExtra;       // x the camera's near distance; y 1 / the smoke's shadow map's strength; w the blast's radius
+  float4 volExtra;       // x the camera's near distance; y 1 / the smoke's shadow map's strength; z [airblast] how far below its floor a blast in the air reaches (0: it stands on the ground); w the blast's radius
 };
 
 // Where the line o + d t is in the box: (where it enters, where it leaves).
@@ -93,7 +93,18 @@ float2 FromFile(float3 u, float frame) {
 [numthreads(4, 4, 4)] void Fill(uint3 id : SV_DispatchThreadID) {
   if (any(id >= uint3(volGrid.xyz))) return;
   float3 p = volLow.xyz + (id + 0.5) / volGrid.xyz * volSize.xyz;
+  // [airblast] (the files stand on the ground, their underside flat: in the air that was a floor of nothing. Below it now a
+  // bowl: what the file has a little over its floor (the lowest of it lies cold on the ground), drawn in as it goes down)
+  float left = 1;
+  [branch] if (volExtra.z > 0) {
+    float floorAt = volLow.y + volExtra.z, down = saturate((floorAt - p.y) / volExtra.z), over = volLowA.w * 0.12;
+    float2 middle = volLow.xz + volSize.xz * 0.5;
+    p.xz = middle + (p.xz - middle) / sqrt(max(1 - down * down, 1e-3));
+    p.y = max(p.y, floorAt + over + down * volLowA.w * 0.2);
+    left = 1 - smoothstep(0.7, 1, down);
+  }
   float2 v = lerp(FromFile((p - volLowA.xyz) / volSizeA.xyz, volFrames.x), FromFile((p - volLowB.xyz) / volSizeB.xyz, volFrames.y), volFrames.z);
+  v.x *= left;
   volFieldOut[id] = float2(v.x * volSize.w, v.y);
 }
 #endif
@@ -450,6 +461,7 @@ void VolumeBlasts::Start(Vec3 at, float radius, double born, bool nuke, float fl
       if (std::fabs(born - r.w) < 10 && std::hypot(at.x - r.x, at.z - r.y) < radius * 2.5f) radius = std::max(radius, r.z);
   Blast b;
   b.at = at;
+  b.above = groundAt ? std::max(at.y - groundAt(at.x, at.z), 0.0f) : 0.0f;  // [airblast]
   b.radius = radius;
   b.born = born;
   b.nuke = nuke;
@@ -830,6 +842,11 @@ void VolumeBlasts::Place(Slot* slot, const Blast& b, Sequence* s, double clock) 
   // this moment's box: between the two frames' (the volume read in each frame where this box lies in its own)
   slot->low = Lerp(slot->lowA, slot->lowB, slot->share);
   slot->size = Lerp(slot->sizeA, slot->sizeB, slot->share);
+  // [airblast] (as far below as there is room over the ground; a blast on it or just over it stays as its file has it, the
+  // bowl growing with the height: a radius told larger a moment later does not make it jump)
+  slot->under = b.nuke ? 0.0f : std::min(b.above, b.radius * 0.6f) * Smooth(b.radius * 0.1f, b.radius * 0.4f, b.above) * trySize;
+  slot->low.y -= slot->under;
+  slot->size.y += slot->under;
   // (its last twentieth fades out, whatever the file does)
   slot->fade = 1 - Smooth(s->Seconds() * 0.95f, s->Seconds(), age);
 }
@@ -1037,7 +1054,7 @@ void VolumeBlasts::Constants(const Slot& s, const View& view, float* out) const 
   k.frames[0] = static_cast<float>(s.frameA);
   k.frames[1] = static_cast<float>(s.frameB);
   k.frames[2] = s.share;
-  put(k.lowA, s.lowA, 0);
+  put(k.lowA, s.lowA, b.radius * trySize);
   put(k.sizeA, s.sizeA, 0);
   put(k.lowB, s.lowB, 0);
   put(k.sizeB, s.sizeB, 0);
@@ -1045,6 +1062,7 @@ void VolumeBlasts::Constants(const Slot& s, const View& view, float* out) const 
       view.constants.falling[3] > 0 ? std::pow(view.constants.falling[3], nightPower) : 1.0f);  // ([volnight])
   k.extra[0] = 0;  // (Draw sets the camera's near distance)
   k.extra[1] = 1 / std::max(view.constants.smokeShadow[2], 1e-3f);
+  k.extra[2] = s.under;  // [airblast]
   k.extra[3] = b.radius;
   std::memcpy(out, &k, sizeof k);
 }

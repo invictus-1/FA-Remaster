@@ -71,6 +71,7 @@ class VolumeBlasts {
   void Clear();
   // The colour a ramp texture glows in (the world sets it: Lights::RampGlow): a nuke's flash takes its hue.
   std::function<Vec3(const std::string&)> rampGlow;
+  std::function<float(float x, float z)> groundAt;  // [airblast] the ground's height there, or the water's (the world sets it)
   // VolumeReplaces = "inside": told of each blast as it is born or grows (where, how large, when), for the emitters
   // started just before it under it to be taken back (the world sets it: Particles::VolumeBorn); and whether one born
   // within `insideSeconds` of `when` is over that place (for those started just after it: they are not started).
@@ -179,6 +180,7 @@ class VolumeBlasts {
   };
   struct Blast {
     Vec3 at;              // where it went off
+    float above = 0;      // [airblast] how high over the ground or the water that was
     float radius = 1;     // the file's unit, world units
     double born = 0;
     bool nuke = false;
@@ -198,6 +200,7 @@ class VolumeBlasts {
     int blast = -1;
     const Sequence* sequence = nullptr;
     Vec3 low, size;             // the box (world)
+    float under = 0;            // [airblast] how much of the box lies below the blast's own floor
     float fade = 1;
     int frameA = 0, frameB = 0;
     float share = 0;

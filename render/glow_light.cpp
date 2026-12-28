@@ -16,7 +16,7 @@ cbuffer Glow : register(b1) {
   float4 eyeUp;     // xyz up likewise; w how much higher a share of the way to it
   float4 eyeAhead;  // xyz forward; w the camera's near distance
   float4 glowHow;   // x its strength; y no brighter than this; z the world size of a pixel one unit away; w over how much of the height it fades toward the edge
-  float4 glowSize;  // xy the size of the picture read, zw 1 / it (Halve)
+  float4 glowSize;  // xy the size of the picture read, zw 1 / it (Halve); x [glowroom] how strong by the daylight there is (Lay)
 };
 #ifdef MSAA
 Texture2DMS<float> sceneDepth : register(t0);
@@ -171,7 +171,7 @@ void Bell(int k, float2 place, out float4 a, out float4 b, out float wide) {  //
   }
   // (the game's fire is painted, not as many times brighter than the night as real fire is: kPainted makes that good; and as
   // the eye takes no brighter light than kMost, a great blast's comes near that and stays there)
-  light *= glowHow.x * kPainted;
+  light *= glowHow.x * kPainted * glowSize.x;
   light /= 1 + dot(light, kGrey) / kMost;
   firstOut[id.xy] = float4(all(isfinite(light)) ? light : 0, away);
 }
@@ -222,7 +222,7 @@ void GlowLight::Bind(ViewConstants* c, bool on, bool photo) {
   if (!have_) return;
   c->screenLight[1] = static_cast<float>((width_ + 1) / 2);
   c->screenLight[2] = static_cast<float>((height_ + 1) / 2);
-  c->screenLight[3] = 1;
+  c->screenLight[3] = std::max(room, 0.01f) * (daylight < 0 ? 5.0f : 1.0f);
   c->screenLast = lastViewProj_;
 }
 
@@ -325,6 +325,9 @@ void GlowLight::After(const View& view, const Camera& camera, gfx::Texture colou
     device_->Dispatch(groups(w), groups(h));
   }
   device_->SetStorage(1, {});
+  // [glowroom] (what makes good that the fire is painted is made for the night's dark: by what daylight there is, less)
+  n.size[0] = 1 / (1 + std::max(dusk, 0.0f) * std::max(daylight - 0.055f, 0.0f));  // (a clear night with its moon has 0.053)
+  device_->SetConstants(1, &n, sizeof n);
   device_->SetPipeline(lay_);
   device_->SetStorage(0, out_);
   for (int k = 0; k < kLevels; ++k) device_->SetTexture(3 + k, light_[k]), device_->SetTexture(10 + k, where_[k]);

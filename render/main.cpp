@@ -259,7 +259,7 @@
 // --screen-light  [screenlight] bounce light without ray tracing (screen_light.h, World::screenLight);
 //           --screen-light-look strength,reach,thickness,slices,steps,keep tunes it
 // --glow-light  [glowlight] what burns and glows lights what stands round it (glow_light.h, World::glowLight);
-//           --glow-light-look strength,lift,spread,most tunes it
+//           --glow-light-look strength,lift,spread,most,room,dusk tunes it (1,1.5,0.2,16,0.1,180; room 1000, dusk 0: as before 2026-12-27)
 // --clouds-deep  [deepclouds] the volumetric clouds seen deeper (clouds_deep.h, World::deepClouds; turns --clouds-3d on);
 //           --clouds-deep-look name=value,... tunes it (DeepClouds::Set)
 // --cloud-zoom  (cloudzoom) zooming out through the clouds (cloud_zoom.h, World::cloudZoom; with --clouds-3d): the game's
@@ -3349,7 +3349,7 @@ int main(int argc, char** argv) {
   world.screenLight = opt.screenLight;  // [screenlight]
   world.glowLight = opt.glowLight;  // [glowlight]
   if (!opt.glowLightLook.empty())
-    sscanf(opt.glowLightLook.c_str(), "%f,%f,%f,%f", &world.glow.strength, &world.glow.lift, &world.glow.spread, &world.glow.most);
+    sscanf(opt.glowLightLook.c_str(), "%f,%f,%f,%f,%f,%f", &world.glow.strength, &world.glow.lift, &world.glow.spread, &world.glow.most, &world.glow.room, &world.glow.dusk);
   if (!opt.screenLightLook.empty())
     sscanf(opt.screenLightLook.c_str(), "%f,%f,%f,%d,%d,%f", &world.screenBounce.strength, &world.screenBounce.reach, &world.screenBounce.thickness, &world.screenBounce.slices,
            &world.screenBounce.steps, &world.screenBounce.keep);

@@ -25,7 +25,7 @@ class GlowLight {
   explicit GlowLight(gfx::Device* device) : device_(device) {}
   ~GlowLight();
   bool Make();  // its shaders, once; false, and why printed, when they cannot be made
-  // At the frame's start, after ScreenLight::Bind: what the surfaces read (ViewConstants::screenLight.w); off: nothing.
+  // At the frame's start, after ScreenLight::Bind: what the surfaces read (ViewConstants::screenLight.w: `room`); off: nothing.
   void Bind(ViewConstants* c, bool on, bool photo);
   void Rebind() const { device_->SetTexture(kGlowLightSlot, have_ ? out_ : gfx::Texture{}); }
   // Between passes. Before: the picture with everything solid and the water, before the effects. After: with the effects.
@@ -37,8 +37,12 @@ class GlowLight {
   float strength = 1.0f;  // 1: as much as such a glow sends
   float lift = 1.5f;      // how high over the ground the glow is taken to hang (world units) ...
   float spread = 0.2f;    // ... and how much higher the farther it is from the place it lights (a share of the way)
+  float daylight = 1;     // [glowroom] what the sun and the sky give now against the map's noon, no flash in it (SkyLight::daylight; the world sets it before Bind);
+                          // below 0: the map's own light, no hour: as strong as at night (a bright map's bar takes it), `room` five times (the eye is not opened there)
   const Mat4* unjittered = nullptr;  // as ScreenLight::unjittered
   float most = 16;        // no place in the picture counts for brighter than this
+  float room = 0.1f;      // [glowroom] how bright at most it makes a surface that has no other light (its luminance; at least 0.01; lighting.h); 1000: no such limit, as before 2026-12-27
+  float dusk = 180;       // [glowroom] how much weaker by the daylight there is over a clear night's: 1 / (1 + dusk x that); 0: as strong as at night, as before 2026-12-27
 
   void SwapView(GlowLight& o) {  // [views] (as Clouds::SwapView)
     for (int k = 0; k < kLevels; ++k) std::swap(light_[k], o.light_[k]), std::swap(where_[k], o.where_[k]);

@@ -17,6 +17,7 @@
 #include "script/script_state.h"  // DecodeColor
 #include "sim/sim_view.h"
 #include "sim/units.h"  // [byunit] (a shell's launcher)
+#include "sim/combat.h"  // [charge] (a weapon's rate of fire)
 #include "sim/intel.h"  // [plainveil] (whether a unit has stealth at all)
 #include "sim/terrain.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
@@ -597,6 +598,16 @@ void SimFrames::Beat(const moho::Sim& sim) {
       const auto on = [has](int kind) { return has->has[kind] && has->on[kind]; };
       u.intelOn = static_cast<uint8_t>((on(12) ? 1 : 0) | (on(13) ? 2 : 0) | (on(11) ? 4 : 0));
       u.stealthField = has->h[6].exists && has->h[6].enabled ? static_cast<float>(has->h[6].radius) : 0.0f;
+    }
+    if (of && of->kind == moho::Entity::Kind::Unit) {  // [charge]
+      const std::vector<moho::UnitWeapon*>& guns = static_cast<const moho::Unit*>(of)->weapons;
+      const moho::UnitWeapon* const gun = guns.empty() ? nullptr : guns[0];
+      if (gun && gun->bp && gun->fireClock > 0) {
+        const float rate = gun->ovRateOfFire >= 0 ? gun->ovRateOfFire : gun->bp->rateOfFire;
+        // (0 at the shot's beat, 1 at the last beat before the next: one that keeps firing is full once each time)
+        const float beats = rate > 0 ? std::nearbyint(10 / rate) : 0;
+        if (beats > 1) u.charge = std::clamp((beats - static_cast<float>(gun->fireClock)) / (beats - 1), 0.0f, 1.0f);
+      }
     }
     u.hasShield = v.hasShield;
     u.shieldRatio = v.shieldRatio;
