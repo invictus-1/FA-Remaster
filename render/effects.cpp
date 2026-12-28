@@ -90,6 +90,8 @@ void Effects::Clear() {
   heldSwept_ = 0;
   heldNow_ = 0;
   effects_.clear();
+  rests_.clear();  // [fxtable]
+  restsEnded_ = 0;
   decalOf_.clear();
   decalMade_.clear();  // [devicelost]
   timedMade_.clear();
@@ -334,6 +336,9 @@ bool Effects::AttachPoint(const Frame& frame, uint32_t entity, int bone, Vec3* p
       if (known != cache.end()) {
         unitPosition = known->second.position;
         unitOrientation = known->second.orientation;
+        // [fxtable] (each effect remembers its unit's model, not only the one that asked first: how large its unit is,
+        // stillSize, does not hang on the order they are gone through in)
+        if (remembered) loadModel();
       } else {
         loadModel();
         drawnAt(blueprint, *unit, model, &unitPosition, &unitOrientation);
@@ -557,7 +562,21 @@ void Effects::End(uint32_t id) {
     auto h = hanging_.find(e.entity);
     if (h != hanging_.end() && --h->second <= 0) hanging_.erase(h);
   }
+  rests_[e.row].effect = nullptr, rests_[e.row].stillKnown = false, ++restsEnded_;  // [fxtable]
   effects_.erase(it);
+}
+
+// [fxtable] The rows of the ended taken out once they are many, the others' order kept.
+void Effects::SweepRests() {
+  if (restsEnded_ < 64 || restsEnded_ * 4 < rests_.size()) return;
+  size_t to = 0;
+  for (Rest& r : rests_) {
+    if (!r.effect) continue;
+    r.effect->row = static_cast<uint32_t>(to);
+    rests_[to++] = r;
+  }
+  rests_.resize(to);
+  restsEnded_ = 0;
 }
 
 void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
@@ -588,7 +607,7 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       if (parameter == "POSITION_X") e.offset.x = n[0];
       else if (parameter == "POSITION_Y") e.offset.y = n[0];
       else if (parameter == "POSITION_Z") e.offset.z = n[0];
-      else if (e.kind == Kind::Emitter) particles_->SetParam(e.handle, parameter, n[0]), e.farCutoff = 0;  // ([fxfar] its cutoff may be another)
+      else if (e.kind == Kind::Emitter) particles_->SetParam(e.handle, parameter, n[0]), rests_[e.row].farCutoff = 0;  // ([fxfar] its cutoff may be another)
       // (ResizeEmitterCurve, SetBeamParam: not acted on; the game's scripts call neither)
     } else if (event.name == "SetBeamParam" && !n.empty() && e.kind == Kind::Beam) {
       // (unitsfx) a beam's length or thickness as a script sets it: kept for the real exhausts (exhausts.h), which ease
@@ -610,7 +629,9 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       e.entity = event.entity;
       e.bone = event.bone;
       e.attached = true;
+      e.model = nullptr;  // [fxtable] (what it hangs on now has another)
       e.position = V(event.position);
+      rests_[e.row].entity = e.entity;  // [fxtable] (not its position: only an emitter's is asked for, and this is a beam)
       ++hanging_[e.entity];
     }
     return;
@@ -913,7 +934,13 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
     return;
   }
   if (e.attached) ++hanging_[e.entity];
-  effects_[event.id] = std::move(e);
+  const auto [kept, fresh] = effects_.try_emplace(event.id);
+  if (fresh) rests_.emplace_back();  // [fxtable]
+  e.row = fresh ? static_cast<uint32_t>(rests_.size() - 1) : kept->second.row;
+  Rest& rest = rests_[e.row];
+  rest = Rest{};
+  rest.id = event.id, rest.entity = e.entity, rest.effect = &kept->second;
+  kept->second = std::move(e);
   ++started;
 }
 
@@ -921,8 +948,13 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
 // one effect. What it would change that other effects share is left in `out` for Finish (on the frames' thread, in the
 // effects' order) and its counts in `counts`.
 void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* counts, StepOut* out) {
+  if (!Rests(rests_[e.row], frame, counts)) Move(id, e, frame, counts, out);
+}
+
+bool Effects::Rests(Rest& e, const Frame& frame, StepCounts* counts) {
   // [fxstill] (effects.h) an emitter on a unit that has not moved, far from every view: left as it is
-  if (skipStill && nearView && e.stillKnown && e.kind == Kind::Emitter && e.attached && !e.unlisted && ((updates_ + id) & 15u) != 0) {
+  // (stillKnown: only ever an attached emitter's, on a unit in the lists)
+  if (skipStill && nearView && e.stillKnown && ((updates_ + e.id) & 15u) != 0) {
     const FrameUnit* unit = UnitOf(frame, e.entity);
     // (as it stood: within a thousandth of a unit of length and of a turn's number; the frames blend two beats, and a
     // unit at rest is not the same to the last bit in each)
@@ -937,17 +969,17 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
     if (leaveFar && e.farCutoff > 0 && unit && unit->Seen() != e.stillHidden && farFromViews && farFromViews(V(unit->position), e.farCutoff) &&
         farFromViews(e.position, e.farCutoff)) {
       if (!e.stillLeft && !stands()) {  // (one whose unit stands where it stood is where it belongs: it need not wait)
-        particles_->Left(e.handle);
+        particles_->Left(e.effect->handle);
         e.stillLeft = true;
       }
       ++counts->farSkipped;
-      return;
+      return true;
     }
     bool leave = unit && unit->Seen() != e.stillHidden && !nearView(V(unit->position), e.stillSize);
     if (leave && !stands()) {
       leave = e.stillOnlySeen == 1 && !nearView(e.position, e.stillSize);
       if (leave) {
-        if (!e.stillLeft) particles_->Left(e.handle);
+        if (!e.stillLeft) particles_->Left(e.effect->handle);
         e.stillLeft = true;
       } else if (sayStill_) ++counts->stillNot[1];
     } else if (unit && sayStill_ && !leave) {  // (checks: MOHO64_DEBUG_FXSTILL)
@@ -955,9 +987,13 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
     }
     if (leave) {
       ++counts->stillSkipped;
-      return;
+      return true;
     }
   }
+  return false;
+}
+
+void Effects::Move(uint32_t, Effect& e, const Frame& frame, StepCounts* counts, StepOut* out) {
   bool here = false;  // is what it hangs on in this frame
   if (e.attached) {
     Vec3 p;
@@ -991,10 +1027,11 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
       {
         bool hide = hidden, sayHide = e.attached;
         if (!e.attached && e.entity != kNone && Listed(frame, e.entity)) hide = Hidden(frame, e.entity), sayHide = true;
-        const bool jumped = e.stillLeft;  // [fxstill]
-        e.stillLeft = false;
-        e.farCutoff = 0;  // [fxfar]
-        if (!particles_->Placed(e.handle, e.attached ? &e.position : nullptr, e.attached ? &e.orientation : nullptr, sayHide ? &hide : nullptr, jumped, &e.farCutoff)) {
+        Rest& rest = rests_[e.row];
+        const bool jumped = rest.stillLeft;  // [fxstill]
+        rest.stillLeft = false;
+        rest.farCutoff = 0;  // [fxfar]
+        if (!particles_->Placed(e.handle, e.attached ? &e.position : nullptr, e.attached ? &e.orientation : nullptr, sayHide ? &hide : nullptr, jumped, &rest.farCutoff)) {
           out->ended = true;  // (Finish ends it)
           return;
         }
@@ -1002,13 +1039,15 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
       if (e.attached) {
         // [fxstill] (its unit as it is now, for the next Updates' question whether anything changed)
         const FrameUnit* unit = skipStill && here && !e.unlisted ? UnitOf(frame, e.entity) : nullptr;
-        e.stillKnown = unit != nullptr;
+        Rest& rest = rests_[e.row];
+        rest.stillKnown = unit != nullptr;
         if (unit) {
-          if (e.stillOnlySeen < 0) e.stillOnlySeen = particles_->EmitsOnlySeen(e.handle) ? 1 : 0;
-          std::memcpy(e.stillAt, unit->position, sizeof(float) * 3);
-          std::memcpy(e.stillAt + 3, unit->orientation, sizeof(float) * 4);
-          e.stillHidden = hidden;
-          e.stillSize = e.model && e.model->ok ? 0.5f * Length(e.model->boundsMax - e.model->boundsMin) * e.model->scale : 10.0f;
+          if (rest.stillOnlySeen < 0) rest.stillOnlySeen = particles_->EmitsOnlySeen(e.handle) ? 1 : 0;
+          std::memcpy(rest.stillAt, unit->position, sizeof(float) * 3);
+          std::memcpy(rest.stillAt + 3, unit->orientation, sizeof(float) * 4);
+          rest.stillHidden = hidden;
+          rest.position = e.position;
+          rest.stillSize = e.model && e.model->ok ? 0.5f * Length(e.model->boundsMax - e.model->boundsMin) * e.model->scale : 10.0f;
         }
         // (a glow on a shot in flight: it lights what it passes)
         if (here && !hidden && shotLight > 0) {
@@ -1082,7 +1121,7 @@ void Effects::Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* count
         // on a weapon's beam: from where it is to where the simulation's beam ends this beat (the
         // beam entity's own turn is not the way it shoots: a Galactic Colossus's laser was drawn
         // straight south, away from what it hit)
-        const FrameBeam& b = frame.beams[beamAt_[e.entity]];
+        const FrameBeam& b = frame.beams[beamAt_.find(e.entity)->second];
         end = Vec3{b.end[0], b.end[1], b.end[2]};
       } else {
         // on one thing: along the way that thing faces, as long as the blueprint (or the call) says
@@ -1389,24 +1428,51 @@ void Effects::StepOnPool(const Frame& frame, int pieces, StepCounts* counts) {
 // [fxthreads] (checks) effects.h
 uint64_t Effects::StateHash() const {
   StateHasher h;
+  size_t rows = 0, wrong = 0;  // [fxtable] (every effect in one row, and that its own)
+  for (const Rest& r : rests_) rows += r.effect ? 1 : 0;
+  for (const auto& [id, e] : effects_) wrong += e.row >= rests_.size() || rests_[e.row].effect != &e || rests_[e.row].id != id || rests_[e.row].entity != e.entity ? 1 : 0;
+  if (wrong || rows != effects_.size()) printf("FXROWS: %zu effects, %zu rows, %zu wrong\n", effects_.size(), rows, wrong);
+  // (checks: MOHO64_DEBUG_FXPARTS=<file>: a line a frame with the state after each of its parts: kept effects, glows, counts, emitters, ribbons, lights)
+  static FILE* const parts = getenv("MOHO64_DEBUG_FXPARTS") ? fopen(getenv("MOHO64_DEBUG_FXPARTS"), "w") : nullptr;
+  static const char* const every = getenv("MOHO64_DEBUG_FXEACH");  // (and with a frame's number, counted from 0, each kept effect of it)
+  static int asked = -1;
+  ++asked;
+  uint64_t whole = 0;  // (all parts of it together, for each part begins anew)
+  auto part = [&](const char* name) {
+    if (!parts) return;
+    fprintf(parts, "%s %016llx ", name, static_cast<unsigned long long>(h.h));
+    whole = whole * 1099511628211ull ^ h.h;
+    h = StateHasher();
+  };
   h.Add(static_cast<uint64_t>(effects_.size()));
   for (const auto& kept : effects_) {
     const Effect& e = kept.second;
+    if (parts && every && asked == atoi(every))
+      fprintf(parts, "\n  %u kind %d %s of %u bone %d at %.4f %.4f %.4f here %d end %d still %d %d %d glows %d %g %g %g unlisted %d %d", kept.first, static_cast<int>(e.kind), e.blueprint.c_str(), e.entity, e.bone,
+              e.position.x, e.position.y, e.position.z, e.everHere, e.everEnd, rests_[e.row].stillKnown, rests_[e.row].stillHidden, rests_[e.row].stillLeft, static_cast<int>(e.glows), e.glowColor.x, e.glowColor.y, e.glowColor.z,
+              e.unlisted, e.unlistedUnseen);
     h.Add(kept.first), h.Add(e.position), h.Add(e.orientation), h.Add(e.everHere), h.Add(e.everEnd);
-    h.Add(e.stillKnown), h.Add(e.stillHidden), h.Add(e.stillLeft), h.Add(static_cast<int>(e.stillOnlySeen)), h.Add(e.stillSize);
-    for (float f : e.stillAt) h.Add(f);
+    const Rest& rest = rests_[e.row];
+    h.Add(rest.stillKnown), h.Add(rest.stillHidden), h.Add(rest.stillLeft), h.Add(static_cast<int>(rest.stillOnlySeen)), h.Add(rest.stillSize);
+    for (float f : rest.stillAt) h.Add(f);
     h.Add(static_cast<int>(e.glows)), h.Add(e.glowTracers), h.Add(e.glowColor), h.Add(e.unlisted), h.Add(e.unlistedUnseen);
     h.Add(e.model != nullptr);
   }
+  part("kept");
   h.Add(static_cast<uint64_t>(shotGlow_.size()));
-  for (const auto& g : shotGlow_) h.Add(g.first), h.Add(g.second.color), h.Add(g.second.scale), h.Add(g.second.count);
-  if (shotKinds)  // [shotlight]
-    for (const auto& g : shotGlow_) h.Add(g.second.trail);
+  h.Each(shotGlow_, [](StateHasher& to, const auto& g) { to.Add(g.first), to.Add(g.second.color), to.Add(g.second.scale), to.Add(g.second.count); });
+  if (shotKinds) h.Each(shotGlow_, [](StateHasher& to, const auto& g) { to.Add(g.first), to.Add(g.second.trail); });  // [shotlight]
+  part("glows");
   h.Add(stillSkipped), h.Add(unlistedHidden), h.Add(shotLights), h.Add(stillNot_[0]), h.Add(stillNot_[1]), h.Add(stillNot_[2]);
+  part("counts");
   particles_->HashInto(&h);
+  part("emitters");
   ribbons_->HashInto(&h);
+  part("ribbons");
   lights_->HashInto(&h);
-  return h.h;
+  part("lights");
+  if (parts) fprintf(parts, "\n"), fflush(parts);
+  return parts ? whole : h.h;
 }
 
 void Effects::Update(double tick, const Frame& frame) {
@@ -1483,7 +1549,24 @@ void Effects::Update(double tick, const Frame& frame) {
   StepCounts counts;
   steppedAlone = 0;
   const int pieces = stepThreads == 1 ? 1 : stepThreads > 1 ? stepThreads : Jobs::Shared().Workers() + 1;
-  if (pieces <= 1 || effects_.size() < kStepAloneFrom) {
+  if (pieces <= 1 && byRows == 2) {  // [fxtable] (checks) each looked up and stepped as before, in the rows' order
+    for (size_t i = 0; i < rests_.size(); ++i) {
+      const auto it = rests_[i].effect ? effects_.find(rests_[i].id) : effects_.end();
+      if (it == effects_.end()) continue;
+      StepOut out;
+      Step(it->first, it->second, frame, &counts, &out);
+      Finish(rests_[i].id, out);
+    }
+  } else if (pieces <= 1 && byRows) {  // [fxtable]
+    for (size_t i = 0; i < rests_.size(); ++i) {
+      Rest& r = rests_[i];
+      if (!r.effect) continue;
+      StepOut out;
+      if (Rests(r, frame, &counts)) continue;
+      Move(r.id, *r.effect, frame, &counts, &out);
+      Finish(r.id, out);
+    }
+  } else if (pieces <= 1 || effects_.size() < kStepAloneFrom) {
     for (auto it = effects_.begin(); it != effects_.end();) {
       const uint32_t id = it->first;
       Effect& e = it->second;
@@ -1495,6 +1578,7 @@ void Effects::Update(double tick, const Frame& frame) {
   } else {
     StepOnPool(frame, pieces, &counts);
   }
+  SweepRests();  // [fxtable] (whichever way they were gone through)
   stillSkipped = counts.stillSkipped;
   farSkipped = counts.farSkipped;
   unlistedHidden = counts.unlistedHidden;
@@ -1536,13 +1620,14 @@ void Effects::Update(double tick, const Frame& frame) {
       }
       ++attached;
       if (e.unlisted) ++unlisted;
-      if (e.stillKnown) ++known;
+      const Rest& rest = rests_[e.row];
+      if (rest.stillKnown) ++known;
       const FrameUnit* unit = UnitOf(frame, e.entity);
       if (!unit) continue;
       ++onUnit;
-      const bool same = std::memcmp(e.stillAt, unit->position, 12) == 0 && std::memcmp(e.stillAt + 3, unit->orientation, 16) == 0;
+      const bool same = std::memcmp(rest.stillAt, unit->position, 12) == 0 && std::memcmp(rest.stillAt + 3, unit->orientation, 16) == 0;
       if (same) ++sameAt;
-      if (same && nearView && !nearView(V(unit->position), e.stillSize)) ++far;
+      if (same && nearView && !nearView(V(unit->position), rest.stillSize)) ++far;
     }
     printf("render: fxstill: %d effects, %d emitters: %d attached (%d on a unit, %d with a record, %d unlisted, %d unmoved, %d of those far from every view), %d left at an entity; skipped %d, %d past their cutoff\n",
            live, emitters, attached, onUnit, known, unlisted, sameAt, far, left, stillSkipped, farSkipped);

@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 
 #include "linalg.h"
 
@@ -24,6 +25,22 @@ struct StateHasher {
   void Add(bool v) { Add(static_cast<uint32_t>(v)); }
   void Add(Vec3 v) { Add(v.x), Add(v.y), Add(v.z); }
   void Add(Quat q) { Add(q.x), Add(q.y), Add(q.z), Add(q.w); }
+  // [fxtable] a list's things, each by itself: in the list's order, or with MOHO64_DEBUG_FXHASH_ANY set whatever their order
+  template <class List, class One>
+  void Each(const List& list, One one) {
+    static const bool any = std::getenv("MOHO64_DEBUG_FXHASH_ANY") != nullptr;
+    uint64_t sum = 0;
+    for (const auto& thing : list) {
+      if (!any) {
+        one(*this, thing);
+        continue;
+      }
+      StateHasher own;
+      one(own, thing);
+      sum += own.h;
+    }
+    if (any) Add(sum);
+  }
 };
 
 }  // namespace render

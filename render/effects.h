@@ -26,6 +26,7 @@
 #include "decals.h"
 #include "tracks.h"
 #include "frame.h"
+#include "id_table.h"
 #include "lights.h"
 #include "linalg.h"
 #include "models.h"
@@ -185,9 +186,16 @@ class Effects {
   int stepThreads = 1;
   int steppedAlone = 0;
   static constexpr size_t kStepAloneFrom = 256;
+  // [fxtable] On one thread: 1 the effects gone through by their rows (Rest), those left never touched; in the order they
+  // were made. 0 through the map, in its order, as before. The same frame but for what goes by who comes first, which was the
+  // map's order, no order at all: beams that lie over each other, which of two equally strong glows a shot keeps, and what is
+  // left out where a list is full or a square of the lights' grid too crowded.
+  // 2 (checks): as 0, but in the rows' order: the picture of 1 must be the same to the pixel.
+  int byRows = 1;
   // [fxthreads] (checks) A number for all Update leaves behind: every kept effect's state in the table's order, the shots'
   // glows in theirs, the counts, the emitters, trails, beams and lights. Two runs that differ only in stepThreads give the
-  // same numbers frame by frame (the viewer's MOHO64_DEBUG_FXHASH).
+  // same numbers frame by frame (the viewer's MOHO64_DEBUG_FXHASH) with byRows 0: the pool goes in the map's order. (The
+  // real exhausts are not in it.)
   uint64_t StateHash() const;
   int started = 0;     // since the beginning
   int curvesSet = 0;   // SetEmitterCurveParam calls acted on
@@ -230,12 +238,7 @@ class Effects {
     // script hangs beams on things the frame does not list: the hubs of an adjacency's link have
     // no mesh. Its own end then stays where it was made; with a far end never found it is not drawn.)
     bool everHere = false, everEnd = false;
-    // [fxstill] its unit as it was when the emitter was last placed (place and turn as the frame gave them, hidden or
-    // not, half its model's size), stillKnown: there is such a record
-    bool stillKnown = false, stillHidden = false, stillLeft = false;  // (stillLeft: left where it was while its unit moved on)
-    int8_t stillOnlySeen = -1;  // (Particles::EmitsOnlySeen, asked once; -1: not yet)
-    float stillAt[7] = {0, 0, 0, 0, 0, 0, 0}, stillSize = 10;
-    float farCutoff = 0;  // [fxfar] (Particles::Placed) past this it throws nothing and its place matters to nothing; 0: not so
+    uint32_t row = 0;  // [fxtable] (its place in rests_)
     bool hasEnd = false;  // the event said where the far end was
     Vec3 end;
     // the colour it lights a shot in flight with, looked up the first time it is needed (its
@@ -254,6 +257,23 @@ class Effects {
     // themselves, moved here when they had taken effect: nothing is copied); empty for one that hangs on nothing
     std::vector<FrameEffectEvent> made;
   };
+  // [fxtable] What decides, frame after frame, whether an effect may be left as it is ([fxstill], [fxfar]), one row an effect
+  // in the order they were made, apart from the effects themselves: late in a game most of ten thousand are left every frame,
+  // and each was reached through its map's node to be asked, a walk all over the memory.
+  struct Rest {
+    uint32_t id = 0, entity = 0xffffffff;
+    Effect* effect = nullptr;  // (null: it has ended; the row goes when enough have, SweepRests)
+    // [fxstill] its unit as it was when the emitter was last placed (place and turn as the frame gave them, hidden or
+    // not, half its model's size), stillKnown: there is such a record
+    bool stillKnown = false, stillHidden = false, stillLeft = false;  // (stillLeft: left where it was while its unit moved on)
+    int8_t stillOnlySeen = -1;  // (Particles::EmitsOnlySeen, asked once; -1: not yet)
+    float stillAt[7] = {0, 0, 0, 0, 0, 0, 0}, stillSize = 10;
+    float farCutoff = 0;  // [fxfar] (Particles::Placed) past this it throws nothing and its place matters to nothing; 0: not so
+    Vec3 position;        // (the effect's, as it was last placed)
+  };
+  std::vector<Rest> rests_;
+  size_t restsEnded_ = 0;
+  void SweepRests();
   void Apply(const FrameEffectEvent& event, const Frame& frame);
   void Remember(FrameEffectEvent&& event);  // [devicelost] (an event that has taken effect, kept where it made something lasting)
   void End(uint32_t id);
@@ -294,7 +314,9 @@ class Effects {
     Effect* effect;
     bool alone;  // steps on a worker
   };
+  bool Rests(Rest& r, const Frame& frame, StepCounts* counts);  // [fxtable] (whether it is left as it is this time)
   void Step(uint32_t id, Effect& e, const Frame& frame, StepCounts* counts, StepOut* out);
+  void Move(uint32_t id, Effect& e, const Frame& frame, StepCounts* counts, StepOut* out);  // (Step, once it is not left)
   void Finish(uint32_t id, const StepOut& out);
   bool StepsAlone(const Effect& e, const Frame& frame) const;
   void StepOnPool(const Frame& frame, int pieces, StepCounts* counts);
@@ -399,7 +421,7 @@ class Effects {
   const ShotKind& ShotKindOf(const Frame& frame, const FrameProjectile& p);
   void LightShots(const Frame& frame);
   std::unordered_set<uint64_t> shotCells_;  // squares of ground that have a shot's light this frame
-  std::unordered_map<uint32_t, uint32_t> projectileAt_, beamAt_, entityAt_;  // this frame: entity id -> index in the frame's lists
+  IdTable projectileAt_, beamAt_, entityAt_;  // this frame: entity id -> index in the frame's lists
   std::vector<std::string> armyFactions_;  // ArmyFaction's, for the beat armyFactionsTick_
   std::vector<MovedOut> hits_;             // TakeHits
   uint32_t armyFactionsTick_ = 0xffffffffu;

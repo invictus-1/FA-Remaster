@@ -242,7 +242,7 @@ class Lights {
   // [fxthreads] (checks) the lights given so far this frame, in order
   void HashInto(StateHasher* h) const {
     h->Add(static_cast<uint64_t>(lights_.size()));
-    for (const Light& l : lights_) h->Add(l.position), h->Add(l.radius), h->Add(l.color);
+    h->Each(lights_, [](StateHasher& to, const Light& l) { to.Add(l.position), to.Add(l.radius), to.Add(l.color); });
   }
 
  private:
