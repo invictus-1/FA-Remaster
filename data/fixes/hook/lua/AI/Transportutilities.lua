@@ -107,7 +107,7 @@ do
 end
 
 do
-    -- The adaptive AI's groups have no name either. Where some of such a group had not got on board, the name was asked for: an
+    -- Groups made by the adaptive AI's own plans have no name either. Where some of such a group had not got on board, the name was asked for: an
     -- error, the group's plan ended there, and those who had got on were never flown off.
     local Use = UseTransports
     function UseTransports(aiBrain, transports, location, UnitPlatoon, IsEngineer)

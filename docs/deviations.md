@@ -646,22 +646,27 @@ it when they lose a target). With 16 Loyalists whose third shot is
 made to find no target all 16 were dead after 48 shots; with the repair they fired 349 in 450 seconds. For everybody, not only computer
 players.
 
-### 32. FAF's map of who holds what is worked out on every map (2026-12-28)
+### 32. FAF's map of who holds what, on the small maps (2026-12-28)
 
 Computer players of FAF keep a map, cell by cell and ground by ground (a label = land that hangs together), of who holds each part
-(`lua/AI/GridPresence.lua`). A mass point's ground is looked up with a search around the point, a cell's list holds only the grounds
-inside the cell: a point near a cell's border can belong to one that is not on the list. Adding to nothing is an error, and it ended the
-thread in its first round, for the whole match. Seen on two of the first 22 of the game's own maps (SCMP_013, SCMP_018), for every such
-player there. The cell now takes that ground onto its list first (`data/fixes/hook/lua/AI/GridPresence.lua`).
+(`lua/AI/GridPresence.lua`). A cell asks for its grounds by its own number in the navigation's 16 by 16 squares; on a map of 256 by 256
+there are only 8 by 8 cells, so all of them took their grounds from the map's first quarter. A mass point on ground its cell did not
+list then ended the thread in its first round, for the whole match (seen on SCMP_013 and SCMP_018, both 256 by 256). Each cell now takes
+the grounds of its own four squares; and, on any map, the ground of a mass point that lies just over its border
+(`data/fixes/hook/lua/AI/GridPresence.lua`).
 
-### 33. Two more ways in which a group of FAF's computer players stopped for good (2026-12-28)
+### 33. Three more ways in which a group of FAF's computer players stopped for good (2026-12-28)
 
 - `DirectionsFrom` (`lua/sim/NavUtils.lua`) answered an empty list where no place far enough off can be reached; the attack and raid
-  groups test only for no list, asked for the first of none, and their plan ended with an error: the tanks stood there from then on
+  groups test only for no list, asked for the first of none, and their plan ended with an error: the tanks went where they had been sent and stood there from then on
   (eight times in fifteen minutes on SCMP_019). It answers "no results" now, as the functions beside it do, and the groups take the way
-  they already have for that.
-- `UseTransports` (`lua/AI/Transportutilities.lua`) asked for the group's name when some of it had not got on board; the adaptive
-  AI's groups have none. The plan ended with an error and those on board were never flown off (once, on SCMP_005). It gets a name.
+  they already have for that. (Not all of it: what such a group does after the attack, or when it retreats, can still end on ground
+  this small.)
+- `UseTransports` (`lua/AI/Transportutilities.lua`) asked for the group's name when some of it had not got on board; groups made by
+  the adaptive AI's own plans have none. The plan ended with an error and those on board were never flown off (once, on SCMP_005). It gets a name.
+- `EngineerBuildAI` (`lua/platoon.lua`): an engineer about to found an expansion or fire base calls off his escort with `PlatoonDisband`,
+  which the newer kind of groups does not have. The plan ended with an error, there was no base, and the engineer stood idle (on seven
+  of the first 40 maps). The escort is told `ExitGuard`, as the same plan does it for mass points.
 
 ## Looked broken, left alone
 
