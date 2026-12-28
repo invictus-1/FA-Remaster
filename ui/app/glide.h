@@ -33,8 +33,10 @@ struct Glide {
   void Move(uint32_t newestNow, double asked, double seconds) {
     clock += seconds;
     const double limit = static_cast<double>(newestNow) + 1.0;
-    // (The most that one frame may move on: what the world standing at the newest beat would, a beat or all that came.)
-    const double most = newestNow > newest ? static_cast<double>(newestNow - newest) : 1.0;
+    // (The most that one frame may move on: what the world standing at the newest beat would, a beat or all that came, and
+    // a tenth of a beat and of what it was behind before them, or it would never be there with a beat in every frame.)
+    const double came = newestNow > newest ? static_cast<double>(newestNow - newest) : 0.0;
+    const double most = std::max(1.0, came) + 0.1 + 0.1 * std::max(0.0, limit - shown - std::max(1.0, came));
     if (newestNow < newest || newestNow > newest + 5) {  // (another game, a jump, the load's beats: begun afresh)
       *this = Glide{};
       newest = newestNow;
