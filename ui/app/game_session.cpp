@@ -3662,7 +3662,12 @@ void GameSession::PrepareSession(const SessionDescription& session, const std::v
         }
       }
       lua_close(S);
-      return MapSum(*vfs_, map, save, script);
+      try {
+        return MapSum(*vfs_, map, save, script);
+      } catch (const std::exception& e) {  // (no memory for it: the game goes on without a sum)
+        Logf(LogLevel::Warning, "moho64ui: no sum of the map %s: %s", map.c_str(), e.what());
+        return std::string();
+      }
     });
   loadUids_ = uids;
   loadOk_ = false;
