@@ -16,7 +16,7 @@ namespace moho::ui {
 // picture shows: the simulation and its beats' times know nothing of it.
 // While the beats come quicker than kQuick apart (a game or a replay sped up) the world stands at the newest beat as it
 // did: twenty steps a second and more look like motion, and a world moved in every frame takes time from the beats
-// beside it (7 % of them late in a long replay, measured 2026-12-28).
+// beside it (2 to 4 % of them late in a long replay, measured 2026-12-28).
 struct Glide {
   static constexpr double kQuick = 0.05, kSlow = 0.06;  // (seconds from beat to beat: it stops moving, it moves again)
   bool on = false;                // (late: `shown` is the picture's moment)
