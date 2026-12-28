@@ -2647,9 +2647,10 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   // where the Atmosphere is on (High and Ultra), 86; at other sizes by EstimateCardMemory's: 6 and 17 a megapixel)
   // [models1224] (2026-12-24, with the Aeon's and the Seraphim's models in and, streaming, the finest ones on demand, the larger of near and
   // far: 5536, 3172, 2518; without 10779, 4775, 3235; those looks' 107 in them, of which Low, without the clouds, keeps 21)
-  // [cardfit] (2026-12-28, the same late game with all four factions' models and today's SETONS_R, near: 5865, 3314, 2611; Medium without
+  // [cardfit] (2026-12-28, the same late game with all four factions' models and today's SETONS_R, near: 5865, 3314, 2611 with the deep
+  // clouds on, which Low has not: 2525; Medium without
   // streaming 4893. High and Low without streaming not run: raised by as much as with it, and as Medium)
-  const double kFull = (streaming ? 5758 : 11001) + 107, kMedium = (streaming ? 3207 : 4786) + 107, kLow = (streaming ? 2590 : 3250) + 21;
+  const double kFull = (streaming ? 5758 : 11001) + 107, kMedium = (streaming ? 3207 : 4786) + 107, kLow = (streaming ? 2504 : 3221) + 21;
   constexpr double kRaysMore = 200, kPerMegapixel = 125 + 22;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
   const double more = (megapixels - 3.69) * kPerMegapixel, moreLow = (megapixels - 3.69) * (kPerMegapixel - 16);  // (kLow: without the clouds)
   char why[480];
@@ -2780,7 +2781,8 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
 WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemoryChoice& c) {
   // (the numbers, MB, and MB a megapixel; how each was found: above)
   static constexpr double kTextures[3] = {8113, 2532, 1115}, kMadeAhead[3] = {2468, 1808, 2737}, kTextureShare[3] = {1, 0.282, 0.106};
-  // [cardfit] (kWorld 916 until 2026-12-28: the runs named at SuggestedPreset's numbers stood 100 to 230 over the sums, at every texture detail)
+  // [cardfit] (kWorld 916 until 2026-12-28: of the runs named at SuggestedPreset's numbers High, the mean of near and
+  // far, stood 231 over the sum, Medium 232, Low 101, Medium without streaming 137)
   constexpr double kWorld = 1036, kFinest = 636, kWindowOut = 43.4, kScene = 39.2, kSample = 14.1, kFsr3 = 65.7, kFrameGen = 87.6;
   constexpr double kShadow4096 = 256, kRays = 200, kSoftShadows = 0, kAtmosphere = 68, kSurround = 33;
   constexpr double kGroundOther = 171, kGroundTextures = 279, kWeatherTextures = 255;
