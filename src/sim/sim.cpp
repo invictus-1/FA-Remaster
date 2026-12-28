@@ -4,6 +4,8 @@
 #include "sim/prop_motor.h"
 #include "sim/landnav.h"
 #include "sim/sim.h"
+#include "sim/think.h"
+#include "sim/think_scripts.h"
 #include "sim/steering.h"
 #include "sim/enum_arg.h"
 #include "sim/script_bits.h"
@@ -618,6 +620,13 @@ int l_Random(lua_State* L) {
       Logf(LogLevel::Info, "rngtb %u%s", sim->tick(), tb.c_str());
     }
   }
+  if (std::mt19937* own = sim->ThinkRandom(L)) {  // (a think state never draws from the match's stream)
+    const uint32_t u = (*own)();
+    if (n == 0) return lua_pushnumber(L, static_cast<float>(u * (1.0 / 4294967296.0))), 1;
+    const uint32_t lo = n == 1 ? 1u : static_cast<uint32_t>(RandomArg(L, 1)), hi = static_cast<uint32_t>(RandomArg(L, n));
+    lua_pushnumber(L, static_cast<float>(static_cast<int32_t>(static_cast<uint32_t>((static_cast<uint64_t>(u) * (hi + 1u - lo)) >> 32) + lo)));
+    return 1;
+  }
   if (n == 0) {
     lua_pushnumber(L, sim->U01());
   } else if (n == 1) {
@@ -1138,6 +1147,13 @@ void Sim::AfterLoad(Vfs* vfs) {
   if (map_) map_->AfterLoad();
   lua_gpg_refiles(L(), savedFiles);
   if (threads_) threads_->AfterLoad();
+  for (const auto& space : think_) {
+    space->state->SetVfs(vfs);
+    space->bps->fileExists = bps_.fileExists;
+    lua_gpg_refiles(space->L(), savedFiles);
+    space->threads->AfterLoad();
+  }
+  if (thinkTraffic_) ThinkTrafficLoaded(thinkTraffic_.get());
   // The pool's threads belong to the process that saved. A new pool where the old one lies (the collector and the path
   // grids hold its address), with as many threads (the stages' lists are made for them).
   WorkerPool* const pool = workers_.get();
@@ -1222,6 +1238,7 @@ std::unique_ptr<ScriptState> Sim::MakeRules() {
 static bool CmdOrderCheck();  // (MOHO64_CMDORDER_CHECK: Sim::CommandOrder)
 Sim::~Sim() {
   const simheap::InGame inGame(this);
+  ThinkTrafficEnd(thinkTraffic_.get());
   if (simheap::Contains(this)) simheap::SetRoot(0, nullptr);  // (the block is free for the next game: sim/saved_game.h)
   if (surfaceSpec_ && surfaceSpec_->active()) {
     const std::string line = surfaceSpec_->counts().Line("MOTION (surface contacts)");
@@ -1708,8 +1725,11 @@ bool Sim::Start(const ReplayHeader& replay) {
     return true;
   };
   threads_ = std::make_unique<ThreadScheduler>(L);
+  const bool plain = PlainGameFiles(*vfs_);
+  // every engine function a script of a simulation state sees (also a think state's, below)
+  auto registerAll = [this, plain](lua_State* L, ThreadScheduler* sched) {
   RegisterSimClasses(L);
-  RegisterThreadBindings(L, threads_.get());
+  RegisterThreadBindings(L, sched);
   RegisterSimBindings(L);
   RegisterEntityBindings(L);
   RegisterPlatoonBindings(L);
@@ -1728,7 +1748,6 @@ bool Sim::Start(const ReplayHeader& replay) {
   RegisterThreatBindings(L);
   RegisterBrainBindings(L);
   RegisterAiBuildBindings(L);
-  const bool plain = PlainGameFiles(*vfs_);
   if (plain) {
     SetGlobal(L, "CreatePrefetchSet", l_CreatePrefetchSet);
     RegisterPlainGameBindings(L);
@@ -1746,6 +1765,8 @@ bool Sim::Start(const ReplayHeader& replay) {
     }
     lua_pop(L, 1);
   }
+  };
+  registerAll(L, threads_.get());
   SetModsGlobal(*state_);
   // The user layer's language (prefs 'options_overrides.language', default '') - set by the engine.
   lua_pushstring(L, "");
@@ -1754,13 +1775,49 @@ bool Sim::Start(const ReplayHeader& replay) {
   bps_.CopyToSim(rules_->L(), L);
   if (fixes && !plain) RegisterEffectAliases(bps_);
   RegisterCategoryBindings(L, &bps_);
-  if (!keepRules) rules_.reset();  // the rules state is done (a host that asked keeps it: TakeRules)
 
   MOHO_LAP(load, "load: simInit.lua");
   if (!state_->DoScript("/lua/simInit.lua")) return false;
+  // Computer players that think apart (sim/think.h; docs/deviations.md 36): one script state for each team of them, with the
+  // match's functions, blueprints and scripts.
+  if (thinkApart) {
+    MOHO_LAP(load, "load: think spaces");
+    const std::string plan = ThinkPlanFile(L, *vfs_);
+    if (!plan.empty()) think_ = ThinkSpacesFor(L, plan, replay);
+    for (auto& space : think_) {
+      space->state = std::make_unique<ScriptState>(ScriptState::Kind::Sim, vfs_);
+      space->state->gameVersion = gameVersion;
+      space->state->SetHookDirs(hookDirs_);
+      if (fixes) space->state->SetExtraHooks(FixesHooks(vfs_));
+      lua_State* T = space->L();
+      lua_pushstring(T, "moho64.sim");
+      lua_pushlightuserdata(T, this);
+      lua_rawset(T, LUA_REGISTRYINDEX);
+      lua_setextra(T, 1, this);
+      space->threads = std::make_unique<ThreadScheduler>(T);
+      registerAll(T, space->threads.get());
+      SetModsGlobal(*space->state);
+      lua_pushstring(T, "");
+      lua_setglobal(T, "__language");
+      space->bps = std::make_unique<SimBlueprints>();
+      space->bps->fileExists = bps_.fileExists;
+      space->bps->CopyToSim(rules_->L(), T);
+      RegisterCategoryBindings(T, space->bps.get());
+      if (!space->state->DoScript("/lua/simInit.lua")) return false;
+      ThinkTwinsBegin(*space);
+    }
+    if (!think_.empty()) {
+      thinkTraffic_ = ThinkTrafficBegin(L, think_, plan);
+      for (auto& space : think_)
+        if (!ThinkRunText(*space->state, kThinkLoad, plan)) return false;
+      if (!ThinkRunText(*state_, kThinkForward, plan)) return false;
+    }
+  }
+  if (!keepRules) rules_.reset();  // the rules state is done (a host that asked keeps it: TakeRules)
   MOHO_LAP(load, "load: scenario info");
 
   // ScenarioInfo from the session; ArmySetup from the armies' player options.
+  auto setScenario = [&](lua_State* L, const ThinkSpace* space) {
   if (!PushSerializedLua(L, replay.scenario) || !lua_istable(L, -1)) {
     Logf(LogLevel::Error, "moho64: bad scenario info in replay");
     return false;
@@ -1772,6 +1829,11 @@ bool Sim::Start(const ReplayHeader& replay) {
       Logf(LogLevel::Error, "moho64: bad army options in replay");
       return false;
     }
+    if (space && ThinkSpaceOf(think_, static_cast<int>(&a - replay.armies.data())) && !space->Plays(static_cast<int>(&a - replay.armies.data()))) {
+      lua_pushstring(L, "AIPersonality");  // (another space's player: to this one a computer player like any other)
+      lua_pushstring(L, thinkTraffic_->elsewhere.c_str());
+      lua_rawset(L, -3);
+    }
     lua_pushstring(L, "ArmyName");
     lua_rawget(L, -2);
     lua_insert(L, -2);
@@ -1779,6 +1841,11 @@ bool Sim::Start(const ReplayHeader& replay) {
   }
   lua_rawset(L, -3);
   lua_setglobal(L, "ScenarioInfo");
+  return true;
+  };
+  if (!setScenario(L, nullptr)) return false;
+  for (auto& space : think_)
+    if (!setScenario(space->L(), space.get())) return false;
 
   using clk = std::chrono::steady_clock;
   auto t0 = clk::now();
@@ -1795,6 +1862,8 @@ bool Sim::Start(const ReplayHeader& replay) {
   MOHO_LAP(load, "load: CreateArmies");
   if (!CreateArmies(replay)) return false;
   lap("CreateArmies");
+  for (auto& space : think_)
+    if (!ThinkSession(*space, L, armies_)) return false;
   MOHO_LAP(load, "load: map props");
   CreateMapProps();  // Prop::PROP_Create in the original, then the count is logged
   Logf(LogLevel::Warning, " NUM PROPS = %zu", map_->props.size());
@@ -1910,6 +1979,8 @@ bool Sim::Start(const SessionDescription& session) {
     orderVersion = want ? kSimOrderVersion : 0;
     ordersAfterDefeat = ScenarioOrdersAfterDefeat(session.header.scenario);
     if (const char* o = getenv("MOHO64_ORDERS_AFTER_DEFEAT"); o && *o) ordersAfterDefeat = *o != '0';
+    thinkApart = want && ScenarioThinkApart(session.header.scenario);
+    if (const char* o = getenv("MOHO64_THINK_APART"); o && *o) thinkApart = want && *o != '0';
     fastPaths = ScenarioFastPaths(session.header.scenario);
     if (const char* o = getenv("MOHO64_FAST_PATHS"); o && *o) fastPaths = *o != '0';
     if (fastPaths) Logf(LogLevel::Info, "moho64: big groups get their paths sooner (the game's rule)");
@@ -3642,6 +3713,11 @@ static void CrashTestHook(lua_State* L, lua_Debug*) {
   *reinterpret_cast<volatile int*>(nowhere) = 1;
 }
 
+std::mt19937* Sim::ThinkRandom(lua_State* L) {
+  ThinkSpace* t = ThinkSpace::Of(L);
+  return t ? &t->rng : nullptr;
+}
+
 void Sim::Tick() {
   const simheap::InGame inGame(this);
   // (for the log's count of warnings by kind: the game tick a kind first and last came at, core/log.h; with two sims
@@ -3795,6 +3871,7 @@ void Sim::Tick() {
   // beats for the armies that play it; nothing at all in a session without it. It reads the units and blips only.
   ai::IndexBeat(*this);
   threads_->RunTick(tick_);  // stage 0x944: Lua threads
+  if (!think_.empty()) ThinkRun(*this, tick_);
   phases.Lap(PhaseTimer::kThreads);
   MOHO_LAP(lap, "entitypass");
   std::vector<Unit*> motionOrder = MotionOrder();  // (a copy: a unit sent to the pass's end is appended to it)

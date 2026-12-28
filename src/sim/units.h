@@ -37,7 +37,8 @@ class UnitWeapon : public ScriptObject {
   int index = 0;          // 1-based, as GetWeapon(i)
   int bpIndex = 0;        // 1-based, its entry in bp.Weapon (DummyWeapon entries counted; for a host's lists only)
   std::string label;
-  int bpRef = LUA_NOREF;  // the weapon's blueprint table (bp.Weapon[i])
+  int bpRef = LUA_NOREF;  // the weapon's blueprint table (bp.Weapon[i]), in the match's own state
+  void PushBlueprint(lua_State* L) const;  // that table, or a think state's own one of the same blueprint
   bool enabled = true;
   // Combat state (sim/combat.cpp; the original's UnitWeapon, ctor 0x6d4310)
   const WeaponBp* bp = nullptr;

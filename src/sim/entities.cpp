@@ -652,6 +652,18 @@ int l_GetPosition(lua_State* L) {  // (bone?) the entity's or a bone's world pos
   // entity is the same table and follows the entity (and the script's own edits): FAF's CreateAdjacencyBeams
   // shifts its "hub" copies and then compares the "original" ones, which are the same tables.
   const Vec3& sp = ScriptPos(e);
+  if (ThinkTwins* own = ThinkTwins::Of(L)) {  // (a think state: its own vector of this entity, kept in the same way)
+    ThinkTwins::Twin& t = own->Get(L, e);
+    if (t.positionRef == LUA_NOREF) {
+      PushVec(L, sp);
+      lua_pushvalue(L, -1);
+      t.positionRef = luaL_ref(L, LUA_REGISTRYINDEX);
+      return 1;
+    }
+    lua_rawgeti(L, LUA_REGISTRYINDEX, t.positionRef);
+    lua_gpg_setnum3(L, -1, sp.x, sp.y, sp.z);
+    return 1;
+  }
   if (e->positionRef == LUA_NOREF) {
     PushVec(L, sp);
     lua_pushvalue(L, -1);
@@ -1214,6 +1226,13 @@ int l_AttrSet(lua_State* L) {
 }
 int l_AttrGet(lua_State* L) {
   ScriptObject* o = CheckAnyObject(L, 1);
+  if (ThinkTwins::Of(L)) {  // (the values lie in the main state; the shield's ratio is mirrored in the unit)
+    const char* key = lua_tostring(L, lua_upvalueindex(1));
+    Unit* u = AsObject<Unit>(o);
+    if (u && key && !strcmp(key, "ShieldRatio")) lua_pushnumber(L, u->shieldRatio);
+    else lua_pushvalue(L, lua_upvalueindex(2));
+    return 1;
+  }
   PushObjectValue(L, o, lua_tostring(L, lua_upvalueindex(1)));
   if (lua_isnil(L, -1)) {
     lua_pop(L, 1);
@@ -1316,7 +1335,7 @@ int l_c_CreateShield(lua_State* L) {
 
 int l_weapon_GetBlueprint(lua_State* L) {
   UnitWeapon* w = CheckObject<UnitWeapon>(L, 1);
-  lua_rawgeti(L, LUA_REGISTRYINDEX, w->bpRef);
+  w->PushBlueprint(L);
   return 1;
 }
 

@@ -1,0 +1,641 @@
+// Computer players that think apart (sim/think.h): the traffic between the match's script state and the spaces' own. The
+// news the match's scripts hand over, the fields of a game object that live in the match's state, and the orders, which
+// are carried out there. In a phase (Phase, below) a space reads the match through its peek thread only: no string is
+// made there, nothing is collected, nothing grows (lua_gpg_task_allow checks it).
+#include "sim/think.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "core/log.h"
+#include "core/sim_heap.h"
+#include "core/vfs.h"
+#include "core/workers.h"
+#include "script/script_handle.h"
+#include "script/script_state.h"
+#include "script/threads.h"
+#include "sim/blueprints.h"
+#include "sim/replay.h"
+#include "sim/script_object.h"
+#include "sim/sim.h"
+#include "sim/think_scripts.h"
+#include "sim/units.h"
+
+namespace moho {
+namespace {
+
+ThinkTraffic* g_t = nullptr;  // the running match's (sim/think.h)
+using Clock = std::chrono::steady_clock;
+double Since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
+
+bool IsKey(lua_State* L, int i) { return lua_type(L, i) == LUA_TSTRING; }
+
+// Push onto `to` what the value at idx of `from` is there: plain values, categories and game objects as they are, a
+// blueprint as that state's own table, any other table as a copy. A function or anything else is nil.
+void CarryFields(lua_State* from, int idx, lua_State* to, int t, std::map<const void*, int>* seen, int depth);
+void Carry(lua_State* from, int idx, lua_State* to, std::map<const void*, int>* seen, int depth) {
+  if (idx < 0) idx = lua_gettop(from) + idx + 1;
+  lua_checkstack(to, 8);
+  lua_checkstack(from, 8);
+  switch (lua_type(from, idx)) {
+    case LUA_TNUMBER: lua_pushnumber(to, lua_tonumber(from, idx)); return;
+    case LUA_TBOOLEAN: lua_pushboolean(to, lua_toboolean(from, idx)); return;
+    case LUA_TSTRING: lua_pushlstring(to, lua_tostring(from, idx), lua_strlen(from, idx)); return;
+    case LUA_TUSERDATA:
+      if (const uint64_t* bits = ToCategory(from, idx)) {
+        uint64_t* out = PushCategory(to);
+        std::memcpy(out, bits, static_cast<size_t>(CategoryWordCount(from)) * sizeof(uint64_t));
+        return;
+      }
+      lua_pushnil(to);
+      return;
+    case LUA_TTABLE: break;
+    default: lua_pushnil(to); return;
+  }
+  if (ScriptObject* o = GetObject(from, idx)) return PushObject(to, o);
+  if (auto it = seen->find(lua_topointer(from, idx)); it != seen->end()) return lua_pushvalue(to, it->second);
+  lua_gpg_rawgetstr(from, idx, "BlueprintId");
+  if (IsKey(from, -1)) {
+    const SimBlueprints* own = SimBlueprints::From(to);
+    if (const BlueprintInfo* bp = own->Find(lua_tostring(from, -1))) {
+      lua_pop(from, 1);
+      return own->PushTable(to, *bp);
+    }
+  }
+  lua_pop(from, 1);
+  if (ThinkTwins* twins = ThinkTwins::Of(to)) {  // (a game object that has ended: this space's own table of it, if it is still kept)
+    lua_rawgetcobject(from, idx);
+    const bool ended = !lua_isnil(from, -1);
+    lua_pop(from, 1);
+    if (ended && twins->PushGone(to, lua_topointer(from, idx))) return;
+  }
+  lua_newtable(to);
+  const int t = lua_gettop(to);
+  lua_rawgetcobject(from, idx);
+  const bool gone = !lua_isnil(from, -1);  // (a game object that has ended)
+  lua_pop(from, 1);
+  if (gone) {  // its plain fields, the class of its kind, and what the match's table says of it by now
+    for (const char* k : {"UnitId", "EntityId", "Army", "MaxMassReclaim", "MaxEnergyReclaim", "IsWreckage", "CachePosition"}) {
+      lua_gpg_rawgetstr(from, idx, k);
+      if (!lua_isnil(from, -1)) {
+        lua_pushstring(to, k);
+        Carry(from, -1, to, seen, depth + 1);
+        lua_rawset(to, t);
+      }
+      lua_pop(from, 1);
+    }
+    lua_pushstring(to, "Dead");
+    lua_pushboolean(to, 1);
+    lua_rawset(to, t);
+    lua_pushstring(to, "__thinkGone");
+    lua_rawget(to, LUA_GLOBALSINDEX);
+    if (lua_isfunction(to, -1)) {
+      lua_pushvalue(to, t);
+      if (lua_pcall(to, 1, 0, 0) != 0) lua_pop(to, 1);
+    } else {
+      lua_pop(to, 1);
+    }
+    return;
+  }
+  if (depth >= 6) return;
+  (*seen)[lua_topointer(from, idx)] = t;
+  if (seen->size() > 2000) {
+    if (seen->size() == 2001) Logf(LogLevel::Warning, "moho64 think: a table of more than 2000 tables is not carried whole");
+    return;
+  }
+  // (what it has through its metatable first: a shell's DamageData is an empty table over its weapon's)
+  if (lua_getmetatable(from, idx)) {
+    const int meta = lua_gettop(from);
+    lua_gpg_rawgetstr(from, meta, "__index");
+    if (lua_istable(from, -1) && !lua_rawequal(from, -1, idx)) CarryFields(from, lua_gettop(from), to, t, seen, depth);
+    lua_settop(from, meta - 1);
+  }
+  CarryFields(from, idx, to, t, seen, depth);
+}
+
+// The number and text keys of the table at idx, into the table t.
+void CarryFields(lua_State* from, int idx, lua_State* to, int t, std::map<const void*, int>* seen, int depth) {
+  lua_pushnil(from);
+  while (lua_next(from, idx)) {
+    const int kt = lua_type(from, -2);
+    if (kt == LUA_TNUMBER || kt == LUA_TSTRING) {
+      // (a copy of the key: lua_tostring on a number would change it under lua_next)
+      if (kt == LUA_TNUMBER) lua_pushnumber(to, lua_tonumber(from, -2));
+      else lua_pushlstring(to, lua_tostring(from, -2), lua_strlen(from, -2));
+      Carry(from, -1, to, seen, depth + 1);
+      if (lua_isnil(to, -1)) lua_pop(to, 2);
+      else lua_rawset(to, t);
+    }
+    lua_pop(from, 1);
+  }
+}
+void Carry(lua_State* from, int idx, lua_State* to) {
+  std::map<const void*, int> seen;
+  Carry(from, idx, to, &seen, 0);
+}
+
+// The arguments first..last of `from`, then the call of the function below them on `to`, and its results back on `from`.
+// The function (and whatever stands before the arguments) is on `to` already, `below` values of it.
+int CallThere(lua_State* from, int first, int last, lua_State* to, int below, const char* what) {
+  const int base = lua_gettop(to) - below;
+  for (int i = first; i <= last; ++i) Carry(from, i, to);
+  if (lua_pcall(to, below - 1 + (last >= first ? last - first + 1 : 0), LUA_MULTRET, 0) != 0) {
+    const std::string err = lua_isstring(to, -1) ? lua_tostring(to, -1) : "?";
+    lua_settop(to, base);
+    return luaL_error(from, "%s: %s", what, err.c_str());
+  }
+  const int n = lua_gettop(to) - base;
+  for (int i = 1; i <= n; ++i) Carry(to, base + i, from);
+  lua_settop(to, base);
+  return n;
+}
+
+// A script function of a game object, called from the think state: upvalue 1 its name. Not while the spaces think: the
+// match's scripts stand still then. What such a script calls is an order or has a version of its own (kThinkMake).
+int l_Method(lua_State* L) {
+  const char* name = lua_tostring(L, lua_upvalueindex(1));
+  if (InParallelTask()) return luaL_error(L, "moho64 think: %s is a script function of the match", name);
+  ScriptObject* o = CheckAnyObject(L, 1);
+  lua_checkstack(g_t->main, 40);
+  PushObject(g_t->main, o);
+  const int self = lua_gettop(g_t->main);
+  lua_pushstring(g_t->main, name);
+  lua_gettable(g_t->main, self);
+  lua_insert(g_t->main, self);  // function, self
+  return CallThere(L, 2, lua_gettop(L), g_t->main, 2, name);
+}
+
+// __index of a stand-in: upvalue 1 its kind's engine class, 2 the table of its own script functions, 3 the kept forwarders.
+int l_Index(lua_State* L) {
+  lua_settop(L, 2);
+  lua_pushvalue(L, 2);
+  lua_rawget(L, lua_upvalueindex(2));
+  if (!lua_isnil(L, -1)) return 1;
+  lua_pop(L, 1);
+  ScriptObject* o = IsKey(L, 2) ? GetObject(L, 1) : nullptr;
+  if (!o) {
+    lua_pushvalue(L, 2);
+    lua_rawget(L, lua_upvalueindex(1));
+    return 1;
+  }
+  lua_State* M = ThinkSpace::Of(L)->peek;
+  const int top = lua_gettop(M);
+  PushObject(M, o);
+  if (!lua_istable(M, -1)) {
+    lua_settop(M, top);
+    lua_pushvalue(L, 2);
+    lua_rawget(L, lua_upvalueindex(1));
+    return 1;
+  }
+  const char* key = lua_tostring(L, 2);
+  if (lua_gpg_pushfound(M, key, lua_strlen(L, 2))) lua_gettable(M, -2);
+  else lua_pushnil(M);
+  const int type = lua_type(M, -1);
+  if (type == LUA_TFUNCTION) {
+    const bool engine = lua_iscfunction(M, -1);
+    const lua_CFunction f = engine ? lua_tocfunction(M, -1) : nullptr;
+    const bool plain = engine && !lua_getupvalue(M, -1, 1);
+    lua_settop(M, top);
+    if (engine) {
+      lua_pushvalue(L, 2);
+      lua_rawget(L, lua_upvalueindex(1));
+      if (!lua_isnil(L, -1)) return 1;
+      lua_pop(L, 1);
+      if (plain) {  // (an object of a kind that has no list of its own here: a manipulator)
+        lua_pushcfunction(L, f);
+        return 1;
+      }
+    }
+    lua_pushvalue(L, 2);
+    lua_rawget(L, lua_upvalueindex(3));
+    if (!lua_isnil(L, -1)) return 1;
+    lua_pop(L, 1);
+    lua_pushvalue(L, 2);
+    lua_pushcclosure(L, l_Method, 1);
+    lua_pushvalue(L, 2);
+    lua_pushvalue(L, -2);
+    lua_rawset(L, lua_upvalueindex(3));
+    return 1;
+  }
+  if (type == LUA_TTABLE && !std::strcmp(key, "Sync")) {  // (FAF keeps a unit's Sync values in UnitData[id].Data)
+    lua_gpg_rawgetstr(M, -1, "id");
+    lua_gpg_rawgetstr(M, LUA_GLOBALSINDEX, "UnitData");
+    lua_insert(M, -2);
+    if (lua_istable(M, -2)) {
+      lua_rawget(M, -2);
+      if (lua_istable(M, -1)) {
+        lua_gpg_rawgetstr(M, -1, "Data");
+      }
+    }
+  }
+  Carry(M, -1, L);
+  lua_settop(M, top);
+  return 1;
+}
+
+// __thinkIndex(engine class, own functions, script functions that are orders): the function above for one kind of
+// object. The third table's are taken only where the object has a script function of that name in the match.
+int l_MakeIndex(lua_State* L) {
+  lua_settop(L, 3);
+  lua_pushcclosure(L, l_Index, 3);
+  return 1;
+}
+
+// __thinkSame(object, name, state): is the object's script function of that name the one of that state of its class (its
+// table in the match: what a call there would run)?
+int l_Same(lua_State* L) {
+  ScriptObject* o = CheckAnyObject(L, 1);
+  lua_State* M = ThinkSpace::Of(L)->peek;
+  const int top = lua_gettop(M);
+  PushObject(M, o);
+  bool same = false;
+  if (lua_istable(M, -1) && lua_gpg_pushfound(M, lua_tostring(L, 3), lua_strlen(L, 3))) {
+    lua_gettable(M, top + 1);
+    if (lua_istable(M, -1) && lua_gpg_pushfound(M, lua_tostring(L, 2), lua_strlen(L, 2))) {
+      lua_gettable(M, top + 2);
+      lua_gpg_pushfound(M, lua_tostring(L, 2), lua_strlen(L, 2));
+      lua_gettable(M, top + 1);
+      same = lua_isfunction(M, -1) && lua_rawequal(M, -1, -2);
+    }
+  }
+  lua_settop(M, top);
+  lua_pushboolean(L, same);
+  return 1;
+}
+
+// __thinkPeek(name, key): the entry of one of the match's global tables
+int l_Peek(lua_State* L) {
+  lua_State* M = ThinkSpace::Of(L)->peek;
+  const int top = lua_gettop(M);
+  lua_gpg_rawgetstr(M, LUA_GLOBALSINDEX, luaL_checkstring(L, 1));
+  bool found = lua_istable(M, -1);
+  if (found && lua_type(L, 2) == LUA_TNUMBER) lua_pushnumber(M, lua_tonumber(L, 2));
+  else found = found && lua_type(L, 2) == LUA_TSTRING && lua_gpg_pushfound(M, lua_tostring(L, 2), lua_strlen(L, 2));
+  if (found) {
+    lua_rawget(M, -2);
+    Carry(M, -1, L);
+  } else {
+    lua_pushnil(L);
+  }
+  lua_settop(M, top);
+  return 1;
+}
+
+// __thinkDo(object, name, ...): a function of a game object, engine or script, run in the match's state
+int l_Do(lua_State* L) {
+  ScriptObject* o = GetObject(L, 1);
+  if (!o) return 0;  // (gone since the order was given)
+  const char* name = luaL_checkstring(L, 2);
+  lua_checkstack(g_t->main, 40);
+  PushObject(g_t->main, o);
+  const int self = lua_gettop(g_t->main);
+  lua_pushstring(g_t->main, name);
+  lua_gettable(g_t->main, self);
+  lua_insert(g_t->main, self);
+  return CallThere(L, 3, lua_gettop(L), g_t->main, 2, name);
+}
+
+// __thinkCall(module path ('': the globals), function name, ...): a game function that acts in the match's state
+int l_Call(lua_State* L) {
+  const std::string module = luaL_checkstring(L, 1), fn = luaL_checkstring(L, 2);
+  lua_State* M = g_t->main;
+  lua_checkstack(M, 40);
+  if (module.empty()) {
+    lua_pushvalue(M, LUA_GLOBALSINDEX);
+  } else {
+    lua_pushstring(M, "import");
+    lua_rawget(M, LUA_GLOBALSINDEX);
+    lua_pushstring(M, module.c_str());
+    if (lua_pcall(M, 1, 1, 0) != 0 || !lua_istable(M, -1)) {
+      lua_pop(M, 1);
+      return luaL_error(L, "%s is not there", module.c_str());
+    }
+  }
+  lua_pushstring(M, fn.c_str());
+  lua_rawget(M, -2);
+  lua_remove(M, -2);
+  return CallThere(L, 3, lua_gettop(L), M, 1, fn.c_str());
+}
+
+// The function `fn` of the mod's file `module` in the space, with values 3..n of the n on top of L: at once, or as a thread.
+void SendTo(ThinkSpace& space, lua_State* L, const char* module, const char* fn, int n, bool now) {
+  lua_State* T = space.L();
+  lua_checkstack(T, 40);
+  const int top = lua_gettop(T);
+  lua_pushstring(T, "__thinkGet");
+  lua_rawget(T, LUA_GLOBALSINDEX);
+  lua_pushstring(T, module);
+  lua_pushstring(T, fn);
+  if (lua_pcall(T, 2, 1, 0) != 0 || !lua_isfunction(T, -1)) {
+    Logf(LogLevel::Warning, "moho64 think: no %s in %s", fn, module);
+    lua_settop(T, top);
+    return;
+  }
+  const int f = lua_gettop(T);
+  const int base = lua_gettop(L) - n;  // (n: with the module's and the function's name; 0: no arguments)
+  for (int i = 3; i <= n; ++i) Carry(L, base + i, T);
+  if (now) {
+    if (lua_pcall(T, n > 2 ? n - 2 : 0, 0, 0) != 0) Logf(LogLevel::Warning, "Error running lua script: (news %s) %s", fn, lua_isstring(T, -1) ? lua_tostring(T, -1) : "?");
+  } else {
+    space.threads->Fork(T, f, n - 2);
+  }
+  lua_settop(T, top);
+}
+
+// The news kept since the last run, as threads of the space (in its phase: read through its peek thread).
+void ThinkNews(ThinkSpace& space) {
+  lua_State* M = space.peek;
+  const int top = lua_gettop(M);
+  for (const ThinkTraffic::Kept& k : g_t->kept) {
+    lua_checkstack(M, k.n + 8);
+    lua_rawgeti(M, LUA_REGISTRYINDEX, k.ref);
+    for (int i = 1; i <= k.n; ++i) lua_rawgeti(M, top + 1, i);
+    lua_remove(M, top + 1);
+    SendTo(space, M, lua_tostring(M, top + 1), lua_tostring(M, top + 2), k.n, false);
+    lua_settop(M, top);
+  }
+}
+void ThinkNewsDone() {
+  for (const ThinkTraffic::Kept& k : g_t->kept) luaL_unref(g_t->main, LUA_REGISTRYINDEX, k.ref);
+  g_t->kept.clear();
+}
+
+// All spaces at the same time, on the pool: nothing of the match may change (docs/parallelism.md), each works in its own state.
+template <class F>
+void Phase(Sim& sim, F&& run) {
+  sim.workers().ParallelFor("think", g_t->spaces->size(), 1, [&](size_t b, size_t e, int) {
+    for (size_t i = b; i < e; ++i) {
+      ThinkSpace& space = *(*g_t->spaces)[i];
+      lua_gpg_task_allow(space.L(), space.peek);
+      const int was = simheap::tl_luaHeap;
+      if (space.number <= 16) simheap::tl_luaHeap = simheap::kThinkHeap + space.number;
+      run(space);
+      simheap::tl_luaHeap = was;
+      lua_gpg_task_allow(nullptr, nullptr);
+    }
+  });
+}
+
+// In the match's state, __thinkSend(module path, function name, ...): every think space runs that function, in a thread
+// of its own where the match's script had forked it.
+int l_Send(lua_State* L) {
+  const char* module = luaL_checkstring(L, 1);
+  const char* fn = luaL_checkstring(L, 2);
+  const int n = lua_gettop(L);
+  if (!g_t) return 0;
+  // Called from a running script (not as a thread's own function): it runs at once, as it did there, since what it is
+  // told of may be gone afterwards (OnUnitDeath, from OnDestroy).
+  lua_Debug ar;
+  const bool now = lua_getstack(L, 2, &ar);
+  if (std::find(g_t->still.begin(), g_t->still.end(), fn) != g_t->still.end()) {  // (no prop, no unit that moves on the ground)
+    ScriptObject* o = n >= 3 ? GetObject(L, 3) : nullptr;
+    if (o && !(o->typeBits & kTypeUnit)) return 0;
+    if (const Unit* u = o ? static_cast<const Unit*>(o) : nullptr; u && u->motion.bp && u->motion.bp->motionType >= kMotionLand && u->motion.bp->motionType < kMotionAmphibiousFloating) return 0;
+  }
+  if (now && n == 2) {  // (nothing to carry: the map's preparation at the end of loading, a second's work for each)
+    const std::string mod = module, name = fn;
+    Phase(*Sim::From(L), [&](ThinkSpace& space) { SendTo(space, space.peek, mod.c_str(), name.c_str(), 0, true); });
+  } else if (now) {
+    for (const auto& space : *g_t->spaces) SendTo(*space, L, module, fn, n, true);
+  } else {  // kept until the spaces' next run; each takes it over by itself (ThinkNews)
+    lua_newtable(L);
+    for (int i = 1; i <= n; ++i) {
+      lua_pushvalue(L, i);
+      lua_rawseti(L, -2, i);
+    }
+    g_t->kept.push_back({luaL_ref(L, LUA_REGISTRYINDEX), n});
+  }
+  return 0;
+}
+
+void Set(lua_State* L, const char* name, lua_CFunction f) {
+  lua_pushstring(L, name);
+  lua_pushcfunction(L, f);
+  lua_rawset(L, LUA_GLOBALSINDEX);
+}
+// A field of the plan (the module of a think.lua, on top): pushed, without the globals behind it
+void PlanField(lua_State* L, const char* name) { lua_gpg_rawgetstr(L, -1, name); }
+bool PushPlan(lua_State* L, const std::string& plan) {
+  lua_pushstring(L, "import");
+  lua_rawget(L, LUA_GLOBALSINDEX);
+  lua_pushstring(L, plan.c_str());
+  if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) return true;
+  Logf(LogLevel::Error, "moho64: %s: %s", plan.c_str(), lua_isstring(L, -1) ? lua_tostring(L, -1) : "gives no module");
+  lua_pop(L, 1);
+  return false;
+}
+
+}  // namespace
+
+std::string ThinkPlanFile(lua_State* L, const Vfs& vfs) {
+  const int top = lua_gettop(L);
+  std::string found;
+  lua_gpg_rawgetstr(L, LUA_GLOBALSINDEX, "__active_mods");
+  for (int i = 1; lua_istable(L, top + 1) && found.empty(); ++i) {
+    lua_rawgeti(L, top + 1, i);
+    if (!lua_istable(L, -1)) break;
+    lua_gpg_rawgetstr(L, -1, "location");
+    if (lua_type(L, -1) == LUA_TSTRING) {
+      const std::string file = std::string(lua_tostring(L, -1)) + "/think.lua";
+      if (vfs.Exists(file)) found = file;
+    }
+    lua_settop(L, top + 1);
+  }
+  lua_settop(L, top);
+  return found;
+}
+
+std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std::string& plan, const ReplayHeader& replay) {
+  std::vector<std::unique_ptr<ThinkSpace>> spaces;
+  const int top = lua_gettop(L);
+  if (!PushPlan(L, plan)) return spaces;
+  PlanField(L, "Personality");
+  const std::string begins = lua_isstring(L, -1) ? lua_tostring(L, -1) : "";
+  lua_settop(L, top);
+  if (begins.empty()) return spaces;
+  std::map<int, ThinkSpace*> ofTeam;
+  for (size_t a = 0; a < replay.armies.size(); ++a) {
+    int team = 1;
+    bool its = false;
+    if (PushSerializedLua(L, replay.armies[a].options) && lua_istable(L, -1)) {
+      lua_gpg_rawgetstr(L, -1, "AIPersonality");
+      its = lua_type(L, -1) == LUA_TSTRING && !std::strncmp(lua_tostring(L, -1), begins.c_str(), begins.size());
+      lua_pop(L, 1);
+      lua_gpg_rawgetstr(L, -1, "Team");
+      if (lua_isnumber(L, -1)) team = static_cast<int>(lua_tonumber(L, -1));
+    }
+    lua_settop(L, top);
+    if (!its) continue;
+    ThinkSpace*& sp = ofTeam[team > 1 ? team : -1 - static_cast<int>(a)];  // (team 1 is "no team")
+    if (!sp) {
+      spaces.push_back(std::make_unique<ThinkSpace>());
+      sp = spaces.back().get();
+      sp->number = static_cast<int>(spaces.size());
+      // (its own chance, from the match's seed: other luck in every match, the same in its replay)
+      std::seed_seq seed{static_cast<uint32_t>(replay.seed), 20261228u, static_cast<uint32_t>(sp->number)};
+      sp->rng.seed(seed);
+    }
+    sp->armies.push_back(static_cast<int>(a));
+  }
+  for (const auto& space : spaces)
+    Logf(LogLevel::Info, "moho64: think space %d thinks for %zu computer player(s) (%s)", space->number, space->armies.size(), plan.c_str());
+  return spaces;
+}
+
+ThinkSpace* ThinkSpaceOf(const std::vector<std::unique_ptr<ThinkSpace>>& spaces, int army) {
+  for (const auto& space : spaces)
+    if (space->Plays(army)) return space.get();
+  return nullptr;
+}
+
+bool ThinkRunText(ScriptState& state, const char* text, const std::string& plan) {
+  lua_State* L = state.L();
+  lua_pushstring(L, "__thinkPlan");
+  lua_pushstring(L, plan.c_str());
+  lua_rawset(L, LUA_GLOBALSINDEX);
+  return state.DoString(text, "@think space");
+}
+
+void ThinkTwinsBegin(ThinkSpace& space) {
+  space.twins = std::make_unique<ThinkTwins>(space.L(), [](lua_State* L, ScriptObject* o) {
+    // (the new table on top) its class and the fields the game's scripts give the object when they make it
+    const int t = lua_gettop(L);
+    const uint32_t b = o->typeBits;
+    const char* c = b & kTypeUnit ? "Unit" : b & kTypeProp ? "Prop" : b & kTypeProjectile ? "Projectile" : b & kTypeShield ? "Shield"
+                    : b & kTypeWeapon ? "UnitWeapon" : b & kTypeBrain ? "CAiBrain" : b & kTypePlatoon ? "CPlatoon"
+                    : b & kTypeNavigator ? "CAiNavigatorImpl" : "Entity";
+    PushClassTable(L, c);
+    lua_setmetatable(L, t);
+    lua_pushstring(L, "__thinkMake");
+    lua_rawget(L, LUA_GLOBALSINDEX);
+    lua_pushvalue(L, t);
+    lua_pushstring(L, c);
+    PushClassTable(L, c);
+    if (lua_pcall(L, 3, 0, 0) != 0) {
+      Logf(LogLevel::Warning, "moho64 think space: a stand-in's fields: %s", lua_isstring(L, -1) ? lua_tostring(L, -1) : "?");
+      lua_pop(L, 1);
+    }
+  });
+  space.twins->space = &space;
+}
+
+bool ThinkSession(ThinkSpace& space, lua_State* L, const std::vector<std::unique_ptr<Army>>& armies) {
+  // (the map's places and the players, then the classes: they read both when they are loaded)
+  if (!space.state->DoString(kThinkSession, "@think session") || !space.state->DoString(kThinkMake, "@think space")) return false;
+  lua_State* T = space.L();
+  for (const auto& a : armies) {
+    if (!a->brain) continue;
+    lua_pushstring(T, "__thinkBrain");
+    lua_rawget(T, LUA_GLOBALSINDEX);
+    lua_pushnumber(T, a->index);
+    PushObject(T, a->brain);
+    int args = 2;
+    for (const char* f : {"Name", "Nickname", "Human", "Civilian"}) {  // (as the match's own table has them)
+      PushObject(L, a->brain);
+      lua_pushstring(L, f);
+      lua_rawget(L, -2);
+      if (lua_type(L, -1) == LUA_TSTRING) lua_pushstring(T, lua_tostring(L, -1));
+      else lua_pushboolean(T, lua_toboolean(L, -1));
+      lua_pop(L, 2);
+      ++args;
+    }
+    lua_pushboolean(T, space.Plays(a->index - 1));
+    ++args;
+    if (lua_pcall(T, args, 0, 0) != 0) {
+      Logf(LogLevel::Error, "moho64 think space %d: player %d: %s", space.number, a->index, lua_isstring(T, -1) ? lua_tostring(T, -1) : "?");
+      lua_pop(T, 1);
+      return false;
+    }
+  }
+  return true;
+}
+
+std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std::vector<std::unique_ptr<ThinkSpace>>& spaces, const std::string& plan) {
+  auto traffic = std::make_unique<ThinkTraffic>();
+  traffic->main = mainState;
+  traffic->spaces = &spaces;
+  g_t = traffic.get();
+  const int top = lua_gettop(mainState);
+  if (PushPlan(mainState, plan)) {
+    PlanField(mainState, "Elsewhere");
+    traffic->elsewhere = lua_isstring(mainState, -1) ? lua_tostring(mainState, -1) : "";
+    lua_pop(mainState, 1);
+    PlanField(mainState, "Still");
+    for (int i = 1; lua_istable(mainState, -1); ++i) {
+      lua_rawgeti(mainState, -1, i);
+      if (!lua_isstring(mainState, -1)) break;
+      traffic->still.push_back(lua_tostring(mainState, -1));
+      lua_pop(mainState, 1);
+    }
+  }
+  lua_settop(mainState, top);
+  for (const auto& space : spaces) {
+    Set(space->L(), "__thinkIndex", l_MakeIndex);
+    Set(space->L(), "__thinkCall", l_Call);
+    Set(space->L(), "__thinkDo", l_Do);
+    Set(space->L(), "__thinkPeek", l_Peek);
+    Set(space->L(), "__thinkSame", l_Same);
+    space->peek = lua_newthread(mainState);  // (kept by the match's registry for good)
+    luaL_ref(mainState, LUA_REGISTRYINDEX);
+    lua_checkstack(space->peek, 1000);
+  }
+  Set(mainState, "__thinkSend", l_Send);
+  return traffic;
+}
+void ThinkTrafficLoaded(ThinkTraffic* t) {
+  g_t = t;
+  for (const auto& space : *t->spaces) space->twins->Listen();
+}
+// What the asking functions make or bring up to date when first asked, made before the spaces ask at the same time
+void ThinkPrepare(Sim& sim) {
+  lua_State* L = sim.L();
+  sim.EnsureUnitGrid();
+  if (!g_t->ready) {  // (every unit blueprint's data, once a match)
+    g_t->ready = true;
+    for (int i = 0; i < sim.blueprints().EntityCount(); ++i)
+      if (const BlueprintInfo* bp = sim.blueprints().ByEntityIndex(i); bp && bp->kind == BpKind::Unit) GetUnitBpData(L, *bp);
+  }
+  ThinkPrepareNavigators(sim);
+  ThinkPrepareSites(sim);
+}
+
+void ThinkRun(Sim& sim, unsigned tick) {
+  const auto p0 = Clock::now();
+  ThinkPrepare(sim);
+  for (const auto& space : *g_t->spaces) lua_checkstack(space->peek, 1000);  // (a collection may have cut it)
+  const auto w0 = Clock::now();
+  Phase(sim, [&](ThinkSpace& space) {
+    const auto t0 = Clock::now();
+    ThinkNews(space);
+    space.threads->RunTick(tick);
+    space.thinkMs += Since(t0);
+  });
+  g_t->phaseMs += Since(w0);
+  ThinkNewsDone();
+  g_t->prepareMs += Since(p0) - Since(w0);
+  for (const auto& space : *g_t->spaces) {
+    const auto t0 = Clock::now();
+    lua_State* T = space->L();
+    lua_pushstring(T, "__thinkFlush");
+    lua_rawget(T, LUA_GLOBALSINDEX);
+    if (lua_pcall(T, 0, 0, 0) != 0) {
+      Logf(LogLevel::Warning, "Error running lua script: (orders) %s", lua_isstring(T, -1) ? lua_tostring(T, -1) : "?");
+      lua_pop(T, 1);
+    }
+    space->ordersMs += Since(t0);
+  }
+}
+void ThinkTrafficEnd(ThinkTraffic* t) {
+  if (!t || t != g_t) return;
+  for (const auto& space : *g_t->spaces)
+    Logf(LogLevel::Info, "moho64: think space %d: thinking %.0f ms, orders %.0f ms, %zu stand-ins, %d KB", space->number, space->thinkMs,
+         space->ordersMs, space->twins->Count(), lua_getgccount(space->L()));
+  Logf(LogLevel::Info, "moho64: think spaces: all of them together took %.0f ms, what is made ready before them %.0f ms", g_t->phaseMs, g_t->prepareMs);
+  g_t = nullptr;
+}
+
+}  // namespace moho

@@ -985,6 +985,10 @@ int l_GetPlatoonUnits(lua_State* L) {
     lua_newtable(L);
     return 1;
   }
+  if (ThinkTwins::Of(L)) {  // (the kept table is the match's own state's)
+    PushUnitTable(L, AllUnits(p));
+    return 1;
+  }
   if (!p->unitsValid || p->unitsRef == LUA_NOREF) {
     if (p->unitsRef != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, p->unitsRef);
     PushUnitTable(L, AllUnits(p));

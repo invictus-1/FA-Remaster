@@ -5,7 +5,9 @@
 // This is the part every Lua state shares. Which classes exist, and their tables in `moho`, is the business
 // of whoever owns the state (the simulation: sim/script_object.h).
 #pragma once
+#include <cstddef>
 #include <cstdint>
+#include <unordered_map>
 
 #include "script/lua.hpp"
 
@@ -43,6 +45,35 @@ class ScriptObject {
   lua_State* L_ = nullptr;
   int ref_ = LUA_NOREF;
   void** box_ = nullptr;  // the _c_object userdata's payload
+};
+
+// A think state (sim/think.h): a second script state of the same match. An object has ONE table in the
+// main state (above); here each think state keeps its own table for it, made at the first PushObject.
+class ThinkTwins {
+ public:
+  struct Twin {
+    int ref = LUA_NOREF;
+    void** box = nullptr;
+    int positionRef = LUA_NOREF;  // this state's vector of GetPosition
+  };
+  using Make = void (*)(lua_State* L, ScriptObject* obj);  // pushes a new table for obj, with its class and fields
+  ThinkTwins(lua_State* L, Make make);  // (serial: the states' list)
+  ~ThinkTwins();
+  static ThinkTwins* Of(lua_State* L);  // nullptr in any other state
+  Twin& Get(lua_State* L, ScriptObject* obj);
+  void Push(lua_State* L, ScriptObject* obj);
+  // The object ends (`table`: its table in the match's state): the space's own stays, but holds no object any more. News
+  // of it may come later still: PushGone finds that table by the match's one, as long as the space's scripts keep it.
+  void Drop(ScriptObject* obj, const void* table);
+  bool PushGone(lua_State* L, const void* table);
+  size_t Count() const { return twins_.size(); }
+  void Listen();  // from now on told of objects that end (made: at once; a loaded game's: Sim::AfterLoad)
+  class ThinkSpace* space = nullptr;  // (sim/think.h: whose tables these are)
+
+ private:
+  lua_State* L_;
+  Make make_;
+  std::unordered_map<const ScriptObject*, Twin> twins_;
 };
 
 // Once per Lua state, before the first BindObject: the handle's metatable ("moho64.cobject", which

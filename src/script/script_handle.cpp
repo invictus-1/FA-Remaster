@@ -2,8 +2,10 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <vector>
 
 #include "script/script_state.h"
+#include "sim/script_object.h"
 
 namespace moho {
 namespace {
@@ -34,7 +36,116 @@ bool IsObjectHandleMeta(lua_State* L, int idx) {
 
 ScriptObject::~ScriptObject() { UnbindLua(); }
 
+namespace {
+// (Changed by the match's own thread only. No vector: it would lie in the memory of the game that made it first.)
+struct ThinkStates {
+  ThinkTwins* at[20];
+  int n = 0;
+  bool empty() const { return !n; }
+  ThinkTwins** begin() { return at; }
+  ThinkTwins** end() { return at + n; }
+} g_thinkStates;
+}  // namespace
+
+ThinkTwins::ThinkTwins(lua_State* L, Make make) : L_(L), make_(make) {
+  Listen();
+  ScriptState::From(L)->twins = this;
+}
+ThinkTwins::~ThinkTwins() {
+  for (auto& [o, t] : twins_)
+    if (t.box) *t.box = nullptr;
+  g_thinkStates.n = static_cast<int>(std::remove(g_thinkStates.begin(), g_thinkStates.end(), this) - g_thinkStates.begin());
+  ScriptState::From(L_)->twins = nullptr;
+}
+void ThinkTwins::Listen() {
+  if (std::find(g_thinkStates.begin(), g_thinkStates.end(), this) != g_thinkStates.end()) return;
+  if (g_thinkStates.n == static_cast<int>(std::size(g_thinkStates.at))) abort();  // (a player has one at most, and there are 16)
+  g_thinkStates.at[g_thinkStates.n++] = this;
+}
+ThinkTwins* ThinkTwins::Of(lua_State* L) { return g_thinkStates.empty() ? nullptr : ScriptState::From(L)->twins; }
+ThinkTwins::Twin& ThinkTwins::Get(lua_State* L, ScriptObject* obj) {
+  auto it = twins_.find(obj);
+  if (it != twins_.end()) return it->second;
+  lua_newtable(L);
+  const int t = lua_gettop(L);
+  void** box = static_cast<void**>(lua_newuserdata(L, sizeof(void*)));
+  *box = obj;
+  lua_gpg_checkgc(L);
+  lua_gpg_rawgetstr(L, LUA_REGISTRYINDEX, "moho64.cobject");
+  lua_setmetatable(L, -2);
+  lua_pushcobjectkey(L);
+  lua_insert(L, -2);
+  lua_rawset(L, t);
+  lua_pushvalue(L, t);
+  Twin tw;
+  tw.ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  tw.box = box;
+  Twin& kept = twins_.emplace(obj, tw).first->second;  // (before make: its fields may ask for the object again)
+  make_(L, obj);  // the table on top: class and fields
+  lua_settop(L, t - 1);
+  return kept;
+}
+void ThinkTwins::Push(lua_State* L, ScriptObject* obj) { lua_rawgeti(L, LUA_REGISTRYINDEX, Get(L, obj).ref); }
+namespace {
+constexpr const char* kGoneKey = "moho64.gone";  // registry: the match's table (its address) -> this state's (weak)
+}  // namespace
+bool ThinkTwins::PushGone(lua_State* L, const void* table) {
+  lua_gpg_rawgetstr(L, LUA_REGISTRYINDEX, kGoneKey);
+  if (lua_istable(L, -1)) {
+    lua_pushlightuserdata(L, const_cast<void*>(table));
+    lua_rawget(L, -2);
+    lua_remove(L, -2);
+    if (lua_istable(L, -1)) return true;
+  }
+  lua_pop(L, 1);
+  return false;
+}
+void ThinkTwins::Drop(ScriptObject* obj, const void* table) {
+  auto it = twins_.find(obj);
+  if (table) {
+    lua_gpg_rawgetstr(L_, LUA_REGISTRYINDEX, kGoneKey);
+    if (!lua_istable(L_, -1)) {
+      lua_pop(L_, 1);
+      lua_newtable(L_);
+      lua_newtable(L_);
+      lua_pushstring(L_, "__mode");
+      lua_pushstring(L_, "v");
+      lua_rawset(L_, -3);
+      lua_setmetatable(L_, -2);
+      lua_pushstring(L_, kGoneKey);
+      lua_pushvalue(L_, -2);
+      lua_rawset(L_, LUA_REGISTRYINDEX);
+    }
+    lua_pushlightuserdata(L_, const_cast<void*>(table));
+    if (it != twins_.end()) lua_rawgeti(L_, LUA_REGISTRYINDEX, it->second.ref);
+    else lua_pushnil(L_);  // (an older object's table lay at this address)
+    lua_rawset(L_, -3);
+    lua_pop(L_, 1);
+  }
+  if (it == twins_.end()) return;
+  if (obj->typeBits & kTypeUnit) {  // (as the match's own table says from then on)
+    lua_rawgeti(L_, LUA_REGISTRYINDEX, it->second.ref);
+    lua_pushstring(L_, "Dead");
+    lua_pushboolean(L_, 1);
+    lua_rawset(L_, -3);
+    lua_pop(L_, 1);
+  }
+  *it->second.box = nullptr;
+  luaL_unref(L_, LUA_REGISTRYINDEX, it->second.ref);
+  if (it->second.positionRef != LUA_NOREF) luaL_unref(L_, LUA_REGISTRYINDEX, it->second.positionRef);
+  twins_.erase(it);
+}
+
 void ScriptObject::UnbindLua() {
+  if (!g_thinkStates.empty()) {
+    const void* table = nullptr;
+    if (L_ && ref_ != LUA_NOREF) {
+      lua_rawgeti(L_, LUA_REGISTRYINDEX, ref_);
+      table = lua_topointer(L_, -1);
+      lua_pop(L_, 1);
+    }
+    for (ThinkTwins* t : g_thinkStates) t->Drop(this, table);
+  }
   if (box_) *box_ = nullptr;
   box_ = nullptr;
   if (L_ && ref_ != LUA_NOREF) luaL_unref(L_, LUA_REGISTRYINDEX, ref_);
@@ -84,6 +195,7 @@ void PushObject(lua_State* L, ScriptObject* obj) {
     lua_pushnil(L);
     return;
   }
+  if (ThinkTwins* t = ThinkTwins::Of(L)) return t->Push(L, obj);
   lua_rawgeti(L, LUA_REGISTRYINDEX, obj->ref_);
 }
 
