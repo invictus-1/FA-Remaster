@@ -2652,6 +2652,12 @@ std::string OtherFiles(const Vfs& vfs, const ReplayHeader& h) {
 // Why the simulation did not start, in words for the player (the menu's notice, translated there; the log has the
 // engine's own). The map's file is looked at again, only then: the rest are scripts that failed.
 std::string WhyNoStart(const Vfs& vfs, const std::string& map) {
+  // (the engine's script fixes beside the program, as sim.cpp FixesHookFolder looks for them)
+  if (const std::string exe = hostfs::ProgramFolder(); !exe.empty() && !std::getenv("MOHO64_FIXES_DIR")) {
+    const std::string hook = PlainGameFiles(vfs) ? "/data/fixes/plain/hook" : "/data/fixes/hook";
+    if (!hostfs::IsDirectory(exe + hook) && !hostfs::IsDirectory(exe + "/.." + hook))
+      return "files of FA Remastered itself are missing (data/fixes): run its installer again";
+  }
   const auto data = vfs.ReadFile(map);
   if (!data) return "the map's file is missing";
   std::string err;

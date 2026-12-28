@@ -2210,3 +2210,6 @@ tr: die Kartendatei ist beschädigt
 
 en: its scripts did not start; a mod or a map with a mistake in it, or a missing file of the game, can be the cause
 tr: seine Skripte sind nicht gestartet; ein Mod oder eine Karte mit einem Fehler oder eine fehlende Datei des Spiels kann die Ursache sein
+
+en: files of FA Remastered itself are missing (data/fixes): run its installer again
+tr: Dateien von FA Remastered selbst fehlen (data/fixes): Führen Sie das Installationsprogramm erneut aus

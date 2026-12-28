@@ -2210,3 +2210,6 @@ tr: 地图文件已损坏
 
 en: its scripts did not start; a mod or a map with a mistake in it, or a missing file of the game, can be the cause
 tr: 游戏脚本未能启动；可能是某个模组或地图有错误，或游戏缺少文件
+
+en: files of FA Remastered itself are missing (data/fixes): run its installer again
+tr: FA Remastered 自身的文件缺失（data/fixes）：请重新运行安装程序
