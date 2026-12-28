@@ -62,6 +62,9 @@ bool ScenarioOrdersAfterDefeat(const std::string& scenario);
 // Options.RemasterPathWork = "fast": paths for a big group answered sooner (HPathTables::ArmyWork). A missing field (the
 // original's recordings, our games before the rule) means the original's work per beat.
 bool ScenarioFastPaths(const std::string& scenario);
+// Options.RemasterThinkApart = "teams": the computer players of a mod with a think.lua think apart, one script state a team,
+// from three teams on and at most four states (sim/think.cpp, ThinkSpacesFor: the word stands for these numbers). A missing field: in the match's own state, as in every game before.
+bool ScenarioThinkApart(const std::string& scenario);
 
 // The FAF game version a session plays by (engine-ref/specs/faf3840.md): the number at the end of the header's
 // version line, "Supreme Commander v1.50.3839" -> 3839 (VCR_CreateReplay 0x876190 writes the exe's own, 0x87612c;

@@ -587,7 +587,30 @@ LUA_API void lua_gpg_rawgetstr (lua_State *L, int idx, const char *k) {
 }
 
 
+/* A task that thinks for an AI team (src/sim/think.cpp) works in a state of its own: `own' (any of its threads) and
+   `peek', a thread of the match's state that only reads there: no string made, no collection, no growth. */
+#if defined(_MSC_VER) && !defined(__clang__)
+static __declspec(thread) global_State *task_own = NULL;
+static __declspec(thread) lua_State *task_peek = NULL;
+#else
+static __thread global_State *task_own = NULL;
+static __thread lua_State *task_peek = NULL;
+#endif
+
+/* moho64: the string `s' pushed when the state has it (1), else nothing (0): a key no table can hold */
+LUA_API int lua_gpg_pushfound (lua_State *L, const char *s, size_t len) {
+  TString *ts;
+  lua_lock(L);
+  ts = luaS_gpg_find(L, s, len);
+  if (ts == NULL) return 0;
+  setsvalue2s(L->top, ts);
+  api_incr_top(L);
+  lua_unlock(L);
+  return 1;
+}
+
 LUA_API void lua_gpg_checkgc (lua_State *L) {
+  if (L == task_peek && L != NULL) return;
   lua_lock(L);
   luaC_checkGC(L);
   lua_unlock(L);
@@ -1063,7 +1086,12 @@ __thread int lua_gpg_in_task = 0;
    lua_gpg_task_used_hook set (MOHO64_PAR_LUACHECK=log, src/core/workers.cpp) the host is told and the call goes on:
    the order check's audit, on the calling thread only */
 void (*lua_gpg_task_used_hook)(lua_State *L) = NULL;
+LUA_API void lua_gpg_task_allow (lua_State *own, lua_State *peek) {
+  task_own = own ? G(own) : NULL;
+  task_peek = peek;
+}
 void lua_gpg_task_used_lua (lua_State *L) {
+  if (L == task_peek ? L != NULL : task_own != NULL && G(L) == task_own) return;
   if (lua_gpg_task_used_hook) {
     lua_gpg_task_used_hook(L);
     return;

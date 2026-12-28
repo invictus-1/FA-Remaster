@@ -1,3 +1,5 @@
+#include <mutex>
+#include "core/workers.h"
 #include "sim/blueprints.h"
 #include "core/sim_heap.h"
 
@@ -421,6 +423,7 @@ int SimBlueprints::EntityIndexOfName(const char* s, size_t len) const {
 }
 const BlueprintInfo* SimBlueprints::FindOfName(const char* s, size_t len) const {
   if (len >= sizeof(NameIndex::text) || std::strlen(s) != len) return Find(s);  // (a long name, or one with a zero byte)
+  if (InParallelTask()) return Find(s);  // (the cache is the match's own thread's)
   NameIndex& c = nameIndex_[(reinterpret_cast<uintptr_t>(s) >> 4) % nameIndex_.size()];
   if (c.s == s && c.len == len && std::memcmp(c.text, s, len) == 0) return c.bp;
   const BlueprintInfo* bp = Find(s);
@@ -436,6 +439,9 @@ const SimBlueprints::UnitList& SimBlueprints::UnitsIn(const uint64_t* bits) cons
   static thread_local simheap::Kept<std::string> keyKept;
   std::string& key = keyKept.Get();
   key.assign(reinterpret_cast<const char*>(bits), sizeof(uint64_t) * static_cast<size_t>(words_));
+  static std::mutex tasks;  // (think spaces at the same time)
+  std::unique_lock<std::mutex> lock(tasks, std::defer_lock);
+  if (InParallelTask()) lock.lock();
   const simheap::InGame inGame(this);
   if (unitListsFor_ != EntityCount() || unitLists_.size() >= 4096) {
     unitLists_.clear();

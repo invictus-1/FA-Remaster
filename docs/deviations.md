@@ -669,6 +669,22 @@ the grounds of its own four squares; and, on any map, the ground of a mass point
   given other work; on seven
   of the first 40 maps). The escort is told `ExitGuard`, as the same plan does it for mass points.
 
+### 36. Computer players that think apart (2026-12-28)
+
+In the original every script of the simulation runs in one Lua state, one after another, on one core. A game with the option
+`Options.RemasterThinkApart = "teams"` gives the computer players of a mod that asks for it (a `think.lua` in its folder; our
+variant of M28AI has one) a script state of their own, one for each team (at most four: more teams share them in turn). Once a beat, after the match's own script threads,
+all of these states think at the same time while the match stands still: they read it and change nothing. What they want done
+(orders, gifts, a unit's settings) is kept with its arguments and carried out in the match afterwards, team after team in a
+fixed order, so a game is the same on one core and on eight. Each has its own random stream, made from the match's seed.
+
+What this changes for the AI: an order takes hold at the end of the beat's thinking, not in the middle of it; two teams that
+think in the same beat see the same match. The option is written into a new game and kept in its replay and its saves. Without
+it (every replay of the original and of FAF, every game made before) nothing is different. Should a mod's `think.lua` have a
+fault, its players think in the match as always; in a mission they always do, and so do two teams or one: what each works out
+for itself would cost what is saved. Code: `src/sim/think.h`,
+`think.cpp`, `think_scripts.h`.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)

@@ -286,6 +286,10 @@ void WorkerPool::RunChecked(const char*, size_t count, Fn fn, void* ctx) {
 
 void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void* ctx) {
   if (count == 0) return;
+  if (InParallelTask()) {  // (a stage from inside a stage would overwrite the pool's job: a bug, never quietly)
+    fprintf(stderr, "moho64: the parallel stage \"%s\" was started inside \"%s\"\n", stage, job_.stage ? job_.stage : "?");
+    abort();
+  }
   if (grain == 0) grain = 1;
   struct Place {  // the calling thread's place for a crash's lines (core/crash.h) while the stage runs
     const char* prev = g_crashPlace.stage;
