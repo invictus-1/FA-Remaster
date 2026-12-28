@@ -65,12 +65,14 @@ struct HitchLog {
     std::lock_guard<std::mutex> lock(Mutex());
     Notes().push_back({std::move(what), ms, depth, elsewhere});
   }
+  // [waitnames] Off: neither waits nor parts noted (the viewer's own log prints a frame's parts itself, and one block a frame with notes).
+  inline static bool names = true;
   // [waitnames] A wait of the frames' thread for something outside it (the card, the system's window queue, a driver's call): noted
   // when it took 10 ms or more, by a fixed name. (2026-12-28: a picture stood still for 2.8 s and its line named nothing.)
   static constexpr double kNamedMs = 10;
   class Wait {
    public:
-    explicit Wait(const char* what) : what_(on && std::this_thread::get_id() == mainThread ? what : nullptr) {
+    explicit Wait(const char* what) : what_(on && names && std::this_thread::get_id() == mainThread ? what : nullptr) {
       if (what_) start_ = std::chrono::steady_clock::now();
     }
     ~Wait() {
@@ -88,9 +90,9 @@ struct HitchLog {
   // [waitnames] The part of the picture the frames' thread is in from here on (CpuTimes::Part's names; null: none): the one before
   // it noted when it took 10 ms or more, so that a long frame says at least where it stood.
   static void Part(const char* name) {
-    if (!on || std::this_thread::get_id() != mainThread) return;
-    static const char* part = nullptr;  // (the frames' thread's alone)
-    static std::chrono::steady_clock::time_point since;
+    if (!on || !names || std::this_thread::get_id() != mainThread) return;
+    const char*& part = PartOpen();
+    static std::chrono::steady_clock::time_point since;  // (the frames' thread's alone, as the part)
     const auto now = std::chrono::steady_clock::now();
     if (part) {
       const double ms = std::chrono::duration<double, std::milli>(now - since).count();
@@ -99,6 +101,7 @@ struct HitchLog {
     part = name;
     since = now;
   }
+  static const char* PartNow() { return on && names && std::this_thread::get_id() == mainThread ? PartOpen() : nullptr; }  // (to go back to it)
   // [firstgame] A pipeline somebody waits for (made at once, not in a batch or behind, or waited for while it is being made):
   // one that took 30 ms or more is said in the log, whether the hitch log is on or not, so that a player's log names what stood
   // still in the first game after an update. The first 400 of a run (a game started with nothing kept waits for 80 and more while it
@@ -133,6 +136,10 @@ struct HitchLog {
   }
 
  private:
+  static const char*& PartOpen() {
+    static const char* part = nullptr;
+    return part;
+  }
   static int& Depth() {
     thread_local int depth = 0;
     return depth;

@@ -2400,7 +2400,10 @@ void D3D12Device::FlushUploads() {
   const auto t0 = std::chrono::steady_clock::now();  // [spikes] (one that took long, in the hitch log)
   uploadList_->Close();
   ID3D12CommandList* lists[] = {uploadList_.Get()};
-  queue_->ExecuteCommandLists(1, lists);
+  {
+    HitchLog::Wait waited("handing copies to the card (ExecuteCommandLists)");  // [waitnames]
+    queue_->ExecuteCommandLists(1, lists);
+  }
   if (HitchLog::on) {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     if (ms > 1) {

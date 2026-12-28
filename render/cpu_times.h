@@ -21,7 +21,7 @@ struct CpuTimes {
   // thread, WorldPicture::BeginMap) sets this on itself: its parts are not measured (the lists are the main thread's).
   inline static thread_local bool elsewhere = false;
 
-  static const char* Current() { return current_; }  // (to go back to it after parts of one's own)
+  static const char* Current() { return on ? current_ : HitchLog::PartNow(); }  // (to go back to it after parts of one's own)
   static void Part(const char* name) {
     trace::Stage(name);  // [tracy] (each part a zone in the profiler, on any thread, --timings or not)
     if (elsewhere) return;

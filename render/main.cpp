@@ -4702,6 +4702,7 @@ int main(int argc, char** argv) {
   auto countedFrom = start;
   CpuTimes::on = opt.timings || opt.hitchLog >= 0;  // ([hitches] the hitch log prints a long frame's parts)
   HitchLog::mainThread = std::this_thread::get_id();
+  HitchLog::names = false;  // [waitnames] (its parts are printed below, from CpuTimes)
   HitchLog::on = opt.hitchLog >= 0;  // [hitches] (from the first frame: what the map's opening made is not noted)
   auto hitchLast = std::chrono::steady_clock::now();  // [hitches] (the last frame's end)
   int ripplesMade = 0;  // (--ripple-test)

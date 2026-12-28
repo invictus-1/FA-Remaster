@@ -2414,6 +2414,7 @@ void VulkanDevice::DrainPresenter() {
 }
 
 void VulkanDevice::WaitPresented(int slot) {
+  HitchLog::Wait waited("a wait for the thread that shows the pictures");  // [waitnames]
   std::unique_lock<std::mutex> lock(presentMutex_);
   presentDone_.wait(lock, [&] { return !slotShowing_[slot]; });
 }
@@ -3066,6 +3067,7 @@ void VulkanDevice::LimitFrames(bool justInTime) {
       if (id > shown_.Newest()) {
         // (a tenth of a second at most; after a wait that ran out, a window hidden or minimised, only looked at until
         // pictures are shown again, so that such a window's frames are not held up)
+        HitchLog::Wait waited("a wait for the window to take another picture");  // [waitnames]
         const VkResult r = vkWaitForPresent_(device_, swapchain_, id, latencyStalled_ ? 0 : 100000000ull);
         latencyStalled_ = r == VK_TIMEOUT;
         if (r == VK_SUCCESS && shown_.Shown(id, Now()) && vsync_) limiter_.Shown(shown_.Late(), false);
@@ -3074,10 +3076,14 @@ void VulkanDevice::LimitFrames(bool justInTime) {
     }
   } else if (held && !presentWait_) {
     // (the frame before the last)
+    HitchLog::Wait waited("a wait for the card to finish an earlier frame");  // [waitnames]
     Seen(vkWaitForFences(device_, 1, &frames_[(cur_ + 1) % kFrames].done, VK_TRUE, 100000000ull), "a wait for the card");
   }
   Frame& f = frames_[cur_];
-  Seen(vkWaitForFences(device_, 1, &f.done, VK_TRUE, UINT64_MAX), "a wait for the card");  // (done already: its acquire semaphore free again)
+  {
+    HitchLog::Wait waited("a wait for the card to finish an earlier frame");  // [waitnames]
+    Seen(vkWaitForFences(device_, 1, &f.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+  }  // (done already: its acquire semaphore free again)
   AcquireImage(f);
   earlyAcquired_ = imageHeld_;
   const double t2 = Now();
@@ -3221,7 +3227,10 @@ VkCommandBuffer VulkanDevice::UploadCommands() {
   Upload& u = uploads_[upload_];
   if (!uploadOpen_) {
     // (the batch's commands and staging are free again once the card is done with its last use)
-    Seen(vkWaitForFences(device_, 1, &u.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+    {
+      HitchLog::Wait waited("a wait for the card to finish an earlier copy");  // [waitnames]
+      Seen(vkWaitForFences(device_, 1, &u.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+    }
     for (auto& s : u.staging) {
       vkDestroyBuffer(device_, s.first, nullptr);
       memory_.Free(s.second);
