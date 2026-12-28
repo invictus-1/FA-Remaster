@@ -718,6 +718,7 @@ void ThinkRun(Sim& sim, unsigned tick) {
     const auto t0 = Clock::now();
     ThinkNews(space);
     space.threads->RunTick(tick);
+    lua_gpg_gcstep(space.L(), (tick + 35) % 70 == 0);  // (its rare longer step not in the beat of the match's own)
     space.thinkMs += Since(t0);
   });
   g_t->phaseMs += Since(w0);

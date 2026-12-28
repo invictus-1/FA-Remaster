@@ -1791,6 +1791,8 @@ bool Sim::Start(const ReplayHeader& replay) {
     if (!plan.empty()) think_ = ThinkSpacesFor(L, plan, replay);
     for (auto& space : think_) {
       space->state = std::make_unique<ScriptState>(ScriptState::Kind::Sim, vfs_);
+      // (the collector the match has: a step a beat, ThinkRun, not the whole state at once in the middle of a thought)
+      if (const char* m = getenv("MOHO64_GC"); m ? !std::strcmp(m, "incremental") : fixes) lua_gpg_setgcmode(space->state->L(), 1);
       space->state->gameVersion = gameVersion;
       space->state->SetHookDirs(hookDirs_);
       if (fixes) space->state->SetExtraHooks(FixesHooks(vfs_));
