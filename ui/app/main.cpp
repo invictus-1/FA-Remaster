@@ -452,6 +452,8 @@ int main(int argc, char** argv) {
     std::string dir = hostfs::ProgramFolder();
     if (dir.empty()) dir = ".";
     const auto text = hostfs::ReadFile(dir + "/install.cfg");
+    // (a double click on a copy whose install.cfg is gone: without this it ended with no word)
+    if (!text && argc <= 1) installProblem = "FA Remastered's own file install.cfg is missing. Run the FA Remastered installer again.";
     if (text || !filesChoice.empty()) {
       const ui::InstallConfig config = ui::ReadInstallConfig(text ? *text : std::string());
       const std::string files = !filesChoice.empty() ? filesChoice : config.Choice();

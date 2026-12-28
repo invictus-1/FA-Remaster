@@ -2201,3 +2201,12 @@ tr: Schwere Artillerie, Schlachtschiffe und andere langsam feuernde Einheiten ze
 
 en: This map has changed since the replay was recorded. The replay may play out differently.
 tr: Diese Karte wurde seit der Aufzeichnung geändert. Die Wiederholung kann anders verlaufen.
+
+en: the map's file is missing
+tr: die Kartendatei fehlt
+
+en: the map's file is damaged
+tr: die Kartendatei ist beschädigt
+
+en: its scripts did not start; a mod or a map with a mistake in it, or a missing file of the game, can be the cause
+tr: seine Skripte sind nicht gestartet; ein Mod oder eine Karte mit einem Fehler oder eine fehlende Datei des Spiels kann die Ursache sein
