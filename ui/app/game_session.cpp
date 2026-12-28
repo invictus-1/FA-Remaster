@@ -6931,7 +6931,8 @@ void GameSession::MoveShown(double seconds) {
 // The window's loop calls it where a frame has been shown and the next one's time has not come (the frame rate's limit,
 // or the screen's): behind, a beat that ends meanwhile would lie there for the rest of the frame and up to the next
 // Advance (4.4 ms of an 11.5 ms beat at the highest speed, measured 2026-12-28). Here it is finished and the next begun
-// as Advance does it, on the same thread, no frame under way. Not in a network game, a jump, or with a save asked for.
+// as Advance does it, on the same thread, no frame under way. Not in a network game or a jump, with a save asked for,
+// behind the loading screen (RunAhead) or while the beats are held.
 // MOHO64UI_BEAT_CATCH=0: never.
 void GameSession::CatchBeat(std::chrono::steady_clock::time_point until) {
   static const bool on = [] {
@@ -6940,7 +6941,7 @@ void GameSession::CatchBeat(std::chrono::steady_clock::time_point until) {
   }();
   if (!on || !window) return;
   using Clock = std::chrono::steady_clock;
-  while (sim_ && worker_ && beatToFinish_ && glide_.on && !save_ && !net_ && !rewinding_ && !seekTo_ && !CatchingUp()) {
+  while (sim_ && worker_ && beatToFinish_ && glide_.on && !aheadTo_ && !holdBeats_ && !save_ && !net_ && !rewinding_ && !seekTo_ && !CatchingUp()) {
     if (BeatRunning()) {
       const double left = std::chrono::duration<double>(until - Clock::now()).count();
       if (left <= 0 || !worker_->WaitFor(left)) return;
