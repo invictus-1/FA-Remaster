@@ -1924,6 +1924,7 @@ bool VulkanDevice::Init(const DeviceDesc& desc, std::string* error) {
   dci.ppEnabledExtensionNames = deviceExtensions.data();
   r = vkCreateDevice(physical_, &dci, nullptr, &device_);
   if (r != VK_SUCCESS) return fail("creating the device", r);
+  StorageWithoutFormat(features.features.shaderStorageImageReadWithoutFormat == VK_TRUE, features.features.shaderStorageImageWriteWithoutFormat == VK_TRUE);  // [anyformat]
 #define VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device_, #name));
   VK_DEVICE_FUNCTIONS(VK_LOAD)
   if (rays) {

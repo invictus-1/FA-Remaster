@@ -300,6 +300,9 @@ void GlowLight::After(const View& view, const Camera& camera, gfx::Texture colou
   std::memcpy(n.ahead, a4, sizeof a4);
   std::memcpy(n.how, how, sizeof how);
   device_->SetTexture(kGlowLightSlot, {});  // (what this frame's surfaces read is written over below)
+  // (the levels' slots, only some of them set for each pass below: emptied of what other passes left there, textures of
+  // other kinds among it, which Vulkan's rules do not allow even where they are not read)
+  for (int slot = 3; slot < 17; ++slot) device_->SetTexture(slot, {});
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &n, sizeof n);
   int w = (width_ + 3) / 4, h = (height_ + 3) / 4;

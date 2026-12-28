@@ -1647,7 +1647,7 @@ void GroundCover::DrawFarPlants(PlantConstants* p, int variant, bool motion) {
   if (!tiles_ || !tileBuffer_) return;
   if (!modelsPlaced_) p->lod[2][1] = 0;  // (no models this frame: the flags not written, every plant a card)
   device_->SetShaderBuffer(tileBuffer_, 0);
-  device_->SetTexture(14, models_ ? models_->Flags() : trampled_);
+  device_->SetTexture(14, models_ ? models_->Flags() : gfx::Texture{});  // (whole numbers: no other texture may stand in)
   device_->SetTexture(21, farFieldReady_ ? farField_ : trampled_);  // (read only with farField.w)
   for (const PlantTiles::Batch& b : tiles_->batches) {
     p->lod[0][0] = static_cast<float>(b.corners);
