@@ -100,6 +100,13 @@ they go back while the screen shows, as the game's opening shows it, and once th
 again. Some 1.5 s after the screen shows every kept item is read again; one that differs is logged as
 `FA Remastered: the screen after the load: <item> saved <x>, now <y>`.
 
+**A game only watched** (2026-12-27, GitHub issue 35). A save keeps the army looked through, not that the player has none
+of his own, so a loaded game took that army for his. Now his own army is the launch's (`GameSession::OwnArmy`), and
+`moho64ui_Watching()` says whether he only watches. FAF's score list adds its Observer row only while no army is looked
+through, as its lines are made: after a load the view goes to every army until the row is there, then back to the saved
+one (`WatchersRow` in savedgame.lua). A watcher's right click ends an order's mode (ours: the original does nothing there,
+so the order's pointer stayed). Test: `ui/tests/watch_saved.lua`.
+
 Lost and not needed: the Esc menu and dialogs open at the save, the pointer's state, running voice lines and one-shot
 sounds. The objective and transmission logs come again from the game's own `OnPostLoad`. Looping sounds
 (`foreignLoops_`, `heardLoops_`) start from events: the engine tells them again after a load (call 4 below).
