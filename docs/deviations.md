@@ -628,7 +628,8 @@ FAF's scripts only; `data/fixes/hook`, always on in new games.
 - A loaded transport called home was given the order to unload as itself, not as a list of one, so nobody got it: the passengers stayed
   aboard for as long as nobody else called for it. In 12 matches of eight computer players over 50 minutes 21 of 48 players had
   passengers in their free transports, 41,355 passenger-seconds in all; with the repair 0 of 48. They are put down first, where the
-  transport is, or at the base when that cannot be done within 20 seconds; the transport is in a group of its own meanwhile.
+  transport is, or at the base when that cannot be done within 20 seconds; the transport is in a group of its own meanwhile. Over
+  water it goes on to the nearest base on land first if any of them would drown (the unload order has no test for water, 0x626390: a tank put down there is lost).
 - A transport that gives up waiting for its passengers names its group in the log. In the pool of spare units there is no name: an
   error, and the transport stood there for minutes. A transport shot down meanwhile broke the way home off for the others.
 - When a transport had no room for some of a group, the script named the computer player twice in handing them over: an error, and the

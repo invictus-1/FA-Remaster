@@ -3,9 +3,38 @@
 do
     -- A transport called home was given the order to put its passengers down as itself, not as a list of one: the order went to
     -- nobody. The passengers stayed on board, for as long as nobody else called for that transport, and were lost to their army.
-    -- They are put down first now: where the transport is, or at the base when that cannot be done there (over water). It is in a
-    -- group of its own meanwhile, so that its old group gives it no other orders.
+    -- They are put down first now: where the transport is, or at the nearest base on land. Over water nothing is put down that
+    -- would drown there. The transport is in a group of its own meanwhile, so that its old group gives it no other orders.
     local Home = ReturnTransportsToPool
+
+    -- Whether everyone aboard can stand where a transport puts them down at `place` (they come down a few steps around it).
+    local function Stands(passengers, place)
+        local drowns = false
+        for _, passenger in passengers do
+            local moves = passenger:GetBlueprint().Physics.MotionType
+            drowns = drowns or moves == 'RULEUMT_Land' or moves == 'RULEUMT_Biped'
+        end
+        if not drowns then return true end
+        for x = -8, 8, 4 do
+            for z = -8, 8, 4 do
+                if GetSurfaceHeight(place[1] + x, place[3] + z) > GetTerrainHeight(place[1] + x, place[3] + z) then return false end
+            end
+        end
+        return true
+    end
+
+    -- The nearest base with a factory where they can stand.
+    local function BaseOnLand(aiBrain, passengers, from)
+        local nearest, distance
+        for _, base in aiBrain.BuilderManagers do
+            if base.Position and base.FactoryManager and base.FactoryManager:GetNumCategoryFactories(categories.ALLUNITS) > 0
+                and Stands(passengers, base.Position) then
+                local d = VDist2(from[1], from[3], base.Position[1], base.Position[3])
+                if not nearest or d < distance then nearest, distance = base.Position, d end
+            end
+        end
+        return nearest
+    end
 
     local function PutDown(aiBrain, transport, move)
         for _, watch in {'WatchLoadingThread', 'WatchTravelThread', 'WatchUnloadThread'} do
@@ -27,18 +56,23 @@ do
         for _, passenger in passengers do ForkThread(ReturnUnloadedUnitToPool, aiBrain, passenger) end
         for _, seconds in {20, 300} do
             local place = transport:GetPosition()
-            if seconds > 20 then place = aiBrain:FindClosestBuilderManagerPosition(place) end
-            if not place then break end
-            IssueClearCommands({transport})
-            IssueTransportUnload({transport}, place)
-            for second = 1, seconds do
-                WaitTicks(10)
-                -- (the last one off calls it into the pool: nothing left to do here)
-                if IsDestroyed(transport) or transport.Dead or transport.PlatoonHandle ~= group then return end
-                -- (idle with some still aboard: they cannot be put down here)
-                if table.getn(transport:GetCargo()) == 0 or second > 1 and transport:IsIdleState() then break end
+            if seconds > 20 then
+                place = BaseOnLand(aiBrain, transport:GetCargo(), place)
+            elseif not Stands(transport:GetCargo(), place) then
+                place = nil
             end
-            if table.getn(transport:GetCargo()) == 0 then break end
+            if place then
+                IssueClearCommands({transport})
+                IssueTransportUnload({transport}, place)
+                for second = 1, seconds do
+                    WaitTicks(10)
+                    -- (the last one off calls it into the pool: nothing left to do here)
+                    if IsDestroyed(transport) or transport.Dead or transport.PlatoonHandle ~= group then return end
+                    -- (idle with some still aboard: they cannot be put down here)
+                    if table.getn(transport:GetCargo()) == 0 or second > 1 and transport:IsIdleState() then break end
+                end
+                if table.getn(transport:GetCargo()) == 0 then break end
+            end
         end
         Home(aiBrain, {transport}, move)
     end
