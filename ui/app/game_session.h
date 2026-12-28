@@ -657,6 +657,8 @@ class GameSession {
   int SyncsOwed() const;
   // While a beat runs there: the time that passes (the picture's moment moves on; no beat starts).
   void AdvanceClock(double seconds);
+  // Behind, between two frames: a running beat that ends before `until` is finished and the next begun at once.
+  void CatchBeat(std::chrono::steady_clock::time_point until);
   void MoveShown(double seconds);  // (the picture's clock while the beats come late, each frame: glide.h)
   // A beat still on its thread: wait for it and finish it (its sounds, its sync).
   void WaitForBeat();
@@ -754,8 +756,10 @@ class GameSession {
   // begins at once and not a frame later: how long the beats took lately, the frame's time outside Advance, the last
   // beat waited for, and when the beat on the thread was over.
   double beatSeconds_ = 0, outsideSeconds_ = 0;
-  std::chrono::steady_clock::time_point advanceBeganAt_{}, advanceEndedAt_{}, workerEndedAt_{};
+  std::chrono::steady_clock::time_point advanceBeganAt_{}, advanceEndedAt_{}, workerEndedAt_{}, shownFrom_{};
   uint32_t waitedFor_ = 0xffffffffu;
+  double shownSeconds_ = 0;  // (from Advance's end to CatchBeat: the frame's showing)
+  bool catches_ = false;     // (CatchBeat is called)
   bool WaitForNearEnd();
   void StartBeatOnThread();
   void FinishBeat();

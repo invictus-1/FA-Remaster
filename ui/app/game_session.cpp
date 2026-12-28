@@ -6940,11 +6940,39 @@ bool GameSession::WaitForNearEnd() {
   }();
   if (part <= 0 || beatSeconds_ > 0.05 || !window || !glide_.on || !worker_ || beatSeconds_ <= 0 || waitedFor_ == beatFrom_) return false;
   if (due_ + lastFrameSeconds_ * std::pow(10.0, pace.rate / 10.0) < 0.1 - lead_) return false;  // (the next one is not due yet)
-  const double limit = outsideSeconds_ * part;
+  // (with CatchBeat at the frame's end only a beat that would end while this frame is shown)
+  const double limit = (catches_ ? std::min(outsideSeconds_, shownSeconds_) : outsideSeconds_) * part;
   const double left = beatSeconds_ - std::chrono::duration<double>(std::chrono::steady_clock::now() - beatBegunAt_).count();
   if (left > limit || left < -0.25 * beatSeconds_) return false;  // (or it is far longer than the last ones: no telling when)
   waitedFor_ = beatFrom_;
   return worker_->WaitFor(std::min(limit, std::max(left, 0.0) + 0.25 * beatSeconds_));
+}
+
+// The window's loop calls it where a frame has been shown and the next one's time has not come (the frame rate's limit,
+// or the screen's): behind, a beat that ends meanwhile would lie there for the rest of the frame and up to the next
+// Advance (4.4 ms of an 11.5 ms beat at the highest speed, measured 2026-12-28). Here it is finished and the next begun
+// as Advance does it, on the same thread, no frame under way. Not in a network game, a jump, or with a save asked for.
+// MOHO64UI_BEAT_CATCH=0: never.
+void GameSession::CatchBeat(std::chrono::steady_clock::time_point until) {
+  static const bool on = [] {
+    const char* v = std::getenv("MOHO64UI_BEAT_CATCH");
+    return !v || std::string(v) != "0";
+  }();
+  if (!on || !window) return;
+  using Clock = std::chrono::steady_clock;
+  if (!catches_ || advanceEndedAt_ != shownFrom_)  // (once a frame)
+    catches_ = true, shownFrom_ = advanceEndedAt_, shownSeconds_ = std::min(0.1, std::chrono::duration<double>(Clock::now() - advanceEndedAt_).count());
+  while (sim_ && worker_ && beatToFinish_ && glide_.on && !save_ && !net_ && !rewinding_ && !seekTo_ && !CatchingUp()) {
+    if (BeatRunning()) {
+      const double left = std::chrono::duration<double>(until - Clock::now()).count();
+      if (left <= 0 || !worker_->WaitFor(left)) return;
+    }
+    advanceBeganAt_ = Clock::now();  // (the gap's measure: StartBeatOnThread)
+    FinishBeat();
+    const bool begun = sim_ && RunDueBeats(false);
+    GiveBeatSync();
+    if (!begun) return;
+  }
 }
 
 void GameSession::Advance(double seconds) {

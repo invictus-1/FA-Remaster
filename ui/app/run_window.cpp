@@ -830,7 +830,14 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     double period = pacing.verticalSync ? (direct ? 0.0 : 1.0 / std::max(24, refresh)) : pacing.frameMs / 1000.0;
     if (hooks.framePeriod) period = std::max(period, hooks.framePeriod());
     NoteFramePart("the wait for the next frame's time");
-    std::this_thread::sleep_until(pace.Next(Clock::now(), period));
+    const Clock::time_point next = pace.Next(Clock::now(), period);
+    if (hooks.between) {
+      // (with the screen's own rate the wait is in the renderer's hands, WaitForNextFrame at the loop's top: up to two
+      // milliseconds before the screen's next picture)
+      const bool screens = direct && pacing.verticalSync && refresh > 0;
+      hooks.between(screens ? lastShown + std::chrono::microseconds(std::max(0, 1000000 / refresh - 2000)) : next);
+    }
+    std::this_thread::sleep_until(next);
   }
   EndFrames();
   if (longFrames.thresholdMs > 0) {  // (the long frames of the minute that had not ended, not written)

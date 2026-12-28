@@ -2046,6 +2046,7 @@ int main(int argc, char** argv) {
       hooks.direct = [&]() { return session.DrawsToWindow(); };
       hooks.present = [&](const ui::SoftwareTarget& layer, const ui::IntRect& changed) { session.PresentToWindow(layer, changed); };
       hooks.waitForFrame = [&]() { session.WaitForNextFrame(); };
+      hooks.between = [&](std::chrono::steady_clock::time_point until) { session.CatchBeat(until); };
       // [head2] The second head's window: the renderer's second window on the window's picture (GameSession)
       hooks.secondOpened = [&](void* handle, int w, int h) { return session.UseSecondWindow(handle, w, h); };
       hooks.secondOn = [&]() { return session.SecondWindowOn(); };

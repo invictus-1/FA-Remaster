@@ -3,6 +3,7 @@
 // Mac, and on Windows in test builds (window_sdl.cpp, MOHO64UI_SDL).
 #pragma once
 #include <cstddef>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -191,6 +192,8 @@ struct WindowHooks {
   // The shortest frame the host wants now, in seconds (0: none of its own): the frame rate's pace goes no faster (the
   // main menu's flight: 60 frames a second at most, GameSession::MenuFramePeriod). Unset: none.
   std::function<double()> framePeriod;
+  // Between a frame and the next one's time (steady clock), what the host can do meanwhile (GameSession::CatchBeat).
+  std::function<void(std::chrono::steady_clock::time_point until)> between;
   // True while the window holds its picture (the replay timeline's jump back, GameSession::Rewind): the state shown is
   // neither stepped nor drawn and gets no input (a resize waits for the next state shown, which it then reaches); the
   // interface's layer is cleared once and only what eachFrame draws goes into it (the host's note), the renderer showing
