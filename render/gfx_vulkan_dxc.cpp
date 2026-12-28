@@ -194,11 +194,106 @@ std::vector<std::wstring> Arguments(const char* entry, const char* stage, bool r
   return a;
 }
 
+// [anyformat] DXC gives a compute shader's `RWTexture2D<float4>` the format Rgba32f (float2: Rg32f, float: R32f) whatever
+// the image is, and Vulkan leaves open what is written to an image of another format (ours are RGBA8, RGBA16F, RG16F...).
+// The images of floats are given no format here instead: the card then goes by the image's own. The whole numbers' keep
+// theirs (theirs are right, and counting in them needs one). Done as a shader is read, not as it is compiled, so the kept
+// and the shipped shaders stay the same files. A type may stand only once: those that differed by their format alone
+// become one. Left as it was where the card cannot (StorageWithoutFormat): writing without a format is one of its features,
+// reading another; where only the reading is missing, a type of which any image is read keeps its format. Whatever this does not
+// know its way about in (an image that is not simply loaded and used, handed to a function, or counted in) stays as it was.
+std::atomic<bool> gReadAnyFormat{false}, gWriteAnyFormat{false};
+
+std::vector<uint32_t> WithoutImageFormats(const std::vector<uint32_t>& in) {
+  if (!gWriteAnyFormat || in.size() < 5) return in;
+  struct Type {
+    uint32_t id;
+    std::vector<uint32_t> kind;  // (its words without the format)
+    bool given, read, written;   // it has a format; an image of it is read, is written
+    bool counted = false;        // (atomics: they need the format)
+  };
+  std::vector<Type> types;               // the images of floats that are written (sampled 2)
+  std::set<uint32_t> floats;             // the types of floats
+  std::map<uint32_t, size_t> typeAt, imageOf;  // a type's id, an image loaded -> its place in `types`
+  std::set<uint32_t> every, loaded;            // all types of images, all images loaded
+  std::map<uint32_t, uint32_t> pointee, variables;  // a pointer's type -> what it points to, a variable -> its pointer's type
+  bool mayRead = false, mayWrite = false;
+  for (size_t at = 5; at < in.size();) {
+    const uint32_t count = in[at] >> 16, op = in[at] & 0xffff;
+    if (count == 0 || at + count > in.size()) return in;
+    // (OpImageSparseRead; an OpTypeSampledImage of such a type; a type of an image given twice)
+    if (op == 320 || (op == 27 && count >= 3 && typeAt.count(in[at + 2])) || (op == 25 && count >= 2 && every.count(in[at + 1]))) return in;
+    if (op == 17 && count >= 2) mayRead = mayRead || in[at + 1] == 55, mayWrite = mayWrite || in[at + 1] == 56;  // OpCapability
+    if (op == 22 && count >= 2) floats.insert(in[at + 1]);                                                      // OpTypeFloat
+    if (op == 25 && count >= 9 && floats.count(in[at + 2]) && in[at + 7] == 2 && (in[at + 3] == 1 || in[at + 3] == 2)) {  // OpTypeImage
+      const uint32_t id = in[at + 1];
+      std::vector<uint32_t> kind(in.begin() + static_cast<std::ptrdiff_t>(at + 2), in.begin() + static_cast<std::ptrdiff_t>(at + count));
+      kind[6] = 0;
+      typeAt[id] = types.size();
+      types.push_back({id, std::move(kind), in[at + 8] != 0, false, false});
+    }
+    if (op == 25 && count >= 2) every.insert(in[at + 1]);
+    if (op == 32 && count >= 4) pointee[in[at + 1]] = in[at + 3];      // OpTypePointer
+    if (op == 59 && count >= 4) variables[in[at + 2]] = in[at + 1];    // OpVariable
+    if (op == 33)                                                      // OpTypeFunction
+      for (uint32_t w = 2; w < count; ++w)
+        if (typeAt.count(in[at + w])) return in;
+    if (op == 60 && count >= 4) {                                      // OpImageTexelPointer
+      const auto variable = variables.find(in[at + 3]);
+      if (variable == variables.end()) return in;
+      const auto type = typeAt.find(pointee[variable->second]);
+      if (type != typeAt.end()) types[type->second].counted = true;
+    }
+    if (op == 61 && count >= 4 && every.count(in[at + 1])) loaded.insert(in[at + 2]);
+    if ((op == 98 && count >= 4 && !loaded.count(in[at + 3])) || (op == 99 && count >= 4 && !loaded.count(in[at + 1]))) return in;
+    if (op == 61 && count >= 4 && typeAt.count(in[at + 1])) imageOf[in[at + 2]] = typeAt[in[at + 1]];         // OpLoad
+    if (op == 98 && count >= 4 && imageOf.count(in[at + 3])) types[imageOf[in[at + 3]]].read = true;      // OpImageRead
+    if (op == 99 && count >= 4 && imageOf.count(in[at + 1])) types[imageOf[in[at + 1]]].written = true;   // OpImageWrite
+    at += count;
+  }
+  std::set<uint32_t> images;                        // the types that lose their format
+  std::map<std::vector<uint32_t>, uint32_t> first;  // such a type's words -> the first of them
+  std::map<uint32_t, uint32_t> same;                // a later one of them -> the first
+  bool changed = false, reads = false, writes = false;
+  for (const Type& t : types) {
+    if (t.counted || (t.read && !gReadAnyFormat)) continue;
+    changed = changed || t.given, reads = reads || t.read, writes = writes || t.written;
+    images.insert(t.id);
+    const auto put = first.insert({t.kind, t.id});
+    if (!put.second) same[t.id] = put.first->second;
+  }
+  if (!changed) return in;
+  std::vector<uint32_t> out(in.begin(), in.begin() + 5);
+  out.reserve(in.size() + 4);
+  if (reads && !mayRead) out.insert(out.end(), {(2u << 16) | 17u, 55u});     // StorageImageReadWithoutFormat
+  if (writes && !mayWrite) out.insert(out.end(), {(2u << 16) | 17u, 56u});   // StorageImageWriteWithoutFormat
+  for (size_t at = 5; at < in.size(); at += in[at] >> 16) {
+    const uint32_t count = in[at] >> 16, op = in[at] & 0xffff;
+    if (count >= 2 && same.count(in[at + 1]) && (op == 5 || op == 71 || op == 25)) continue;  // its name, decorations, itself
+    const size_t to = out.size();
+    out.insert(out.end(), in.begin() + static_cast<std::ptrdiff_t>(at), in.begin() + static_cast<std::ptrdiff_t>(at + count));
+    if (op == 25 && count >= 9 && images.count(in[at + 1])) out[to + 8] = 0;
+    // where a type stands in an instruction: from which word to which
+    uint32_t from = 0, end = 0;
+    if (op == 32) from = 3, end = 4;                               // OpTypePointer
+    else if (op == 28 || op == 29) from = 2, end = 3;              // OpTypeArray, OpTypeRuntimeArray
+    else if (op == 30 || op == 33) from = 2, end = count;          // OpTypeStruct, OpTypeFunction
+    else if (op == 1 || op == 54 || op == 55 || op == 57 || op == 61 || op == 81 || op == 83 || op == 169 || op == 245)
+      from = 1, end = 2;                                           // OpUndef, OpFunction, its parameter, its call, OpLoad, a part, a copy, OpSelect, OpPhi
+    for (uint32_t w = from; w < end && w < count; ++w) {
+      const auto one = same.find(out[to + w]);
+      if (one != same.end()) out[to + w] = one->second;
+    }
+  }
+  return out;
+}
+
 // SPIR-V: the vertex inputs' semantics and locations read (DXC's -fspv-reflect decorations), then those
 // decorations and their extensions taken out again (not every driver takes them); and the textures of
 // set 0 (and the ray tracing scenes there) with how many each binding holds.
-bool Reflect(const std::vector<uint32_t>& in, SpirvShader* out) {
-  if (in.size() < 5 || in[0] != 0x07230203u) return false;
+bool Reflect(const std::vector<uint32_t>& made, SpirvShader* out) {
+  if (made.size() < 5 || made[0] != 0x07230203u) return false;
+  const std::vector<uint32_t> in = WithoutImageFormats(made);  // [anyformat]
   std::vector<std::pair<uint32_t, uint32_t>> locations;      // id, location
   std::vector<std::pair<uint32_t, std::string>> semantics;   // id, semantic
   std::vector<uint32_t> inputIds;
@@ -683,6 +778,14 @@ bool CompileDxil(const std::string& source, const char* entry, const char* stage
 }
 
 // [cardlog] (gfx_vulkan_dxc.h)
+void StorageWithoutFormat(bool read, bool write) {  // [anyformat] (gfx_vulkan_dxc.h)
+  // (checks) MOHO64_IMAGE_FORMATS=1: as on a card that cannot read without a format; 2: nor write (the shaders as compiled)
+  const char* less = getenv("MOHO64_IMAGE_FORMATS");
+  const int without = less ? std::atoi(less) : 0;
+  gReadAnyFormat = read && without < 1;
+  gWriteAnyFormat = write && without < 2;
+}
+
 void SetShippedShaderCache(const std::string& folder) { gShipped = folder; }  // [firststart] (gfx_vulkan_dxc.h)
 
 void TidyShaderCache(const std::string& folder, bool playersOwn, int days) {  // [cacheclean] (gfx_vulkan_dxc.h)
