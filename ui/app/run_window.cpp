@@ -468,6 +468,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
   MOHO_THREAD_NAME("ui");
   auto msSince = [](Clock::time_point a) { return std::chrono::duration<double, std::milli>(Clock::now() - a).count(); };
   FramePace pace;  // (the frame cap: frame_pace.h)
+  SpareTime spareTime;  // (hooks.between with the screen's own rate: frame_pace.h)
   while ((maxFrames == 0 || frames < maxFrames) && !ExitRequested()) {
     const auto loopTop = Clock::now();
     NoteFrame();  // (the freeze watch, user/events.h; the parts below are its)
@@ -484,6 +485,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
       if (hooks.waitForFrame) hooks.waitForFrame();
     }
     parts.wait = msSince(loopTop);
+    spareTime.Waited(parts.wait);
     const auto pumpAt = Clock::now();
     bool pumped = true;
     {
@@ -831,11 +833,16 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     if (hooks.framePeriod) period = std::max(period, hooks.framePeriod());
     NoteFramePart("the wait for the next frame's time");
     const Clock::time_point next = pace.Next(Clock::now(), period);
-    if (hooks.between) {
-      // (with the screen's own rate the wait is in the renderer's hands, WaitForNextFrame at the loop's top: up to two
-      // milliseconds before the screen's next picture)
-      const bool screens = direct && pacing.verticalSync && refresh > 0;
-      hooks.between(screens ? lastShown + std::chrono::microseconds(std::max(0, 1000000 / refresh - 2000)) : next);
+    if (hooks.between && !hooks.busy) {
+      // (With the screen's own rate the wait for the next frame is the renderer's, waitForFrame at the loop's top; the
+      // frames keep their times either way.)
+      const bool screens = direct && pacing.verticalSync;
+      const auto from = Clock::now();
+      const double spare = screens ? spareTime.Ms() : std::chrono::duration<double, std::milli>(next - from).count();
+      if (spare > 0) {
+        hooks.between(from + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(spare)));
+        if (screens) spareTime.Used(std::min(spare, msSince(from)));
+      }
     }
     std::this_thread::sleep_until(next);
   }
