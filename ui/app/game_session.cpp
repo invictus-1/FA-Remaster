@@ -6928,26 +6928,6 @@ void GameSession::MoveShown(double seconds) {
   glide_.Move(BeatRunning() ? beatFrom_ : sim_->tick(), AskedTick(), seconds);
 }
 
-// The game is behind and the running beat about to end: the frame about to be drawn would hold up the next beat until it
-// is shown (some 4 to 6 ms lost a beat at the highest speed, measured 2026-12-27: up to a quarter of the time there). So
-// this frame waits for that end, when less is left of the beat than a frame takes, once a beat. Only while the beats are
-// short, a game run fast: where one takes 100 ms and more, these ms are nothing, and a frame held once a beat would be
-// seen. MOHO64UI_BEAT_WAIT=<part of a frame> another limit, 0 none.
-bool GameSession::WaitForNearEnd() {
-  static const double part = [] {
-    const char* v = std::getenv("MOHO64UI_BEAT_WAIT");
-    return v ? std::atof(v) : 1.0;
-  }();
-  if (part <= 0 || beatSeconds_ > 0.05 || !window || !glide_.on || !worker_ || beatSeconds_ <= 0 || waitedFor_ == beatFrom_) return false;
-  if (due_ + lastFrameSeconds_ * std::pow(10.0, pace.rate / 10.0) < 0.1 - lead_) return false;  // (the next one is not due yet)
-  // (with CatchBeat at the frame's end only a beat that would end while this frame is shown)
-  const double limit = (catches_ ? std::min(outsideSeconds_, shownSeconds_) : outsideSeconds_) * part;
-  const double left = beatSeconds_ - std::chrono::duration<double>(std::chrono::steady_clock::now() - beatBegunAt_).count();
-  if (left > limit || left < -0.25 * beatSeconds_) return false;  // (or it is far longer than the last ones: no telling when)
-  waitedFor_ = beatFrom_;
-  return worker_->WaitFor(std::min(limit, std::max(left, 0.0) + 0.25 * beatSeconds_));
-}
-
 // The window's loop calls it where a frame has been shown and the next one's time has not come (the frame rate's limit,
 // or the screen's): behind, a beat that ends meanwhile would lie there for the rest of the frame and up to the next
 // Advance (4.4 ms of an 11.5 ms beat at the highest speed, measured 2026-12-28). Here it is finished and the next begun
@@ -6960,8 +6940,6 @@ void GameSession::CatchBeat(std::chrono::steady_clock::time_point until) {
   }();
   if (!on || !window) return;
   using Clock = std::chrono::steady_clock;
-  if (!catches_ || advanceEndedAt_ != shownFrom_)  // (once a frame)
-    catches_ = true, shownFrom_ = advanceEndedAt_, shownSeconds_ = std::min(0.1, std::chrono::duration<double>(Clock::now() - advanceEndedAt_).count());
   while (sim_ && worker_ && beatToFinish_ && glide_.on && !save_ && !net_ && !rewinding_ && !seekTo_ && !CatchingUp()) {
     if (BeatRunning()) {
       const double left = std::chrono::duration<double>(until - Clock::now()).count();
@@ -6979,15 +6957,10 @@ void GameSession::Advance(double seconds) {
   HoldScans();
   if (!sim_) return;
   advanceBeganAt_ = std::chrono::steady_clock::now();
-  if (advanceEndedAt_ != std::chrono::steady_clock::time_point{})
-    outsideSeconds_ = std::min(0.1, std::chrono::duration<double>(advanceBeganAt_ - advanceEndedAt_).count());
   struct AtEnd {  // (whichever way it returns)
     GameSession& s;
     double seconds;
-    ~AtEnd() {
-      s.MoveShown(seconds);
-      s.advanceEndedAt_ = std::chrono::steady_clock::now();
-    }
+    ~AtEnd() { s.MoveShown(seconds); }
   } atEnd{*this, seconds};
   CheckKeptMoments();
   if (!postgame_ && !play_ && GameOver()) GameMoments(false);  // (the game's moments looked for from its end on, for the score screen)
@@ -7019,11 +6992,8 @@ void GameSession::Advance(double seconds) {
   // a window)
   if (FrameCost().fakeMs >= 0) FrameCost().Note(FrameCost().fakeMs);
   if (BeatRunning()) {  // (the beats' thread is busy: the time counts, nothing else is done)
-    const bool saving = save_ && save_->writing;  // (a save being written: the game stands still)
-    if (saving || !WaitForNearEnd()) {
-      if (!saving) AdvanceClock(seconds);
-      return;
-    }
+    if (!save_ || !save_->writing) AdvanceClock(seconds);  // (a save being written: the game stands still)
+    return;
   }
   if (beatToFinish_) FinishBeat();
   if (save_ && ServeSave()) return;
@@ -7207,7 +7177,6 @@ void GameSession::FinishBeat() {
   const double speed = std::pow(10.0, pace.rate / 10.0);
   const double took = (workerSimSeconds_ + workerPictureSeconds_ + workerFingerprintSeconds_ + workerSoundSeconds_ + workerViewsSeconds_) * speed;
   leadBeats_ = std::max(took * 1.3, leadBeats_ * 0.9);
-  beatSeconds_ += (beatSeconds_ > 0 ? 0.4 : 1.0) * (took / speed - beatSeconds_);  // (WaitForNearEnd)
   // (A beat starts only in a frame: one frame's time more, or it starts up to a frame late.)
   // At most one beat. (A lead of up to two beats was tried on 2026-10-28, a switch MOHO64UI_LEAD_BEATS=2: it did not
   // help, held frames 7,203 -> 6,612 within the swing between spans, docs/ui-benchmarks.md; the switch went on
