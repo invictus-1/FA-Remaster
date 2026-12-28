@@ -145,24 +145,26 @@ for _, n in {'Warp', 'SetAlliance', 'SetArmyUnitCap'} do
   local name = n
   rawset(_G, name, function(...) order(__thinkCall, '', name, arg) end)
 end
--- The engine's other functions that change something, by their first word: not while the spaces think
-local changes = {}
-for _, w in {'Set', 'Add', 'Remove', 'Create', 'Make', 'Disband', 'Build', 'Assign', 'Kill', 'Destroy', 'Give', 'Take', 'Attach', 'Detach', 'Damage', 'Adjust',
-  'Alter', 'Hide', 'Show', 'Play', 'Stop', 'Launch', 'Enable', 'Disable', 'Toggle', 'Transport', 'Queue', 'Flatten', 'Shake', 'Occupy', 'Clear', 'Reset',
-  'Change', 'Fire', 'Do', 'Force', 'Revert', 'Recover', 'Meander', 'End', 'Aggressive', 'Move', 'Ferry', 'Patrol', 'Form', 'Use', 'Fall', 'Sink',
-  'Init', 'Restore', 'Recoil', 'Push', 'Request', 'Broadcast', 'Ignore', 'Melee', 'Scale', 'Generate', 'Notify', 'Flush', 'Split', 'Submit',
-  'Register', 'Coordinate', 'Initialize', 'Begin', 'Sim'} do changes[w] = true end
-changes.KillThread, changes.CreatePrefetchSet = false, false
--- (a path search fills the match's path tables)
-changes.CanPathTo, changes.CanPathToCell, changes.CanPathToGoal = true, true, true
-for _, n in {'TryCopyPose', 'MetaImpact', 'LUnitMove', 'LUnitMoveNear', 'ArmyInitializePrebuiltUnits'} do changes[n] = true end
+-- Of the engine's other functions only the questions, by their first word or by name: every other one could change the match, draw from its
+-- random stream or fill something the match keeps, and is refused while the spaces think
+local asks = {}
+for _, n in {'Get', 'Is', 'Been', 'Has', 'Find', 'Num', 'Reached', 'At', 'Following', 'Platoon', 'Calculate', 'Check', 'Weapon', 'Test', 'Entity',
+  'CanFire', 'CanBuild', 'CanBuildStructureAt', 'CanBuildPlatoon', 'CanAttackTarget', 'CanFormPlatoon', 'CanConsiderFormingPlatoon',
+  'ArmyGetHandicap', 'ArmyIsCivilian', 'ArmyIsOutOfGame', 'ListArmies', 'OkayToMessWithArmy', 'CheatsEnabled', 'SessionIsReplay', 'ShouldCreateInitialArmyUnits',
+  'EconomyEventIsDone', 'ParseEntityCategory', 'SpecFootprints', 'SecondsPerTick', 'SelectedUnit', 'DebugGetSelection', 'EnumColorNames',
+  'Dirname', 'Basename', 'FileCollapsePath', 'DiskFindFiles', 'DiskGetFileInfo', 'DiskToLocal', 'StringJoin', 'DrawCircle', 'DrawLine', 'DrawLinePop',
+  'Sound', 'RPCSound', 'Rect', 'Vector', 'Vector2', 'VAdd', 'VDiff', 'VDist2', 'VDist2Sq', 'VDist3', 'VDist3Sq', 'VDot', 'VMult', 'VPerpDot',
+  'EulerToQuaternion', 'OrientFromDir', 'MinLerp', 'MinSlerp', 'MATH_IRound', 'MATH_Lerp', 'STR_GetTokens', 'STR_Utf8Len', 'STR_Utf8SubString', 'STR_itox', 'STR_xtoi',
+  'Random', 'LOG', 'WARN', 'SPEW', 'Trace', 'CreatePrefetchSet',
+  'CurrentThread', 'ForkThread', 'KillThread', 'ResumeThread', 'SuspendCurrentThread', 'WaitFor', 'WaitTicks'} do asks[n] = true end
+local function question(n)
+  local _, _, w = string.find(n, '^(%u%l+)')
+  return asks[n] or w and asks[w] or string.find(n, '^[%l_]') and string.sub(n, 1, 3) ~= '_c_'  -- (Lua's own, and ours)
+end
 local function refuse(to, from)
   local names = {}
   for n, f in from do
-    if type(n) == 'string' and type(f) == 'cfunction' and rawget(to, n) == (to == from and f or nil) and changes[n] ~= false then
-      local _, _, w = string.find(n, '^(%u%l+)')
-      if w and changes[w] or changes[n] or string.sub(n, 1, 3) == '_c_' then table.insert(names, n) end
-    end
+    if type(n) == 'string' and type(f) == 'cfunction' and rawget(to, n) == (to == from and f or nil) and not question(n) then table.insert(names, n) end
   end
   for _, n in names do
     local name, told = n, false
@@ -182,10 +184,6 @@ end
 own.Unit.HasEnhancement = function(self, name)
   for _, v in __thinkPeek('SimUnitEnhancements', self.EntityId) or {} do if v == name then return true end end
   return false
-end
-own.Unit.TestToggleCaps = function(self, name)
-  local caps = self.Blueprint.General.ToggleCaps
-  return caps and caps[name] or false
 end
 own.Unit.GetHealthPercent = function(self) return self:GetHealth() / self.Blueprint.Defense.MaxHealth end
 own.CAiBrain.IsDefeated = function(self)
