@@ -4562,6 +4562,7 @@ const Model* World::PropModel(const std::string& given, const std::string& mesh)
     const size_t end = id.rfind("_mesh_wreck");
     if (end != std::string::npos) id.resize(end);
     if (const Model* own = models.RemasteredWreck(id)) return own;  // (a remastered unit's own wreck, as painted)
+    ModelNeeds();  // [tiershape] (after a lost device the kept wrecks are laid before anything else asks for a unit)
     return models.Wreck(models.Unit(id), false);
   }
   const Model* named = vfs_->Exists(moho::Vfs::Normalize(mesh + ".bp")) ? models.Blueprint(terrain.SeasonOf().Prop(mesh + ".bp")) : nullptr;
