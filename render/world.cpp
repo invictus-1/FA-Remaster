@@ -6281,6 +6281,8 @@ bool World::LeanSettings() const {
 }
 
 void World::PrepareAhead() {
+  // [oceansoft] (2026-12-28: the ocean switched on in a match, or a weather look while it is on: what they need was waited for)
+  horizon.unwaited = wakes.unwaited = hullWash.unwaited = water.ocean.bed.unwaited = water.StandsIn();
   decals.tarmacs.readAhead = readAhead;
   models.readAhead = readAhead && haveMap_ && !sidePicture;
   models.shotsAhead = shotsAhead && models.readAhead && aheadRoom_ && effectsLook != EffectsLook::Original;  // [shotahead]
@@ -6376,6 +6378,7 @@ void World::PrepareAhead() {
     }
     if (map.water.present) wakes.Prepare(lifted);
     if (lifted) hullWash.Prepare();
+    if (lifted && horizonWeather && terrain.beyondReach > 0) horizon.PrepareRide();  // [oceansoft] (asked for further below while the ocean is off)
     if (lifted) decals.PrepareRide();  // [seamarks] (wanted with the first click on a ship)
     if (ribbons.remastered) ribbons.tracks.Prepare();  // [beamlayers]
     device_->EndBackgroundPipelines();

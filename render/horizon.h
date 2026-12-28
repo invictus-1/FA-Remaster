@@ -38,6 +38,9 @@ class Horizon {
  public:
   // [whitecaps] The ocean whose lifted waves the floes ride (ocean.h; World sets it each frame; none: on the still water).
   const class Ocean* ride = nullptr;
+  // [oceansoft] (World, each frame: Water::StandsIn) while the floes' on the waves is not made yet they lie flat;
+  // none of the weather on the horizon is drawn while its own are not.
+  bool unwaited = false;
   // [fogland] The heights of the land really standing past the edge (a sculpted surround's: World sets it as Ocean::outside;
   // scale 0: none, the ground out there is the map mirrored). The fog banks end at the land, and the icebergs keep to deep
   // water: read from the mirrored map they ended in hard edges on the open sea, along shores that are not there.
