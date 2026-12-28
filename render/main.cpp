@@ -650,7 +650,7 @@
 //           that runs up the beaches and drains back, burst on the rocks and throw spray up them; ships at speed throw
 //           spray off their bows; by the weather's wind (calm on a still day, most in a storm: --weather storm).
 //           --surf-rough r: the sea that rough (0 still .. 1 a storm) whatever the weather; --surf-strength n: the white
-//           water times n (1); --surf-spray n: the spray times n (1); --bow-spray n: the ships' alone; --surf-break n: the depth a wave breaks at, as a
+//           water times n (1); --flash-air n: how much of a very large flash's light the air shows by day (0.3; 1 all); --surf-spray n: the spray times n (1); --bow-spray n: the ships' alone; --surf-break n: the depth a wave breaks at, as a
 //           share of its height (2); --surf-test <unit>=<n>[,...]: that many ships of each driven round loops at their
 //           top speed over deep water near where the camera looks (within --surf-test-radius r, 60), with or without
 //           --surf; --surf-view n: in place of the water 1 the shore field, 2 the waves, [shore] 3 (with
@@ -1327,7 +1327,7 @@ struct Options {
   float rippleTest = 0, rippleTestRadius = 0.5f, rippleTestStrength = 1;  // --ripple-test
   float rippleSpeed = -1, rippleHalfLife = -1, rippleView = 0;  // --ripple-speed, --ripple-half-life, --ripple-view
   bool surf = false;                    // --surf
-  float surfRough = -1, surfStrength = -1, surfSpray = -1, bowSpray = -1, surfBreak = -1;  // --surf-rough, --surf-strength, --surf-spray, --surf-break
+  float surfRough = -1, surfStrength = -1, surfSpray = -1, bowSpray = -1, flashAir = -1, surfBreak = -1;  // --surf-rough, --surf-strength, --surf-spray, --surf-break
   bool oceanWaves = false;                                     // [ocean] --ocean
   bool oceanLift = false;                                      // [lift] --ocean-lift
   bool shipMotion = true;                                      // [shipmotion] --no-ship-motion
@@ -2214,6 +2214,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--foam-patches") o->foamPatches = std::clamp(static_cast<float>(atof(v)), 0.0f, 1.0f);  // [foampatch]
     else if (a == "--ocean-tilt") o->oceanTilt = std::clamp(static_cast<float>(atof(v)), 0.0f, 6.0f);
     else if (a == "--surf-strength") o->surfStrength = std::max(0.0f, static_cast<float>(atof(v)));
+    else if (a == "--flash-air") o->flashAir = std::max(0.0f, static_cast<float>(atof(v)));  // [flashair]
     else if (a == "--bow-spray") o->bowSpray = std::max(0.0f, static_cast<float>(atof(v)));  // [bowspray]
     else if (a == "--surf-spray") o->surfSpray = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--surf-break") o->surfBreak = std::max(0.1f, static_cast<float>(atof(v)));
@@ -3428,6 +3429,7 @@ int main(int argc, char** argv) {
   world.water.ocean.tilt = opt.oceanTilt;
   world.water.surf.waitField = automatic;  // [surfwait] (a counted run: the surf's field there from its first frame, surf.h)
   if (opt.surfStrength >= 0) world.water.surf.strength = opt.surfStrength;
+  if (opt.flashAir >= 0) world.flashAir = opt.flashAir;  // [flashair]
   if (opt.bowSpray >= 0) world.water.surf.bowSpray = opt.bowSpray;  // [bowspray]
   if (opt.surfSpray >= 0) world.water.surf.sprayStrength = opt.surfSpray;
   if (opt.surfBreak > 0) world.water.surf.breakDepth = opt.surfBreak;
