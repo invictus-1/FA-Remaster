@@ -493,7 +493,7 @@ void Lights::Sums() {
     const float radius = f.explosion ? f.size * reach : std::min(f.size * reach, calmFlashReach);  // [calmflash]
     if (!(color.x + color.y + color.z > 0.003f)) continue;
     lights_.push_back(Light{f.position, radius, color, 1, {}, -2, {}});
-    // [flashair] (its opening whole, a nuke's lights the land; the rest from its third second on)
+    // [flashair] (its opening whole, a nuke's lights the land; cut from 1.5 s on, in full at 3 s)
     const float gone = std::clamp((static_cast<float>(now_ - f.born) - 1.5f) / 1.5f, 0.0f, 1.0f);
     lights_.back().hazeCut = (1 - largeFlashAir) * std::clamp((radius - 100) / 300, 0.0f, 1.0f) * gone * gone * (3 - 2 * gone);
   }

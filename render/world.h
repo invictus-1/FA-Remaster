@@ -631,11 +631,11 @@ class World {
   // once (the crowded squares' rule, the most a unit lights, the reach round what the camera looks at), the crowded
   // squares' rule no longer by the order the units come in (buildings first, then lamps lit the frame before, then by the
   // unit's number), and a lamp keeps its shadow map while another is not clearly nearer (Lights::steady). Off: as before.
+  bool steadyLamps = true;
   // [flashair] the scripts' light of 300 units at a commander's end or a nuke (25 s long) is a lamp of 900 units' reach, and by day the
   // haze stood red over the whole base: how much of such a light the air shows by full daylight (at night all of it; 1: as before,
   // when the flash of the commander's end tinted all it could reach; 0.3 since 2026-12-28, Chris)
   float flashAir = 0.3f;
-  bool steadyLamps = true;
   // [beside] The small lights' sums (Lights::Build) done on a thread of their own while the frames' thread poses the models and
   // builds the ray tracing scene. The same picture. Off (until timed): where they stand, as before. Viewer --lights-ahead.
   bool lightsAhead = true;  // [thrdefault] (see Ocean::bobThreads)
