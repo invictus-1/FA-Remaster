@@ -131,6 +131,32 @@ int main() {
     }
     Check(most < 0.5, "a minute's pause, then late: no leap", most);
   }
+  {  // a game sped up, a beat each 33 ms and more asked for: the world stands at the newest beat, nothing drawn between
+    Glide g;
+    uint32_t n = 100;
+    int off = 0, moved = 0, turns = 0;
+    double last = 0;
+    bool stood = true;
+    auto run = [&](int frames, int each) {
+      off = moved = turns = 0;
+      for (int i = 0; i < frames; ++i) {
+        const bool came = i % each == 0;
+        if (came) ++n;
+        g.Move(n, n + 9.0, frame);
+        off += g.on && g.shown != n + 1.0, moved += !came && g.shown != last;
+        turns += g.stands != stood, stood = g.stands, last = g.shown;
+      }
+    };
+    run(1200, 4);
+    Check(g.on && off == 0 && moved == 0, "quick beats, more asked for: at the newest beat, still between two", off);
+    run(1200, 12);  // (100 ms each)
+    Check(moved > 900 && turns == 1, "the beats grow long: gliding, begun once", moved);
+    run(1200, 4);
+    Check(turns == 1 && !(g.shown < n + 1.0), "quick again: at the newest beat, ended once", turns);
+    int flips = 0;
+    for (int i = 0; i < 100; ++i) run(7 + i % 2 * 6, 7 - i % 2), flips += turns;  // (50 to 58 ms, by turns)
+    Check(flips <= 1, "beats about the limit: no turning on and off", flips);
+  }
   {  // another game: begun afresh
     Glide g;
     for (int i = 0; i < 50; ++i) g.Move(100 + i / 10, 200, frame);
