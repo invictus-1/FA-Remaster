@@ -60,6 +60,7 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `MAPHEAD_CHECK` | test | a map's picture: the map is read whole as well and the start of it, read alone, compared with that; a line MAPHEAD per map in the log | suite (mappreview) |
 | `MOVIE_WHOLE` | test | every movie is read whole when it is opened (as until 2026-12-20), not piece by piece from the disk as it plays: to compare | - |
 | `FILM_SOFTWARE` | old way | `1`: the main menu's film decoded on the processor, not the video card | - |
+| `MEMORY_GB` | test | `<n>`: the PC is taken to have so much memory (a new game with M28 Adaptive on less than 12 GB: its players think in the match) | suite (launch_fields) |
 | `MENU_FILM_DIR` | place | the main menu's film's folder (`menu_<height>.mp4` + `.jpg`; unset: `films` beside the program) | window_checks (wc_film) |
 | `MENUFLIGHT_CAPTURES` | test | battle ticks (`600,1500,...`) at which the menu flight's picture is saved | - |
 | `MENUFLIGHT_FAST` | test | `1`: the menu flight's battle runs as fast as it goes | suite (the flight jobs) |

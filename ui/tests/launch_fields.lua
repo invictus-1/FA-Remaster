@@ -48,13 +48,18 @@ end
 LOG("TEST note: a mod with a think.lua: " .. tostring(thinks and thinks.location))
 check("no mods: nothing of thinking apart", launch("no mods", {}).RemasterThinkApart, nil)
 check("a mod without the file: nothing", launch("a mod without the file", {}, { plain }).RemasterThinkApart, nil)
+local low = GetCommandLineArg("/low_memory", 0) and true or false  -- (the job's second run: MOHO64UI_MEMORY_GB=8)
 if thinks then
-    check("the mod that asks for it: written", launch("the mod that asks", {}, { plain, thinks }).RemasterThinkApart, 'teams')
+    check("the mod that asks for it: " .. (low and "not on a PC with little memory" or "written"),
+        launch("the mod that asks", {}, { plain, thinks }).RemasterThinkApart, not low and 'teams' or nil)
     check("what the launch brought stands", launch("its own word", { RemasterThinkApart = 'off' }, { thinks }).RemasterThinkApart, 'off')
     -- (the original's order: nothing; `launch` checks for our order, so by hand)
     local info = { scenarioInfo = { file = "/maps/not_there/not_there_scenario.lua", Options = { RemasterSimOrder = 'original' } }, teamInfo = {}, scenarioMods = { thinks } }
     pcall(LaunchSinglePlayerSession, info)
     check("not in the original's order", info.scenarioInfo.Options.RemasterThinkApart, nil)
+    info = { scenarioInfo = { file = "/maps/not_there/not_there_scenario.lua", type = 'campaign', Options = {} }, teamInfo = {}, scenarioMods = { thinks } }
+    pcall(LaunchSinglePlayerSession, info)
+    check("nor in a mission (its order is ours)", tostring(info.scenarioInfo.Options.RemasterSimOrder) .. " " .. tostring(info.scenarioInfo.Options.RemasterThinkApart), "parallel nil")
 end
 Prefs.SetOption('remaster_sim_order', simOrder)
 Prefs.SetOption('remaster_path_work', pathWork)

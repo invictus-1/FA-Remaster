@@ -1297,6 +1297,8 @@ struct GameSession::LoadAhead {
 
 // --- the replay timeline (ours, not the original's: Chris's approval of 2026-10-23; user/replay_timeline.h) ---
 
+double ComputerMemoryGB();  // (machine_info.cpp; 0: not known)
+
 namespace {
 // A replay's length in beats: its stream's Advances (sim/command_stream.cpp: messages {u8 type, u16 length with the
 // 3 bytes of the header, payload}; type 0 Advance, its payload the u32 count of beats, 1 in every replay seen), read
@@ -1344,7 +1346,10 @@ void StampOrdersAfterDefeat(lua_State* L) {
 // (RemasterThinkApart = "teams"; docs/deviations.md 36). It goes with the mod and has no row of its own. In the options it
 // is in the record and in a save; one made without it plays as it was made. What the options hold already stands, but a
 // network game has none for now (every client takes it out alike). `mods`: the launch's list of mods, a stack index.
-void StampThinkApart(lua_State* L, int mods, bool network, const Vfs& vfs) {
+// Not in a mission (the engine would pass it over there: replay.cpp ScenarioThinkApart), nor on a PC with little memory:
+// an hour with four teams takes 4.2 GB in the simulation instead of 1.9 (the engine's measure, 2026-12-28).
+constexpr double kThinkApartGB = 11.5;  // (a PC of 12 GB: Windows says a little less than what is built in)
+void StampThinkApart(lua_State* L, int mods, bool network, bool mission, const Vfs& vfs) {
   if (!lua_istable(L, -1)) return;
   const int options = lua_gettop(L);
   lua_getfield(L, options, "RemasterSimOrder");
@@ -1357,7 +1362,7 @@ void StampThinkApart(lua_State* L, int mods, bool network, const Vfs& vfs) {
     lua_pushnil(L);
     lua_rawset(L, options);
   }
-  if (network || given || !parallel || !lua_istable(L, mods)) return;
+  if (network || given || mission || !parallel || !lua_istable(L, mods)) return;
   bool asked = false;
   for (int i = 1; !asked; ++i) {
     lua_rawgeti(L, mods, i);
@@ -1368,6 +1373,10 @@ void StampThinkApart(lua_State* L, int mods, bool network, const Vfs& vfs) {
   }
   lua_settop(L, options);
   if (!asked) return;
+  if (const double memory = ComputerMemoryGB(); memory > 0 && memory < kThinkApartGB) {  // (0: not known)
+    Logf(LogLevel::Info, "moho64ui: this PC has %.1f GB of memory: the computer players of this game think in the match, not apart", memory);
+    return;
+  }
   lua_pushstring(L, "RemasterThinkApart");
   lua_pushstring(L, "teams");
   lua_rawset(L, options);
@@ -2362,7 +2371,7 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
     const int options = lua_gettop(L);
     lua_getfield(L, config, "GameMods");
     lua_insert(L, options);  // (the options on top again)
-    StampThinkApart(L, options, lobby != nullptr, *vfs_);
+    StampThinkApart(L, options, lobby != nullptr, false, *vfs_);
     lua_remove(L, options);
   }
   lua_pop(L, 1);
@@ -2544,9 +2553,12 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
     }
     StampOrdersAfterDefeat(L);
     const int options = lua_gettop(L);
+    lua_getfield(L, options - 1, "type");  // (scenarioInfo, below its options)
+    const bool mission = lua_type(L, -1) == LUA_TSTRING && !std::strncmp(lua_tostring(L, -1), "campaign", 8);
+    lua_pop(L, 1);
     lua_getfield(L, info, "scenarioMods");
     lua_insert(L, options);  // (the options on top again)
-    StampThinkApart(L, options, false, *vfs_);
+    StampThinkApart(L, options, false, mission, *vfs_);
     lua_remove(L, options);
     lua_pop(L, 1);
   }

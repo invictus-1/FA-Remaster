@@ -7,6 +7,7 @@
 // nothing here changes anything, and a fact the system does not give is written "unknown".
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -23,7 +24,6 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -317,6 +317,18 @@ std::string Power() {
 #endif
 
 }  // namespace
+
+double ComputerMemoryGB() {
+  if (const char* test = std::getenv("MOHO64UI_MEMORY_GB"); test && *test) return std::atof(test);  // (a test's: docs/ui-switches.md)
+#ifdef _WIN32
+  MEMORYSTATUSEX memory = {};
+  memory.dwLength = sizeof(memory);
+  return GlobalMemoryStatusEx(&memory) ? memory.ullTotalPhys / 1073741824.0 : 0;
+#else
+  const long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGE_SIZE);
+  return pages > 0 && page > 0 ? double(pages) * double(page) / 1073741824.0 : 0;
+#endif
+}
 
 void LogMachineBlock() {
   Logf(LogLevel::Info, "moho64ui: the machine: (what this run ran on, for a report; no names, no paths)");
