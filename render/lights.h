@@ -140,7 +140,7 @@ class Lights {
   // wash for two seconds and falling back). Explosions keep their reach (a nuke lights the land round it).
   float calmFlashReach = 24.0f;
   // [flashair] how much of an explosion's flash whose reach is very large the air shows (1 all of it, as before; to 100 units' reach
-  // always all, from 400 on this). World sets it by the hour.
+  // always all, from 400 on this; and all of any flash's first second and a half). World sets it by the hour.
   float largeFlashAir = 1;
   float night = 1;            // what flashes are multiplied by this frame (the night's dimming of the game's effects)
   // [nightlight] (World::steadyLamps) A beam that had a shadow map the frame before keeps it while no other is clearly nearer
@@ -262,6 +262,7 @@ class Lights {
     uint64_t key = 0;     // [nightlight] a beam's own number (AddBeam), 0 none
     bool mapped = true;   // [shotlight] a beam: may have a shadow map
     float air = 1;        // [nightlight] a light to all sides: its steady part (Add)
+    float hazeCut = 0;    // [flashair] a light to all sides of a reach over 100: how much of it the haze does not show (not the rays' share)
     Vec3 origin;          // where the model it rides on stands (hasOrigin): no ray-traced shadow from that
     bool hasOrigin = false;
     bool operator==(const Light&) const = default;  // [beside] (the check's)
