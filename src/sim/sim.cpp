@@ -1155,7 +1155,6 @@ void Sim::AfterLoad(Vfs* vfs) {
     lua_gpg_refiles(space->L(), savedFiles);
     space->threads->AfterLoad();
   }
-  if (thinkTraffic_) ThinkTrafficLoaded(thinkTraffic_.get());
   // The pool's threads belong to the process that saved. A new pool where the old one lies (the collector and the path
   // grids hold its address), with as many threads (the stages' lists are made for them).
   WorkerPool* const pool = workers_.get();
@@ -1228,7 +1227,6 @@ std::vector<std::string> Sim::PostLoadSync() {
 }
 
 void Sim::LeaveBlock() {
-  ThinkTrafficForget();
   workers_.reset();
   snapshots_.reset();
 }
@@ -1241,7 +1239,7 @@ std::unique_ptr<ScriptState> Sim::MakeRules() {
 static bool CmdOrderCheck();  // (MOHO64_CMDORDER_CHECK: Sim::CommandOrder)
 Sim::~Sim() {
   const simheap::InGame inGame(this);
-  ThinkTrafficEnd(thinkTraffic_.get());
+  ThinkTrafficEnd(thinkTraffic_.get(), true);
   if (simheap::Contains(this)) simheap::SetRoot(0, nullptr);  // (the block is free for the next game: sim/saved_game.h)
   if (surfaceSpec_ && surfaceSpec_->active()) {
     const std::string line = surfaceSpec_->counts().Line("MOTION (surface contacts)");
@@ -1298,6 +1296,7 @@ Sim::~Sim() {
   armies_.clear();
   threads_.reset();
   if (state_ && g_crashPlace.luaMain == state_->L()) g_crashPlace.luaMain = nullptr;  // (core/crash.h)
+  think_.clear();  // (before the match's state, whose objects they stand for)
   state_.reset();
   // per-sim tables kept by address: last, as the teardown above may still use them
   LandNavForget(*this);
@@ -1820,7 +1819,7 @@ bool Sim::Start(const ReplayHeader& replay) {
       ready = ready && ThinkRunText(*state_, kThinkForward, plan);
       if (!ready) {  // (nothing of the match has been changed yet)
         Logf(LogLevel::Error, "moho64: %s has a fault: its players think in the match as always", plan.c_str());
-        ThinkTrafficForget();
+        ThinkTrafficEnd(thinkTraffic_.get(), false);
         think_.clear();
         thinkTraffic_.reset();
       }

@@ -38,6 +38,9 @@ struct InitFileReads {
 class ScriptState {
  public:
   class ThinkTwins* twins = nullptr;  // a think state's own tables of the engine's objects (script_handle.h)
+  std::vector<class ThinkTwins*> listeners;  // the match's state: its think states, told of each object that ends
+  struct ThinkTraffic* traffic = nullptr;    // both kinds: what goes between them (sim/think.h). (Of the match, not of the
+                                             // process: two matches may run at once, a watched replay's and its scan's)
   int vectorMetaRef = -2;  // LUA_NOREF until first use (core_bindings.cpp)
   // The FAF game version GetVersion() names (core_bindings.cpp): the sim state's is its session's (Sim::gameVersion,
   // set by Sim::Start); every other state's the build the lab was read from.

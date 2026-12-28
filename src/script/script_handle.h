@@ -59,7 +59,7 @@ class ThinkTwins {
     int positionRef = LUA_NOREF;  // this state's vector of GetPosition
   };
   using Make = void (*)(lua_State* L, ScriptObject* obj);  // pushes a new table for obj, with its class and fields
-  ThinkTwins(lua_State* L, lua_State* match, Make make);  // (serial: the states' list) match: the state whose objects they stand for
+  ThinkTwins(lua_State* L, lua_State* match, Make make);  // (serial) match: the state whose objects they stand for; it tells of those that end
   ~ThinkTwins();
   static ThinkTwins* Of(lua_State* L);  // nullptr in any other state
   lua_State* Match() const { return match_; }
@@ -70,12 +70,9 @@ class ThinkTwins {
   void Drop(ScriptObject* obj, const void* table, int matchRef);
   static constexpr unsigned kGoneBeats = 300;
   void Beat(unsigned tick);  // (serial, once a beat) lets go of the older ones
-  // The process has left the memory of the match that lay there (a copy of a saved game read and thrown away): nobody listens.
-  static void Forget();
   bool PushGone(lua_State* L, const void* table);
   size_t Count() const { return twins_.size(); }
   bool Has(const ScriptObject* obj) const { return twins_.count(obj) != 0; }
-  void Listen();  // from now on told of objects that end (made: at once; a loaded game's: Sim::AfterLoad)
   class ThinkSpace* space = nullptr;  // (sim/think.h: whose tables these are)
 
  private:

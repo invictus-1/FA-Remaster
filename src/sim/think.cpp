@@ -28,7 +28,11 @@
 namespace moho {
 namespace {
 
-ThinkTraffic* g_t = nullptr;  // the running match's (sim/think.h)
+// The match's that L belongs to (its own state or one of its spaces'); nullptr: it has none, or has ended.
+ThinkTraffic* TrafficOf(lua_State* L) {
+  const ScriptState* s = ScriptState::From(L);
+  return s ? s->traffic : nullptr;
+}
 using Clock = std::chrono::steady_clock;
 double Since(Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); }
 
@@ -187,32 +191,35 @@ int CallThere(lua_State* from, int first, int last, lua_State* to, int below, co
 // A script function of a game object, called from the think state: upvalue 1 its name. Not while the spaces think: the
 // match's scripts stand still then. What such a script calls is an order or has a version of its own (kThinkMake).
 int l_Method(lua_State* L) {
+  ThinkTraffic* const tr = TrafficOf(L);
+  if (!tr) return 0;  // (the match has ended)
   const char* name = lua_tostring(L, lua_upvalueindex(1));
   if (InParallelTask()) return luaL_error(L, "moho64 think: %s is a script function of the match", name);
   ScriptObject* o = CheckAnyObject(L, 1);
-  lua_checkstack(g_t->main, 40);
-  PushObject(g_t->main, o);
-  const int self = lua_gettop(g_t->main);
-  lua_pushstring(g_t->main, name);
-  lua_gettable(g_t->main, self);
-  lua_insert(g_t->main, self);  // function, self
-  return CallThere(L, 2, lua_gettop(L), g_t->main, 2, name);
+  lua_checkstack(tr->main, 40);
+  PushObject(tr->main, o);
+  const int self = lua_gettop(tr->main);
+  lua_pushstring(tr->main, name);
+  lua_gettable(tr->main, self);
+  lua_insert(tr->main, self);  // function, self
+  return CallThere(L, 2, lua_gettop(L), tr->main, 2, name);
 }
 
 // __index of a stand-in: upvalue 1 its kind's engine class, 2 the table of its own script functions, 3 the kept forwarders.
 int l_Index(lua_State* L) {
+  ThinkTraffic* const tr = TrafficOf(L);
   lua_settop(L, 2);
   lua_pushvalue(L, 2);
   lua_rawget(L, lua_upvalueindex(2));
   if (!lua_isnil(L, -1)) return 1;
   lua_pop(L, 1);
   ScriptObject* o = IsKey(L, 2) ? GetObject(L, 1) : nullptr;
-  if (!o || !g_t) {  // (gone, or the match has ended)
+  if (!o || !tr) {  // (gone, or the match has ended)
     lua_pushvalue(L, 2);
     lua_rawget(L, lua_upvalueindex(1));
     return 1;
   }
-  if (!g_t->own.empty() && !std::strncmp(lua_tostring(L, 2), g_t->own.c_str(), g_t->own.size())) return 0;  // (think.lua's Own)
+  if (!tr->own.empty() && !std::strncmp(lua_tostring(L, 2), tr->own.c_str(), tr->own.size())) return 0;  // (think.lua's Own)
   lua_State* M = ThinkSpace::Of(L)->peek;
   const int top = lua_gettop(M);
   PushObject(M, o);
@@ -312,9 +319,10 @@ int l_Scripted(lua_State* L) {
 }
 // In the match's state, __thinkForget(prop): its reclaim values have been set anew: no space keeps the old ones (l_Index).
 int l_Forget(lua_State* L) {
+  ThinkTraffic* const tr = TrafficOf(L);
   ScriptObject* o = GetObject(L, 1);
-  if (!o || !g_t || InParallelTask()) return 0;
-  for (const auto& space : *g_t->spaces) {
+  if (!o || !tr || InParallelTask()) return 0;
+  for (const auto& space : *tr->spaces) {
     if (!space->twins || !space->twins->Has(o)) continue;
     lua_State* T = space->L();
     PushObject(T, o);
@@ -370,22 +378,26 @@ int l_Peek(lua_State* L) {
 
 // __thinkDo(object, name, ...): a function of a game object, engine or script, run in the match's state
 int l_Do(lua_State* L) {
+  ThinkTraffic* const tr = TrafficOf(L);
+  if (!tr) return 0;  // (the match has ended)
   ScriptObject* o = GetObject(L, 1);
   if (!o) return 0;  // (gone since the order was given)
   const char* name = luaL_checkstring(L, 2);
-  lua_checkstack(g_t->main, 40);
-  PushObject(g_t->main, o);
-  const int self = lua_gettop(g_t->main);
-  lua_pushstring(g_t->main, name);
-  lua_gettable(g_t->main, self);
-  lua_insert(g_t->main, self);
-  return CallThere(L, 3, lua_gettop(L), g_t->main, 2, name);
+  lua_checkstack(tr->main, 40);
+  PushObject(tr->main, o);
+  const int self = lua_gettop(tr->main);
+  lua_pushstring(tr->main, name);
+  lua_gettable(tr->main, self);
+  lua_insert(tr->main, self);
+  return CallThere(L, 3, lua_gettop(L), tr->main, 2, name);
 }
 
 // __thinkCall(module path ('': the globals), function name, ...): a game function that acts in the match's state
 int l_Call(lua_State* L) {
+  ThinkTraffic* const tr = TrafficOf(L);
+  if (!tr) return 0;  // (the match has ended)
   const char *module = luaL_checkstring(L, 1), *fn = luaL_checkstring(L, 2);  // (they stay on L's stack)
-  lua_State* M = g_t->main;
+  lua_State* M = tr->main;
   lua_checkstack(M, 40);
   if (!*module) {
     lua_pushvalue(M, LUA_GLOBALSINDEX);
@@ -431,9 +443,10 @@ void SendTo(ThinkSpace& space, lua_State* L, const char* module, const char* fn,
 
 // The news kept since the last run, as threads of the space (in its phase: read through its peek thread).
 void ThinkNews(ThinkSpace& space) {
+  ThinkTraffic* const tr = TrafficOf(space.L());
   lua_State* M = space.peek;
   const int top = lua_gettop(M);
-  for (const ThinkTraffic::Kept& k : g_t->kept) {
+  for (const ThinkTraffic::Kept& k : tr->kept) {
     lua_checkstack(M, k.n + 8);
     lua_rawgeti(M, LUA_REGISTRYINDEX, k.ref);
     for (int i = 1; i <= k.n; ++i) lua_rawgeti(M, top + 1, i);
@@ -442,17 +455,19 @@ void ThinkNews(ThinkSpace& space) {
     lua_settop(M, top);
   }
 }
-void ThinkNewsDone() {
-  for (const ThinkTraffic::Kept& k : g_t->kept) luaL_unref(g_t->main, LUA_REGISTRYINDEX, k.ref);
-  g_t->kept.clear();
+void ThinkNewsDone(Sim& sim) {
+  ThinkTraffic* const tr = TrafficOf(sim.L());
+  for (const ThinkTraffic::Kept& k : tr->kept) luaL_unref(tr->main, LUA_REGISTRYINDEX, k.ref);
+  tr->kept.clear();
 }
 
 // All spaces at the same time, on the pool: nothing of the match may change (docs/parallelism.md), each works in its own state.
 template <class F>
 void Phase(Sim& sim, F&& run) {
-  sim.workers().ParallelFor("think", g_t->spaces->size(), 1, [&](size_t b, size_t e, int) {
+  ThinkTraffic* const tr = TrafficOf(sim.L());
+  sim.workers().ParallelFor("think", tr->spaces->size(), 1, [&](size_t b, size_t e, int) {
     for (size_t i = b; i < e; ++i) {
-      ThinkSpace& space = *(*g_t->spaces)[i];
+      ThinkSpace& space = *(*tr->spaces)[i];
       lua_gpg_task_allow(space.L(), space.peek);
       const int was = simheap::tl_luaHeap;
       if (space.number <= 16) simheap::tl_luaHeap = simheap::kThinkHeap + space.number;
@@ -466,15 +481,16 @@ void Phase(Sim& sim, F&& run) {
 // In the match's state, __thinkSend(module path, function name, ...): every think space runs that function, in a thread
 // of its own where the match's script had forked it.
 int l_Send(lua_State* L) {
+  ThinkTraffic* const tr = TrafficOf(L);
   const char* module = luaL_checkstring(L, 1);
   const char* fn = luaL_checkstring(L, 2);
   const int n = lua_gettop(L);
-  if (!g_t) return 0;
+  if (!tr) return 0;
   // Called from a running script (not as a thread's own function): it runs at once, as it did there, since what it is
   // told of may be gone afterwards (OnUnitDeath, from OnDestroy).
   lua_Debug ar;
   const bool now = lua_getstack(L, 2, &ar);
-  if (std::find(g_t->still.begin(), g_t->still.end(), fn) != g_t->still.end()) {  // (no prop, no unit that moves on the ground)
+  if (std::find(tr->still.begin(), tr->still.end(), fn) != tr->still.end()) {  // (no prop, no unit that moves on the ground)
     ScriptObject* o = n >= 3 ? GetObject(L, 3) : nullptr;
     if (o && !(o->typeBits & kTypeUnit)) return 0;
     if (const Unit* u = o ? static_cast<const Unit*>(o) : nullptr; u && u->motion.bp && u->motion.bp->motionType >= kMotionLand && u->motion.bp->motionType < kMotionAmphibiousFloating) return 0;
@@ -482,17 +498,17 @@ int l_Send(lua_State* L) {
   if (now && n == 2) {  // (nothing to carry: the map's preparation at the end of loading, a second's work for each)
     const std::string mod = module, name = fn;
     ThinkPrepareAll(*Sim::From(L));
-    for (const auto& space : *g_t->spaces) lua_checkstack(space->peek, 1000);
+    for (const auto& space : *tr->spaces) lua_checkstack(space->peek, 1000);
     Phase(*Sim::From(L), [&](ThinkSpace& space) { SendTo(space, space.peek, mod.c_str(), name.c_str(), 0, true); });
   } else if (now) {
-    for (const auto& space : *g_t->spaces) SendTo(*space, L, module, fn, n, true);
+    for (const auto& space : *tr->spaces) SendTo(*space, L, module, fn, n, true);
   } else {  // kept until the spaces' next run; each takes it over by itself (ThinkNews)
     lua_newtable(L);
     for (int i = 1; i <= n; ++i) {
       lua_pushvalue(L, i);
       lua_rawseti(L, -2, i);
     }
-    g_t->kept.push_back({luaL_ref(L, LUA_REGISTRYINDEX), n});
+    tr->kept.push_back({luaL_ref(L, LUA_REGISTRYINDEX), n});
   }
   return 0;
 }
@@ -658,7 +674,8 @@ std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std:
   auto traffic = std::make_unique<ThinkTraffic>();
   traffic->main = mainState;
   traffic->spaces = &spaces;
-  g_t = traffic.get();
+  ScriptState::From(mainState)->traffic = traffic.get();
+  for (const auto& space : spaces) space->state->traffic = traffic.get();
   const int top = lua_gettop(mainState);
   if (PushPlan(mainState, plan)) {
     PlanField(mainState, "Elsewhere");
@@ -691,16 +708,13 @@ std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std:
   return traffic;
 }
 void ThinkBeforeScripts(lua_State* L) { Set(L, "__thinkForget", l_Forget); }
-void ThinkTrafficLoaded(ThinkTraffic* t) {
-  g_t = t;
-  for (const auto& space : *t->spaces) space->twins->Listen();
-}
 // What the asking functions make or bring up to date when first asked, made before the spaces ask at the same time
 void ThinkPrepareAll(Sim& sim) {
+  ThinkTraffic* const tr = TrafficOf(sim.L());
   lua_State* L = sim.L();
   sim.EnsureUnitGrid();
-  if (!g_t->ready) {  // (every unit blueprint's data, once a match)
-    g_t->ready = true;
+  if (!tr->ready) {  // (every unit blueprint's data, once a match)
+    tr->ready = true;
     for (int i = 0; i < sim.blueprints().EntityCount(); ++i)
       if (const BlueprintInfo* bp = sim.blueprints().ByEntityIndex(i); bp && bp->kind == BpKind::Unit) GetUnitBpData(L, *bp);
   }
@@ -709,10 +723,11 @@ void ThinkPrepareAll(Sim& sim) {
 }
 
 void ThinkRun(Sim& sim, unsigned tick) {
+  ThinkTraffic* const tr = TrafficOf(sim.L());
   const auto p0 = Clock::now();
   ThinkPrepareAll(sim);
-  for (const auto& space : *g_t->spaces) lua_checkstack(space->peek, 1000);  // (a collection may have cut it)
-  for (const auto& space : *g_t->spaces) space->twins->Beat(tick);
+  for (const auto& space : *tr->spaces) lua_checkstack(space->peek, 1000);  // (a collection may have cut it)
+  for (const auto& space : *tr->spaces) space->twins->Beat(tick);
   const auto w0 = Clock::now();
   Phase(sim, [&](ThinkSpace& space) {
     const auto t0 = Clock::now();
@@ -721,10 +736,10 @@ void ThinkRun(Sim& sim, unsigned tick) {
     lua_gpg_gcstep(space.L(), (tick + 35) % 70 == 0);  // (its rare longer step not in the beat of the match's own)
     space.thinkMs += Since(t0);
   });
-  g_t->phaseMs += Since(w0);
-  ThinkNewsDone();
-  g_t->prepareMs += Since(p0) - Since(w0);
-  for (const auto& space : *g_t->spaces) {
+  tr->phaseMs += Since(w0);
+  ThinkNewsDone(sim);
+  tr->prepareMs += Since(p0) - Since(w0);
+  for (const auto& space : *tr->spaces) {
     const auto t0 = Clock::now();
     lua_State* T = space->L();
     lua_pushstring(T, "__thinkFlush");
@@ -736,17 +751,16 @@ void ThinkRun(Sim& sim, unsigned tick) {
     space->ordersMs += Since(t0);
   }
 }
-void ThinkTrafficForget() {
-  g_t = nullptr;
-  ThinkTwins::Forget();
-}
-void ThinkTrafficEnd(ThinkTraffic* t) {
-  if (!t || t != g_t) return;
-  for (const auto& space : *g_t->spaces)
-    Logf(LogLevel::Info, "moho64: think space %d: thinking %.0f ms, orders %.0f ms, %zu stand-ins, %d KB", space->number, space->thinkMs,
-         space->ordersMs, space->twins->Count(), lua_getgccount(space->L()));
-  Logf(LogLevel::Info, "moho64: think spaces: all of them together took %.0f ms, what is made ready before them %.0f ms", g_t->phaseMs, g_t->prepareMs);
-  g_t = nullptr;
+void ThinkTrafficEnd(ThinkTraffic* t, bool tell) {
+  if (!t) return;
+  if (tell) {
+    for (const auto& space : *t->spaces)
+      Logf(LogLevel::Info, "moho64: think space %d: thinking %.0f ms, orders %.0f ms, %zu stand-ins, %d KB", space->number, space->thinkMs,
+           space->ordersMs, space->twins->Count(), lua_getgccount(space->L()));
+    Logf(LogLevel::Info, "moho64: think spaces: all of them together took %.0f ms, what is made ready before them %.0f ms", t->phaseMs, t->prepareMs);
+  }
+  for (const auto& space : *t->spaces) space->state->traffic = nullptr;
+  ScriptState::From(t->main)->traffic = nullptr;
 }
 
 }  // namespace moho

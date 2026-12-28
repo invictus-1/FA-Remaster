@@ -70,9 +70,7 @@ void ThinkTwinsBegin(ThinkSpace& space, lua_State* mainState);
 bool ThinkRunText(ScriptState& state, const char* text, const std::string& plan);
 bool ThinkSession(ThinkSpace& space, lua_State* mainState, const std::vector<std::unique_ptr<class Army>>& armies);
 std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std::vector<std::unique_ptr<ThinkSpace>>& spaces, const std::string& plan);
-void ThinkTrafficLoaded(ThinkTraffic* t);  // a saved game's match goes on in this process
-void ThinkTrafficForget();  // the memory of a loaded match is given back without its end (sim/saved_game.cpp)
-void ThinkTrafficEnd(ThinkTraffic* t);
+void ThinkTrafficEnd(ThinkTraffic* t, bool tell);  // no news and no orders from now on (tell: what it took, into the log)
 void ThinkPrepareNavigators(class Sim& sim);  // sim/commands.cpp
 void ThinkPrepareSites(class Sim& sim);       // sim/build.cpp
 void ThinkPrepareAll(class Sim& sim);         // both, and what else is made when first asked for: before every run
