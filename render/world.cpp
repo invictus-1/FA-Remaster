@@ -6794,6 +6794,7 @@ void World::Render() {
     terrain.GroundColours();  // (made the first time here: it dispatches, so not in a pass)
   }
   if (ahead) lights.Build(&view);  // [beside]
+  CpuTimes::Part("ground cover placed");  // [waitnames] (not the lights' any more)
   // ground cover: what presses the grass flat (what stands on the ground near the camera: every model drawn that is
   // not scenery, its footprint from its bounds), then where it lies this frame (its shader made the first time)
   grassNow_ = false;
@@ -6932,6 +6933,7 @@ void World::Render() {
   }
   // (beyondland) the land far off (beyond_land.h): made for the map the first time it is wanted, its colours from the
   // map's ground (that dispatches: before the scene's pass)
+  CpuTimes::Part("far land, surround and leaves made ready");  // [waitnames]
   distantLand.Prepare(device_, beyondLand && view.constants.beyond[2] > 0 && !sidePicture, terrain);
   // (surround) the map's sculpted surround: what is drawn made the first time, with the map's colours (that dispatches)
   surround.lean = terrain.lean;  // [lean]

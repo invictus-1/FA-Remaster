@@ -67,6 +67,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
   if (!s.settings.empty()) looks(s.settings);
   if (s.hitchLog >= 0) {  // (what the frames' thread makes, noted; a long frame printed with it)
     HitchLog::mainThread = std::this_thread::get_id();
+    HitchLog::names = false;  // [waitnames]
     HitchLog::on = true;
     CpuTimes::on = true;
   }
