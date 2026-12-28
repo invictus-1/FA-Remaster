@@ -543,6 +543,7 @@ std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std:
   lua_settop(L, top);
   if (begins.empty()) return spaces;
   std::map<int, ThinkSpace*> ofTeam;
+  std::vector<std::pair<int, int>> others;  // (army, team) nobody thinks for
   // Each space holds the game's scripts, the blueprints and the mod's picture of the map once more (about 250 MB): not one for
   // every player of a match without teams.
   const char* const asked = getenv("MOHO64_THINK_SPACES");
@@ -558,7 +559,10 @@ std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std:
       if (lua_isnumber(L, -1)) team = static_cast<int>(lua_tonumber(L, -1));
     }
     lua_settop(L, top);
-    if (!its) continue;
+    if (!its) {
+      others.push_back({static_cast<int>(a), team});
+      continue;
+    }
     ThinkSpace*& sp = ofTeam[team > 1 ? team : -1 - static_cast<int>(a)];  // (team 1 is "no team")
     if (!sp && spaces.size() >= most) sp = spaces[(ofTeam.size() - 1) % most].get();  // (several teams in one, in turn)
     if (!sp) {
@@ -570,6 +574,11 @@ std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std:
       sp->rng.seed(seed);
     }
     sp->armies.push_back(static_cast<int>(a));
+  }
+  for (const auto& [army, team] : others) {
+    if (spaces.empty()) break;
+    auto of = team > 1 ? ofTeam.find(team) : ofTeam.end();
+    (of != ofTeam.end() ? of->second : spaces[0].get())->minds.push_back(army);
   }
   for (const auto& space : spaces)
     Logf(LogLevel::Info, "moho64: think space %d thinks for %zu computer player(s) (%s)", space->number, space->armies.size(), plan.c_str());
@@ -634,7 +643,8 @@ bool ThinkSession(ThinkSpace& space, lua_State* L, const std::vector<std::unique
       ++args;
     }
     lua_pushboolean(T, space.Plays(a->index - 1));
-    ++args;
+    lua_pushboolean(T, space.Minds(a->index - 1));
+    args += 2;
     if (lua_pcall(T, args, 0, 0) != 0) {
       Logf(LogLevel::Error, "moho64 think space %d: player %d: %s", space.number, a->index, lua_isstring(T, -1) ? lua_tostring(T, -1) : "?");
       lua_pop(T, 1);

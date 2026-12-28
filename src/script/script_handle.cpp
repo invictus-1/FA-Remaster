@@ -45,6 +45,7 @@ struct ThinkStates {
   ThinkTwins** begin() { return at; }
   ThinkTwins** end() { return at + n; }
 } g_thinkStates;
+std::atomic<lua_State*> g_thinkMatch{nullptr};  // (compared by the interface's thread too: UnbindLua)
 }  // namespace
 
 ThinkTwins::ThinkTwins(lua_State* L, lua_State* match, Make make) : L_(L), match_(match), make_(make) {
@@ -55,14 +56,16 @@ ThinkTwins::~ThinkTwins() {
   for (auto& [o, t] : twins_)
     if (t.box) *t.box = nullptr;
   g_thinkStates.n = static_cast<int>(std::remove(g_thinkStates.begin(), g_thinkStates.end(), this) - g_thinkStates.begin());
+  if (g_thinkStates.empty()) g_thinkMatch.store(nullptr, std::memory_order_relaxed);
   ScriptState::From(L_)->twins = nullptr;
 }
 void ThinkTwins::Listen() {
   if (std::find(g_thinkStates.begin(), g_thinkStates.end(), this) != g_thinkStates.end()) return;
   if (g_thinkStates.n == static_cast<int>(std::size(g_thinkStates.at))) abort();  // (a player has one at most, and there are 16)
   g_thinkStates.at[g_thinkStates.n++] = this;
+  g_thinkMatch.store(match_, std::memory_order_relaxed);
 }
-void ThinkTwins::Forget() { g_thinkStates.n = 0; }
+void ThinkTwins::Forget() { g_thinkStates.n = 0, g_thinkMatch.store(nullptr, std::memory_order_relaxed); }
 ThinkTwins* ThinkTwins::Of(lua_State* L) { return g_thinkStates.empty() ? nullptr : ScriptState::From(L)->twins; }
 ThinkTwins::Twin& ThinkTwins::Get(lua_State* L, ScriptObject* obj) {
   auto it = twins_.find(obj);
@@ -97,20 +100,19 @@ void ThinkTwins::Beat(unsigned tick) {
   tick_ = tick;
   for (; !goneInOrder_.empty() && goneInOrder_.front().second <= tick; goneInOrder_.pop_front()) {
     auto it = gone_.find(goneInOrder_.front().first);
-    if (it == gone_.end() || it->second.until != goneInOrder_.front().second) continue;  // (another object's by now)
+    if (it == gone_.end()) continue;
     luaL_unref(L_, LUA_REGISTRYINDEX, it->second.ref);
+    luaL_unref(match_, LUA_REGISTRYINDEX, it->second.match);
     gone_.erase(it);
   }
 }
-void ThinkTwins::Drop(ScriptObject* obj, const void* table) {
+void ThinkTwins::Drop(ScriptObject* obj, const void* table, int matchRef) {
   auto it = twins_.find(obj);
-  if (auto old = gone_.find(table); old != gone_.end()) {  // (an older object's table lay at this address)
-    luaL_unref(L_, LUA_REGISTRYINDEX, old->second.ref);
-    gone_.erase(old);
-  }
-  if (it != twins_.end()) {
+  if (it != twins_.end() && !gone_.count(table)) {
     lua_rawgeti(L_, LUA_REGISTRYINDEX, it->second.ref);
-    gone_[table] = {luaL_ref(L_, LUA_REGISTRYINDEX), tick_ + kGoneBeats};
+    const int ref = luaL_ref(L_, LUA_REGISTRYINDEX);
+    lua_rawgeti(match_, LUA_REGISTRYINDEX, matchRef);
+    gone_[table] = {ref, luaL_ref(match_, LUA_REGISTRYINDEX), tick_ + kGoneBeats};
     goneInOrder_.emplace_back(table, tick_ + kGoneBeats);
   }
   if (it == twins_.end()) return;
@@ -138,11 +140,11 @@ void ThinkTwins::Drop(ScriptObject* obj, const void* table) {
 }
 
 void ScriptObject::UnbindLua() {
-  if (!g_thinkStates.empty() && L_ && ref_ != LUA_NOREF && L_ == (*g_thinkStates.begin())->Match()) {  // (not the interface's own)
+  if (!g_thinkStates.empty() && L_ && ref_ != LUA_NOREF && L_ == g_thinkMatch.load(std::memory_order_relaxed)) {  // (not the interface's own)
     lua_rawgeti(L_, LUA_REGISTRYINDEX, ref_);
     const void* table = lua_topointer(L_, -1);
     lua_pop(L_, 1);
-    for (ThinkTwins* t : g_thinkStates) t->Drop(this, table);
+    for (ThinkTwins* t : g_thinkStates) t->Drop(this, table, ref_);
   }
   if (box_) *box_ = nullptr;
   box_ = nullptr;

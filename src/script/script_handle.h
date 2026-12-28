@@ -67,7 +67,7 @@ class ThinkTwins {
   void Push(lua_State* L, ScriptObject* obj);
   // The object ends (`table`: its table in the match's state): the space's own stays, but holds no object any more. News
   // of it may come later still: PushGone finds that table by the match's one, for kGoneBeats beats.
-  void Drop(ScriptObject* obj, const void* table);
+  void Drop(ScriptObject* obj, const void* table, int matchRef);
   static constexpr unsigned kGoneBeats = 300;
   void Beat(unsigned tick);  // (serial, once a beat) lets go of the older ones
   // The process has left the memory of the match that lay there (a copy of a saved game read and thrown away): nobody listens.
@@ -80,7 +80,7 @@ class ThinkTwins {
 
  private:
   struct Gone {
-    int ref;
+    int ref, match;  // this state's table, and the match's: held as well, so that no other table can come to lie at its address
     unsigned until;
   };
   lua_State* L_;

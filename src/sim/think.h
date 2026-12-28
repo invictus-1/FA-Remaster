@@ -5,6 +5,7 @@
 // match's scripts; what a space wants done is kept and carried out in the match afterwards, space after space, so that a
 // game is the same on any number of threads. Which players: a mod's think.lua (sim/think_scripts.h).
 #pragma once
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <random>
@@ -36,6 +37,8 @@ class ThinkSpace {
     ThinkTwins* t = ThinkTwins::Of(L);
     return t ? t->space : nullptr;
   }
+  std::vector<int> minds;   // players nobody thinks for, whose units this space's scripts act on (their team's space, else the first)
+  bool Minds(int army) const { return Plays(army) || std::find(minds.begin(), minds.end(), army) != minds.end(); }
   bool Plays(int army) const {
     for (int a : armies)
       if (a == army) return true;

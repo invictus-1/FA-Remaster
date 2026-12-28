@@ -47,7 +47,9 @@ doscript(ScenarioInfo.save, ScenarioInfo.Env)
 rawset(_G, 'Scenario', ScenarioInfo.Env.Scenario)
 ResetSyncTable()
 local each = rawget(import(__thinkPlan), 'Brain')
-rawset(_G, '__thinkBrain', function(index, brain, name, nickname, human, civilian, own)
+rawset(_G, '__thinkMinds', {})
+rawset(_G, '__thinkBrain', function(index, brain, name, nickname, human, civilian, own, minds)
+  __thinkMinds[index] = minds
   if each then
     local ok, err = pcall(each, brain, own)
     if not ok then WARN('Error running lua script: (Brain of ' .. __thinkPlan .. ') ' .. tostring(err)) end
@@ -71,6 +73,15 @@ local function keep(v, depth)
   for k, x in v do c[k] = keep(x, depth + 1) end
   return c
 end
+-- Every space hears of all units, and each acts for its own players only (and for those nobody thinks for: __thinkMinds): what the mod
+-- does once to every unit of a match (a computer player's bonus) would be done by each of them otherwise.
+local minds = __thinkMinds
+local function anothers(x)
+  if type(x) ~= 'table' or not twin[getmetatable(x) or 0] then return false end
+  local army = rawget(x, 'Army')
+  if not army and x.unit then army = x.unit.Army end
+  return army and minds[army] == false
+end
 local function order(how, a, b, args)
   for i = 1, args.n do args[i] = keep(args[i], 1) end
   nOrders = nOrders + 1
@@ -91,7 +102,8 @@ rawset(_G, '__thinkFlush', function()
   for name, sent in buffs do
     if not same(Buffs[name], sent) then
       buffs[name] = keep(Buffs[name], 1)
-      __thinkCall('', 'BuffBlueprint', buffs[name])
+      local ok, err = pcall(__thinkCall, '', 'BuffBlueprint', buffs[name])
+      if not ok then WARN('Error running lua script: (buff ' .. name .. ') ' .. tostring(err)) end
     end
   end
   while nOrders > 0 do
@@ -103,6 +115,7 @@ rawset(_G, '__thinkFlush', function()
       if not ok then WARN('Error running lua script: (order ' .. tostring(o[3]) .. ') ' .. tostring(err)) end
     end
   end
+  if next(paused) then paused = {} end  -- (news an order gave rise to)
 end)
 local scripted = {}
 local function act(kind, names, where)
@@ -110,11 +123,11 @@ local function act(kind, names, where)
   where = where or own
   for _, n in names do
     local name = n
-    where[kind][name] = function(self, ...) order(__thinkDo, self, name, arg) end
+    where[kind][name] = function(self, ...) if not anothers(self) then order(__thinkDo, self, name, arg) end end
   end
 end
 act('Unit', {'SetPaused', 'SetCustomName', 'SetAutoMode', 'SetScriptBit', 'ToggleScriptBit', 'SetFireState', 'Kill', 'Destroy', 'SetProductionPerSecondMass',
-  'SetProductionPerSecondEnergy', 'DetachFrom', 'SetStat', 'SetBuildRate', 'SetHealth', 'SetMaxHealth', 'SetRegenRate', 'SetSpeedMult', 'SetAccMult', 'SetTurnMult'})
+  'SetProductionPerSecondEnergy', 'DetachFrom', 'SetStat', 'SetBuildRate', 'SetHealth', 'SetMaxHealth', 'SetRegenRate', 'SetSpeedMult', 'SetAccMult', 'SetTurnMult', 'ForceAltFootprint'})
 act('Unit', {'EnableShield', 'DisableShield', 'OnScriptBitSet', 'OnScriptBitClear', 'OnProductionPaused', 'OnProductionUnpaused', 'UpdateStat', 'SetRotation',
   'OnTargetLocation', 'DestroyUnit', 'HideUnit', 'Open', 'DoUnitCallbacks', 'InvisState'}, scripted)
 act('UnitWeapon', {'SetTargetingPriorities', 'SetTargetGround', 'SetTargetEntity', 'ResetTarget', 'SetEnabled'})
@@ -132,8 +145,31 @@ for _, n in {'Warp', 'SetAlliance', 'SetArmyUnitCap'} do
   local name = n
   rawset(_G, name, function(...) order(__thinkCall, '', name, arg) end)
 end
+-- The engine's other functions that change something, by their first word: not while the spaces think
+local changes = {}
+for _, w in {'Set', 'Add', 'Remove', 'Create', 'Make', 'Disband', 'Build', 'Assign', 'Kill', 'Destroy', 'Give', 'Take', 'Attach', 'Detach', 'Damage', 'Adjust',
+  'Alter', 'Hide', 'Show', 'Play', 'Stop', 'Launch', 'Enable', 'Disable', 'Toggle', 'Transport', 'Queue', 'Flatten', 'Shake', 'Occupy', 'Clear', 'Reset',
+  'Change', 'Fire', 'Do', 'Force', 'Revert', 'Recover', 'Meander', 'End'} do changes[w] = true end
+changes.KillThread, changes.CreatePrefetchSet = false, false
+local function refuse(to, from)
+  local names = {}
+  for n, f in from do
+    if type(n) == 'string' and type(f) == 'cfunction' and rawget(to, n) == (to == from and f or nil) and changes[n] ~= false then
+      local _, _, w = string.find(n, '^(%u%l+)')
+      if w and changes[w] then table.insert(names, n) end
+    end
+  end
+  for _, n in names do
+    local name, told = n, false
+    rawset(to, name, function()
+      if not told then WARN('Error running lua script: ' .. name .. ' has no version for players that think apart: left out') end
+      told = true
+    end)
+  end
+end
+refuse(_G, _G)
 local orderPaused = own.Unit.SetPaused
-own.Unit.SetPaused = function(self, on) paused[self] = on and true or false orderPaused(self, on) end
+own.Unit.SetPaused = function(self, on) if anothers(self) then return end paused[self] = on and true or false orderPaused(self, on) end
 own.Unit.IsPaused = function(self)
   if paused[self] ~= nil then return paused[self] end
   return enginePaused(self)
@@ -166,6 +202,8 @@ rawset(_G, '__thinkMake', function(t, kind, class)
   local meta = metas[kind]
   if not meta then
     if kind == 'Unit' then enginePaused = rawget(class, 'IsPaused') end
+    own[kind] = own[kind] or {}
+    refuse(own[kind], class)
     if often[kind] then
       local mine = own[kind] or {}
       own[kind] = mine
@@ -212,7 +250,7 @@ local function there(path, names)
   end
   for _, n in names do
     local name = n
-    m[name] = function(...) order(__thinkCall, path, name, arg) end
+    m[name] = function(...) if not anothers(arg[1]) then order(__thinkCall, path, name, arg) end end
   end
 end
 there('/lua/ai/aiutilities.lua', {'SetupCheat'})
