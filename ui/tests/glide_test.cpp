@@ -143,6 +143,20 @@ int main() {
     Check(all.back >= 0 && all.most < 1.0, "one late beat: never back, no leap", all.most);
     Check(s.glided == 0 && s.unlike == 0, "one late beat: soon as if it had not been", s.glided);
   }
+  for (const double each : {0.01, 0.02, 0.04})  // one late beat, short or long, in a quick game: the beats owed then come one a frame
+    for (const double late : {0.2, 0.35, 0.8})
+      for (const double fps : {20.0, 60.0, 144.0}) {
+        const Seen s = Play([=](uint32_t n) { return n == 60 ? late : each; }, 1 / fps, 2, 30);
+        if (s.most <= 1.0 + 1e-6 && s.back >= -1e-9) continue;  // (the asked moment's own rounding)
+        std::printf("(%.0f ms, one of %.0f, %.0f a second, back %g) ", each * 1000, late * 1000, fps, s.back);
+        Check(false, "the beats owed: never more than a beat a frame, never back", s.most);
+      }
+  Check(true, "one late beat in a quick game: 27 cases seen", 27);
+  {  // five quick beats among slow ones, and slow ones again: soon their pace
+    const Seen s = Play([](uint32_t n) { return n % 40 > 4 ? 0.18 : 0.045; }, 1.0 / 60, 3, 120);
+    Check(s.most <= 1.0 + 1e-6 && s.back >= 0, "five quick beats among slow ones: no leap", s.most);
+    Check(s.stood * 25 < s.frames, "five quick beats among slow ones: standing in under 4 % of the frames", 100.0 * s.stood / s.frames);
+  }
   {  // from slow beats to quick ones: the world runs to the newest beat and does not jump there
     Glide g;
     uint32_t n = 100;
