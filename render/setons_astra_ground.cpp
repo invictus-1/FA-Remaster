@@ -219,6 +219,12 @@ const char kSurRaw[] = R"hlsl(
 const char kSurRimRaw[] = R"hlsl(
     raw[rimLayer] = lerp(c[rimLayer] > 0.002 ? 0.5 + 0.5 * c[rimLayer] : 0, (0.5 + 0.5 * c[rimLayer]) * smoothstep(0.002, 0.155, c[rimLayer]), meadowMix);
 )hlsl";
+// [edgecracks] (in RICH, before a layer is read) SETONS_R's masks have a trace of most layers nearly everywhere, and by the
+// surround's own rule a trace lays half of a layer's shapes: cracks of rock on grass and soil past the border. Here by the
+// share of its colour in the whole outer land, as the map's own ground (terrain.cpp, [layernormals]). The other maps' outer
+// lands keep the surround's rule past the border: their sand looks better with those shapes.
+const char kSurRich[] = "\n"
+    "    if (groundLook.z > 0.5 && albedoTile[n].y > 0.5) raw[n] = c[n]; \\\n";
 // [setonsastra] (the layers' normals: the turf's own relief under sparse grass)
 const char kSurTurf[] = R"hlsl(
     // Use the original stratum relief under sparse turf. Soft limit high slopes.
@@ -642,6 +648,7 @@ bool ApplySetonsAstraSurround(std::string* source, bool on, const AstraLook* v12
       {"  float above = 0, most = 0;\n", kSurMeadow, false},
       {"    raw[j] = c[j] > 0.002 ? 0.5 + 0.5 * c[j] : 0;\n", kSurRaw, true},
       {"    raw[rimLayer] = c[rimLayer] > 0.002 ? 0.5 + 0.5 * c[rimLayer] : 0;\n", kSurRimRaw, true},
+      {"    [branch] if (albedoTile[n].y > 0.5 && raw[n] > 0.002) { \\\n", kSurRich, false},
       {"    float3 detail = float3(n.x, sqrt(saturate(1 - dot(n.xy, n.xy))), n.y);\n", kSurTurf, false},
       {"  float relief = micro + lift * grain * (1 - own);\n", kSurRelief, true},
       {"  // a rough, non-metal surface, as the map's ground; a slope a little darker in its creases (as the block-out's), not\n", cliff.c_str(), false},
