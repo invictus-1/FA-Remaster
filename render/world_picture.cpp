@@ -2649,7 +2649,7 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   // far: 5536, 3172, 2518; without 10779, 4775, 3235; those looks' 107 in them, of which Low, without the clouds, keeps 21)
   // [cardfit] (2026-12-28, the same late game with all four factions' models and today's SETONS_R, near: 5865, 3314, 2611 with the deep
   // clouds on, which Low has not: 2525; Medium without
-  // streaming 4893. High and Low without streaming not run: raised by as much as with it, and as Medium)
+  // streaming 4893. High and Low without streaming not run: raised by as much as with it)
   const double kFull = (streaming ? 5758 : 11001) + 107, kMedium = (streaming ? 3207 : 4786) + 107, kLow = (streaming ? 2504 : 3221) + 21;
   constexpr double kRaysMore = 200, kPerMegapixel = 125 + 22;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
   const double more = (megapixels - 3.69) * kPerMegapixel, moreLow = (megapixels - 3.69) * (kPerMegapixel - 16);  // (kLow: without the clouds)
