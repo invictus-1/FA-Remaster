@@ -67,6 +67,7 @@ class ThinkTwins {
   void Drop(ScriptObject* obj, const void* table);
   bool PushGone(lua_State* L, const void* table);
   size_t Count() const { return twins_.size(); }
+  bool Has(const ScriptObject* obj) const { return twins_.count(obj) != 0; }
   void Listen();  // from now on told of objects that end (made: at once; a loaded game's: Sim::AfterLoad)
   class ThinkSpace* space = nullptr;  // (sim/think.h: whose tables these are)
 

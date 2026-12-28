@@ -177,11 +177,12 @@ int l_Index(lua_State* L) {
   if (!lua_isnil(L, -1)) return 1;
   lua_pop(L, 1);
   ScriptObject* o = IsKey(L, 2) ? GetObject(L, 1) : nullptr;
-  if (!o) {
+  if (!o || !g_t) {  // (gone, or the match has ended)
     lua_pushvalue(L, 2);
     lua_rawget(L, lua_upvalueindex(1));
     return 1;
   }
+  if (!g_t->own.empty() && !std::strncmp(lua_tostring(L, 2), g_t->own.c_str(), g_t->own.size())) return 0;  // (think.lua's Own)
   lua_State* M = ThinkSpace::Of(L)->peek;
   const int top = lua_gettop(M);
   PushObject(M, o);
@@ -234,6 +235,14 @@ int l_Index(lua_State* L) {
   }
   Carry(M, -1, L);
   lua_settop(M, top);
+  // (what a wreck or a tree is worth and where it lies, asked for all the time and set when it is made: kept on the
+  // stand-in; a later change: l_Forget)
+  if ((o->typeBits & kTypeProp) &&
+      (type == LUA_TNUMBER ? !std::strcmp(key, "MaxMassReclaim") || !std::strcmp(key, "MaxEnergyReclaim") : type == LUA_TTABLE && !std::strcmp(key, "CachePosition"))) {
+    lua_pushvalue(L, 2);
+    lua_pushvalue(L, -2);
+    lua_rawset(L, 1);
+  }
   return 1;
 }
 
@@ -243,6 +252,50 @@ int l_MakeIndex(lua_State* L) {
   lua_settop(L, 3);
   lua_pushcclosure(L, l_Index, 3);
   return 1;
+}
+
+// __thinkScripted(object, names): of these engine functions, which the kind's own table answers, the ones a script of the
+// object's class has replaced in the match become fields of the stand-in that run that script.
+int l_Scripted(lua_State* L) {
+  ScriptObject* o = GetObject(L, 1);
+  if (!o) return 0;
+  lua_State* M = ThinkSpace::Of(L)->peek;
+  const int top = lua_gettop(M);
+  PushObject(M, o);
+  for (int i = 1; lua_istable(M, top + 1); ++i) {
+    lua_settop(L, 2);
+    lua_rawgeti(L, 2, i);
+    if (!lua_isstring(L, 3)) break;
+    if (lua_gpg_pushfound(M, lua_tostring(L, 3), lua_strlen(L, 3))) {
+      lua_gettable(M, top + 1);
+      if (lua_isfunction(M, -1) && !lua_iscfunction(M, -1)) {
+        lua_pushvalue(L, 3);
+        lua_pushvalue(L, 3);
+        lua_pushcclosure(L, l_Method, 1);
+        lua_rawset(L, 1);
+      }
+    }
+    lua_settop(M, top + 1);
+  }
+  lua_settop(M, top);
+  return 0;
+}
+// In the match's state, __thinkForget(prop): its reclaim values have been set anew: no space keeps the old ones (l_Index).
+int l_Forget(lua_State* L) {
+  ScriptObject* o = GetObject(L, 1);
+  if (!o || !g_t || InParallelTask()) return 0;
+  for (const auto& space : *g_t->spaces) {
+    if (!space->twins || !space->twins->Has(o)) continue;
+    lua_State* T = space->L();
+    PushObject(T, o);
+    for (const char* k : {"MaxMassReclaim", "MaxEnergyReclaim"}) {
+      lua_pushstring(T, k);
+      lua_pushnil(T);
+      lua_rawset(T, -3);
+    }
+    lua_pop(T, 1);
+  }
+  return 0;
 }
 
 // __thinkSame(object, name, state): is the object's script function of that name the one of that state of its class (its
@@ -564,6 +617,9 @@ std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std:
     PlanField(mainState, "Elsewhere");
     traffic->elsewhere = lua_isstring(mainState, -1) ? lua_tostring(mainState, -1) : "";
     lua_pop(mainState, 1);
+    PlanField(mainState, "Own");
+    traffic->own = lua_isstring(mainState, -1) ? lua_tostring(mainState, -1) : "";
+    lua_pop(mainState, 1);
     PlanField(mainState, "Still");
     for (int i = 1; lua_istable(mainState, -1); ++i) {
       lua_rawgeti(mainState, -1, i);
@@ -579,6 +635,7 @@ std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std:
     Set(space->L(), "__thinkDo", l_Do);
     Set(space->L(), "__thinkPeek", l_Peek);
     Set(space->L(), "__thinkSame", l_Same);
+    Set(space->L(), "__thinkScripted", l_Scripted);
     space->peek = lua_newthread(mainState);  // (kept by the match's registry for good)
     luaL_ref(mainState, LUA_REGISTRYINDEX);
     lua_checkstack(space->peek, 1000);
@@ -586,6 +643,7 @@ std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std:
   Set(mainState, "__thinkSend", l_Send);
   return traffic;
 }
+void ThinkBeforeScripts(lua_State* L) { Set(L, "__thinkForget", l_Forget); }
 void ThinkTrafficLoaded(ThinkTraffic* t) {
   g_t = t;
   for (const auto& space : *t->spaces) space->twins->Listen();

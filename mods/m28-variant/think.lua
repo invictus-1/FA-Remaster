@@ -6,6 +6,8 @@ local A = '/mods/m28-variant/lua/AI/'
 
 Personality = 'm28'
 Elsewhere = 'adaptive'
+--M28's own marks on the game's objects (M28UnitPaused, M28Team ...)
+Own = 'M28'
 
 --What the game's scripts tell M28 (the hooks of this mod)
 News = {

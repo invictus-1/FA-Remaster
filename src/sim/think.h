@@ -53,11 +53,13 @@ struct ThinkTraffic {
   std::vector<Kept> kept;  // news since the last run
   std::vector<std::string> still;  // think.lua's Still
   std::string elsewhere;           // think.lua's Elsewhere
+  std::string own;                 // think.lua's Own
   bool ready = false;              // every unit blueprint's data is made
   double prepareMs = 0, phaseMs = 0;
 };
-// (Sim::Start, in this order) the active mod's think.lua ("" = none); a space for each team that has its players, still
+// (Sim::Start, in this order) before the match loads its scripts; the active mod's think.lua ("" = none); a space for each team that has its players, still
 // without a state; a made state's stand-ins; the traffic; a text of think_scripts.h; the session's map and players
+void ThinkBeforeScripts(lua_State* mainState);  // what the hooks of a mod that thinks apart look for
 std::string ThinkPlanFile(lua_State* mainState, const class Vfs& vfs);
 std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* mainState, const std::string& plan, const struct ReplayHeader& replay);
 ThinkSpace* ThinkSpaceOf(const std::vector<std::unique_ptr<ThinkSpace>>& spaces, int army);  // (0-based) nullptr = thinks in the match

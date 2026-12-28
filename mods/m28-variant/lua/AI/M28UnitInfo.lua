@@ -3216,22 +3216,25 @@ function PauseOrUnpauseEnergyUsage(oUnit, bPauseNotUnpause, bExcludeProduction, 
 
                 --Want to pause/unpause unit, check for any special logic for pausing
                 --local bWasUnitPaused = (oUnit[refbPaused] or false)
+                --FA Remastered variant: when only shields and intel are to come back on (bExcludeProduction), an engineer or an upgrade that stays paused keeps its mark, or nothing would unpause it later
+                local bStillPaused = bPauseNotUnpause
+                if bExcludeProduction and not(bPauseNotUnpause) and oUnit[refbPaused] and oUnit:IsPaused() and (EntityCategoryContains(categories.ENGINEER, oUnit.UnitId) or oUnit:IsUnitState('Upgrading')) then bStillPaused = true end
                 if oUnit.MyShield and oUnit.MyShield:GetMaxHealth() > 0 then
                     if IsUnitShieldEnabled(oUnit) == bPauseNotUnpause then
                         if bPauseNotUnpause then DisableUnitShield(oUnit)
                         else EnableUnitShield(oUnit) end
-                        oUnit[refbPaused] = bPauseNotUnpause
+                        oUnit[refbPaused] = bStillPaused
                     end
                 elseif oBP.Intel.ReactivateTime and (oBP.Intel.SonarRadius or oBP.Intel.RadarRadius) then
                     if bPauseNotUnpause then DisableUnitIntel(oUnit)
                     else EnableUnitIntel(oUnit)
                     end
-                    oUnit[refbPaused] = bPauseNotUnpause
+                    oUnit[refbPaused] = bStillPaused
                 elseif oBP.Intel.Cloak or oBP.Intel.RadarStealth or oBP.Intel.RadarStealthFieldRadius then
                     if bPauseNotUnpause then DisableUnitStealth(oUnit)
                     else EnableUnitStealth(oUnit)
                     end
-                    oUnit[refbPaused] = bPauseNotUnpause
+                    oUnit[refbPaused] = bStillPaused
                     --commented out below as introduced when thought mass fabs werent turning off but they were
                     --[[elseif oUnit.OnProductionPaused and oUnit.OnProductionUnpaused and EntityCategoryContains(refCategoryMassFab, oUnit.UnitId) then
                         if bDebugMessages == true then LOG(sFunctionRef..': Will toggle production pause') end

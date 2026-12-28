@@ -1777,6 +1777,7 @@ bool Sim::Start(const ReplayHeader& replay) {
   RegisterCategoryBindings(L, &bps_);
 
   MOHO_LAP(load, "load: simInit.lua");
+  if (thinkApart) ThinkBeforeScripts(L);
   if (!state_->DoScript("/lua/simInit.lua")) return false;
   // Computer players that think apart (sim/think.h; docs/deviations.md 36): one script state for each team of them, with the
   // match's functions, blueprints and scripts.

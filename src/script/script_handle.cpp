@@ -130,6 +130,16 @@ void ThinkTwins::Drop(ScriptObject* obj, const void* table) {
     lua_rawset(L_, -3);
     lua_pop(L_, 1);
   }
+  if (obj->typeBits & kTypeProp) {  // (what it was worth and where it lay: the match's own table still says so afterwards)
+    lua_rawgeti(L_, LUA_REGISTRYINDEX, it->second.ref);
+    for (const char* k : {"MaxMassReclaim", "MaxEnergyReclaim", "CachePosition"}) {
+      lua_pushstring(L_, k);
+      lua_pushstring(L_, k);
+      lua_gettable(L_, -3);
+      lua_rawset(L_, -3);
+    }
+    lua_pop(L_, 1);
+  }
   *it->second.box = nullptr;
   luaL_unref(L_, LUA_REGISTRYINDEX, it->second.ref);
   if (it->second.positionRef != LUA_NOREF) luaL_unref(L_, LUA_REGISTRYINDEX, it->second.positionRef);

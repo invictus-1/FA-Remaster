@@ -4,6 +4,7 @@
 //   Elsewhere      what a player of another space is to a space's scripts (an AIPersonality of the game's own)
 //   News           a list of { file[, names] }: functions of the mod that the game's scripts call. In the match they do
 //                  nothing but hand the call over; they run in every space
+//   Own            fields of the game's objects whose name begins so are the mod's own: never looked for in the match
 //   Still          names of those that only concern what stands (not told of a unit that moves on the ground)
 //   Load()         run in a space when it is made, before the session is known
 //   Brain(b, own)  run in a space for each player: own = this space thinks for it
@@ -125,14 +126,31 @@ own.UnitWeapon = { GetAimManipulator = function(self) return self.AimControl end
 act('CAiBrain', {'CreateBrainShared'}, scripted)
 own.Unit.GetCommandQueue = import('/lua/sim/Unit.lua').Unit.GetCommandQueue
 for _, k in {'GetListOfUnits', 'GetUnitsAroundPoint'} do own.CAiBrain[k] = import('/lua/aibrain.lua').AIBrain[k] end
+-- (engine functions such players call all the time: from the kind's own table, without asking the match which one it is; a class whose
+-- script has replaced one: __thinkScripted)
+local often = {
+  Unit = {'BeenDestroyed', 'GetAIBrain', 'GetPosition', 'IsUnitState', 'GetFractionComplete', 'GetBlueprint', 'GetHealth', 'GetMaxHealth', 'GetWorkProgress'},
+  Prop = {'BeenDestroyed'},
+  CAiBrain = {'CanBuildStructureAt', 'GetArmyIndex', 'GetEconomyStored', 'GetEconomyStoredRatio'},
+}
 rawset(_G, '__thinkMake', function(t, kind, class)
   local meta = metas[kind]
   if not meta then
+    if often[kind] then
+      local mine = own[kind] or {}
+      own[kind] = mine
+      local names = {}
+      for _, n in often[kind] do
+        if not mine[n] and rawget(class, n) then mine[n] = rawget(class, n) table.insert(names, n) end
+      end
+      often[kind] = names
+    end
     meta = { __index = __thinkIndex(class, own[kind] or {}, scripted[kind] or {}) }
     metas[kind] = meta
     twin[meta] = true
   end
   setmetatable(t, meta)
+  if often[kind] then __thinkScripted(t, often[kind]) end
   if kind == 'Unit' then
     local bp = t:GetBlueprint()
     t.EntityId = t:GetEntityId() t.UnitId = bp.BlueprintId t.Blueprint = bp t.Army = t:GetArmy()
