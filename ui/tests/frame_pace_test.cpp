@@ -36,9 +36,9 @@ static double Rate(double periodMs, double workMs, Late late, double* shortest =
 
 // Frames shown on a screen of `periodMs`, the wait for its next picture somebody else's: one begins at the first refresh
 // after the last was handed over, works `workMs(i)`, and with `use` all the time to spare goes to something else between.
-// Returns the ms all of them took.
-template <class Work>
-double Screen(double periodMs, Work workMs, bool use, int n = 4000, double* used = nullptr) {
+// (`over(i)`: ms that this runs past the time it was given.) Returns the ms all of them took.
+template <class Work, class Over>
+double Screen(double periodMs, Work workMs, bool use, int n, double* used, Over over) {
   SpareTime spare;
   double t = 0, handed = 0, all = 0;
   for (int i = 0; i < n; ++i) {
@@ -47,10 +47,17 @@ double Screen(double periodMs, Work workMs, bool use, int n = 4000, double* used
     t += wait;
     spare.Waited(wait);
     t += workMs(i), handed = t;
-    if (use) all += spare.Ms(), t += spare.Ms(), spare.Used(spare.Ms());
+    if (const double given = use ? spare.Ms() : 0; given > 0) {
+      const double took = given + over(i);
+      all += took, t += took, spare.Used(took);
+    }
   }
   if (used) *used = all / n;
   return t;
+}
+template <class Work>
+double Screen(double periodMs, Work workMs, bool use, int n = 4000, double* used = nullptr) {
+  return Screen(periodMs, workMs, use, n, used, [](int) { return 0.0; });
 }
 
 int main() {
@@ -97,6 +104,9 @@ int main() {
     Check(more < 1.03, "frames of very different work: nearly as many", more);
     more = Screen(period, pause, true) - Screen(period, pause, false);
     Check(more < 2 * period, "after one long pause: as before", more);
+    // (every fiftieth time it takes 1.5 ms more than given, half a millisecond past the one kept back)
+    more = Screen(period, even, true, 4000, nullptr, [](int i) { return i % 50 == 7 ? 1.5 : 0.0; }) / Screen(period, even, false);
+    Check(more < 1.025, "the time given run past now and then: one frame lost each time, no more", more);
     more = Screen(period, full, true) - Screen(period, full, false);
     Check(more < period, "nothing to spare: nothing used", more);
   }

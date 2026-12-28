@@ -25,6 +25,8 @@ struct Glide {
   uint32_t newest = 0;            // the newest beat seen
   double clock = 0, arrived = 0;  // the frames' time, and when that beat was first seen (0: not yet)
   bool stands = true;             // (at the newest beat: the beats come quickly)
+  bool there = true;              // (standing: it has reached the newest beat)
+  int quick = 0;                  // (beats in a row that came far quicker than the average)
   double every = 0, spread = 0;   // the time from one beat to the next lately, and how far it strays (seconds)
 
   // A frame `seconds` after the last: the newest beat there is, and the moment asked for.
@@ -37,13 +39,18 @@ struct Glide {
     } else if (newestNow != newest) {
       double each = std::min(2.0, (clock - arrived) / static_cast<double>(newestNow - newest));  // (longer: a pause or a hold)
       if (arrived <= 0) every = 0;  // (the first arrival tells no time between two)
-      else if (every <= 0 || each < 0.4 * every) every = each, spread = 0;  // (or the one before was no pace, a pause in it)
       else {
-        each = std::min(each, every * 3.0);  // (a pause between them)
-        spread += 0.2 * (std::fabs(each - every) - spread), every += 0.2 * (each - every);
+        // (One quick beat among slow ones is only averaged in; three in a row are a new pace, and so is one after a first
+        // that was no pace but a pause.)
+        quick = each < 0.4 * every ? quick + 1 : 0;
+        if (every <= 0 || quick >= 3 || (quick && every >= 1.0)) every = each, spread = 0, quick = 0;
+        else {
+          each = std::min(each, every * 3.0);  // (a pause between them)
+          spread += 0.2 * (std::fabs(each - every) - spread), every += 0.2 * (each - every);
+        }
       }
       newest = newestNow, arrived = clock;
-      stands = every < (stands ? kSlow : kQuick);
+      if (const bool now = every < (stands ? kSlow : kQuick); now != stands) stands = now, there = !on;
       if (on) {
         if (limit - shown > 3.0) shown = limit - 1.0;  // (several beats at once: not run through in a hurry)
         // (what is left to the newest beat, over the time to the next one's arrival; a little long, by how far the
@@ -53,10 +60,16 @@ struct Glide {
     }
     if (!on) {
       if (asked <= limit + 1e-6) return;
-      on = true, shown = limit, pace = 0;  // (where the picture stands now, until the next beat is in)
+      on = true, there = true, shown = limit, pace = 0;  // (where the picture stands now, until the next beat is in)
       return;
     }
-    const double next = stands ? std::max(shown, limit) : std::min(limit, shown + pace * seconds);
+    double next = shown;
+    if (!stands) next = std::min(limit, shown + pace * seconds);
+    else if (there) next = std::max(shown, limit);
+    else {  // (from gliding to standing: it runs to the newest beat, half as quick again as they come and some)
+      next = std::min(limit, shown + (1.5 / std::max(every, 0.001) + 5.0) * seconds);
+      there = next >= limit;
+    }
     if (asked > next) shown = next;
     else if (asked >= shown) on = false;
     // (else a pause or a held replay put the beats' clock back: the world stands where it is until that has caught up)

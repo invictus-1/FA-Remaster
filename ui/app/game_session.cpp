@@ -3446,6 +3446,7 @@ void GameSession::End() {
   loadAhead_.reset();
   recordsOpen_ = false;
   beatToFinish_ = false;
+  glide_ = Glide{}, workerEndedAt_ = {};  // (the next game's picture and beats begin afresh)
   aheadTo_ = 0, aheadRanTo_ = 0;
   replayEndAsked_ = false, replayOverAt_ = 0;  // (an end asked for in the last moment, in a pause: not the next replay's)
   load_ = Load::None;  // (a launch still loading is dropped)

@@ -835,13 +835,14 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     const Clock::time_point next = pace.Next(Clock::now(), period);
     if (hooks.between && !hooks.busy) {
       // (With the screen's own rate the wait for the next frame is the renderer's, waitForFrame at the loop's top; the
-      // frames keep their times either way.)
+      // frames keep their times either way. With vertical sync and Low Latency off nobody waits before the frame, and with
+      // no limit there is nothing to wait for: then no time is spare and no beat is caught here.)
       const bool screens = direct && pacing.verticalSync;
       const auto from = Clock::now();
       const double spare = screens ? spareTime.Ms() : std::chrono::duration<double, std::milli>(next - from).count();
       if (spare > 0) {
         hooks.between(from + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(spare)));
-        if (screens) spareTime.Used(std::min(spare, msSince(from)));
+        if (screens) spareTime.Used(msSince(from));  // (all of it, also what ran past `spare`)
       }
     }
     std::this_thread::sleep_until(next);
