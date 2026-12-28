@@ -781,7 +781,9 @@ int l_brain_GetArmyStat(lua_State* L) {
   Army* a = Brain(L)->army;
   if (lua_type(L, 3) != LUA_TNUMBER) return luaL_error(L, "Could not deduce default type for stat.");
   std::string name = luaL_checkstring(L, 2);
-  const float v = a->stats.try_emplace(name, 0.0f).first->second;
+  float v = 0;  // (asked by a player that thinks apart: read only)
+  if (!InParallelTask()) v = a->stats.try_emplace(name, 0.0f).first->second;
+  else if (auto it = a->stats.find(name); it != a->stats.end()) v = it->second;
   lua_newtable(L);
   lua_pushstring(L, "Value");
   lua_pushnumber(L, v);
@@ -1226,6 +1228,7 @@ std::vector<std::string> Sim::PostLoadSync() {
 }
 
 void Sim::LeaveBlock() {
+  ThinkTrafficForget();
   workers_.reset();
   snapshots_.reset();
 }
@@ -1773,6 +1776,7 @@ bool Sim::Start(const ReplayHeader& replay) {
   lua_setglobal(L, "__language");
   bps_.fileExists = [vfs = vfs_](const std::string& path) { return vfs->Exists(path); };
   bps_.CopyToSim(rules_->L(), L);
+  if (!keepRules && !thinkApart) rules_.reset();  // the rules state is done (a host that asked keeps it: TakeRules; the think spaces copy from it below)
   if (fixes && !plain) RegisterEffectAliases(bps_);
   RegisterCategoryBindings(L, &bps_);
 
@@ -1805,13 +1809,19 @@ bool Sim::Start(const ReplayHeader& replay) {
       space->bps->CopyToSim(rules_->L(), T);
       RegisterCategoryBindings(T, space->bps.get());
       if (!space->state->DoScript("/lua/simInit.lua")) return false;
-      ThinkTwinsBegin(*space);
+      ThinkTwinsBegin(*space, L);
     }
     if (!think_.empty()) {
       thinkTraffic_ = ThinkTrafficBegin(L, think_, plan);
-      for (auto& space : think_)
-        if (!ThinkRunText(*space->state, kThinkLoad, plan)) return false;
-      if (!ThinkRunText(*state_, kThinkForward, plan)) return false;
+      bool ready = true;
+      for (auto& space : think_) ready = ready && ThinkRunText(*space->state, kThinkLoad, plan);
+      ready = ready && ThinkRunText(*state_, kThinkForward, plan);
+      if (!ready) {  // (nothing of the match has been changed yet)
+        Logf(LogLevel::Error, "moho64: %s has a fault: its players think in the match as always", plan.c_str());
+        ThinkTrafficForget();
+        think_.clear();
+        thinkTraffic_.reset();
+      }
     }
   }
   if (!keepRules) rules_.reset();  // the rules state is done (a host that asked keeps it: TakeRules)

@@ -443,7 +443,7 @@ const SimBlueprints::UnitList& SimBlueprints::UnitsIn(const uint64_t* bits) cons
   std::unique_lock<std::mutex> lock(tasks, std::defer_lock);
   if (InParallelTask()) lock.lock();
   const simheap::InGame inGame(this);
-  if (unitListsFor_ != EntityCount() || unitLists_.size() >= 4096) {
+  if (unitListsFor_ != EntityCount() || (unitLists_.size() >= 4096 && !InParallelTask())) {  // (another space may be reading one)
     unitLists_.clear();
     unitListsFor_ = EntityCount();
   }

@@ -63,14 +63,16 @@ void ThinkBeforeScripts(lua_State* mainState);  // what the hooks of a mod that 
 std::string ThinkPlanFile(lua_State* mainState, const class Vfs& vfs);
 std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* mainState, const std::string& plan, const struct ReplayHeader& replay);
 ThinkSpace* ThinkSpaceOf(const std::vector<std::unique_ptr<ThinkSpace>>& spaces, int army);  // (0-based) nullptr = thinks in the match
-void ThinkTwinsBegin(ThinkSpace& space);
+void ThinkTwinsBegin(ThinkSpace& space, lua_State* mainState);
 bool ThinkRunText(ScriptState& state, const char* text, const std::string& plan);
 bool ThinkSession(ThinkSpace& space, lua_State* mainState, const std::vector<std::unique_ptr<class Army>>& armies);
 std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std::vector<std::unique_ptr<ThinkSpace>>& spaces, const std::string& plan);
 void ThinkTrafficLoaded(ThinkTraffic* t);  // a saved game's match goes on in this process
+void ThinkTrafficForget();  // the memory of a loaded match is given back without its end (sim/saved_game.cpp)
 void ThinkTrafficEnd(ThinkTraffic* t);
 void ThinkPrepareNavigators(class Sim& sim);  // sim/commands.cpp
 void ThinkPrepareSites(class Sim& sim);       // sim/build.cpp
+void ThinkPrepareAll(class Sim& sim);         // both, and what else is made when first asked for: before every run
 void ThinkRun(class Sim& sim, unsigned tick);  // one beat: every space's threads, then the orders they gave, carried out in the match
 
 }  // namespace moho

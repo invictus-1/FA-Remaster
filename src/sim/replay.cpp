@@ -188,7 +188,13 @@ bool ScenarioThinkApart(const std::string& scenario) {
       lua_pushstring(L, "RemasterThinkApart");
       lua_rawget(L, -2);
       on = lua_type(L, -1) == LUA_TSTRING && !std::strcmp(lua_tostring(L, -1), "teams");
+      lua_pop(L, 1);
     }
+    lua_pop(L, 1);
+    // (not in a mission: such players reach into its script's own objects there)
+    lua_pushstring(L, "type");
+    lua_rawget(L, -2);
+    if (lua_type(L, -1) == LUA_TSTRING && !std::strncmp(lua_tostring(L, -1), "campaign", 8)) on = false;
   }
   lua_close(L);
   return on;

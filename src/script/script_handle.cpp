@@ -47,7 +47,7 @@ struct ThinkStates {
 } g_thinkStates;
 }  // namespace
 
-ThinkTwins::ThinkTwins(lua_State* L, Make make) : L_(L), make_(make) {
+ThinkTwins::ThinkTwins(lua_State* L, lua_State* match, Make make) : L_(L), match_(match), make_(make) {
   Listen();
   ScriptState::From(L)->twins = this;
 }
@@ -62,6 +62,7 @@ void ThinkTwins::Listen() {
   if (g_thinkStates.n == static_cast<int>(std::size(g_thinkStates.at))) abort();  // (a player has one at most, and there are 16)
   g_thinkStates.at[g_thinkStates.n++] = this;
 }
+void ThinkTwins::Forget() { g_thinkStates.n = 0; }
 ThinkTwins* ThinkTwins::Of(lua_State* L) { return g_thinkStates.empty() ? nullptr : ScriptState::From(L)->twins; }
 ThinkTwins::Twin& ThinkTwins::Get(lua_State* L, ScriptObject* obj) {
   auto it = twins_.find(obj);
@@ -86,41 +87,31 @@ ThinkTwins::Twin& ThinkTwins::Get(lua_State* L, ScriptObject* obj) {
   return kept;
 }
 void ThinkTwins::Push(lua_State* L, ScriptObject* obj) { lua_rawgeti(L, LUA_REGISTRYINDEX, Get(L, obj).ref); }
-namespace {
-constexpr const char* kGoneKey = "moho64.gone";  // registry: the match's table (its address) -> this state's (weak)
-}  // namespace
 bool ThinkTwins::PushGone(lua_State* L, const void* table) {
-  lua_gpg_rawgetstr(L, LUA_REGISTRYINDEX, kGoneKey);
-  if (lua_istable(L, -1)) {
-    lua_pushlightuserdata(L, const_cast<void*>(table));
-    lua_rawget(L, -2);
-    lua_remove(L, -2);
-    if (lua_istable(L, -1)) return true;
+  auto it = gone_.find(table);
+  if (it == gone_.end()) return false;
+  lua_rawgeti(L, LUA_REGISTRYINDEX, it->second.ref);
+  return true;
+}
+void ThinkTwins::Beat(unsigned tick) {
+  tick_ = tick;
+  for (; !goneInOrder_.empty() && goneInOrder_.front().second <= tick; goneInOrder_.pop_front()) {
+    auto it = gone_.find(goneInOrder_.front().first);
+    if (it == gone_.end() || it->second.until != goneInOrder_.front().second) continue;  // (another object's by now)
+    luaL_unref(L_, LUA_REGISTRYINDEX, it->second.ref);
+    gone_.erase(it);
   }
-  lua_pop(L, 1);
-  return false;
 }
 void ThinkTwins::Drop(ScriptObject* obj, const void* table) {
   auto it = twins_.find(obj);
-  if (table) {
-    lua_gpg_rawgetstr(L_, LUA_REGISTRYINDEX, kGoneKey);
-    if (!lua_istable(L_, -1)) {
-      lua_pop(L_, 1);
-      lua_newtable(L_);
-      lua_newtable(L_);
-      lua_pushstring(L_, "__mode");
-      lua_pushstring(L_, "v");
-      lua_rawset(L_, -3);
-      lua_setmetatable(L_, -2);
-      lua_pushstring(L_, kGoneKey);
-      lua_pushvalue(L_, -2);
-      lua_rawset(L_, LUA_REGISTRYINDEX);
-    }
-    lua_pushlightuserdata(L_, const_cast<void*>(table));
-    if (it != twins_.end()) lua_rawgeti(L_, LUA_REGISTRYINDEX, it->second.ref);
-    else lua_pushnil(L_);  // (an older object's table lay at this address)
-    lua_rawset(L_, -3);
-    lua_pop(L_, 1);
+  if (auto old = gone_.find(table); old != gone_.end()) {  // (an older object's table lay at this address)
+    luaL_unref(L_, LUA_REGISTRYINDEX, old->second.ref);
+    gone_.erase(old);
+  }
+  if (it != twins_.end()) {
+    lua_rawgeti(L_, LUA_REGISTRYINDEX, it->second.ref);
+    gone_[table] = {luaL_ref(L_, LUA_REGISTRYINDEX), tick_ + kGoneBeats};
+    goneInOrder_.emplace_back(table, tick_ + kGoneBeats);
   }
   if (it == twins_.end()) return;
   if (obj->typeBits & kTypeUnit) {  // (as the match's own table says from then on)
@@ -147,13 +138,10 @@ void ThinkTwins::Drop(ScriptObject* obj, const void* table) {
 }
 
 void ScriptObject::UnbindLua() {
-  if (!g_thinkStates.empty()) {
-    const void* table = nullptr;
-    if (L_ && ref_ != LUA_NOREF) {
-      lua_rawgeti(L_, LUA_REGISTRYINDEX, ref_);
-      table = lua_topointer(L_, -1);
-      lua_pop(L_, 1);
-    }
+  if (!g_thinkStates.empty() && L_ && ref_ != LUA_NOREF && L_ == (*g_thinkStates.begin())->Match()) {  // (not the interface's own)
+    lua_rawgeti(L_, LUA_REGISTRYINDEX, ref_);
+    const void* table = lua_topointer(L_, -1);
+    lua_pop(L_, 1);
     for (ThinkTwins* t : g_thinkStates) t->Drop(this, table);
   }
   if (box_) *box_ = nullptr;
@@ -198,6 +186,17 @@ void BindObject(lua_State* L, int idx, ScriptObject* obj) {
   obj->L_ = ScriptState::From(L)->L();
   obj->ref_ = luaL_ref(L, LUA_REGISTRYINDEX);
   obj->box_ = box;
+}
+
+void SetEndedHandle(lua_State* L, int t) {
+  void** box = static_cast<void**>(lua_newuserdata(L, sizeof(void*)));
+  *box = nullptr;
+  lua_gpg_checkgc(L);
+  lua_gpg_rawgetstr(L, LUA_REGISTRYINDEX, kBoxMeta);
+  lua_setmetatable(L, -2);
+  lua_pushcobjectkey(L);
+  lua_insert(L, -2);
+  lua_rawset(L, t);
 }
 
 void PushObject(lua_State* L, ScriptObject* obj) {

@@ -36,8 +36,36 @@ bool IsKey(lua_State* L, int i) { return lua_type(L, i) == LUA_TSTRING; }
 
 // Push onto `to` what the value at idx of `from` is there: plain values, categories and game objects as they are, a
 // blueprint as that state's own table, any other table as a copy. A function or anything else is nil.
-void CarryFields(lua_State* from, int idx, lua_State* to, int t, std::map<const void*, int>* seen, int depth);
-void Carry(lua_State* from, int idx, lua_State* to, std::map<const void*, int>* seen, int depth) {
+// The tables of one Carry made so far (two fields may hold the same one): the first by its place on the stack, which it keeps
+// until the end, the others in a list in the registry.
+struct Copies {
+  std::map<const void*, int> of;
+  int first = 0, list = LUA_NOREF;
+  void Add(lua_State* to, const void* table, int t) {
+    if (of.empty()) {
+      first = t;
+    } else {
+      if (list == LUA_NOREF) lua_newtable(to), list = luaL_ref(to, LUA_REGISTRYINDEX);
+      lua_rawgeti(to, LUA_REGISTRYINDEX, list);
+      lua_pushvalue(to, t);
+      lua_rawseti(to, -2, static_cast<int>(of.size()));
+      lua_pop(to, 1);
+    }
+    of.emplace(table, static_cast<int>(of.size()));
+  }
+  bool Push(lua_State* to, const void* table) const {
+    auto it = of.find(table);
+    if (it == of.end()) return false;
+    if (it->second == 0) return lua_pushvalue(to, first), true;
+    lua_rawgeti(to, LUA_REGISTRYINDEX, list);
+    lua_rawgeti(to, -1, it->second);
+    lua_remove(to, -2);
+    return true;
+  }
+  void End(lua_State* to) { if (list != LUA_NOREF) luaL_unref(to, LUA_REGISTRYINDEX, list); }
+};
+void CarryFields(lua_State* from, int idx, lua_State* to, int t, Copies* seen, int depth);
+void Carry(lua_State* from, int idx, lua_State* to, Copies* seen, int depth) {
   if (idx < 0) idx = lua_gettop(from) + idx + 1;
   lua_checkstack(to, 8);
   lua_checkstack(from, 8);
@@ -57,7 +85,7 @@ void Carry(lua_State* from, int idx, lua_State* to, std::map<const void*, int>* 
     default: lua_pushnil(to); return;
   }
   if (ScriptObject* o = GetObject(from, idx)) return PushObject(to, o);
-  if (auto it = seen->find(lua_topointer(from, idx)); it != seen->end()) return lua_pushvalue(to, it->second);
+  if (seen->Push(to, lua_topointer(from, idx))) return;
   lua_gpg_rawgetstr(from, idx, "BlueprintId");
   if (IsKey(from, -1)) {
     const SimBlueprints* own = SimBlueprints::From(to);
@@ -78,7 +106,8 @@ void Carry(lua_State* from, int idx, lua_State* to, std::map<const void*, int>* 
   lua_rawgetcobject(from, idx);
   const bool gone = !lua_isnil(from, -1);  // (a game object that has ended)
   lua_pop(from, 1);
-  if (gone) {  // its plain fields, the class of its kind, and what the match's table says of it by now
+  if (gone) {  // its empty handle (an order over a list leaves it out, as in the match), its plain fields, the class of its kind, and what the match's table says of it by now
+    SetEndedHandle(to, t);
     for (const char* k : {"UnitId", "EntityId", "Army", "MaxMassReclaim", "MaxEnergyReclaim", "IsWreckage", "CachePosition"}) {
       lua_gpg_rawgetstr(from, idx, k);
       if (!lua_isnil(from, -1)) {
@@ -102,9 +131,9 @@ void Carry(lua_State* from, int idx, lua_State* to, std::map<const void*, int>* 
     return;
   }
   if (depth >= 6) return;
-  (*seen)[lua_topointer(from, idx)] = t;
-  if (seen->size() > 2000) {
-    if (seen->size() == 2001) Logf(LogLevel::Warning, "moho64 think: a table of more than 2000 tables is not carried whole");
+  seen->Add(to, lua_topointer(from, idx), t);
+  if (seen->of.size() > 2000) {
+    if (seen->of.size() == 2001) Logf(LogLevel::Warning, "moho64 think: a table of more than 2000 tables is not carried whole");
     return;
   }
   // (what it has through its metatable first: a shell's DamageData is an empty table over its weapon's)
@@ -118,7 +147,7 @@ void Carry(lua_State* from, int idx, lua_State* to, std::map<const void*, int>* 
 }
 
 // The number and text keys of the table at idx, into the table t.
-void CarryFields(lua_State* from, int idx, lua_State* to, int t, std::map<const void*, int>* seen, int depth) {
+void CarryFields(lua_State* from, int idx, lua_State* to, int t, Copies* seen, int depth) {
   lua_pushnil(from);
   while (lua_next(from, idx)) {
     const int kt = lua_type(from, -2);
@@ -134,8 +163,9 @@ void CarryFields(lua_State* from, int idx, lua_State* to, int t, std::map<const 
   }
 }
 void Carry(lua_State* from, int idx, lua_State* to) {
-  std::map<const void*, int> seen;
+  Copies seen;
   Carry(from, idx, to, &seen, 0);
+  seen.End(to);
 }
 
 // The arguments first..last of `from`, then the call of the function below them on `to`, and its results back on `from`.
@@ -144,9 +174,9 @@ int CallThere(lua_State* from, int first, int last, lua_State* to, int below, co
   const int base = lua_gettop(to) - below;
   for (int i = first; i <= last; ++i) Carry(from, i, to);
   if (lua_pcall(to, below - 1 + (last >= first ? last - first + 1 : 0), LUA_MULTRET, 0) != 0) {
-    const std::string err = lua_isstring(to, -1) ? lua_tostring(to, -1) : "?";
+    lua_pushfstring(from, "%s: %s", what, lua_isstring(to, -1) ? lua_tostring(to, -1) : "?");
     lua_settop(to, base);
-    return luaL_error(from, "%s: %s", what, err.c_str());
+    return lua_error(from);
   }
   const int n = lua_gettop(to) - base;
   for (int i = 1; i <= n; ++i) Carry(to, base + i, from);
@@ -354,24 +384,24 @@ int l_Do(lua_State* L) {
 
 // __thinkCall(module path ('': the globals), function name, ...): a game function that acts in the match's state
 int l_Call(lua_State* L) {
-  const std::string module = luaL_checkstring(L, 1), fn = luaL_checkstring(L, 2);
+  const char *module = luaL_checkstring(L, 1), *fn = luaL_checkstring(L, 2);  // (they stay on L's stack)
   lua_State* M = g_t->main;
   lua_checkstack(M, 40);
-  if (module.empty()) {
+  if (!*module) {
     lua_pushvalue(M, LUA_GLOBALSINDEX);
   } else {
     lua_pushstring(M, "import");
     lua_rawget(M, LUA_GLOBALSINDEX);
-    lua_pushstring(M, module.c_str());
+    lua_pushstring(M, module);
     if (lua_pcall(M, 1, 1, 0) != 0 || !lua_istable(M, -1)) {
       lua_pop(M, 1);
-      return luaL_error(L, "%s is not there", module.c_str());
+      return luaL_error(L, "%s is not there", module);
     }
   }
-  lua_pushstring(M, fn.c_str());
+  lua_pushstring(M, fn);
   lua_rawget(M, -2);
   lua_remove(M, -2);
-  return CallThere(L, 3, lua_gettop(L), M, 1, fn.c_str());
+  return CallThere(L, 3, lua_gettop(L), M, 1, fn);
 }
 
 // The function `fn` of the mod's file `module` in the space, with values 3..n of the n on top of L: at once, or as a thread.
@@ -451,6 +481,8 @@ int l_Send(lua_State* L) {
   }
   if (now && n == 2) {  // (nothing to carry: the map's preparation at the end of loading, a second's work for each)
     const std::string mod = module, name = fn;
+    ThinkPrepareAll(*Sim::From(L));
+    for (const auto& space : *g_t->spaces) lua_checkstack(space->peek, 1000);
     Phase(*Sim::From(L), [&](ThinkSpace& space) { SendTo(space, space.peek, mod.c_str(), name.c_str(), 0, true); });
   } else if (now) {
     for (const auto& space : *g_t->spaces) SendTo(*space, L, module, fn, n, true);
@@ -553,8 +585,8 @@ bool ThinkRunText(ScriptState& state, const char* text, const std::string& plan)
   return state.DoString(text, "@think space");
 }
 
-void ThinkTwinsBegin(ThinkSpace& space) {
-  space.twins = std::make_unique<ThinkTwins>(space.L(), [](lua_State* L, ScriptObject* o) {
+void ThinkTwinsBegin(ThinkSpace& space, lua_State* mainState) {
+  space.twins = std::make_unique<ThinkTwins>(space.L(), mainState, [](lua_State* L, ScriptObject* o) {
     // (the new table on top) its class and the fields the game's scripts give the object when they make it
     const int t = lua_gettop(L);
     const uint32_t b = o->typeBits;
@@ -649,7 +681,7 @@ void ThinkTrafficLoaded(ThinkTraffic* t) {
   for (const auto& space : *t->spaces) space->twins->Listen();
 }
 // What the asking functions make or bring up to date when first asked, made before the spaces ask at the same time
-void ThinkPrepare(Sim& sim) {
+void ThinkPrepareAll(Sim& sim) {
   lua_State* L = sim.L();
   sim.EnsureUnitGrid();
   if (!g_t->ready) {  // (every unit blueprint's data, once a match)
@@ -663,8 +695,9 @@ void ThinkPrepare(Sim& sim) {
 
 void ThinkRun(Sim& sim, unsigned tick) {
   const auto p0 = Clock::now();
-  ThinkPrepare(sim);
+  ThinkPrepareAll(sim);
   for (const auto& space : *g_t->spaces) lua_checkstack(space->peek, 1000);  // (a collection may have cut it)
+  for (const auto& space : *g_t->spaces) space->twins->Beat(tick);
   const auto w0 = Clock::now();
   Phase(sim, [&](ThinkSpace& space) {
     const auto t0 = Clock::now();
@@ -686,6 +719,10 @@ void ThinkRun(Sim& sim, unsigned tick) {
     }
     space->ordersMs += Since(t0);
   }
+}
+void ThinkTrafficForget() {
+  g_t = nullptr;
+  ThinkTwins::Forget();
 }
 void ThinkTrafficEnd(ThinkTraffic* t) {
   if (!t || t != g_t) return;

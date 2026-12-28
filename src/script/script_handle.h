@@ -7,7 +7,9 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <unordered_map>
+#include <utility>
 
 #include "script/lua.hpp"
 
@@ -57,14 +59,19 @@ class ThinkTwins {
     int positionRef = LUA_NOREF;  // this state's vector of GetPosition
   };
   using Make = void (*)(lua_State* L, ScriptObject* obj);  // pushes a new table for obj, with its class and fields
-  ThinkTwins(lua_State* L, Make make);  // (serial: the states' list)
+  ThinkTwins(lua_State* L, lua_State* match, Make make);  // (serial: the states' list) match: the state whose objects they stand for
   ~ThinkTwins();
   static ThinkTwins* Of(lua_State* L);  // nullptr in any other state
+  lua_State* Match() const { return match_; }
   Twin& Get(lua_State* L, ScriptObject* obj);
   void Push(lua_State* L, ScriptObject* obj);
   // The object ends (`table`: its table in the match's state): the space's own stays, but holds no object any more. News
-  // of it may come later still: PushGone finds that table by the match's one, as long as the space's scripts keep it.
+  // of it may come later still: PushGone finds that table by the match's one, for kGoneBeats beats.
   void Drop(ScriptObject* obj, const void* table);
+  static constexpr unsigned kGoneBeats = 300;
+  void Beat(unsigned tick);  // (serial, once a beat) lets go of the older ones
+  // The process has left the memory of the match that lay there (a copy of a saved game read and thrown away): nobody listens.
+  static void Forget();
   bool PushGone(lua_State* L, const void* table);
   size_t Count() const { return twins_.size(); }
   bool Has(const ScriptObject* obj) const { return twins_.count(obj) != 0; }
@@ -72,9 +79,17 @@ class ThinkTwins {
   class ThinkSpace* space = nullptr;  // (sim/think.h: whose tables these are)
 
  private:
+  struct Gone {
+    int ref;
+    unsigned until;
+  };
   lua_State* L_;
+  lua_State* match_;
   Make make_;
+  unsigned tick_ = 0;
   std::unordered_map<const ScriptObject*, Twin> twins_;
+  std::unordered_map<const void*, Gone> gone_;                  // the match's table of an ended object -> this state's
+  std::deque<std::pair<const void*, unsigned>> goneInOrder_;    // (as they ended, with their beat: what Beat goes through)
 };
 
 // Once per Lua state, before the first BindObject: the handle's metatable ("moho64.cobject", which
@@ -92,6 +107,8 @@ void BindObject(lua_State* L, int idx, ScriptObject* obj);
 // engine's BindObject does), and the box lives as long as the table holds it. The thread scheduler keeps each waiting
 // thread's box and reads the object through it while this count is the same.
 uint32_t ObjectRebinds();
+// The table at t (an absolute index) is that of a game object that has ended: its handle is there and holds nothing.
+void SetEndedHandle(lua_State* L, int t);
 // Push the object's table (nil if it has none).
 void PushObject(lua_State* L, ScriptObject* obj);
 

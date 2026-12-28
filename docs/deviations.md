@@ -680,7 +680,8 @@ fixed order, so a game is the same on one core and on eight. Each has its own ra
 
 What this changes for the AI: an order takes hold at the end of the beat's thinking, not in the middle of it; two teams that
 think in the same beat see the same match. The option is written into a new game and kept in its replay and its saves. Without
-it (every replay of the original and of FAF, every game made before) nothing is different. Code: `src/sim/think.h`,
+it (every replay of the original and of FAF, every game made before) nothing is different. Should a mod's `think.lua` have a
+fault, its players think in the match as always. Code: `src/sim/think.h`,
 `think.cpp`, `think_scripts.h`.
 
 ## Looked broken, left alone
