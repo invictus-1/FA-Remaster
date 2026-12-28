@@ -77,6 +77,16 @@ what `--lto` alone does). A first mid-game measure, the night before, disagreed 
 10.00, two runs each, the cause not found); the four pairs in ABBA order of the evening after are the verdict. One map
 and one replay: other maps and the menus were not timed.
 
+2026-12-28, the profile of recipe "ui-pgo 2" (360fc64f, 48 runs): a match of eight M28 AIs played as fast as it goes, to
+game minute 8, 1920x1080 window with the picture, on a quiet PC, order ABBABAAB after one uncounted run of each:
+
+| | plain | profile-guided | |
+|---|---|---|---|
+| beats a second, the whole | 107.0 / 111.6 / 109.2 / 111.9 | 122.0 / 122.2 / 123.3 / 122.6 | +11.5 %, every fast run over every plain one |
+| by game minute | | | +8.8 % (minute 8) to +14.4 % (minute 2) |
+
+The frame times were the same in both (about 7.97 ms, at a limit), so this says nothing about frames.
+
 ## What it does not change
 
 Games: the profile-guided program against a copy of the plain one, the same start, every column of the game's
