@@ -650,7 +650,7 @@
 //           that runs up the beaches and drains back, burst on the rocks and throw spray up them; ships at speed throw
 //           spray off their bows; by the weather's wind (calm on a still day, most in a storm: --weather storm).
 //           --surf-rough r: the sea that rough (0 still .. 1 a storm) whatever the weather; --surf-strength n: the white
-//           water times n (1); --flash-air n: how much of a very large flash's light the air shows by day (1); --surf-spray n: the spray times n (1); --bow-spray n: the ships' alone; --surf-break n: the depth a wave breaks at, as a
+//           water times n (1); --flash-air n: how much of a very large flash's light the air shows by day (0.3; 1 all); --surf-spray n: the spray times n (1); --bow-spray n: the ships' alone; --surf-break n: the depth a wave breaks at, as a
 //           share of its height (2); --surf-test <unit>=<n>[,...]: that many ships of each driven round loops at their
 //           top speed over deep water near where the camera looks (within --surf-test-radius r, 60), with or without
 //           --surf; --surf-view n: in place of the water 1 the shore field, 2 the waves, [shore] 3 (with
