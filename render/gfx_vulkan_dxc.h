@@ -40,6 +40,10 @@ struct SpirvShader {
 bool CompileSpirv(const std::string& source, const char* entry, const char* stage, const std::string& cacheDir, SpirvShader* out,
                   std::string* error);
 
+// [anyformat] What the card can do with images a compute shader declares without a format (its features, told once the
+// device is made): from then on CompileSpirv and CachedSpirv take the format off the images of floats a shader writes.
+void StorageWithoutFormat(bool read, bool write);
+
 // Whether DXC is there, without loading it: on Windows a dxcompiler.dll beside the program (the only place it is
 // loaded from). Direct3D 12 decides by it, once, which compiler all its shaders come from: CompileDxil takes kept
 // shaders from the cache even where DXC is missing, and a program that switched to Direct3D's own compiler at
