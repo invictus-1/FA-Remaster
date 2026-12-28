@@ -148,6 +148,12 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
 
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
+16. **Thinking apart** (2026-12-28, new file `think.lua`). In a game of FA Remastered that asks for it, the M28 players of
+    each team run in a script state of their own, all teams at the same time, on several cores. `think.lua` tells the
+    engine which players these are, which of M28's functions the game calls, and what is different there; M28's own files
+    are the same either way. An order takes hold at the end of a beat's thinking instead of at once, so a match does not
+    go as it would have gone the usual way. No other engine reads the file.
+
 ## How the variant is proven, and what that cannot promise (2026-10-31)
 
 The standard, for changes 1 to 10, is **every decision identical**: with the test switches on (`bVariantVerifyNative`,
