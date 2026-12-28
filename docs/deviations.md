@@ -664,8 +664,9 @@ the grounds of its own four squares; and, on any map, the ground of a mass point
   this small.)
 - `UseTransports` (`lua/AI/Transportutilities.lua`) asked for the group's name when some of it had not got on board; groups made by
   the adaptive AI's own plans have none. The plan ended with an error and those on board were never flown off (once, on SCMP_005). It gets a name.
-- `EngineerBuildAI` (`lua/platoon.lua`): an engineer about to found an expansion or fire base calls off his escort with `PlatoonDisband`,
-  which the newer kind of groups does not have. The plan ended with an error, there was no base, and the engineer stood idle (on seven
+- `EngineerBuildAI` (`lua/platoon.lua`): an engineer about to found an expansion base (land or sea) calls off his escort with `PlatoonDisband`,
+  which the newer kind of groups does not have. The plan ended with an error, there was no base, and the engineer stood idle (or was
+  given other work; on seven
   of the first 40 maps). The escort is told `ExitGuard`, as the same plan does it for mass points.
 
 ## Looked broken, left alone

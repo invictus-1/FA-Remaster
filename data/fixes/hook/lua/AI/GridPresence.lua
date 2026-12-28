@@ -45,7 +45,7 @@ GridPresence.UpdateThread = function(self)
         local ground = Nav.GetLabel('Hover', at)
         if ground and ground > 0 then
             local cell = self:ToCellFromWorldSpace(at[1], at[3])
-            if cell and not cell.CountAllied[ground] then
+            if cell and not cell.Labels[ground] then
                 local grounds = { [ground] = true }
                 for label in cell.Labels do
                     grounds[label] = true

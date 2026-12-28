@@ -11,7 +11,7 @@ end
 local EngineerBuildAI = Platoon.EngineerBuildAI
 Platoon.EngineerBuildAI = function(self)
     local plan = self.PlatoonData.Construction
-    if plan and (plan.FireBase or plan.ExpansionBase) then
+    if plan and plan.ExpansionBase then
         local newer = {}
         for _, engineer in self:GetPlatoonUnits() do
             if not engineer.Dead then
