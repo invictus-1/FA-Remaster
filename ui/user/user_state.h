@@ -324,6 +324,7 @@ class UserState {
     virtual ~Extra() = default;
   };
   std::unique_ptr<Extra> units;
+  double smoothFrame = 0;  // the frame's seconds, smoothed as the original's statistic (engine_stats.cpp)
   std::unique_ptr<Extra> ranges;  // the range rings' filters and switches (range_rings.cpp)
   std::unique_ptr<Extra> worldMeshes;  // the script's meshes in the world (world_meshes.cpp)
   std::map<std::string, std::unique_ptr<ScriptObject>> cameras;  // the cameras by name (maui/worldview.cpp)
@@ -1375,6 +1376,9 @@ bool PhotoModeOpen(lua_State* L);
 bool UnitsOnScreen(lua_State* L, std::vector<uint32_t>* ids);
 bool PlaceInCameraView(lua_State* L, const float place[3]);
 bool MouseWorldPlace(lua_State* L, float out[3]);
+// The global __EngineStats, the statistics scripts read (engine_stats.cpp); how many units the interface knows of.
+void SetEngineStats(lua_State* L);
+size_t UserUnitCount(lua_State* L);
 // The ground under a point of the screen in the main world view; false when the point is not in it.
 bool ScreenWorldPlace(lua_State* L, float sx, float sy, float out[3]);
 // How the unit under the mouse is to be marked (the original's choice of bracket, FA exe
