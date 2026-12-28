@@ -17,7 +17,9 @@ struct ReplayHeader {
   std::string replayVersion;
   std::string map;      // "/maps/SCMP_009/SCMP_009.scmap"
   std::string mods;     // serialized Lua values (see PushSerializedLua)
-  std::string scenario;
+  std::string scenario; // (without the note `mapSum` is: what plays the replay gets the options the game had)
+  std::string mapSum;   // Options.RemasterMapSum: a sum of the map the game was played on (the interface host writes and
+                        // compares it), "" without one
   struct Source {
     std::string name;
     int32_t pausesAllowed = -1;  // source+0x20: pauses it may request (-1 = unlimited) (command_stream.md 2)
