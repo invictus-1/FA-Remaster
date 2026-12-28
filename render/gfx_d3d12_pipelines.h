@@ -153,6 +153,7 @@ class D3D12PipelineStore {
         lock.unlock();
         failed = Save(true, well) ? 0 : failed + 1;
         lock.lock();
+        if (past_) return;  // (the library only grows: the proper end writes it)
         if (failed == 3) {
           fprintf(stderr, "render: Direct3D 12: the pipelines made in play cannot be written to %s: tried again at the end\n", path_.c_str());
           return;
@@ -186,7 +187,8 @@ class D3D12PipelineStore {
         std::lock_guard<std::mutex> lock(mutex_);
         if (library_) room = library_->GetSerializedSize();
       }
-      if (!room || room >= kMostInPlay) return true;
+      if (room >= kMostInPlay) past_ = true;
+      if (!room || past_) return true;
       data.resize(room + (4u << 20));
     }
     int adding = 0;
@@ -327,6 +329,7 @@ class D3D12PipelineStore {
   std::mutex keeperMutex_;               // [keepinplay] (keeperStop_)
   std::condition_variable keeperWake_;
   bool keeperStop_ = false;
+  bool past_ = false;                    // [keepinplay] past kMostInPlay (the keeper's own)
   std::thread keeper_;
 };
 
