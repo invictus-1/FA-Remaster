@@ -1249,6 +1249,7 @@ class World {
   // 2026-12-20, after the pictures side by side; 0.1-0.2 ms less at 4K on Seton's); off (the viewer's --layers-all): as before.
   bool layersCut = true;
   bool standRows = true;  // [standrows] (false: every structure looked up every frame, as before; MOHO64_DEBUG_STOOD=1 compares the two)
+  bool shotsAhead = true;  // [shotahead] (ModelCache::shotsAhead, where there is room; false: each shot's model made as it first flies, as before)
   // [plants] Plants that react (plants.h, `plantLife`; Chris, 2026-10-18): grass and the plants laid over where units drive,
   // rising again over seconds; bushes, ferns, saplings and the like bending under them and springing back; the grass, the
   // plants and the undergrowth burnt black, then brown and lower where explosions and fires were, growing back over

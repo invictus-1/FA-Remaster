@@ -6262,6 +6262,7 @@ bool World::LeanSettings() const {
 void World::PrepareAhead() {
   decals.tarmacs.readAhead = readAhead;
   models.readAhead = readAhead && haveMap_ && !sidePicture;
+  models.shotsAhead = shotsAhead && models.readAhead && aheadRoom_ && effectsLook != EffectsLook::Original;  // [shotahead]
   if (textures.streaming && !sidePicture) {  // [texstream] (textures.h; short of room by the same measure as what is made ahead)
     if (streamRoomFrames_++ % 30 == 0) {
       uint64_t budget = 0, used = 0;
@@ -6383,6 +6384,13 @@ void World::PrepareAhead() {
     device_->BeginBackgroundPipelines();
     water.ocean.PreparePipelines();
     water.PrepareOcean(waterRipples, winterWater, surf, waterDetail, oceanLift);
+    // [oceanhitch] (2026-12-26: switched on in a match the first frame waited 0.45 s for the light on the bed and 0.29 s for the
+    // floes on the waves; for later: no loading screen waits for them)
+    device_->BeginLaterPipelines();
+    if (water.bedLight && look == Look::Modern) water.ocean.bed.Prepare();
+    // (whatever oceanLift says now: the game switches it on with the ocean, WorldPicture)
+    if (horizonWeather && terrain.beyondReach > 0 && look == Look::Modern) horizon.PrepareRide();
+    device_->EndLaterPipelines();
     device_->EndBackgroundPipelines();
   }
   // [snowhitch] the low plants under the snow ([undersnow]: the models' nine pipelines with UNDER_SNOW, made the first frame the

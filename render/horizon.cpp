@@ -851,10 +851,9 @@ void Horizon::DrawSolid(const View& view) {
   device_->Draw(static_cast<uint32_t>(bergCount_) * kBergVertices);
 }
 
-void Horizon::DrawOnWater(const View& view) {
-  if (!made_ || !onWater_) return;
-  // [whitecaps] on the lifted waves (ride, World::oceanLift): the floes' variant that rides them (made the first time)
-  if (ride && !floeRideTried_) {
+// [whitecaps] The floes' variant that rides the ocean's lifted waves (made the first time)
+void Horizon::MakeRide() {
+  if (made_ && !floeRideTried_) {
     floeRideTried_ = true;
     gfx::PipelineDesc pd;
     pd.name = "horizon: floes, riding the waves";
@@ -870,7 +869,14 @@ void Horizon::DrawOnWater(const View& view) {
     floeRide_ = device_->CreatePipeline(pd, &why);
     if (!floeRide_) fprintf(stderr, "render: the weather on the horizon: the floes cannot ride the waves (%s)\n", why.c_str());
   }
-  const bool riding = ride && floeRide_;
+}
+
+void Horizon::DrawOnWater(const View& view) {
+  if (!made_ || !onWater_) return;
+  if (ride) MakeRide();  // (on the lifted waves: World::oceanLift)
+  // (one that could not be made in the background draws nothing: the flat ones then, as where it was refused at once)
+  if (ride && floeRide_ && !device_->PipelineMade(floeRide_)) device_->SetPipeline(floeRide_);
+  const bool riding = ride && floeRide_ && device_->PipelineMade(floeRide_);
   device_->SetPipeline(riding ? floeRide_ : floePipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &k_, sizeof k_);

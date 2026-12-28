@@ -1414,10 +1414,15 @@ std::vector<std::string> ModelCache::UnitFiles(const std::string& unitId) {
     std::string error;
     if (!ReadSources(path, &sources, &scale, &error)) return files;
   }
+  FilesOf(id, std::string(), std::move(sources), listed != display_.end(), &files);
+  return files;
+}
+
+void ModelCache::FilesOf(const std::string& id, const std::string& stem, std::vector<LodSource> sources, bool merged, std::vector<std::string>* out) const {
+  std::vector<std::string>& files = *out;
   // [ownskins] (what Build takes, by its own plan: a remastered one's meshes and textures, its own or those of the unit whose
   // mesh it draws; of the blueprint's only the skeleton's mesh and the textures nothing of ours stands in for)
-  const bool merged = listed != display_.end();
-  const BuildPlan plan = PlanBuild(id, std::move(sources), false, std::string());
+  const BuildPlan plan = PlanBuild(id, std::move(sources), false, stem);
   std::string lab = plan.previewed ? OwnLab(plan) : merged ? std::string() : "/mods/labvisuals/textures/" + id + "/" + id + "_lab_";
   if (!lab.empty() && !vfs_->Exists(lab + "albedo.dds")) lab.clear();
   if (!plan.skeletonMesh.empty()) files.push_back(plan.skeletonMesh);
@@ -1431,7 +1436,70 @@ std::vector<std::string> ModelCache::UnitFiles(const std::string& unitId) {
     if (plan.previewed && vfs_->Exists(plan.preview + plan.file + end)) files.push_back(plan.preview + plan.file + end);
   if (wearArt && plan.previewed && !lab.empty())  // [grime] (its wear art, where Build takes it)
     for (const char* kind : {"masks", "damage_albedo", "damage_normal"}) files.push_back(lab + kind + ".dds");
-  return files;
+}
+
+// [shotahead] (models.h) One projectile of a kind's weapons asked for: its shell, and the kind's own where it has one
+void ModelCache::AskShot(const std::string& blueprint, const std::string& unit) {
+  std::string path = moho::Vfs::Normalize(blueprint);
+  if (path.size() < 4 || path.compare(path.size() - 3, 3, ".bp") != 0) return;  // (a weapon that fires none)
+  if (path.compare(0, 9, "/effects/") == 0) return;  // (an effect's entity: World asks for it as one, another model than Blueprint's)
+  if (shotsAsked_.insert(path).second) shots_.push_back({path, std::string(), {}, {}});
+  const std::string base = ShotBase(path);
+  if (!unit.empty() && vfs_->Exists("/preview/" + base + "/by_unit/" + unit + "/" + base + "_lod0.scm") && shotsAsked_.insert(path + "#" + unit).second)
+    shots_.push_back({path, unit, {}, {}});
+}
+
+bool ModelCache::ShotStep() {
+  for (size_t k = 0; k < shots_.size(); ++k) {
+    ShotAhead& s = shots_[k];
+    const std::string key = s.unit.empty() ? s.path : s.path + "#by_unit#" + s.unit;
+    auto drop = [&] { shots_.erase(shots_.begin() + static_cast<std::ptrdiff_t>(k)); };
+    if (models_.count(key) || models_.count("display:" + key)) {  // (its first shot came first)
+      drop();
+      return false;
+    }
+    if (!s.asked) {
+      std::vector<LodSource> sources;
+      const auto listed = display_.find(s.path);
+      const bool merged = s.unit.empty() && listed != display_.end();
+      if (merged) {
+        sources = listed->second.lods;
+      } else {
+        float scale = 1;
+        std::string error;
+        if (!ReadSources(s.path, &sources, &scale, &error)) sources.clear();
+      }
+      if (sources.empty()) {  // (an effect without a model, or one named elsewhere: left to its first use)
+        drop();
+        return false;
+      }
+      const std::string base = ShotBase(s.path);
+      std::vector<std::string> files;
+      FilesOf(s.unit.empty() ? base : base + "/by_unit/" + s.unit, s.unit.empty() ? std::string() : base, std::move(sources), merged, &files);
+      for (const std::string& f : files) {
+        const std::string n = moho::Vfs::Normalize(f);
+        std::vector<std::string>& to = n.size() > 4 && n.compare(n.size() - 4, 4, ".dds") == 0 ? s.textures : s.others;
+        if (n.empty() || std::find(to.begin(), to.end(), n) != to.end() || !vfs_->Exists(n)) continue;
+        to.push_back(n);
+      }
+      textures_->MakeAhead(s.textures);
+      textures_->FetchLater(s.others);
+      s.asked = true;
+      return false;
+    }
+    bool all = true;
+    for (const std::string& f : s.textures) all = all && !textures_->Ahead(f);
+    for (const std::string& f : s.others) all = all && textures_->Arrived(f) != 0;
+    if (!all) continue;
+    const std::string path = s.path, unit = s.unit;
+    drop();
+    HitchLog::Scope note("model made ahead, a shot:", key);
+    if (unit.empty()) Blueprint(path);
+    else ShotByUnit(path, unit);
+    ++shotsMade;
+    return true;
+  }
+  return false;
 }
 
 // [ownskins] (models.h)
@@ -2049,6 +2117,8 @@ bool ModelCache::AheadStep() {
       std::optional<std::string> text = arrived > 0 ? textures_->ReadFile(a.path) : std::nullopt;
       BpValue bp;
       if (text && ReadBlueprintFile(*text, &bp)) a.to = Lower(bp["General"]["UpgradesTo"].StringOr(std::string()));
+      if (shotsAhead)  // [shotahead]
+        for (const BpValue& w : bp["Weapon"].items) AskShot(w["ProjectileId"].StringOr(std::string()), a.of);
       bool known = a.to.empty() || UnitMade(a.to);
       for (size_t j = 0; j < ahead_.size() && !known; ++j) known = j != k && ahead_[j].to == a.to;
       if (!known) {
@@ -2111,7 +2181,7 @@ bool ModelCache::AheadStep() {
     }
     ++k;
   }
-  return false;
+  return shotsAhead && !shots_.empty() && ShotStep();  // [shotahead] (after the units' own; those asked for wait while there is no room)
 }
 
 void ModelCache::PrefetchBlueprints(const std::vector<std::string>& blueprintPaths) {

@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "frame.h"
@@ -367,6 +368,12 @@ class ModelCache {
   // One step of these (at most one model made); true when it made something. (World::PrepareAhead calls it again while
   // it makes something and a millisecond of the frame is not used up.)
   bool AheadStep();
+  // [shotahead] The models of what a kind's weapons fire (its blueprint's Weapon[].ProjectileId), made ahead the same way once a
+  // unit of the kind is first seen (ReadAheadUpgrade reads its blueprint then): each was made in the frame of its first shot
+  // (up to 9 ms). The drawing model alone, by the very calls World makes: Blueprint, and ShotByUnit where the unit has one of
+  // its own. Set each frame by World (readAhead, room on the card, the remastered effects).
+  bool shotsAhead = false;
+  int shotsMade = 0;  // (so far)
   size_t AheadLeft() const { return ahead_.size(); }  // [spikes] (kinds asked for and not made yet)
   int madeAhead = 0;  // [hitches] (models made ahead so far)
   // [meshstream] Mesh streaming (off unless set, before the first model; the game's Texture Streaming sets it too): the finest
@@ -589,6 +596,16 @@ class ModelCache {
     std::string meshesOf;                 // [spikes] (its meshes' job's `what`: MeshJob)
   };
   void AskFiles(Ahead* a);  // [spikes] (a kind's files: its textures made ahead, its meshes too (MeshJob); stage 1)
+  struct ShotAhead {  // [shotahead]
+    std::string path, unit;  // the projectile's blueprint file; the unit whose own shell it is ("": every unit's)
+    std::vector<std::string> textures, others;
+    bool asked = false;  // (its files asked for)
+  };
+  std::vector<ShotAhead> shots_;
+  std::unordered_set<std::string> shotsAsked_;
+  void AskShot(const std::string& blueprint, const std::string& unit);
+  bool ShotStep();  // (at most one asked for or made; true when a model was made)
+  void FilesOf(const std::string& base, const std::string& stem, std::vector<LodSource> sources, bool merged, std::vector<std::string>* files) const;
   void FinishAhead(size_t k);  // [spikes] (ahead_[k] done with: erased, what was made for it let go of)
   // [spikes] (FromDisplay) the levels and scale a model from a blueprint file was made from, by its path
   struct BuiltFrom {

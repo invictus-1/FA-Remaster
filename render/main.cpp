@@ -841,6 +841,7 @@
 //           where things stand changed (World::rayRefit, the default; ray_scene.h's RayScene::refit; the same picture)
 // --stand-rows <0|1>  [standrows] the frame's structures kept in rows (1), or each looked up every frame as before (0; World::standRows)
 // --effects-rows <0|1>  [fxtable] the kept effects gone through by their rows (1), by the map as before (0; Effects::byRows)
+// --no-shots-ahead  [shotahead] what the units' weapons fire made as it first flies, as before (World::shotsAhead)
 // --effects-threads <n>  [fxthreads] the kept effects moved on n threads (Effects::stepThreads; the same frame): 1 (the
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
 //           MOHO64_DEBUG_FXHASH=<file>: each frame's Effects::StateHash written there, a line a frame (frame, hash, how
@@ -1239,6 +1240,7 @@ struct Options {
   int recordThreads = 0;                // --record-threads [mcrec]
   int effectsRows = 1;                  // --effects-rows [fxtable]
   bool standRows = true;                // --stand-rows [standrows]
+  bool shotsAhead = true;               // --no-shots-ahead [shotahead]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int bandThreads = 0;                  // --band-threads [bandpool]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
@@ -1937,6 +1939,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--ground-parallax-steep") o->parallaxSteep = true;  // [reliefsteep]
     else if (a == "--remastered-tarmacs") o->remasteredTarmacs = true;  // [tarmac]
     else if (a == "--no-read-ahead") o->readAhead = false;  // [hitches]
+    else if (a == "--no-shots-ahead") o->shotsAhead = false;  // [shotahead]
     else if (a == "--guides-in-water") o->guidesInWater = true;  // [waterguide]
     else if (a == "--guides-on-bed") o->guidesOnBed = true;
     else if (a == "--mark-of-game") o->markOfGame = true;  // [offmark]
@@ -3759,6 +3762,7 @@ int main(int argc, char** argv) {
   world.meshes.recordThreads = opt.recordThreads;  // [mcrec]
   world.effects.byRows = opt.effectsRows;  // [fxtable]
   world.standRows = opt.standRows;         // [standrows]
+  world.shotsAhead = opt.shotsAhead;       // [shotahead]
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
   world.ribbons.layThreads = opt.bandThreads;  // [bandpool]
   world.ribbons.layCheck = getenv("MOHO64_DEBUG_BANDCHECK") != nullptr;
@@ -6438,6 +6442,7 @@ int main(int argc, char** argv) {
         printf(" (made ahead: %d textures, %.0f MB of them; %d models, %d asked for and not made; %d models of the simulation's looks the same as their files')",
                world.textures.madeAhead, static_cast<double>(world.textures.madeAheadBytes) / (1 << 20), world.models.madeAhead,
                static_cast<int>(world.models.AheadLeft()), world.models.madeAlike);
+      if (world.models.shotsMade) printf(" (%d models of what the weapons fire made ahead of their first shot)", static_cast<int>(world.models.shotsMade));  // [shotahead]
       if (haveLive) printf("; scenery: %d changes, %d gone, %d made in the game standing, %d props of %d squares gone through; %zu script entities", world.propsChanged, world.propsGone, world.MadeProps(), world.propsAdded, world.propCellsSeen, frame.entities.size());
       if (haveLive) printf("; %d hits, %d impacts taken (%d, %d shown)", world.hitsTaken, world.impactsTaken, world.hitsShown, world.impactsShown);
       if (meshes.cardScenery)  // [step2b]
