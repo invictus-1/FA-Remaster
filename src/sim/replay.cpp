@@ -217,6 +217,19 @@ bool OriginalScripts(const Vfs& vfs) {
   return same >= 4;
 }
 
+// The note of the map's sum taken out of a scenario info's text: its key and value, strings that stand one behind the
+// other (a table's text holds no count). Not there just so, or more than once: "", and the text stays as it is.
+static std::string TakeMapSum(std::string* scenario) {
+  static const std::string key("\1RemasterMapSum\0\1", 17);
+  const size_t at = scenario->find(key);
+  if (at == std::string::npos || scenario->find(key, at + 1) != std::string::npos) return {};
+  const size_t from = at + key.size(), end = scenario->find('\0', from);
+  if (end == std::string::npos) return {};
+  std::string sum = scenario->substr(from, end - from);
+  scenario->erase(at, end + 1 - at);
+  return sum;
+}
+
 std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::string* error) {
   Reader r{data};
   ReplayHeader h;
@@ -237,6 +250,7 @@ std::optional<ReplayHeader> ReadReplayHeader(const std::string& data, std::strin
   h.mods = r.Bytes(n);
   n = r.U32();
   h.scenario = r.Bytes(n);
+  h.mapSum = TakeMapSum(&h.scenario);
   int ns = r.U8();
   for (int i = 0; i < ns && r.ok; ++i) {
     ReplayHeader::Source s;
