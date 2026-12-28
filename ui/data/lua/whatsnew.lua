@@ -8,6 +8,12 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-28", lines = {
+        "When a battle is more than your PC can keep up with, units keep moving smoothly, only slower, instead of stopping and jumping.",
+        "Replays and games you speed up can run a good deal faster in their first quarter of an hour. How much depends on your screen and its frame rate.",
+        "Fixed: with FAF, the hotkey that picks a build template by the ground under the pointer offers your land templates on land. Until now it took nearly all ground for water. FAF's depth marks under the pointer work over water too.",
+        "If a map was changed after you recorded a replay on it, the replay tells you when it starts, because it may play out differently. This works for games you play from now on.",
+    } },
     { date = "2026-12-27", lines = {
         "New option: Reload Bars (Options, Interface). Always shows on all your heavy artillery, battleships and the like when their next shot is ready, as the original does. On Hover, as before, only on units selected or under the mouse. Asked for by NukemD, thank you!",
         "Fixed: the orange bars over the small Cybran builder drones no longer stay on the screen when you zoom far out, as in the original. Reported by NukemD.",

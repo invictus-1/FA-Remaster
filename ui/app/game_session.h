@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <future>
 #include <map>
 #include <set>
 #include <memory>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "app/flight_cost.h"
+#include "app/glide.h"
 #include "core/log.h"
 #include "draw/draw.h"
 #include "maui/world_source.h"
@@ -132,6 +134,8 @@ class GameSession {
   // files it was made with ("faf", "plain", "original"), "map:<its map, which is not installed>", or "mods:<those not
   // installed, or only in another version>"; "": it was refused for something else, or not at all. Told once.
   std::string TakeOtherFiles() { return std::exchange(otherFiles_, std::string()); }
+  // The replay running was recorded on this map as it was before a change: true once (app/map_sum.h).
+  bool TakeMapChanged() { return std::exchange(mapChanged_, false); }
   bool LaunchSaved(lua_State* L, std::string* why);
   // The loaded game's `state`, once, for its interface's scripts; whether the game running was loaded.
   std::string TakeSavedState();
@@ -656,6 +660,9 @@ class GameSession {
   int SyncsOwed() const;
   // While a beat runs there: the time that passes (the picture's moment moves on; no beat starts).
   void AdvanceClock(double seconds);
+  // Behind, between two frames: a running beat that ends before `until` is finished and the next begun at once.
+  void CatchBeat(std::chrono::steady_clock::time_point until);
+  void MoveShown(double seconds);  // (the picture's clock while the beats come late, each frame: glide.h)
   // A beat still on its thread: wait for it and finish it (its sounds, its sync).
   void WaitForBeat();
   // The world picture's own numbers for the performance statistics (WorldPicture::LastStats: the
@@ -746,6 +753,10 @@ class GameSession {
   void CopyAllies();
   double leadBeats_ = 0;         // the beats' own share of it (the longest lately, fading)
   double lastFrameSeconds_ = 0;  // the last frame's real time (Advance's `seconds`)
+  Glide glide_;  // (the picture's own clock while the beats come late: glide.h)
+  double AskedTick() const;
+  // (the time lost between two beats of a game that is behind, for the window's totals: StartBeatOnThread)
+  std::chrono::steady_clock::time_point advanceBeganAt_{}, workerEndedAt_{};
   void StartBeatOnThread();
   void FinishBeat();
   void DeliverBeatSync();
@@ -981,6 +992,9 @@ class GameSession {
   bool ServeSave();
   struct SavedGameInfo;
   std::string otherFiles_;  // (TakeOtherFiles)
+  std::future<std::string> mapSumRun_;  // the map's sum being worked out beside the load (PrepareSession, OpenRecords)
+  std::string mapSum_, mapSumThen_;     // it, and the one in the header of the replay played ("": none, or compared already)
+  bool mapChanged_ = false;             // (TakeMapChanged)
   std::unique_ptr<SavedGameInfo> loadDue_, loaded_;
   bool LoadSaved();
   // The recorded game's fingerprint beside its record (<replayOut>.fp: the engine's sim/fingerprint.h, one line per

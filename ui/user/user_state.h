@@ -184,6 +184,7 @@ class UserState {
         saveGame;
     std::function<bool(lua_State* L, const std::string& file, std::string* code, std::string* why)> loadSavedGame;
     std::function<std::string()> otherFiles;   // whose files a refused replay or save was made with (GameSession::TakeOtherFiles)
+    std::function<bool()> replayMapChanged;    // the running replay's map is not as it was recorded, once (TakeMapChanged)
     std::function<std::string()> saveBlocked;  // why the running game cannot be saved (empty: it can)
     // The replay proof as it stands (the host's GameSession::ReplayProofNow: the game's fingerprint written beside its
     // replay, or a replay compared with it), pushed as moho64ui_ReplayProof("state")'s table (replay_timeline.cpp).
@@ -324,6 +325,7 @@ class UserState {
     virtual ~Extra() = default;
   };
   std::unique_ptr<Extra> units;
+  double smoothFrame = 0;  // the frame's seconds, smoothed as the original's statistic (engine_stats.cpp)
   std::unique_ptr<Extra> ranges;  // the range rings' filters and switches (range_rings.cpp)
   std::unique_ptr<Extra> worldMeshes;  // the script's meshes in the world (world_meshes.cpp)
   std::map<std::string, std::unique_ptr<ScriptObject>> cameras;  // the cameras by name (maui/worldview.cpp)
@@ -1206,6 +1208,10 @@ struct FrameTimes {
   double worldDraw = 0;
   int worldDraws = 0;
   int heldPictures = 0;  // frames whose moment lay past the newest beat there was: the world stood still
+  // while the game is behind: the time from a beat's end on its thread to the next one's start, the part of it that is
+  // this thread's work for the beat (its sync to the scripts, the next one's orders), and how many
+  double beatGaps = 0, gapWork = 0;
+  int gaps = 0;
   double simLuaKB = 0;   // the simulation's Lua heap after the last beat (lua_getgccount; the stats overlay)
   // the game's beats: the simulation's own, the picture's per-beat update, the sounds
   double simBeats = 0, pictureBeats = 0, soundBeats = 0;
@@ -1375,6 +1381,9 @@ bool PhotoModeOpen(lua_State* L);
 bool UnitsOnScreen(lua_State* L, std::vector<uint32_t>* ids);
 bool PlaceInCameraView(lua_State* L, const float place[3]);
 bool MouseWorldPlace(lua_State* L, float out[3]);
+// The global __EngineStats, the statistics scripts read (engine_stats.cpp); how many units the interface knows of.
+void SetEngineStats(lua_State* L);
+size_t UserUnitCount(lua_State* L);
 // The ground under a point of the screen in the main world view; false when the point is not in it.
 bool ScreenWorldPlace(lua_State* L, float sx, float sy, float out[3]);
 // How the unit under the mouse is to be marked (the original's choice of bracket, FA exe

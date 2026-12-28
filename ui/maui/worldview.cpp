@@ -1873,7 +1873,7 @@ class WorldView : public Control {
     float scale = c->zoom > 0 && r.y1 > r.y0 ? (r.y1 - r.y0) / (2.0f * EyeDistance(c) * std::tan(FovYOf(c) * 0.5f)) : 1;
     world[0] = c->focus[0] + (sx - (r.x0 + r.x1) * 0.5f) / scale;
     world[2] = c->focus[2] + (sy - (r.y0 + r.y1) * 0.5f) / scale;
-    const auto& ground = UserState::From(L)->config().groundHeight;  // (the copy after each beat: no waiting)
+    const auto& ground = UserState::From(L)->config().surfaceHeight;  // (or the water's surface, as the picture's GroundAt)
     world[1] = ground ? ground(world[0], world[2]) : 0.0f;
   }
 

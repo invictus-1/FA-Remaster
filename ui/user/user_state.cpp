@@ -499,16 +499,7 @@ void UserState::LinkSession(const Config& links) {
 
 bool UserState::StartMainScript() {
   lua_State* L = state_->L();
-  // __EngineStats: the original keeps its statistics tree here; ours is the empty tree (a name
-  // and no children) until there are statistics to show.
-  lua_newtable(L);
-  lua_pushstring(L, "Name");
-  lua_pushstring(L, "");
-  lua_rawset(L, -3);
-  lua_pushstring(L, "Children");
-  lua_newtable(L);
-  lua_rawset(L, -3);
-  lua_setglobal(L, "__EngineStats");
+  SetEngineStats(L);  // (__EngineStats: engine_stats.cpp)
   // (a root frame per head: 0x84cdfc in a loop over the device's heads; head 1 the original's second head, DisplayMode)
   std::vector<std::pair<int, int>> sizes{{config_.width, config_.height}};
   if (config_.heads >= 2) sizes.push_back({config_.head1Width, config_.head1Height});
@@ -598,6 +589,7 @@ double UserState::clockNow() const {
 
 void UserState::Frame(double seconds) {
   now_ += seconds;
+  smoothFrame = smoothFrame > 0 ? smoothFrame * 0.9 + seconds * 0.1 : seconds;
   frameBegan_ = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   ++frame_;
   AdvanceTickFraction(seconds);  // (the game's clock first, as the original's SessionFrame)

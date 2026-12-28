@@ -540,6 +540,14 @@ int l_OtherFiles(lua_State* L) {
   return 1;
 }
 
+// moho64ui_ReplayMapChanged() -> true once when the replay that runs was recorded before its map was changed (ours:
+// ui/data/hook/lua/ui/game/gamemain.lua says so).
+int l_ReplayMapChanged(lua_State* L) {
+  const auto& changed = UserState::From(L)->config().replayMapChanged;
+  lua_pushboolean(L, changed && changed() ? 1 : 0);
+  return 1;
+}
+
 }  // namespace
 
 namespace {
@@ -625,6 +633,7 @@ void RegisterSpecialFileBindings(lua_State* L) {
   SetGlobal(L, "LoadSavedGame", l_LoadSavedGame);
   lua_register(L, "moho64ui_SaveBlocked", l_SaveBlocked);
   lua_register(L, "moho64ui_OtherFiles", l_OtherFiles);
+  lua_register(L, "moho64ui_ReplayMapChanged", l_ReplayMapChanged);
   lua_register(L, "moho64ui_WriteFileForTests", l_WriteFileForTests);
 }
 

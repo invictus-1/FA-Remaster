@@ -340,6 +340,9 @@ UnitStore& Store(lua_State* L) {
   if (!user->units) user->units = std::make_unique<UnitStore>();
   return static_cast<UnitStore&>(*user->units);
 }
+}  // namespace
+size_t UserUnitCount(lua_State* L) { return Store(L).units.size(); }
+namespace {
 Sim* TheSim(lua_State* L) { return UserState::From(L)->LiveSim(); }
 bool StateOf(lua_State* L, const UserUnit* u, UnitStateView* out);  // further down: a unit's state from the simulation
 bool NothingToDo(lua_State* L, const UserUnit* u);  // further down: not on a parent, and its queue as the interface has it empty

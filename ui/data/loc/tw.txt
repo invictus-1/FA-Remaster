@@ -2194,3 +2194,6 @@ tr: 一律顯示
 
 en: Heavy artillery, battleships and other slow-firing units show a bar that fills until their next shot is ready: only while selected or under the mouse, or always, as in the original game.
 tr: 重型火砲、戰艦等射速較慢的單位會顯示一個進度條，填滿時下一發即準備就緒：僅在被選取或游標指向時顯示，或像原版遊戲那樣一律顯示。
+
+en: This map has changed since the replay was recorded. The replay may play out differently.
+tr: 此地圖在錄製重播之後有過改動，重播的過程可能會有所不同。

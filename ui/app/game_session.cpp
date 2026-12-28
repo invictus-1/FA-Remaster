@@ -1,6 +1,7 @@
 #include "app/game_session.h"
 
 #include "app/backdrop.h"
+#include "app/map_sum.h"
 #include "app/menu_flight.h"
 #include "app/window.h"
 
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
@@ -1214,6 +1216,10 @@ class GameSession::BeatWorker {
     std::unique_lock<std::mutex> lock(mutex_);
     done_.wait(lock, [&] { return !running_.load(std::memory_order_acquire); });
   }
+  bool WaitFor(double seconds) {  // (at most that long; true when it is over)
+    std::unique_lock<std::mutex> lock(mutex_);
+    return done_.wait_for(lock, std::chrono::duration<double>(seconds), [&] { return !running_.load(std::memory_order_acquire); });
+  }
 
  private:
   void Run() {
@@ -2114,9 +2120,19 @@ int GameSession::SyncsOwed() const {
   return (BeatRunning() || beatToFinish_ ? 1 : 0) + static_cast<int>(syncsToGive_.size());
 }
 
-// The moment the picture shows: the simulation's tick and the part of the next beat that has passed
-// (while a beat runs on its thread: the tick it will reach).
+// The moment the picture shows: the one asked for, or while the beats come late the glide's (MoveShown).
+// MOHO64UI_GLIDE=0: the asked one then too, past the newest beat, as before.
 double GameSession::PictureTick() const {
+  static const bool glides = [] {
+    const char* v = std::getenv("MOHO64UI_GLIDE");
+    return !v || std::string(v) != "0";
+  }();
+  return sim_ && glide_.on && glides ? glide_.shown : AskedTick();
+}
+
+// The simulation's tick and the part of the next beat that has passed (while a beat runs on its thread: the tick it
+// will reach).
+double GameSession::AskedTick() const {
   if (!sim_) return 0.0;
   const double tick = BeatRunning() ? static_cast<double>(beatFrom_) + 1.0 : static_cast<double>(sim_->tick());
   return tick + due_ / 0.1;
@@ -2688,6 +2704,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
     *why = "a session is running already";
     return false;
   }
+  mapSumThen_.clear(), mapChanged_ = false;
   std::optional<std::string> data;
   std::optional<ReplayHeader> h;
   if (!ReplayReady(L, file, &data, &h, why)) {
@@ -2699,6 +2716,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   session.replay = true;     // (the simulation's SessionIsReplay)
   session.focusArmy = -1;    // the player watches: no army of his (INFERRED: the original's start)
   session.adjustableSpeed = true;
+  if (IsMapSum(h->mapSum)) mapSumThen_ = h->mapSum;  // (what the map was then: OpenRecords compares; "2:": a later build's way)
   // The mods are the header's (GameMods as the launch had them: a list of tables with a uid).
   std::vector<std::string> uids;
   const int top = lua_gettop(L);
@@ -2772,7 +2790,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
 namespace {
 // A replay file's header, the original's format (as the engine's ReadReplayHeader reads it, sim/replay.cpp); the command
 // stream follows it.
-std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim) {
+std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim, const std::string& mapSum) {
   const ReplayHeader& h = session.header;
   std::string out;
   auto cstr = [&](const std::string& s) { out += s, out.push_back('\0'); };
@@ -2806,6 +2824,11 @@ std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim)
     }
     lua_close(S);
   }
+  // (The map's sum, app/map_sum.h, beside that mark as bytes of its own, not through the table: ReadReplayHeader cuts the
+  // same bytes out again, so that a replay's simulation gets its options as they are without it, their order too.)
+  static const std::string fixesMark("\1RemasterFixes\0\1on\0", 19);
+  if (const size_t at = scenario.find(fixesMark); !mapSum.empty() && at != std::string::npos && scenario.find(fixesMark, at + 1) == std::string::npos)
+    scenario.insert(at + fixesMark.size(), std::string("\1RemasterMapSum\0\1", 17) + mapSum + '\0');
   blob(scenario);
   out.push_back(static_cast<char>(h.sources.size()));
   for (const ReplayHeader::Source& s : h.sources) cstr(s.name), u32(static_cast<uint32_t>(s.pausesAllowed));
@@ -2844,7 +2867,7 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
   }
   currentReplay = TextOf(file);
   replay_ = std::make_unique<RecordFile>(open, currentReplay);
-  replay_->Write(ReplayHeaderBytes(session, sim));
+  replay_->Write(ReplayHeaderBytes(session, sim, mapSum_));
   Logf(LogLevel::Info, "moho64ui: this game's replay is %s", currentReplay.c_str());
 }
 
@@ -2872,7 +2895,7 @@ void GameSession::WriteReplayFromStream(const SessionDescription& session, const
     RequestExit();
     return;
   }
-  const std::string file = ReplayHeaderBytes(session, sim) + *body;
+  const std::string file = ReplayHeaderBytes(session, sim, mapSum_) + *body;
   if (hostfs::WriteFile(out, file))
     Logf(LogLevel::Info, "moho64ui: %s written from %s (%zu bytes of header, %zu of stream; seed %u)", out.c_str(),
          streamFile.c_str(), file.size() - body->size(), body->size(), session.header.seed);
@@ -2983,7 +3006,7 @@ bool GameSession::ServeSave() {
   if (!s.writing) {
     if (beatsBegun_ == s.after) return false;  // (the orders given before it go with the next beat)
     std::string header, text, data;
-    header = ReplayHeaderBytes(*last_, *sim_);
+    header = ReplayHeaderBytes(*last_, *sim_, mapSum_);
     std::string uids;
     for (const std::string& uid : lastUids_) uids += uid + "\n";
     for (const std::string& part : {std::string(kSavedText), header, uids, std::to_string(last_->focusArmy), std::to_string(last_->gameSpeed),
@@ -3432,6 +3455,7 @@ void GameSession::End() {
   loadAhead_.reset();
   recordsOpen_ = false;
   beatToFinish_ = false;
+  glide_ = Glide{}, workerEndedAt_ = {};  // (the next game's picture and beats begin afresh)
   aheadTo_ = 0, aheadRanTo_ = 0;
   replayEndAsked_ = false, replayOverAt_ = 0;  // (an end asked for in the last moment, in a pause: not the next replay's)
   load_ = Load::None;  // (a launch still loading is dropped)
@@ -3623,6 +3647,28 @@ void GameSession::PrepareSession(const SessionDescription& session, const std::v
     const simheap::InGame inGame(loadSim_.get());  // (a list too long for the string itself lies in the game's block too)
     loadSim_->sessionMods = h.mods;
   }
+  // The map's sum, worked out on a thread of its own while the simulation loads: a new game's for its replay, a replay's
+  // when it has one to compare with. (A loaded game's map is in its save.)
+  mapSumRun_ = {};
+  if (loadSim_ && !loaded_ && (session.replay ? !mapSumThen_.empty() : session.createReplay))
+    mapSumRun_ = std::async(std::launch::async, [this, scenario = h.scenario, map = h.map] {
+      std::string save, script;
+      lua_State* S = lua_open();
+      if (PushSerializedLua(S, scenario) && lua_istable(S, -1)) {
+        for (auto [key, to] : {std::pair<const char*, std::string*>{"save", &save}, {"script", &script}}) {
+          lua_pushstring(S, key), lua_rawget(S, -2);
+          if (lua_type(S, -1) == LUA_TSTRING) *to = lua_tostring(S, -1);
+          lua_pop(S, 1);
+        }
+      }
+      lua_close(S);
+      try {
+        return MapSum(*vfs_, map, save, script);
+      } catch (const std::exception& e) {  // (no memory for it: the game goes on without a sum)
+        Logf(LogLevel::Warning, "moho64ui: no sum of the map %s: %s", map.c_str(), e.what());
+        return std::string();
+      }
+    });
   loadUids_ = uids;
   loadOk_ = false;
   loadPrepared_ = false;
@@ -4104,6 +4150,14 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
   recordsOpen_ = true;
   orders_.clear();
   const ReplayHeader& h = session.header;
+  mapSum_ = mapSumRun_.valid() ? mapSumRun_.get() : std::string();
+  if (loaded_ && IsMapSum(h.mapSum)) mapSum_ = h.mapSum;  // (a loaded game's is in its save: the map it was begun on)
+  if (session.replay && !mapSum_.empty() && !mapSumThen_.empty() && mapSum_ != mapSumThen_) {
+    mapChanged_ = true;
+    Logf(LogLevel::Warning, "moho64ui: the map %s has changed since this replay was recorded (its sum %s, then %s): the replay may go differently",
+         h.map.c_str(), mapSum_.c_str(), mapSumThen_.c_str());
+  }
+  if (session.replay) mapSumThen_.clear();  // (asked once a replay: a jump back starts the same one again)
   StartReplayFile(session, sim);
   WriteReplayFromStream(session, sim);
   if (!session.replay) OpenProofWrite(sim);  // (the replay proof beside it; a replay's compare is FinishLoad's)
@@ -4131,7 +4185,7 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
     if (noTable_) {  // (a campaign's operation: no lobby's table says how it was launched; a replay file's header does)
       if (std::FILE* f = std::fopen((base + ".SCFAReplay").c_str(), "wb")) recordReplay_ = std::make_unique<RecordFile>(f, base + ".SCFAReplay");
       if (!recordReplay_) Logf(LogLevel::Warning, "moho64ui: cannot write %s.SCFAReplay", base.c_str());
-      else recordReplay_->Write(ReplayHeaderBytes(session, sim));
+      else recordReplay_->Write(ReplayHeaderBytes(session, sim, mapSum_));
     }
     if (std::FILE* f = std::fopen((base + ".seed").c_str(), "wb")) {
       std::fprintf(f, "seed %u\nmap %s\narmies %zu\nfocus army %d\n", h.seed, h.map.c_str(), h.armies.size(), session.focusArmy + 1);
@@ -5133,7 +5187,8 @@ void GameSession::PresentToWindow(const SoftwareTarget& target, const IntRect& c
     // (The picture shows moment - 1, between the beats round it: past the newest beat it stands still.)
     if (sim_) {
       const uint32_t newest = BeatRunning() ? beatFrom_ : sim_->tick();
-      if (moment - 1.0 > static_cast<double>(newest) + 1e-6) {
+      // (late, the glide: it stands when it has reached the newest beat before the next is in)
+      if (moment - 1.0 > static_cast<double>(newest) + (glide_.on ? -1e-6 : 1e-6)) {
         ++times.heldPictures;
         // (MOHO64UI_HELD_LOG=1: each held frame with where the beats stood, to find what holds them; 2026-10-28)
         static const bool heldLog = std::getenv("MOHO64UI_HELD_LOG") != nullptr;
@@ -6907,9 +6962,47 @@ void GameSession::HoldScans() {
     if (t) t->hold = waits;
 }
 
+// Each frame, after the beats' step (glide.h).
+void GameSession::MoveShown(double seconds) {
+  if (!sim_ || (save_ && save_->writing)) return;  // (a save being written on the beats' thread: the game stands still)
+  glide_.Move(BeatRunning() ? beatFrom_ : sim_->tick(), AskedTick(), seconds);
+}
+
+// The window's loop calls it where a frame has been shown and the next one's time has not come (the frame rate's limit,
+// or the screen's): behind, a beat that ends meanwhile would lie there for the rest of the frame and up to the next
+// Advance (4.4 ms of an 11.5 ms beat at the highest speed, measured 2026-12-28). Here it is finished and the next begun
+// as Advance does it, on the same thread, no frame under way. Not in a network game or a jump, with a save asked for,
+// behind the loading screen (RunAhead) or while the beats are held.
+// MOHO64UI_BEAT_CATCH=0: never.
+void GameSession::CatchBeat(std::chrono::steady_clock::time_point until) {
+  static const bool on = [] {
+    const char* v = std::getenv("MOHO64UI_BEAT_CATCH");
+    return !v || std::string(v) != "0";
+  }();
+  if (!on || !window) return;
+  using Clock = std::chrono::steady_clock;
+  while (sim_ && worker_ && beatToFinish_ && glide_.on && !aheadTo_ && !holdBeats_ && !save_ && !net_ && !rewinding_ && !seekTo_ && !CatchingUp()) {
+    if (BeatRunning()) {
+      const double left = std::chrono::duration<double>(until - Clock::now()).count();
+      if (left <= 0 || !worker_->WaitFor(left)) return;
+    }
+    advanceBeganAt_ = Clock::now();  // (the gap's measure: StartBeatOnThread)
+    FinishBeat();
+    const bool begun = sim_ && RunDueBeats(false);
+    GiveBeatSync();
+    if (!begun) return;
+  }
+}
+
 void GameSession::Advance(double seconds) {
   HoldScans();
   if (!sim_) return;
+  advanceBeganAt_ = std::chrono::steady_clock::now();
+  struct AtEnd {  // (whichever way it returns)
+    GameSession& s;
+    double seconds;
+    ~AtEnd() { s.MoveShown(seconds); }
+  } atEnd{*this, seconds};
   CheckKeptMoments();
   if (!postgame_ && !play_ && GameOver()) GameMoments(false);  // (the game's moments looked for from its end on, for the score screen)
   if (net_) {  // (a network game's speed: the one its clients agreed on, held down by every client's maxSP)
@@ -7021,6 +7114,11 @@ void GameSession::StartBeatOnThread() {
   if (!worker_) worker_ = std::make_unique<BeatWorker>();
   beatToFinish_ = true;
   beatBegunAt_ = std::chrono::steady_clock::now();
+  // (behind: what is lost between two beats; more than a tenth of a second is a pause, a save or a network game's wait)
+  if (glide_.on && workerEndedAt_ != std::chrono::steady_clock::time_point{} && beatBegunAt_ - workerEndedAt_ < std::chrono::milliseconds(100))
+    Times().beatGaps += std::chrono::duration<double>(beatBegunAt_ - workerEndedAt_).count(),
+        Times().gapWork += std::chrono::duration<double>(beatBegunAt_ - std::max(advanceBeganAt_, workerEndedAt_)).count(), ++Times().gaps;
+  workerEndedAt_ = {};
   // (what the beats' thread needs of this one's for the beat's sounds: see DecideBeatSounds)
   const bool decideSounds = sounds != nullptr;
   if (decideSounds) loopEntities_ = sounds->LoopEntities(), seekingAtBeat_ = seekTo_ != 0;
@@ -7073,7 +7171,8 @@ void GameSession::StartBeatOnThread() {
       if (views->describeId != 0xffffffffu && DescribeUnit(*sim_, views->describeId, &d)) views->describeText = DescribeUnitText(d);
       views->taken = true;
     }
-    workerViewsSeconds_ = std::chrono::duration<double>(Clock::now() - tv).count();
+    workerEndedAt_ = Clock::now();
+    workerViewsSeconds_ = std::chrono::duration<double>(workerEndedAt_ - tv).count();
   });
 }
 
