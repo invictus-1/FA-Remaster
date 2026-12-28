@@ -156,6 +156,10 @@ float3 LampsInAir(float3 p, float3 ray, out float3 points) {
         float4 tint = lightData[uint(lightGridSize.z) + light * 4 + 1];
         float4 beam = lightData[uint(lightGridSize.z) + light * 4 + 2];
         if (beam.w < -1.5) {  // a light to all sides ([nightlight] tint.w: how much of it the air shows, lights.h)
+          [branch] if (where.w > 100) {  // [flashair] (a very large flash by day: lights.h, hazeCut; more.x below -1.5: the place it rides on)
+            float4 more = lightData[uint(lightGridSize.z) + light * 4 + 3];
+            if (more.x > -1.5) fade *= 1 - more.y;
+          }
           points += tint.rgb * (tint.w * fade * LightShadeHulls(beam, p) * 3.14159265 * AirPhase(dot(l, ray), airLight.y));
           continue;
         }

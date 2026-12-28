@@ -881,6 +881,10 @@ Entity* FindSiteProp(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
   Vec3 mx{static_cast<float>(x0 + fp.sizeX), t.site.y + 1000.0f, static_cast<float>(z0 + fp.sizeZ)};
   std::vector<Entity*> cand;
   sim.entityGrid().GatherBox(mn.x, mn.z, mx.x, mx.z, 2, &cand);
+  // With the engine's fixes a thing that blocks the ground and can be reclaimed is cleared too when the site is not free:
+  // a map's rock not marked OBSTRUCTSBUILDING ended the order without a word (docs/deviations.md 34). Each once: the
+  // reclaim's result is not read, so a rock that cannot be reached or taken would be tried without end.
+  const bool rocks = sim.fixes && !LocationIsFree(sim, *t.bp, t.site.x, t.site.z) && !ExistingAtSite(sim, u, *t.bp, t.site);
   Entity* best = nullptr;
   float bestD = std::numeric_limits<float>::infinity();
   // MOHO64_DEBUG_PREPMOVE=<unit id>: the site, every prop gathered and what became of it
@@ -901,7 +905,9 @@ Entity* FindSiteProp(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
            b.z, ShapeOverlapsAABox(ws, mn, mx) ? 1 : 0, BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING") ? 1 : 0);
     if (a.x > mx.x || b.x < mn.x || a.y > mx.y || b.y < mn.y || a.z > mx.z || b.z < mn.z) continue;
     if (!ShapeOverlapsAABox(ws, mn, mx)) continue;
-    if (!BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING")) continue;
+    if (!BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING") &&
+        !(rocks && (static_cast<Prop*>(p)->occCaps & 15) && EntityRef(p) != t.rockTried && BpInCategory(sim, p->blueprint, "RECLAIMABLE")))
+      continue;
     float dx = p->position.x - u->position.x, dy = p->position.y - u->position.y, dz = p->position.z - u->position.z;
     float d2 = dx * dx + dy * dy + dz * dz;
     if (d2 < bestD) {
@@ -1607,6 +1613,7 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       if (Entity* p = FindSiteProp(sim, L, u, t)) {  // 0x5f6ea0: clear the site first
         BuildTask* c = NewChild(sim, CommandType::Reclaim, "Reclaim");
         c->goalId = EntityRef(p);
+        if (!BpInCategory(sim, p->blueprint, "OBSTRUCTSBUILDING")) t.rockTried = EntityRef(p);
         ReclaimTaskAbortMove(u);  // (the reclaim task's ctor)
         t.sub = c;
         t.subFrom = sim.tick() + 1;

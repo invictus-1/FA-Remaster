@@ -188,6 +188,7 @@ void HullWash::Draw(const View& view, const Camera& camera, gfx::Texture sceneDe
                     float mapHeight, float level) {
   drawn_ = 0;
   if (!ocean.Lifted() || ocean.Hulls() <= 0 || !sceneDepth || !heights || !Ready()) return;
+  if (unwaited && !device_->PipelineReady(pipeline_)) return device_->HurryPipeline(pipeline_);  // [oceansoft]
   Vec3 right, up, back;
   camera.Axes(&right, &up, &back);
   // [shoreline] (a picture shifted by the upscaler's jitter: the line of sight its pixels truly hold)

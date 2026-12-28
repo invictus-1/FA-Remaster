@@ -457,6 +457,7 @@ class Memory {
     VkMemoryAllocateFlagsInfo flags{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
     flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
     if (linear && deviceAddresses_) mai.pNext = &flags;
+    HitchLog::Wait waited("taking memory on the card");  // [waitnames]
     if (vkAllocateMemory(device_, &mai, nullptr, &b.memory) != VK_SUCCESS) {
       lock.lock();
       return false;
@@ -2413,6 +2414,7 @@ void VulkanDevice::DrainPresenter() {
 }
 
 void VulkanDevice::WaitPresented(int slot) {
+  HitchLog::Wait waited("a wait for the thread that shows the pictures");  // [waitnames]
   std::unique_lock<std::mutex> lock(presentMutex_);
   presentDone_.wait(lock, [&] { return !slotShowing_[slot]; });
 }
@@ -2964,6 +2966,7 @@ double VulkanDevice::CardFree() const {
 // The chain's image for the frame to come (a chain anew where it no longer fits the window): BeginFrame's, and with
 // the limiter on WaitForNextFrame's, so that any wait for an image comes before the input read.
 void VulkanDevice::AcquireImage(Frame& f) {
+  HitchLog::Wait waited("taking the window's next picture");  // [waitnames]
   LookAtWindowSize();
   bool failed = false;  // (no chain, and not because the window has no size just now)
   for (int attempt = 0; attempt < 2; ++attempt) {
@@ -3064,6 +3067,7 @@ void VulkanDevice::LimitFrames(bool justInTime) {
       if (id > shown_.Newest()) {
         // (a tenth of a second at most; after a wait that ran out, a window hidden or minimised, only looked at until
         // pictures are shown again, so that such a window's frames are not held up)
+        HitchLog::Wait waited("a wait for the window to take another picture");  // [waitnames]
         const VkResult r = vkWaitForPresent_(device_, swapchain_, id, latencyStalled_ ? 0 : 100000000ull);
         latencyStalled_ = r == VK_TIMEOUT;
         if (r == VK_SUCCESS && shown_.Shown(id, Now()) && vsync_) limiter_.Shown(shown_.Late(), false);
@@ -3072,10 +3076,14 @@ void VulkanDevice::LimitFrames(bool justInTime) {
     }
   } else if (held && !presentWait_) {
     // (the frame before the last)
+    HitchLog::Wait waited("a wait for the card to finish an earlier frame");  // [waitnames]
     Seen(vkWaitForFences(device_, 1, &frames_[(cur_ + 1) % kFrames].done, VK_TRUE, 100000000ull), "a wait for the card");
   }
   Frame& f = frames_[cur_];
-  Seen(vkWaitForFences(device_, 1, &f.done, VK_TRUE, UINT64_MAX), "a wait for the card");  // (done already: its acquire semaphore free again)
+  {
+    HitchLog::Wait waited("a wait for the card to finish an earlier frame");  // [waitnames]
+    Seen(vkWaitForFences(device_, 1, &f.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+  }  // (done already: its acquire semaphore free again)
   AcquireImage(f);
   earlyAcquired_ = imageHeld_;
   const double t2 = Now();
@@ -3219,7 +3227,10 @@ VkCommandBuffer VulkanDevice::UploadCommands() {
   Upload& u = uploads_[upload_];
   if (!uploadOpen_) {
     // (the batch's commands and staging are free again once the card is done with its last use)
-    Seen(vkWaitForFences(device_, 1, &u.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+    {
+      HitchLog::Wait waited("a wait for the card to finish an earlier copy");  // [waitnames]
+      Seen(vkWaitForFences(device_, 1, &u.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+    }
     for (auto& s : u.staging) {
       vkDestroyBuffer(device_, s.first, nullptr);
       memory_.Free(s.second);
@@ -3311,6 +3322,7 @@ void VulkanDevice::FlushUploads() {
   VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
   si.commandBufferCount = 1;
   si.pCommandBuffers = &u.cmd;
+  HitchLog::Wait waited("handing copies to the card (vkQueueSubmit)");  // [waitnames]
   Seen(vkQueueSubmit(queue_, 1, &si, u.done), "a queue's submit", true);
   upload_ = (upload_ + 1) % kUploadBatches;
   uploadOpen_ = false;
@@ -4742,7 +4754,10 @@ void VulkanDevice::BeginFrame(const float clearColor[4]) {
   // (the latency limiter, where the host did not wait before its input: its wait here)
   if (latency_ && !generating_ && !earlyAcquired_ && !imageHeld_ && !PhotoNow()) LimitFrames(false);  // (not for a photo's frames)
   Frame& f = frames_[cur_];
-  Seen(vkWaitForFences(device_, 1, &f.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+  {
+    HitchLog::Wait waited("a wait for the card to finish an earlier frame");  // [waitnames]
+    Seen(vkWaitForFences(device_, 1, &f.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+  }
   RecycleUploads();  // [vkpresent]
   if (generating_) WaitPresented(cur_);  // (the presenter no longer waits on this slot's fence)
   if (latency_ && latencySlots_[cur_].timed) TakeWork();  // (as Direct3D 12's: the slot's frame before, done now)
@@ -6114,9 +6129,13 @@ void VulkanDevice::EndFrame(std::vector<uint8_t>* capture, bool present) {
   si.pCommandBuffers = &cmd;
   si.signalSemaphoreCount = static_cast<uint32_t>(signals.size());
   si.pSignalSemaphores = signals.empty() ? nullptr : signals.data();
-  Seen(vkQueueSubmit(queue_, 1, &si, f.done), "a queue's submit", true);
+  {
+    HitchLog::Wait waited("handing the frame to the card (vkQueueSubmit)");  // [waitnames]
+    Seen(vkQueueSubmit(queue_, 1, &si, f.done), "a queue's submit", true);
+  }
   if (latency_ || measureLatency) latencySlots_[cur_].handed = Now(), latencySlots_[cur_].order = ++handedCount_;
   if (show) {
+    HitchLog::Wait waited("showing the picture (vkQueuePresentKHR)");  // [waitnames]
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
     pi.pWaitSemaphores = &rendered_[swapIndex_];

@@ -491,7 +491,11 @@ void Lights::Sums() {
     const size_t i = std::min(static_cast<size_t>(t), ramp.size() - 1), j = std::min(i + 1, ramp.size() - 1);
     const Vec3 color = Lerp(ramp[i], ramp[j], t - static_cast<float>(i)) * (strength * night);
     const float radius = f.explosion ? f.size * reach : std::min(f.size * reach, calmFlashReach);  // [calmflash]
-    if (color.x + color.y + color.z > 0.003f) lights_.push_back(Light{f.position, radius, color, 1, {}, -2, {}});
+    if (!(color.x + color.y + color.z > 0.003f)) continue;
+    lights_.push_back(Light{f.position, radius, color, 1, {}, -2, {}});
+    // [flashair] (its opening whole, a nuke's lights the land; cut from 1.5 s on, in full at 3 s)
+    const float gone = std::clamp((static_cast<float>(now_ - f.born) - 1.5f) / 1.5f, 0.0f, 1.0f);
+    lights_.back().hazeCut = (1 - largeFlashAir) * std::clamp((radius - 100) / 300, 0.0f, 1.0f) * gone * gone * (3 - 2 * gone);
   }
   {  // (checks: MOHO64_DEBUG_LIGHTLIST: every frame's small lights)
     static const bool list = std::getenv("MOHO64_DEBUG_LIGHTLIST") != nullptr;
@@ -605,7 +609,7 @@ void Lights::Sums() {
           uint32_t first = order[i];
           for (size_t k = i; k < j; ++k) first = std::min(first, order[k]);
           Vec3 at{0, 0, 0}, colour{0, 0, 0}, flux{0, 0, 0};  // ([mergeflux] flux: each light's colour times its reach squared)
-          float weight = 0, farthest = 0, brightestRider = -1, inAir = 0;  // ([nightlight] inAir: their air shares by brightness)
+          float weight = 0, farthest = 0, brightestRider = -1, inAir = 0, hazeCut = 0;  // ([nightlight] inAir: their air shares by brightness)
           const Light* rider = nullptr;  // (the brightest that rides on a model)
           for (size_t k = i; k < j; ++k) {
             const Light& l = lights_[order[k]];
@@ -615,11 +619,13 @@ void Lights::Sums() {
             flux = flux + l.color * (l.radius * l.radius);
             weight += w;
             inAir += l.air * w;
+            hazeCut += l.hazeCut * w;
             farthest = std::max(farthest, l.radius);
             if (l.hasOrigin && w > brightestRider) brightestRider = w, rider = &l;
           }
           const bool rides = rider != nullptr;
           const Vec3 riddenOn = rides ? rider->origin : Vec3{0, 0, 0};
+          if (rides) hazeCut = 0;  // ([flashair] its place in the row is the origin's)
           at = at * (1 / weight);
           float spread = 0;
           for (size_t k = i; k < j; ++k) {
@@ -640,6 +646,7 @@ void Lights::Sums() {
           kept.hasOrigin = rides;
           kept.origin = riddenOn;
           kept.air = inAir / weight;
+          kept.hazeCut = hazeCut / weight;
           for (size_t k = i; k < j; ++k)
             if (order[k] != first) gone[order[k]] = 1;
           joined += static_cast<int>(j - i) - 1;
@@ -1041,6 +1048,8 @@ void Lights::Sums() {
       p[13] = lights_[n].origin.x;
       p[14] = lights_[n].origin.y;
       p[15] = lights_[n].origin.z;
+    } else if (lights_[n].cosEdge < -1.5f) {
+      p[13] = lights_[n].hazeCut;  // [flashair] (air.cpp, LampsInAir)
     }
     if (!leader.empty() && leader[n] != n) p[12] -= static_cast<float>(leader[n] + 1) / 131072.0f;  // [lightgroups] (lighting.h, SmallLightGroup)
   }

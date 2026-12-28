@@ -632,6 +632,10 @@ class World {
   // squares' rule no longer by the order the units come in (buildings first, then lamps lit the frame before, then by the
   // unit's number), and a lamp keeps its shadow map while another is not clearly nearer (Lights::steady). Off: as before.
   bool steadyLamps = true;
+  // [flashair] the scripts' light of 300 units at a commander's end or a nuke (25 s long) is a lamp of 900 units' reach, and by day the
+  // haze stood red over the whole base: how much of such a light the air shows by full daylight (at night all of it; 1: as before,
+  // when the flash of the commander's end tinted all it could reach; 0.3 since 2026-12-28, Chris)
+  float flashAir = 0.3f;
   // [beside] The small lights' sums (Lights::Build) done on a thread of their own while the frames' thread poses the models and
   // builds the ray tracing scene. The same picture. Off (until timed): where they stand, as before. Viewer --lights-ahead.
   bool lightsAhead = true;  // [thrdefault] (see Ocean::bobThreads)
@@ -2228,6 +2232,8 @@ class World {
   static constexpr int kAheadAfterFrames = 30;
   int aheadFrames_ = kAheadAfterFrames;
   std::vector<std::string> aheadPads_, aheadKinds_, aheadPictures_;
+  // [tiershape] what the units' models are to be made with for their marks and wear (ModelCache::hitShapes, wearArt), before any is asked for
+  void ModelNeeds();
   bool AheadBegun();
   // Room on the card for what is made ahead (it holds 1-2.3 GB more by minute ten): asked of the card every 60 frames
   // (gfx MemoryBudget); while the card's use is within a gigabyte of 85 % of what the system grants this program, nothing
