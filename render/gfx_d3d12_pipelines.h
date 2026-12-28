@@ -45,6 +45,8 @@ namespace render::gfx {
 class D3D12PipelineStore {
  public:
   static constexpr uint64_t kMostBytes = 256ull << 20;
+  // [keepinplay] The most copied out while frames run: about 0.2 ms a MB, which a frame wanting a pipeline just then waits for.
+  static constexpr uint64_t kMostInPlay = 48ull << 20;
   ~D3D12PipelineStore() {
     StopKeeping();
     for (auto& u : used_) u.second->Release();
@@ -172,7 +174,7 @@ class D3D12PipelineStore {
 
   // Writes the library back to its file when pipelines were added since it was read or last written. [keepinplay] `inPlay`:
   // beside the frames. A frame that wants a new pipeline waits for the library's lock, so only the copying out is under it,
-  // not the room for it nor the file's writing, and a library past the cap is left for the proper end. `well` as KeepInPlay's,
+  // not the room for it nor the file's writing, and a library past kMostInPlay is left for the proper end. `well` as KeepInPlay's,
   // asked once more before the kept file is replaced. False: it could not be written (what was added is owed still).
   bool Save(bool inPlay = false, const std::function<bool()>& well = {}) {
     if (!added_) return true;
@@ -184,7 +186,7 @@ class D3D12PipelineStore {
         std::lock_guard<std::mutex> lock(mutex_);
         if (library_) room = library_->GetSerializedSize();
       }
-      if (!room || room >= kMostBytes) return true;
+      if (!room || room >= kMostInPlay) return true;
       data.resize(room + (4u << 20));
     }
     int adding = 0;
@@ -193,7 +195,7 @@ class D3D12PipelineStore {
       const auto from = std::chrono::steady_clock::now();
       if (!library_ || !added_ || frozen_) return true;  // ([devicelost] frozen: Open)
       SIZE_T size = library_->GetSerializedSize();
-      if (inPlay && (size > data.size() || size >= kMostBytes)) return true;  // (many more came just now: the next round, or the end)
+      if (inPlay && size > data.size()) return true;  // (many more came just now: the next round, or the end)
       adding = added_.exchange(0);
       if ((size >= kMostBytes && !Afresh(&size)) || !size || (data.resize(size), FAILED(library_->Serialize(data.data(), size)))) {
         added_ += adding;
