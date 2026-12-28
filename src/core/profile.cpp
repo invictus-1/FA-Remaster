@@ -33,6 +33,9 @@ namespace moho::prof {
 namespace {
 using Clock = std::chrono::steady_clock;
 std::thread::id g_owner;
+// What is counted here has one writer, the thread measured: think spaces (sim/think.cpp) run scripts on several threads at
+// once, and a label two of them wrote at the same time broke the text's memory (a run now and then stood still).
+bool Mine() { return std::this_thread::get_id() == g_owner; }
 int g_depth = 0;
 int g_next = -1;
 int g_source = kEngine;
@@ -54,7 +57,7 @@ std::map<std::string, std::pair<double, int>> g_fnTime;  // per function: inclus
 double g_totLastT = 0;  // MOHO64_PROFILE_LUATOTAL: the time of the last sample or Lua entry
 
 void Enter(lua_State*, int kind) {
-  if (std::this_thread::get_id() != g_owner) return;
+  if (!Mine()) return;
   if (g_depth++ != 0) return;
   g_source = g_next >= 0 ? g_next : (kind == 1 ? kThreadOther : kEngine);
   g_next = -1;
@@ -67,7 +70,7 @@ void Enter(lua_State*, int kind) {
 }
 
 void Exit(lua_State*) {
-  if (std::this_thread::get_id() != g_owner) return;
+  if (!Mine()) return;
   if (--g_depth != 0) return;
   const double ms = std::chrono::duration<double, std::milli>(Clock::now() - g_t0).count();
   g_sinceTake += ms;
@@ -79,7 +82,7 @@ void Exit(lua_State*) {
 }
 
 void GcHook(lua_State*, int end) {
-  if (InParallelTask()) return;  // (the think spaces' own, several at once)
+  if (!Mine()) return;
   if (!end) {
     g_gcT0 = NowMs();
     return;
@@ -88,7 +91,7 @@ void GcHook(lua_State*, int end) {
 }
 
 void SampleHook(lua_State* L, lua_Debug* ar) {
-  if (ar->event != LUA_HOOKCOUNT) return;
+  if (ar->event != LUA_HOOKCOUNT || !Mine()) return;
   ++g_sampleTotal;
   std::vector<std::string> seen;  // (a function counts once per sample, however deep it recurses)
   lua_Debug d;
@@ -102,6 +105,7 @@ void SampleHook(lua_State* L, lua_Debug* ar) {
 }
 
 void CallHook(lua_State* L, lua_Debug* ar) {
+  if (!Mine()) return;
   auto& st = g_callStacks[L];
   if (ar->event == LUA_HOOKCALL) {
     lua_getinfo(L, "Sn", ar);
@@ -175,7 +179,7 @@ TotVal& TotEntry(lua_State* L, lua_Debug* d, bool needInfo) {
   return v;
 }
 void TotHook(lua_State* L, lua_Debug* ar) {
-  if (std::this_thread::get_id() != g_owner) return;
+  if (!Mine()) return;
   if (ar->event == LUA_HOOKCALL) {
     ++TotEntry(L, ar, true).calls;
     return;
@@ -277,7 +281,9 @@ void InstallLuaTimer() {
   lua_gpg_prof_exit = Exit;
 }
 
-void NextSource(int s) { g_next = s; }
+void NextSource(int s) {
+  if (Mine()) g_next = s;
+}
 
 double TakeLuaMs() {
   const double v = g_sinceTake;
@@ -330,11 +336,14 @@ double HitchMs() {
 bool Hitch() { return HitchMs() > 0; }
 double NowMs() { return std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count(); }
 int Depth() { return g_depth; }
-void NextLabel(const std::string& label) { g_nextLabel = label; }
+void NextLabel(const std::string& label) {
+  if (Mine()) g_nextLabel = label;
+}
 void AddCall(std::string label, double ms) {
-  if (ms >= 0.2) g_beatCalls.emplace_back(ms, "  (nested) " + std::move(label));
+  if (ms >= 0.2 && Mine()) g_beatCalls.emplace_back(ms, "  (nested) " + std::move(label));
 }
 void AddSection(int s, double ms) {
+  if (!Mine()) return;
   g_secMs[s] += ms;
   ++g_secN[s];
 }

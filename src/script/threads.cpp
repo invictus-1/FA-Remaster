@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -153,6 +154,7 @@ struct ForkKeyHash {
 };
 std::unordered_map<ForkKey, ForkKind, ForkKeyHash> g_forkKinds;
 std::unordered_set<std::string> g_forkLabels;
+std::mutex g_forkMutex;  // (both: think spaces fork at the same time, sim/think.h)
 }  // namespace
 
 void ThreadScheduler::Fork(lua_State* caller, int fn, int nargs) {
@@ -166,6 +168,7 @@ void ThreadScheduler::Fork(lua_State* caller, int fn, int nargs) {
     lua_pushvalue(caller, fn);
     if (lua_getinfo(caller, ">S", &ar) && ar.source) {
       const simheap::Scope outside(-1);  // (the table outlives the game: core/sim_heap.h)
+      const std::lock_guard<std::mutex> one(g_forkMutex);
       ForkKind& k = g_forkKinds[ForkKey{ar.source, ar.linedefined}];
       if (k.kind < 0 || k.source != ar.source) {
         k.source = ar.source;
