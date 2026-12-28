@@ -44,15 +44,20 @@ later if its benefits are legit then yeah lets do it").
    lacks the start line "M28AI is our variant" is refused: no idle M28 again), then for the release
    `py ui/tools/package.py program --out <stage> --build --profile moho64ui.profdata` (it builds `--lto --gui --pgo-use`).
 
-The recipe (recipe "ui-pgo 1", the training program at the release's commit, each run to its orderly end; every run
+The recipe (recipe "ui-pgo 2", since 2026-12-28; the training program at the release's commit, each run to its orderly end; every run
 with `--our-mods <checkout>/mods`: a program outside the source tree finds no mods of ours, and without the M28 variant
 the M28 AIs stand idle: the M28 runs of the profile of 2026-12-17 had 3 units at tick 4,000 where the plain program's
 game had 251; check a run's log for "m28-variant" and its unit count before merging it):
 - without the world's picture: M28 with mods, 24,000 frames on 8 threads; SETONS_R with the AIs, 18,000 frames on one
-  thread and 36,000 on 8; the lab's quick suite and its replay, timeline, options and scale jobs;
+  thread and 36,000 on 8; the game without FAF with its own AIs, 24,000 frames on 4 (new in "ui-pgo 2": many will play it
+  so); the lab's quick suite and its replay, timeline, options, scale and long_evening jobs (the last: eight games one
+  after another in one run, with FAF and without);
 - with the picture (1920x1080): SETONS_R with the AIs 5,400 frames, a forest view without fog 1,800, a fight 3,600, and
   Campaign Mission 1 from the main menu 6,000.
-The lab's scripts that run it are kept beside the profile; the record's runs show what was run.
+One script of the lab does all of it, in stages (build, games, picture, record, use), and calls a run RED that did not end
+in order, left no profile, or played no game (fewer than 100 beats, "the game did not load"): a training program that
+starts and finds its script folder missing ends quickly and leaves a profile that is not empty. The record's runs show
+what was run. A test that limits a time in milliseconds may be red in the training program, which is several times slower.
 
 The profile of 2026-12-17 (31 runs without the world's picture, then with it: a fight, a forest view on SETONS_R,
 Mission 1) is kept in the lab, outside the repository.

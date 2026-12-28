@@ -21,7 +21,7 @@ import argparse, datetime, glob, hashlib, json, os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SOURCES = ("src", "render", "third_party", ":(glob)ui/**/*.cpp", ":(glob)ui/**/*.h", ":(glob)ui/**/*.inc", ":(glob)ui/**/*.c",
                "ui/build_ui.py")  # (package.py's PGO_SOURCES)
-RECIPE = "ui-pgo 1 (docs/ui-pgo.md, 2026-12-17)"
+RECIPE = "ui-pgo 2 (docs/ui-pgo.md, 2026-12-28)"
 
 
 def fail(text):
