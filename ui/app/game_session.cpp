@@ -1,6 +1,7 @@
 #include "app/game_session.h"
 
 #include "app/backdrop.h"
+#include "app/map_sum.h"
 #include "app/menu_flight.h"
 #include "app/window.h"
 
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <future>
 #include <map>
 #include <mutex>
 #include <set>
@@ -2688,6 +2690,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
     *why = "a session is running already";
     return false;
   }
+  mapSumThen_.clear(), mapChanged_ = false;
   std::optional<std::string> data;
   std::optional<ReplayHeader> h;
   if (!ReplayReady(L, file, &data, &h, why)) {
@@ -2724,6 +2727,10 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
       // recordings) the engine's own rule stands: no fixes for a replay.
       lua_getfield(L, -1, "RemasterFixes");
       if (lua_isstring(L, -1) && std::string(lua_tostring(L, -1)) == "on") session.fixes = 1;
+      lua_pop(L, 1);
+      lua_getfield(L, -1, "RemasterMapSum");  // (what the map was then: OpenRecords compares)
+      if (lua_isstring(L, -1)) mapSumThen_ = lua_tostring(L, -1);
+      if (mapSumThen_.compare(0, 2, "1:") != 0) mapSumThen_.clear();  // (a later build's own way of adding up)
     }
   }
   lua_settop(L, top);
@@ -2772,7 +2779,8 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
 namespace {
 // A replay file's header, the original's format (as the engine's ReadReplayHeader reads it, sim/replay.cpp); the command
 // stream follows it.
-std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim) {
+// (`mapSum`: a sum of the map, noted beside the script fixes, or ""; app/map_sum.h)
+std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim, const std::string& mapSum) {
   const ReplayHeader& h = session.header;
   std::string out;
   auto cstr = [&](const std::string& s) { out += s, out.push_back('\0'); };
@@ -2790,16 +2798,16 @@ std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim)
   // The table is made in a scratch Lua state, never the sim's: an object made there outside the
   // game's own flow would shift the sim's object serials, and with them its pairs() order.)
   std::string scenario = h.scenario;
-  if (sim.fixes) {
+  if (sim.fixes || !mapSum.empty()) {
     lua_State* S = lua_open();
     const int top = lua_gettop(S);
     if (PushSerializedLua(S, h.scenario) && lua_istable(S, -1)) {
       lua_pushstring(S, "Options");
       lua_rawget(S, top + 1);
       if (lua_istable(S, -1)) {
-        lua_pushstring(S, "RemasterFixes");
-        lua_pushstring(S, "on");
-        lua_rawset(S, -3);
+        auto note = [&](const char* key, const char* value) { lua_pushstring(S, key), lua_pushstring(S, value), lua_rawset(S, -3); };
+        if (sim.fixes) note("RemasterFixes", "on");
+        if (!mapSum.empty()) note("RemasterMapSum", mapSum.c_str());
         scenario.clear();  // (SerializeLua appends)
         SerializeLua(S, top + 1, &scenario);
       }
@@ -2844,7 +2852,7 @@ void GameSession::StartReplayFile(const SessionDescription& session, const Sim& 
   }
   currentReplay = TextOf(file);
   replay_ = std::make_unique<RecordFile>(open, currentReplay);
-  replay_->Write(ReplayHeaderBytes(session, sim));
+  replay_->Write(ReplayHeaderBytes(session, sim, mapSum_));
   Logf(LogLevel::Info, "moho64ui: this game's replay is %s", currentReplay.c_str());
 }
 
@@ -2872,7 +2880,7 @@ void GameSession::WriteReplayFromStream(const SessionDescription& session, const
     RequestExit();
     return;
   }
-  const std::string file = ReplayHeaderBytes(session, sim) + *body;
+  const std::string file = ReplayHeaderBytes(session, sim, mapSum_) + *body;
   if (hostfs::WriteFile(out, file))
     Logf(LogLevel::Info, "moho64ui: %s written from %s (%zu bytes of header, %zu of stream; seed %u)", out.c_str(),
          streamFile.c_str(), file.size() - body->size(), body->size(), session.header.seed);
@@ -3623,6 +3631,23 @@ void GameSession::PrepareSession(const SessionDescription& session, const std::v
     const simheap::InGame inGame(loadSim_.get());  // (a list too long for the string itself lies in the game's block too)
     loadSim_->sessionMods = h.mods;
   }
+  // The map's sum, worked out on a thread of its own while the simulation loads: a new game's for its replay, a replay's
+  // when it has one to compare with. (A loaded game's map is in its save.)
+  mapSumRun_ = {};
+  if (loadSim_ && !loaded_ && (session.replay ? !mapSumThen_.empty() : session.createReplay))
+    mapSumRun_ = std::async(std::launch::async, [this, scenario = h.scenario, map = h.map] {
+      std::string save, script;
+      lua_State* S = lua_open();
+      if (PushSerializedLua(S, scenario) && lua_istable(S, -1)) {
+        for (auto [key, to] : {std::pair<const char*, std::string*>{"save", &save}, {"script", &script}}) {
+          lua_pushstring(S, key), lua_rawget(S, -2);
+          if (lua_type(S, -1) == LUA_TSTRING) *to = lua_tostring(S, -1);
+          lua_pop(S, 1);
+        }
+      }
+      lua_close(S);
+      return MapSum(*vfs_, map, save, script);
+    });
   loadUids_ = uids;
   loadOk_ = false;
   loadPrepared_ = false;
@@ -4104,6 +4129,13 @@ void GameSession::OpenRecords(const SessionDescription& session, const Sim& sim)
   recordsOpen_ = true;
   orders_.clear();
   const ReplayHeader& h = session.header;
+  mapSum_ = mapSumRun_.valid() ? mapSumRun_.get() : std::string();
+  if (session.replay && !mapSum_.empty() && !mapSumThen_.empty() && mapSum_ != mapSumThen_) {
+    mapChanged_ = true;
+    Logf(LogLevel::Warning, "moho64ui: the map %s has changed since this replay was recorded (its sum %s, then %s): the replay may go differently",
+         h.map.c_str(), mapSum_.c_str(), mapSumThen_.c_str());
+  }
+  if (session.replay) mapSumThen_.clear();  // (asked once a replay: a jump back starts the same one again)
   StartReplayFile(session, sim);
   WriteReplayFromStream(session, sim);
   if (!session.replay) OpenProofWrite(sim);  // (the replay proof beside it; a replay's compare is FinishLoad's)

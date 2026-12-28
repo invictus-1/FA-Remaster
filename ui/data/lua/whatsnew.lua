@@ -13,6 +13,7 @@ Entries = {
         "Fixed: the orange bars over the small Cybran builder drones no longer stay on the screen when you zoom far out, as in the original. Reported by NukemD.",
         "Fixed: when you only watch a game and load it from a save, the Observer row is in the score list again. And a right click takes an order's pointer away there too. Reported by Rikitik, thank you!",
         "Fixed: with FAF, the hotkey that picks a build template by the ground under the pointer offers your land templates on land. Until now it took nearly all ground for water. FAF's depth marks under the pointer work over water too.",
+        "If a map was changed after you recorded a replay on it, the replay tells you when it starts, because it may play out differently. This works for games you play from now on.",
     } },
     { date = "2026-12-26", lines = {
         "The Remastered tab in the Options is shorter: each section shows its most important settings first, and a button beside its name brings the rest.",

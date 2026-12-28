@@ -132,6 +132,8 @@ class GameSession {
   // files it was made with ("faf", "plain", "original"), "map:<its map, which is not installed>", or "mods:<those not
   // installed, or only in another version>"; "": it was refused for something else, or not at all. Told once.
   std::string TakeOtherFiles() { return std::exchange(otherFiles_, std::string()); }
+  // The replay running was recorded on this map as it was before a change: true once (app/map_sum.h).
+  bool TakeMapChanged() { return std::exchange(mapChanged_, false); }
   bool LaunchSaved(lua_State* L, std::string* why);
   // The loaded game's `state`, once, for its interface's scripts; whether the game running was loaded.
   std::string TakeSavedState();
@@ -981,6 +983,9 @@ class GameSession {
   bool ServeSave();
   struct SavedGameInfo;
   std::string otherFiles_;  // (TakeOtherFiles)
+  std::future<std::string> mapSumRun_;  // the map's sum being worked out beside the load (PrepareSession, OpenRecords)
+  std::string mapSum_, mapSumThen_;     // it, and the one in the header of the replay played ("": none, or compared already)
+  bool mapChanged_ = false;             // (TakeMapChanged)
   std::unique_ptr<SavedGameInfo> loadDue_, loaded_;
   bool LoadSaved();
   // The recorded game's fingerprint beside its record (<replayOut>.fp: the engine's sim/fingerprint.h, one line per

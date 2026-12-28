@@ -2198,3 +2198,6 @@ tr: Immer
 
 en: Heavy artillery, battleships and other slow-firing units show a bar that fills until their next shot is ready: only while selected or under the mouse, or always, as in the original game.
 tr: Schwere Artillerie, Schlachtschiffe und andere langsam feuernde Einheiten zeigen einen Balken, der sich füllt, bis ihr nächster Schuss bereit ist: nur solange sie ausgewählt sind oder unter dem Mauszeiger liegen, oder immer, wie im Originalspiel.
+
+en: This map has changed since the replay was recorded. The replay may play out differently.
+tr: Diese Karte wurde seit der Aufzeichnung geändert. Die Wiederholung kann anders verlaufen.

@@ -262,6 +262,11 @@ function OnFirstUpdate()
         import("/moho64ui/lua/timeline.lua").Create()
         local opened, why = pcall(function() return import("/moho64ui/lua/reportopen.lua").OnReplayStart() end)
         if not opened then WARN("FA Remastered: the opened report: " .. tostring(why)) end
+        if rawget(_G, 'moho64ui_ReplayMapChanged') and moho64ui_ReplayMapChanged() then
+            local text = LOC("This map has changed since the replay was recorded. The replay may play out differently.")
+            LOG("FA Remastered: " .. text)
+            import("/lua/ui/game/textdisplay.lua").PrintToScreen({ text = text, size = 20, color = 'ffffd200', duration = 10, location = 'center' })
+        end
     end
 end
 
