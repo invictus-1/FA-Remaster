@@ -2026,7 +2026,9 @@ void GroundCover::PlaceFar(const View& view, const Camera& camera, gfx::Texture 
       if (want[b] > 0) room_[b] = static_cast<uint32_t>(std::min<double>(PlantModels::kMostInBucket, want[b] * 1.3 + 32));
   }
   // [gpuscenery] (drawn by the lists' own counts: each list that may have plants its whole room)
-  modelArgsNow_ = indirectModels && modelArgs_ && modelArgsBuffer_ && device_->IndirectDraws() && device_->PipelineReady(modelArgs_) && device_->PipelineMade(modelArgs_);
+  modelArgsNow_ = indirectModels && modelArgs_ && modelArgsBuffer_ && device_->IndirectDraws() && device_->PipelineReady(modelArgs_);
+  if (modelArgsNow_ && !device_->PipelineMade(modelArgs_)) device_->SetPipeline(modelArgs_);  // (tried once more here, with its message: Decals::Usable)
+  modelArgsNow_ = modelArgsNow_ && device_->PipelineMade(modelArgs_);
   if (modelArgsNow_)
     for (uint32_t& r : room_)
       if (r) r = PlantModels::kMostInBucket;

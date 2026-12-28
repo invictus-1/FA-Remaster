@@ -4026,6 +4026,15 @@ bool MeshRenderer::CardPipelines() {
   if (!cardReady_) {
     for (const auto& c : cardOf_)
       if (!device_->PipelineReady(c.second)) return false;
+    // (one that failed behind is tried once more here, with its message; should it fail again the processor picks, as what
+    // it draws would be missing)
+    for (const auto& c : cardOf_) {
+      if (!device_->PipelineMade(c.second) && device_->IndirectDraws()) device_->SetPipeline(c.second);
+      if (!device_->PipelineMade(c.second)) {
+        if (device_->IndirectDraws()) cardFailed_ = true;
+        return false;
+      }
+    }
     cardReady_ = true;
   }
   return true;

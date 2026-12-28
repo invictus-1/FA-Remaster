@@ -485,8 +485,11 @@ bool CardScenery::MakePipelines() {
 
 bool CardScenery::Ready() {
   if (made_ <= 0) return false;
-  for (gfx::Pipeline p : {pickCs_, basesCs_, layCs_})  // (one that could not be made: ready, but never made)
-    if (!device_->PipelineReady(p) || !device_->PipelineMade(p)) return false;
+  for (gfx::Pipeline p : {pickCs_, basesCs_, layCs_}) {  // (one that could not be made: ready, but never made)
+    if (!device_->PipelineReady(p)) return false;
+    if (!device_->PipelineMade(p) && device_->IndirectDraws()) device_->SetPipeline(p);  // (tried once more here, with its message: Decals::Usable)
+    if (!device_->PipelineMade(p)) return false;
+  }
   return true;
 }
 
