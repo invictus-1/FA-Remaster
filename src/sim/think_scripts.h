@@ -148,10 +148,10 @@ end
 -- Of the engine's other functions only the questions, by their first word or by name: every other one could change the match, draw from its
 -- random stream or fill something the match keeps, and is refused while the spaces think
 local asks = {}
-for _, n in {'Get', 'Is', 'Been', 'Has', 'Find', 'Num', 'Reached', 'At', 'Following', 'Platoon', 'Calculate', 'Check', 'Weapon', 'Test', 'Entity',
-  'CanFire', 'CanBuild', 'CanBuildStructureAt', 'CanBuildPlatoon', 'CanAttackTarget', 'CanFormPlatoon', 'CanConsiderFormingPlatoon',
-  'ArmyGetHandicap', 'ArmyIsCivilian', 'ArmyIsOutOfGame', 'ListArmies', 'OkayToMessWithArmy', 'CheatsEnabled', 'SessionIsReplay', 'ShouldCreateInitialArmyUnits',
-  'EconomyEventIsDone', 'ParseEntityCategory', 'SpecFootprints', 'SecondsPerTick', 'SelectedUnit', 'DebugGetSelection', 'EnumColorNames',
+for _, n in {'Get', 'Is', 'Been', 'Has', 'Num', 'Reached', 'At', 'Following', 'Platoon', 'Calculate', 'Check', 'Weapon', 'Test', 'Entity',
+  'CanBuild', 'CanBuildStructureAt', 'CanBuildPlatoon', 'CanFormPlatoon', 'FindPlaceToBuild', 'FindUpgradeBP', 'FindClosestArmyWithBase', 'CanConsiderFormingPlatoon',
+  'ArmyGetHandicap', 'ArmyIsCivilian', 'ArmyIsOutOfGame', 'ListArmies', 'OkayToMessWithArmy', 'SessionIsReplay', 'ShouldCreateInitialArmyUnits',
+  'EconomyEventIsDone', 'ParseEntityCategory', 'SecondsPerTick', 'SelectedUnit', 'DebugGetSelection', 'EnumColorNames',
   'Dirname', 'Basename', 'FileCollapsePath', 'DiskFindFiles', 'DiskGetFileInfo', 'DiskToLocal', 'StringJoin', 'DrawCircle', 'DrawLine', 'DrawLinePop',
   'Sound', 'RPCSound', 'Rect', 'Vector', 'Vector2', 'VAdd', 'VDiff', 'VDist2', 'VDist2Sq', 'VDist3', 'VDist3Sq', 'VDot', 'VMult', 'VPerpDot',
   'EulerToQuaternion', 'OrientFromDir', 'MinLerp', 'MinSlerp', 'MATH_IRound', 'MATH_Lerp', 'STR_GetTokens', 'STR_Utf8Len', 'STR_Utf8SubString', 'STR_itox', 'STR_xtoi',
