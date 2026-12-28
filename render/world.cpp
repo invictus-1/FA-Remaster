@@ -1082,6 +1082,7 @@ bool World::AheadBegun() {
   if (!effectsAhead_ || aheadFrames_ >= kAheadAfterFrames) return true;
   if (++aheadFrames_ < kAheadAfterFrames) return false;
   if (aheadRoom_) {  // (no room on the card: left to their first use, as before)
+    ModelNeeds();
     textures.MakeAhead(aheadPads_);
     models.MakeAhead(aheadKinds_);
     textures.MakeAhead(aheadPictures_, true);
@@ -1096,6 +1097,7 @@ bool World::AheadBegun() {
 void World::MakeSessionModels(const std::vector<std::string>& unitIds, const std::vector<std::pair<std::string, std::string>>& props,
                               const std::atomic<bool>* stop) {
   const bool rayed = (rayReflections || rayLightShadows) && RaysReady();  // (their ray-traced structures too, where rays are used)
+  ModelNeeds();
   for (const std::string& id : unitIds) {
     if (stop && stop->load(std::memory_order_acquire)) return;
     const Model* m = models.Unit(id);
@@ -1116,6 +1118,7 @@ void World::MakeAhead(const std::vector<std::string>& unitIds) {
     aheadKinds_.insert(aheadKinds_.end(), unitIds.begin(), unitIds.end());
     return;
   }
+  ModelNeeds();
   models.MakeAhead(unitIds);
 }
 
@@ -4559,6 +4562,7 @@ const Model* World::PropModel(const std::string& given, const std::string& mesh)
     const size_t end = id.rfind("_mesh_wreck");
     if (end != std::string::npos) id.resize(end);
     if (const Model* own = models.RemasteredWreck(id)) return own;  // (a remastered unit's own wreck, as painted)
+    ModelNeeds();  // [tiershape] (after a lost device the kept wrecks are laid before anything else asks for a unit)
     return models.Wreck(models.Unit(id), false);
   }
   const Model* named = vfs_->Exists(moho::Vfs::Normalize(mesh + ".bp")) ? models.Blueprint(terrain.SeasonOf().Prop(mesh + ".bp")) : nullptr;
@@ -4919,6 +4923,13 @@ void World::SmoothProps(double clock) {
     it = static_cast<double>(it->second.tick) * 0.1 < clock - 1 ? propBeats_.erase(it) : std::next(it);
 }
 
+// [tiershape] (2026-12-28: set first by WatchWear, in the first frame drawn, after that frame had asked for the next tiers' models: those were
+// made ahead without their shapes, fitted nothing and were made again in a frame, 4 to 9 ms each; and what the session's thread made had none)
+void World::ModelNeeds() {
+  if (unitScars) models.hitShapes = true;  // (models loaded from now on keep their triangles for where hits lie)
+  if (unitGrime || unitDamage) models.wearArt = true;  // [grime] (and their wear art: unit_grime.h)
+}
+
 void World::WatchWear(const Frame& frame) {
   wear.DropReady();  // [manyunits]
   wear.threads = unitThreads;
@@ -4926,8 +4937,7 @@ void World::WatchWear(const Frame& frame) {
   wear.snow = unitSnow;
   wear.dirt = unitDirt;  // [unit dirt]
   wear.grime = unitGrime, wear.damage = unitDamage;  // [grime]
-  if (unitScars) models.hitShapes = true;  // (models loaded from now on keep their triangles for where hits lie)
-  if (unitGrime || unitDamage) models.wearArt = true;  // [grime] (and their wear art: unit_grime.h)
+  ModelNeeds();
   if (look != Look::Modern || !(unitScars || unitSnow || unitDirt || unitGrime || unitDamage)) return;
   const bool weather = timeOfDay >= 0;  // (the weather is only there with a time of day)
   auto modelOf = [&](uint32_t blueprint, bool make) -> const Model* {
@@ -5219,6 +5229,7 @@ void World::ReadFreshKinds(const Frame& frame) {
     const std::string& id = (*frame.blueprints)[u.blueprint];
     if (!id.empty() && std::find(fresh.begin(), fresh.end(), id) == fresh.end()) fresh.push_back(id);
   }
+  ModelNeeds();
   if (!fresh.empty()) models.Prefetch(fresh);
   if (readAhead)  // [hitches] (what each new kind upgrades to, made ahead: ModelCache::ReadAheadUpgrade)
     for (const std::string& id : fresh) models.ReadAheadUpgrade(id);

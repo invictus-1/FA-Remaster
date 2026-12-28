@@ -2232,6 +2232,8 @@ class World {
   static constexpr int kAheadAfterFrames = 30;
   int aheadFrames_ = kAheadAfterFrames;
   std::vector<std::string> aheadPads_, aheadKinds_, aheadPictures_;
+  // [tiershape] what the units' models are to be made with for their marks and wear (ModelCache::hitShapes, wearArt), before any is asked for
+  void ModelNeeds();
   bool AheadBegun();
   // Room on the card for what is made ahead (it holds 1-2.3 GB more by minute ten): asked of the card every 60 frames
   // (gfx MemoryBudget); while the card's use is within a gigabyte of 85 % of what the system grants this program, nothing
