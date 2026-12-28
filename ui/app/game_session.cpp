@@ -2136,11 +2136,6 @@ double GameSession::AskedTick() const {
   return tick + due_ / 0.1;
 }
 
-// Each frame, after the beats' step (glide.h).
-void GameSession::MoveShown(double seconds) {
-  if (sim_) glide_.Move(BeatRunning() ? beatFrom_ : sim_->tick(), AskedTick(), seconds);
-}
-
 namespace {
 // The player's profile name (the game's own prefs.lua: GetCurrentProfile().Name), "" for none.
 std::string ProfileName(lua_State* L) {
@@ -6927,6 +6922,12 @@ void GameSession::HoldScans() {
     if (t) t->hold = waits;
 }
 
+// Each frame, after the beats' step (glide.h).
+void GameSession::MoveShown(double seconds) {
+  if (!sim_ || (save_ && save_->writing)) return;  // (a save being written on the beats' thread: the game stands still)
+  glide_.Move(BeatRunning() ? beatFrom_ : sim_->tick(), AskedTick(), seconds);
+}
+
 // The game is behind and the running beat about to end: the frame about to be drawn would hold up the next beat until it
 // is shown (some 4 to 6 ms lost a beat at the highest speed, measured 2026-12-27: up to a quarter of the time there). So
 // this frame waits for that end, when less is left of the beat than a frame takes, once a beat. Only while the beats are
@@ -6938,11 +6939,12 @@ bool GameSession::WaitForNearEnd() {
     return v ? std::atof(v) : 1.0;
   }();
   if (part <= 0 || beatSeconds_ > 0.05 || !window || !glide_.on || !worker_ || beatSeconds_ <= 0 || waitedFor_ == beatFrom_) return false;
+  if (due_ + lastFrameSeconds_ * std::pow(10.0, pace.rate / 10.0) < 0.1 - lead_) return false;  // (the next one is not due yet)
   const double limit = outsideSeconds_ * part;
   const double left = beatSeconds_ - std::chrono::duration<double>(std::chrono::steady_clock::now() - beatBegunAt_).count();
   if (left > limit || left < -0.25 * beatSeconds_) return false;  // (or it is far longer than the last ones: no telling when)
   waitedFor_ = beatFrom_;
-  return worker_->WaitFor(limit);
+  return worker_->WaitFor(std::min(limit, std::max(left, 0.0) + 0.25 * beatSeconds_));
 }
 
 void GameSession::Advance(double seconds) {
@@ -7073,7 +7075,8 @@ void GameSession::StartBeatOnThread() {
   if (!worker_) worker_ = std::make_unique<BeatWorker>();
   beatToFinish_ = true;
   beatBegunAt_ = std::chrono::steady_clock::now();
-  if (glide_.on && workerEndedAt_ != std::chrono::steady_clock::time_point{})  // (behind: what is lost between two beats)
+  // (behind: what is lost between two beats; more than a tenth of a second is a pause, a save or a network game's wait)
+  if (glide_.on && workerEndedAt_ != std::chrono::steady_clock::time_point{} && beatBegunAt_ - workerEndedAt_ < std::chrono::milliseconds(100))
     Times().beatGaps += std::chrono::duration<double>(beatBegunAt_ - workerEndedAt_).count(),
         Times().gapWork += std::chrono::duration<double>(beatBegunAt_ - std::max(advanceBeganAt_, workerEndedAt_)).count(), ++Times().gaps;
   workerEndedAt_ = {};

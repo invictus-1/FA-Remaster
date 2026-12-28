@@ -30,9 +30,9 @@ struct Glide {
       *this = Glide{};
       newest = newestNow;
     } else if (newestNow != newest) {
-      double each = (clock - arrived) / static_cast<double>(newestNow - newest);
+      double each = std::min(2.0, (clock - arrived) / static_cast<double>(newestNow - newest));  // (longer: a pause or a hold)
       if (arrived <= 0) every = 0;  // (the first arrival tells no time between two)
-      else if (every <= 0) every = each, spread = 0;
+      else if (every <= 0 || each < 0.4 * every) every = each, spread = 0;  // (or the one before was no pace, a pause in it)
       else {
         each = std::min(each, every * 3.0);  // (a pause between them)
         spread += 0.2 * (std::fabs(each - every) - spread), every += 0.2 * (each - every);

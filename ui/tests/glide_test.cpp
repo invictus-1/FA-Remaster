@@ -117,6 +117,20 @@ int main() {
     Check(back >= 0, "paused while late, then on: never back", back);
     Check(!g.on, "on in time after the pause: the glide is over", g.shown);
   }
+  {  // a long pause before the second beat is no pace: afterwards, late, the world moves on without a leap
+    Glide g;
+    g.Move(100, 100.5, frame), g.Move(101, 101.5, frame);  // (the first arrival)
+    for (int i = 0; i < 7200; ++i) g.Move(101, 101.5, frame);
+    uint32_t n = 101;
+    double last = 0, most = 0;
+    for (int i = 0; i < 1200; ++i) {  // (each beat 150 ms)
+      if (i % 18 == 0) ++n;
+      g.Move(n, n + 9.0, frame);
+      if (last > 0) most = std::max(most, g.shown - last);
+      last = g.shown;
+    }
+    Check(most < 0.5, "a minute's pause, then late: no leap", most);
+  }
   {  // another game: begun afresh
     Glide g;
     for (int i = 0; i < 50; ++i) g.Move(100 + i / 10, 200, frame);

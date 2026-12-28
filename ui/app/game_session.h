@@ -657,6 +657,7 @@ class GameSession {
   int SyncsOwed() const;
   // While a beat runs there: the time that passes (the picture's moment moves on; no beat starts).
   void AdvanceClock(double seconds);
+  void MoveShown(double seconds);  // (the picture's clock while the beats come late, each frame: glide.h)
   // A beat still on its thread: wait for it and finish it (its sounds, its sync).
   void WaitForBeat();
   // The world picture's own numbers for the performance statistics (WorldPicture::LastStats: the
@@ -749,7 +750,6 @@ class GameSession {
   double lastFrameSeconds_ = 0;  // the last frame's real time (Advance's `seconds`)
   Glide glide_;  // (the picture's own clock while the beats come late: glide.h)
   double AskedTick() const;
-  void MoveShown(double seconds);
   // The end of a running beat waited for when it is near and the game is behind (WaitForNearEnd), so that the next
   // begins at once and not a frame later: how long the beats took lately, the frame's time outside Advance, the last
   // beat waited for, and when the beat on the thread was over.
