@@ -26,53 +26,55 @@ struct Glide {
   double clock = 0, arrived = 0;  // the frames' time, and when that beat was first seen (0: not yet)
   bool stands = true;             // (at the newest beat: the beats come quickly)
   bool there = true;              // (standing: it has reached the newest beat)
-  int quick = 0;                  // (beats in a row that came far quicker than the average)
   double every = 0, spread = 0;   // the time from one beat to the next lately, and how far it strays (seconds)
+  int times = 0, quick = 0, slow = 0;  // (the times taken into `every`; those in a row far under it, and far over it)
 
   // A frame `seconds` after the last: the newest beat there is, and the moment asked for.
   void Move(uint32_t newestNow, double asked, double seconds) {
     clock += seconds;
     const double limit = static_cast<double>(newestNow) + 1.0;
+    // (The most that one frame may move on: what the world standing at the newest beat would, a beat or all that came.)
+    const double most = newestNow > newest ? static_cast<double>(newestNow - newest) : 1.0;
     if (newestNow < newest || newestNow > newest + 5) {  // (another game, a jump, the load's beats: begun afresh)
       *this = Glide{};
       newest = newestNow;
     } else if (newestNow != newest) {
-      double each = std::min(2.0, (clock - arrived) / static_cast<double>(newestNow - newest));  // (longer: a pause or a hold)
-      if (arrived <= 0) every = 0;  // (the first arrival tells no time between two)
-      else {
-        // (One quick beat among slow ones is only averaged in; three in a row are a new pace, and so is one after a first
-        // that was no pace but a pause.)
-        quick = each < 0.4 * every ? quick + 1 : 0;
-        if (every <= 0 || quick >= 3 || (quick && every >= 1.0)) every = each, spread = 0, quick = 0;
-        else {
-          each = std::min(each, every * 3.0);  // (a pause between them)
-          spread += 0.2 * (std::fabs(each - every) - spread), every += 0.2 * (each - every);
-        }
-      }
-      newest = newestNow, arrived = clock;
+      if (arrived > 0) Came(std::min(2.0, (clock - arrived) / static_cast<double>(newestNow - newest)));  // (longer: a pause or a hold)
+      newest = newestNow, arrived = clock;  // (the first arrival tells no time between two)
       if (const bool now = every < (stands ? kSlow : kQuick); now != stands) stands = now, there = !on;
-      if (on) {
-        if (limit - shown > 3.0) shown = limit - 1.0;  // (several beats at once: not run through in a hurry)
-        // (what is left to the newest beat, over the time to the next one's arrival; a little long, by how far the
-        // arrivals stray, as a world that stands shows more than a tenth of a beat's lag)
-        pace = every > 0 ? (limit - shown) / std::min(every + spread, every * 1.5) : 10.0;
-      }
+      // (what is left to the newest beat, over the time to the next one's arrival; a little long, by how far the arrivals
+      // stray, as a world that stands shows more than a tenth of a beat's lag)
+      pace = every > 0 ? std::min(limit - shown, kNear) / std::min(every + spread, every * 1.5) : 10.0;
     }
     if (!on) {
       if (asked <= limit + 1e-6) return;
       on = true, there = true, shown = limit, pace = 0;  // (where the picture stands now, until the next beat is in)
       return;
     }
-    double next = shown;
-    if (!stands) next = std::min(limit, shown + pace * seconds);
-    else if (there) next = std::max(shown, limit);
-    else {  // (from gliding to standing: it runs to the newest beat, half as quick again as they come and some)
-      next = std::min(limit, shown + (1.5 / std::max(every, 0.001) + 5.0) * seconds);
-      there = next >= limit;
-    }
+    // Further behind than usual (beats that were owed came one after the other) it runs the faster, back in some 0.3 s.
+    const double run = (stands ? 1.5 / std::max(every, 0.001) + 5.0 : pace) + std::max(0.0, limit - shown - kNear) * 10.0;
+    double next = std::min(limit, shown + std::min(run * seconds, most));
+    if (stands && there) next = std::max(shown, limit);
+    there = next >= limit;
     if (asked > next) shown = next;
     else if (asked >= shown) on = false;
     // (else a pause or a held replay put the beats' clock back: the world stands where it is until that has caught up)
+  }
+
+ private:
+  static constexpr double kNear = 1.5;  // (beats behind the newest: the usual, with beats that come unevenly)
+
+  // A beat came `each` seconds after the one before. One far off the average is only averaged in (a quick one among slow
+  // ones, a pause); three quick ones or two slow ones in a row are a new pace, and so is one after a first that was a pause.
+  void Came(double each) {
+    quick = each < 0.4 * every ? quick + 1 : 0;
+    slow = each > 2.5 * every ? slow + 1 : 0;
+    if (++times == 1 || quick >= 3 || slow >= 2 || (quick && times == 2)) {
+      every = each, spread = 0, quick = slow = 0;
+      return;
+    }
+    each = std::min(each, every * 3.0);
+    spread += 0.2 * (std::fabs(each - every) - spread), every += 0.2 * (each - every);
   }
 };
 
