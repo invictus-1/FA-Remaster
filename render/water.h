@@ -135,6 +135,9 @@ class Water {
   // `aheadLater` (WorldPicture, before the map is opened: the game): the variants not drawn now made after everything else.
   // False (the viewer): each when it is asked for, as ever, so that the shader tour leaves none out of what is shipped.
   bool aheadLater = false;
+  // [oceansoft] Whether something may stand in for what is not made yet: a running game's own frames, once the water has been
+  // seen. The other things of the real ocean ask it too (World::PrepareAhead).
+  bool StandsIn() const { return aheadLater && standIns && shown_; }
 
   // `map` must stay alive while the water is used. Maps without water load fine and draw nothing.
   bool Load(const MapData* map, std::string* error);

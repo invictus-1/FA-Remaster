@@ -124,6 +124,10 @@ bool BedLight::Draw(const View& view, const Camera& camera, const gfx::Texture s
                     float level, float mapWidth, float mapHeight) {
   shown_ = std::clamp((kGone - camera.distance) / (kGone - kWhole), 0.0f, 1.0f);
   if (!heights || shown_ <= 0 || view.constants.sunDirection[1] <= 0.01f || !Make() || !picture_) return false;
+  if (unwaited && !device_->PipelineReady(pipeline_)) {  // [oceansoft]
+    device_->HurryPipeline(pipeline_);
+    return false;
+  }
   // Its side by the camera's distance, in steps of a twelfth of a doubling (its texels, and the lattice its rays start on,
   // stay as they are while the camera moves over the ground)
   // (a step is left only well past its middle, so that a camera on the line between two does not go to and fro)

@@ -58,6 +58,8 @@ class Wakes {
   auto UnitState() { return std::tie(wakes_); }  // [unitwork] (all that Add, AddPath and AddPathRemade change)
   // [lift] The ocean whose lifted waves the wakes ride (ocean.h; World sets it each frame; none: they lie flat, as before).
   const class Ocean* ride = nullptr;
+  // [oceansoft] (World, each frame: Water::StandsIn) while its pipeline is not made yet the wakes lie flat.
+  bool unwaited = false;
   // [foamloop] the visuals track's churn loop in the remade wake's churned water, and its share (0: the wake's own streaks)
   gfx::Texture churn;
   float churnShare = 0;

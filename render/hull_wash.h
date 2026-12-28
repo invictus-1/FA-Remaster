@@ -34,6 +34,8 @@ class HullWash {
   // the ocean lifts it: Chris's second test had it 195 ms at the first ship's). What Draw made at its first use; once
   // made, a check alone.
   void Prepare() { Ready(); }
+  // [oceansoft] (World, each frame: Water::StandsIn) while its pipeline is not made yet no wash is drawn.
+  bool unwaited = false;
 
  private:
   bool Ready();

@@ -343,9 +343,17 @@ void Wakes::Draw(const View& view) {
   const bool remade = remade_ && remadePipeline_;
   gfx::Pipeline riding;
   if (ride && ride->Lifted()) riding = MakeRiding(remade ? 1 : 0);
-  device_->SetPipeline(riding ? riding : remade ? remadePipeline_ : pipeline_);
+  if (riding && unwaited && !device_->PipelineReady(riding)) {  // [oceansoft]
+    device_->HurryPipeline(riding);
+    riding = {};
+  }
+  // ([oceansoft] the remade wakes themselves come on with the ocean where the weather effects are off: the plain ones, which
+  // read the same pieces, until theirs is made)
+  const bool plain = !riding && remade && unwaited && !device_->PipelineReady(remadePipeline_);
+  if (plain) device_->HurryPipeline(remadePipeline_);
+  device_->SetPipeline(riding ? riding : remade && !plain ? remadePipeline_ : pipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
-  const bool churning = remade && churn && churnShare > 0;  // [foamloop]
+  const bool churning = remade && !plain && churn && churnShare > 0;  // [foamloop]
   for (Wake& w : wakes_) w.sideTo[3] = churning ? churnShare : 0.0f;
   if (churning) device_->SetTexture(6, churn);
   if (riding) {
