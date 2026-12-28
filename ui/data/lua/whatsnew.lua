@@ -11,6 +11,7 @@ Entries = {
     { date = "2026-12-27", lines = {
         "New option: Reload Bars (Options, Interface). Always shows on all your heavy artillery, battleships and the like when their next shot is ready, as the original does. On Hover, as before, only on units selected or under the mouse. Asked for by NukemD, thank you!",
         "Fixed: the orange bars over the small Cybran builder drones no longer stay on the screen when you zoom far out, as in the original. Reported by NukemD.",
+        "Fixed: when you only watch a game and load it from a save, the Observer row is in the score list again. And a right click takes an order's pointer away there too. Reported by Rikitik, thank you!",
     } },
     { date = "2026-12-26", lines = {
         "The Remastered tab in the Options is shorter: each section shows its most important settings first, and a button beside its name brings the rest.",

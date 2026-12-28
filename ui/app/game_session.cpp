@@ -7200,8 +7200,12 @@ void GameSession::NoteBeat() {
 }
 
 // (Asked when a game's interface starts, before any change of the focus army: then the focus is
-// the player's own army.)
-int GameSession::OwnArmy() const { return sim_ && !sim_->isReplay ? sim_->focusArmy : -1; }
+// the player's own army. Not so in a loaded game: it was saved with the army looked through, which for a watcher, or
+// for a defeated player, is any army; there the one the game was launched with, -1 a watcher's.)
+int GameSession::OwnArmy() const {
+  if (!sim_ || sim_->isReplay) return -1;
+  return loaded_ && last_ ? last_->focusArmy : sim_->focusArmy;
+}
 
 void GameSession::NotePictureBeat() {
   if (LogTallyChannelNow() == 0) g_crashTick = sim_->tick();  // (a crash's line in the log names the beat: src/core/crash.h)

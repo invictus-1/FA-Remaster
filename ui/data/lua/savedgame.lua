@@ -295,8 +295,35 @@ end
 -- What the check found, for the tests: checked once it has run, differs the items that did not come back
 ScreenCheck = {checked = false, differs = 0}
 
+-- A watcher's loaded game, saved as he looked through an army's eyes (GitHub issue 35, 2026-12-27): FAF's score list
+-- adds its Observer row, the way back to seeing every army, only on a beat without a focus army, so in such a game it
+-- never came. The view starts without one under the load's cover, until the row is there, and then goes to the saved
+-- army. (The plain game's list has that row in replays alone.) At most 3 s, should there be no score list.
+local rowComing = false
+local function WatchersRow()
+    local army = GetFocusArmy()
+    if army < 1 or not rawget(_G, 'moho64ui_Watching') or not moho64ui_Watching() then return end
+    if not DiskGetFileInfo('/lua/ui/game/chat/chatmodel.lua') then return end
+    local function There()
+        for _, line in import('/lua/ui/game/score.lua').controls.armyLines or {} do
+            if line.armyID == 0 then return true end
+        end
+    end
+    rowComing = true
+    SetFocusArmy(-1)
+    ForkThread(function()
+        local from = GetSystemTimeSeconds()
+        while GetSystemTimeSeconds() - from < 3 and not Part("score list", There) do WaitFrames(1) end
+        SetFocusArmy(army)
+        while GetSystemTimeSeconds() - from < 4 and GetFocusArmy() ~= army do WaitFrames(1) end
+        rowComing = false
+        LOG("FA Remastered: a watcher's loaded game looks through army " .. GetFocusArmy() .. " again")
+    end)
+end
+
 local screen = false  -- (a loaded game's, until it is put back)
 local function PutScreenBack(saved)
+    while rowComing do WaitFrames(1) end  -- (a new focus army empties the selection)
     local from = GetSystemTimeSeconds()
     for stage = 1, 4 do
         if stage == 2 then WaitFrames(3) end  -- (the selection told to the panels, which build their tabs)
@@ -505,6 +532,7 @@ function Restore(state)
     holdViews = true
     screen = state.screen or false  -- (put back once the screen shows: ScreenShown)
     ScreenCheck.checked, ScreenCheck.differs = false, 0
+    Part("watcher's row", WatchersRow)
     Objectives()
     Answer()
     camera, cameras = state.camera, state.cameras or {}
