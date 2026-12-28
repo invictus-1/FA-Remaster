@@ -2593,6 +2593,16 @@ std::string OtherFiles(const Vfs& vfs, const ReplayHeader& h) {
   return ours ? "plain" : "";  // (with FAF an old recording of the original's is tried as before, with a word in the log)
 }
 
+// Why the simulation did not start, in words for the player (the menu's notice, translated there; the log has the
+// engine's own). The map's file is looked at again, only then: the rest are scripts that failed.
+std::string WhyNoStart(const Vfs& vfs, const std::string& map) {
+  const auto data = vfs.ReadFile(map);
+  if (!data) return "the map's file is missing";
+  std::string err;
+  if (!std::make_unique<TerrainMap>()->Load(*data, &err)) return "the map's file is damaged";
+  return "its scripts did not start; a mod or a map with a mistake in it, or a missing file of the game, can be the cause";
+}
+
 std::string OtherFilesText(const std::string& whose) {
   return whose == "faf" ? "it was made with FAF's game files, and this game runs without FAF"
          : whose == "plain" ? "it was made without FAF, and this game runs with FAF's game files" : "it was recorded with the original game";
@@ -3765,7 +3775,7 @@ void GameSession::BeginLoad() {
     collect(sim);
     sim->keepRules = true;  // (the rules state for the interface's copy: LoadInterfaceRules, ui REQUESTS 46)
     if (!sim->Start(*loadSession_)) {
-      loadWhy_ = "the simulation did not start";
+      loadWhy_ = WhyNoStart(*vfs_, loadSession_->header.map);
       return;
     }
     if (!AlwaysScan()) {
