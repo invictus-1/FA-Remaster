@@ -2964,6 +2964,7 @@ double VulkanDevice::CardFree() const {
 // The chain's image for the frame to come (a chain anew where it no longer fits the window): BeginFrame's, and with
 // the limiter on WaitForNextFrame's, so that any wait for an image comes before the input read.
 void VulkanDevice::AcquireImage(Frame& f) {
+  HitchLog::Wait waited("taking the window's next picture");  // [waitnames]
   LookAtWindowSize();
   bool failed = false;  // (no chain, and not because the window has no size just now)
   for (int attempt = 0; attempt < 2; ++attempt) {
@@ -4742,7 +4743,10 @@ void VulkanDevice::BeginFrame(const float clearColor[4]) {
   // (the latency limiter, where the host did not wait before its input: its wait here)
   if (latency_ && !generating_ && !earlyAcquired_ && !imageHeld_ && !PhotoNow()) LimitFrames(false);  // (not for a photo's frames)
   Frame& f = frames_[cur_];
-  Seen(vkWaitForFences(device_, 1, &f.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+  {
+    HitchLog::Wait waited("a wait for the card to finish an earlier frame");  // [waitnames]
+    Seen(vkWaitForFences(device_, 1, &f.done, VK_TRUE, UINT64_MAX), "a wait for the card");
+  }
   RecycleUploads();  // [vkpresent]
   if (generating_) WaitPresented(cur_);  // (the presenter no longer waits on this slot's fence)
   if (latency_ && latencySlots_[cur_].timed) TakeWork();  // (as Direct3D 12's: the slot's frame before, done now)
@@ -6114,9 +6118,13 @@ void VulkanDevice::EndFrame(std::vector<uint8_t>* capture, bool present) {
   si.pCommandBuffers = &cmd;
   si.signalSemaphoreCount = static_cast<uint32_t>(signals.size());
   si.pSignalSemaphores = signals.empty() ? nullptr : signals.data();
-  Seen(vkQueueSubmit(queue_, 1, &si, f.done), "a queue's submit", true);
+  {
+    HitchLog::Wait waited("handing the frame to the card (vkQueueSubmit)");  // [waitnames]
+    Seen(vkQueueSubmit(queue_, 1, &si, f.done), "a queue's submit", true);
+  }
   if (latency_ || measureLatency) latencySlots_[cur_].handed = Now(), latencySlots_[cur_].order = ++handedCount_;
   if (show) {
+    HitchLog::Wait waited("showing the picture (vkQueuePresentKHR)");  // [waitnames]
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
     pi.pWaitSemaphores = &rendered_[swapIndex_];

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "hitch_log.h"
 #include "render_trace.h"
 
 namespace render {
@@ -23,7 +24,9 @@ struct CpuTimes {
   static const char* Current() { return current_; }  // (to go back to it after parts of one's own)
   static void Part(const char* name) {
     trace::Stage(name);  // [tracy] (each part a zone in the profiler, on any thread, --timings or not)
-    if (!on || elsewhere) return;
+    if (elsewhere) return;
+    HitchLog::Part(name);  // [waitnames] (a long one named in the game's log of long frames)
+    if (!on) return;
     const auto now = std::chrono::steady_clock::now();
     if (current_) Add(current_, std::chrono::duration<double, std::milli>(now - since_).count());
     current_ = name;

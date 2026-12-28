@@ -65,6 +65,40 @@ struct HitchLog {
     std::lock_guard<std::mutex> lock(Mutex());
     Notes().push_back({std::move(what), ms, depth, elsewhere});
   }
+  // [waitnames] A wait of the frames' thread for something outside it (the card, the system's window queue, a driver's call): noted
+  // when it took 10 ms or more, by a fixed name. (2026-12-28: a picture stood still for 2.8 s and its line named nothing.)
+  static constexpr double kNamedMs = 10;
+  class Wait {
+   public:
+    explicit Wait(const char* what) : what_(on && std::this_thread::get_id() == mainThread ? what : nullptr) {
+      if (what_) start_ = std::chrono::steady_clock::now();
+    }
+    ~Wait() {
+      if (!what_) return;
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start_).count();
+      if (ms >= kNamedMs) Add(what_, ms);
+    }
+    Wait(const Wait&) = delete;
+    Wait& operator=(const Wait&) = delete;
+
+   private:
+    const char* what_;
+    std::chrono::steady_clock::time_point start_;
+  };
+  // [waitnames] The part of the picture the frames' thread is in from here on (CpuTimes::Part's names; null: none): the one before
+  // it noted when it took 10 ms or more, so that a long frame says at least where it stood.
+  static void Part(const char* name) {
+    if (!on || std::this_thread::get_id() != mainThread) return;
+    static const char* part = nullptr;  // (the frames' thread's alone)
+    static std::chrono::steady_clock::time_point since;
+    const auto now = std::chrono::steady_clock::now();
+    if (part) {
+      const double ms = std::chrono::duration<double, std::milli>(now - since).count();
+      if (ms >= kNamedMs) Add(std::string("the picture's part \"") + part + '"', ms);
+    }
+    part = name;
+    since = now;
+  }
   // [firstgame] A pipeline somebody waits for (made at once, not in a batch or behind, or waited for while it is being made):
   // one that took 30 ms or more is said in the log, whether the hitch log is on or not, so that a player's log names what stood
   // still in the first game after an update. The first 400 of a run (a game started with nothing kept waits for 80 and more while it

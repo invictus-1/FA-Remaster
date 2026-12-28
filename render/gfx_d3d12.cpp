@@ -1785,6 +1785,7 @@ void D3D12Device::LimitFrames(bool justInTime) {
     // (never for good: a window hidden or minimised shows nothing, and its object may not come free; after a wait that
     // ran out, the object is only looked at until it comes free again, so such a window's frames are not held up; the
     // frame that did not wait is taken back as above)
+    HitchLog::Wait waited("a wait for the window to take another picture");  // [waitnames]
     latencyStalled_ = WaitForSingleObjectEx(latencyWait_, latencyStalled_ ? 0 : 100, FALSE) == WAIT_TIMEOUT;
     if (latencyStalled_) latencyDebt_ = std::min(latencyDebt_ + 1, kFrames);  // (never more than the swap chain holds)
     else
@@ -1902,6 +1903,7 @@ void D3D12Device::DrainPresenter() {
 void D3D12Device::WaitPresented(int slot) {
   uint64_t copied = 0;
   {
+    HitchLog::Wait waited("a wait for the thread that shows the pictures");  // [waitnames]
     std::unique_lock<std::mutex> lock(presentMutex_);
     presentDone_.wait(lock, [&] { return !slotShowing_[slot]; });
     copied = slotCopied_[slot];
@@ -1911,6 +1913,7 @@ void D3D12Device::WaitPresented(int slot) {
 
 void D3D12Device::WaitOn(ID3D12Fence* fence, uint64_t value, HANDLE event) {
   if (!fence || fence->GetCompletedValue() >= value) return;
+  HitchLog::Wait waited("a wait for the card to copy a shown picture");  // [waitnames]
   fence->SetEventOnCompletion(value, event);
   // [devicelost] (as WaitFence's)
   while (WaitForSingleObject(event, 250) == WAIT_TIMEOUT)
@@ -1982,6 +1985,7 @@ uint64_t D3D12Device::Show(ID3D12Resource* picture, bool vsync, double* at) {
 
 void D3D12Device::WaitFence(uint64_t value) {
   if (fence_->GetCompletedValue() >= value) return;
+  HitchLog::Wait waited("a wait for the card to finish an earlier frame or copy");  // [waitnames]
   fence_->SetEventOnCompletion(value, fenceEvent_);
   // [devicelost] A removed device completes all its fences (Direct3D: GetCompletedValue is then UINT64_MAX), so the wait
   // ends by itself; should a driver not do so, or the event not be set on a removed device, it still ends: the device is
@@ -4693,10 +4697,14 @@ void D3D12Device::EndFrame(std::vector<uint8_t>* capture, bool present) {
   list_->Close();
   FlushUploads();  // (what this frame draws with is on the card before it)
   order_.push_back(list_.Get());  // [mcrec] (with the lists of the parallel sections before it, in their order)
-  queue_->ExecuteCommandLists(static_cast<UINT>(order_.size()), order_.data());
+  {
+    HitchLog::Wait waited("handing the frame to the card (ExecuteCommandLists)");  // [waitnames]
+    queue_->ExecuteCommandLists(static_cast<UINT>(order_.size()), order_.data());
+  }
   order_.clear();
   if (latency_ || measureLatency) latencySlots_[cur_].handed = Now();
   if (present && !window && !photo) {
+    HitchLog::Wait waited("showing the picture (Present)");  // [waitnames]
     HRESULT hr = swapChain_->Present(vsync_ ? Interval() : 0, !vsync_ && tearing_ ? DXGI_PRESENT_ALLOW_TEARING : 0);
     if (FAILED(hr)) Complain("Present", hr);
     latencyTicket_ = false;  // (the limiter: the Present used the wait on the swap chain's object)
