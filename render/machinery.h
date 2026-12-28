@@ -13,7 +13,9 @@
 // and emitters on a bone that play while a named bone's cycle is within windows of it ("on_keys"), in the state they name
 // ("state": "building", the default, "idle" or "always"; without "on_keys" all through it), and lamps of the unit's
 // lights.bp that pulse ("lamps": index, period, phase, low, state), and parts whose own lit texture pulses ("glow": bone,
-// period, phase, low, ease, state; the same timing as a lamp gives both one beat). A part's "building"
+// period, phase, low, ease, state; the same timing as a lamp gives both one beat). A lamp's or a glow's state "charge" follows
+// the reload of the unit's first weapon (FrameUnit::charge) instead of the clock: `low` after a shot, from `phase` (a share of
+// the reload) on up to full over `rise`; a loaded one stays full. A part's "building"
 // motion plays while the factory builds; its "idle" motion (keys or loop, optional) while it does not - a slow standby, so
 // that a base's factories are not dead still between builds; without one it rests.
 // [wheels] A part may be a wheel instead ("mode": "wheel" on the part itself, with "radius" in the model's units and
@@ -56,7 +58,7 @@ struct MachinerySpec {
     Vec3 scale{1, 1, 1};
     bool sine = true;
   };
-  enum class State { Building, Idle, Always };
+  enum class State { Building, Idle, Always, Charge };
   struct Emitter {
     std::string blueprint;
     int of = -1;  // the part whose cycle its windows are of (an index into `parts`; its own part when the file names none)
@@ -70,6 +72,7 @@ struct MachinerySpec {
     float period = 2, phase = 0, low = 0.2f;
     bool beat = false;
     State state = State::Always;
+    float rise = 0.2f;  // [charge] (Charge: from `phase` on, over this share of the reload, from low to full)
   };
   struct Motion {
     enum Mode { Still, Keys, Loop, Scroll } mode = Still;
@@ -124,6 +127,7 @@ struct MachinerySpec {
     std::vector<WireJoint> joints;  // theirs at rest
   };
   std::vector<Wire> wires;
+  bool chargeAlone = false;  // [charge] nothing but resting parts that glow by the charge: loaded, it stands as if it had none
   bool glows = false;  // (glowParts not empty: the rows carry each bone's glow, MeshRenderer)
   bool scales = false;      // a key of a part scales it
   bool wheels = false;      // [wheels] a part is a wheel

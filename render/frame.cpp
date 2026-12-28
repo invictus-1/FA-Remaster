@@ -47,6 +47,7 @@ void BlendUnits(const FrameUnit* a, size_t countA, const FrameUnit* b, size_t co
         u.orientation[3] = q.w;
         u.fractionComplete += (v.fractionComplete - u.fractionComplete) * t;
         u.health += (v.health - u.health) * t;
+        if (v.charge > u.charge) u.charge += (v.charge - u.charge) * t;  // [charge] (a shot in the beat: as in `a` until it is over)
         u.nextFirstBone = v.firstBone + nextBoneOffset;
         u.nextBoneCount = v.boneCount;
         for (int k = 0; k < 2; ++k) u.treads[k] = v.scrollPrev[k] + (v.scroll[k] - v.scrollPrev[k]) * t;

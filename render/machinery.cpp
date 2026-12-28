@@ -47,7 +47,12 @@ int BoneNamed(const std::vector<ModelBone>& bones, const std::string& name) {
 float Fraction(double x) { return static_cast<float>(x - std::floor(x)); }
 
 // How strong a pulse is (1: full) at the unit's clock, in its state by how far the unit is at work (`w`).
-float Pulse(const MachinerySpec::Lamp& l, double clock, float offset, float w) {
+// ([charge] or by how far its weapon is loaded)
+float Pulse(const MachinerySpec::Lamp& l, double clock, float offset, float w, float charge) {
+  if (l.state == MachinerySpec::State::Charge) {
+    const float u = charge >= 1 ? 1.0f : std::clamp((charge - l.phase) / l.rise, 0.0f, 1.0f);
+    return l.low + (1 - l.low) * u * u * (3 - 2 * u);
+  }
   const float in = l.state == MachinerySpec::State::Always ? 1.0f : l.state == MachinerySpec::State::Idle ? 1 - w : w;
   const float u = Fraction(clock / l.period + l.phase + offset);
   const float wave = l.beat ? (u < 0.15f ? u / 0.15f : 1 - (u - 0.15f) / 0.85f) : 0.5f - 0.5f * std::cos(u * 2 * kPi);
@@ -57,6 +62,7 @@ float Pulse(const MachinerySpec::Lamp& l, double clock, float offset, float w) {
 MachinerySpec::State StateNamed(const std::string& s, MachinerySpec::State fallback) {
   if (s == "idle") return MachinerySpec::State::Idle;
   if (s == "always") return MachinerySpec::State::Always;
+  if (s == "charge") return MachinerySpec::State::Charge;
   if (s == "building") return MachinerySpec::State::Building;
   return fallback;
 }
@@ -223,6 +229,7 @@ std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, cons
           emitter.windows.push_back({static_cast<float>(w.items[0].NumberOr(0)), static_cast<float>(w.items[1].NumberOr(0))});
       if (emitter.of < 0 && e["of"].kind == JsonValue::Null) emitter.of = static_cast<int>(i);  // (its own part's cycle)
       emitter.state = StateNamed(e["state"].StringOr(""), MachinerySpec::State::Building);
+      if (emitter.state == MachinerySpec::State::Charge) emitter.state = MachinerySpec::State::Building;  // (lamps and glows only)
       if (!emitter.blueprint.empty() && emitter.of >= 0) spec->parts[i].emitters.push_back(emitter);
     }
   for (const JsonValue& l : root["wires"].items) {  // [wires]
@@ -253,6 +260,7 @@ std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, cons
     lamp.low = std::clamp(static_cast<float>(l["low"].NumberOr(0.2)), 0.0f, 1.0f);
     lamp.beat = l["ease"].StringOr("sine") == "beat";
     lamp.state = StateNamed(l["state"].StringOr(""), MachinerySpec::State::Always);
+    lamp.rise = std::max(0.01f, static_cast<float>(l["rise"].NumberOr(0.2)));
     if (lamp.index >= 0) spec->lamps.push_back(lamp);
   }
   for (const JsonValue& g : root["glow"].items) {
@@ -263,6 +271,7 @@ std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, cons
     glow.timing.low = std::clamp(static_cast<float>(g["low"].NumberOr(0.2)), 0.0f, 1.0f);
     glow.timing.beat = g["ease"].StringOr("sine") == "beat";
     glow.timing.state = StateNamed(g["state"].StringOr(""), MachinerySpec::State::Always);
+    glow.timing.rise = std::max(0.01f, static_cast<float>(g["rise"].NumberOr(0.2)));
     if (glow.bone >= 0) spec->glowParts.push_back(glow);
   }
   spec->glows = !spec->glowParts.empty();
@@ -285,6 +294,12 @@ std::shared_ptr<const MachinerySpec> ReadMachinery(const std::string& text, cons
     }
     spec->wheelsAlone = largest;
   }
+  // [charge] (its parts then ride on their parents where nothing poses them: [ownbones])
+  spec->chargeAlone = spec->glows && spec->lamps.empty() && spec->wires.empty() && spec->beltSpeed == 0;
+  for (const MachinerySpec::Glow& g : spec->glowParts) spec->chargeAlone = spec->chargeAlone && g.timing.state == MachinerySpec::State::Charge;
+  for (const MachinerySpec::Part& part : spec->parts)
+    spec->chargeAlone = spec->chargeAlone && part.wheelRadius <= 0 && part.emitters.empty() && part.beams.empty() && part.aim.at < 0 &&
+                        part.work.mode == MachinerySpec::Motion::Still && part.idle.mode == MachinerySpec::Motion::Still;
   return spec;
 }
 
@@ -334,6 +349,10 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
   const MachinerySpec& spec = *model.machinery;
   // (far off: not worked out; the unit is let go at the next Begin, its emitters stopped, and comes back at rest when near)
   if (Length(at - eye_) > (spec.wheelsAlone > 0 ? std::min(kFar, wheelTo_ * spec.wheelsAlone * model.scale) : kFar)) return -1;
+  // [charge] (not one with a lamp or a ball of plasma on such a part: those take their place from the pose)
+  if (spec.chargeAlone && unit.charge >= 1 && (model.plasma.bone < 0 || static_cast<size_t>(model.plasma.bone) < spec.simBones) &&
+      std::none_of(model.lights.begin(), model.lights.end(), [&](const ModelLight& l) { return l.bone >= 0 && static_cast<size_t>(l.bone) >= spec.simBones; }))
+    return -1;
   UnitState& s = units_[unit.id];
   // (MOHO64_DEBUG_MACHINERY: every factory with machinery works, building or not: its parts looked at alone)
   static const bool always = std::getenv("MOHO64_DEBUG_MACHINERY") != nullptr;
@@ -610,14 +629,14 @@ float Machinery::PoseUnit(const FrameUnit& unit, const Model& model, Vec3 at, co
   if (first_) {
     s.lamps.assign(model.lights.size(), 1.0f);
     for (const MachinerySpec::Lamp& l : spec.lamps)
-      if (static_cast<size_t>(l.index) < s.lamps.size()) s.lamps[static_cast<size_t>(l.index)] = Pulse(l, clock_, offset, w);
+      if (static_cast<size_t>(l.index) < s.lamps.size()) s.lamps[static_cast<size_t>(l.index)] = Pulse(l, clock_, offset, w, unit.charge);
   }
   if (spec.glows) {  // its lit parts' glow, by bone from the first of them (MeshRenderer::BuildRows)
     uint32_t lo = 0xffffffffu, hi = 0;
     for (const MachinerySpec::Glow& g : spec.glowParts) lo = std::min(lo, static_cast<uint32_t>(g.bone)), hi = std::max(hi, static_cast<uint32_t>(g.bone));
     glowLists_.emplace_back(static_cast<size_t>(hi - lo + 1), 1.0f);
     std::vector<float>& gl = glowLists_.back();
-    for (const MachinerySpec::Glow& g : spec.glowParts) gl[static_cast<uint32_t>(g.bone) - lo] = Pulse(g.timing, clock_, offset, w);
+    for (const MachinerySpec::Glow& g : spec.glowParts) gl[static_cast<uint32_t>(g.bone) - lo] = Pulse(g.timing, clock_, offset, w, unit.charge);
     if (factory_flow::on)  // [factoryflow] the sequence lamps: dim, and on an air or naval deck at work running along its side
       for (const auto& g : spec.glowParts) {
         const std::string& n = model.bones[g.bone].name;
