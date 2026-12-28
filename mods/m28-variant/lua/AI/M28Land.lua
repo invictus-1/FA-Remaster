@@ -12926,15 +12926,15 @@ function ManageAllLandZones(aiBrain, iTeam, bIgnoreMinorPlateaus, iCurMinorPlate
                     end
                     --First check all units in here are alive
                     if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subrefTEnemyUnits]) == false then
-                        iCurCycleRefreshCount = iCurCycleRefreshCount + 1
+                        iCurCycleRefreshCount = iCurCycleRefreshCount + table.getn(tLZTeamData[M28Map.subrefTEnemyUnits]) / 15  --FA Remastered variant: by how many units it holds, not 1 (README 15)
                         --UpdateUnitPositionsAndLandZone(aiBrain, tUnits,                               iTeam, iRecordedPlateau, iRecordedLandZone, bUseLastKnownPosition, bAreAirUnits, tLZTeamData, bUpdateTimeOfLastEnemyPositionCheck, bAreEnemyUnits)
                         if bDebugMessages == true then LOG(sFunctionRef..': Just ran updateunitpositions for enemy units in this zone') end
                     end
                     if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.reftLZEnemyAirUnits]) == false then
-                        iCurCycleRefreshCount = iCurCycleRefreshCount + 1
+                        iCurCycleRefreshCount = iCurCycleRefreshCount + table.getn(tLZTeamData[M28Map.reftLZEnemyAirUnits]) / 15
                     end
                     if M28Utilities.IsTableEmpty(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
-                        iCurCycleRefreshCount = iCurCycleRefreshCount + 1
+                        iCurCycleRefreshCount = iCurCycleRefreshCount + table.getn(tLZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) / 6
                     end
 
                     ForkThread(ManageSpecificLandZone, aiBrain, iTeam, iPlateau, iLandZone)
