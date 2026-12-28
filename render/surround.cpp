@@ -345,7 +345,10 @@ float4 PS(VOut i) : SV_Target {
   for (int v = 1; v < 9; ++v) lift = lerp(lift, albedoTile[v].z, c[v]);
   [branch] if (own > 0) {
     float stored[9] = {1, rawLow.x, rawLow.y, rawLow.z, rawLow.w, rawHigh.x, rawHigh.y, rawHigh.z, rawHigh.w};
-    for (int j = 1; j < 9; ++j) raw[j] = lerp(raw[j], stored[j], own);
+    // ([edgecracks] a remastered layer's small shapes by the share its colour is laid with, as the map's ground beside it has
+    // them (terrain.cpp, [layernormals]): by the stored value, a half where there is none of it, the shapes of layers that are
+    // not there lay along the map's border, a line of cracks on smooth grass some ten units wide)
+    for (int j = 1; j < 9; ++j) raw[j] = lerp(raw[j], groundLook.z > 0.5 && albedoTile[j].y > 0.5 ? c[j] : stored[j], own);
   }
   bool bare = most < 0.995;  // (the lower layer shows at all: not where a stratum covers everything)
 
