@@ -3642,6 +3642,10 @@ void World::UnlistProp(PlacedProp* prop, uint32_t key, bool made) {
 namespace {
 constexpr float kUnderfootMargin = 0.25f;  // world units round a structure's box: a bush rooted at its very edge goes too
 constexpr float kLeafShare = 0.6f, kLeafReachMost = 2.0f;  // [simunder] a prop's leaves reach this share of its width, at most this far
+// [wideunder] A picture-only piece wider than this on the ground (a stretch of a map's sea cliff, up to 64 units long) is the
+// land's own shape, not something growing where the building stands: it stays, wherever its root lies, and with it the pieces
+// rooted at the very same place (one stretch is laid as several: its face, its top, its wet foot, each of its own width).
+constexpr float kUnderfootWidest = 16.0f;
 }  // namespace
 
 void World::ClearUnderStructure(uint32_t id, const Model* model, Vec3 position, const Quat& orientation) {
@@ -3666,6 +3670,7 @@ void World::ClearUnderStructure(uint32_t id, const Model* model, Vec3 position, 
   const int cx1 = std::clamp(static_cast<int>((middle.x + reachX) / kPropCell), 0, propCellsX_ - 1);
   const int cz1 = std::clamp(static_cast<int>((middle.z + reachZ) / kPropCell), 0, propCellsZ_ - 1);
   std::vector<uint32_t>& taken = entry->second.props;
+  std::vector<Vec3> wide;  // [wideunder] the places of the wide pieces among them
   for (int cz = cz0; cz <= cz1; ++cz)
     for (int cx = cx0; cx <= cx1; ++cx) {
       const PropCell& cell = propCells_[static_cast<size_t>(cz) * static_cast<size_t>(propCellsX_) + static_cast<size_t>(cx)];
@@ -3681,10 +3686,22 @@ void World::ClearUnderStructure(uint32_t id, const Model* model, Vec3 position, 
           const float sx = std::sqrt(p.world.m[0][0] * p.world.m[0][0] + p.world.m[1][0] * p.world.m[1][0] + p.world.m[2][0] * p.world.m[2][0]);
           const float sz = std::sqrt(p.world.m[0][2] * p.world.m[0][2] + p.world.m[1][2] * p.world.m[1][2] + p.world.m[2][2] * p.world.m[2][2]);
           const float half = std::max(std::max(std::fabs(b0.x), std::fabs(b1.x)) * sx, std::max(std::fabs(b0.z), std::fabs(b1.z)) * sz);
+          if (i >= decorFrom_ && std::max((b1.x - b0.x) * sx, (b1.z - b0.z) * sz) > kUnderfootWidest) {  // [wideunder]
+            wide.push_back({p.world.m[0][3], p.world.m[1][3], p.world.m[2][3]});
+            continue;
+          }
           const float leaf = std::min(half * kLeafShare, kLeafReachMost);
           if (std::fabs(dx * ax + dz * az) <= halfAcross + leaf && std::fabs(dx * fx + dz * fz) <= halfAlong + leaf) taken.push_back(i);
         }
     }
+  if (!wide.empty())
+    std::erase_if(taken, [&](uint32_t i) {
+      if (i < decorFrom_) return false;
+      const Mat4& w = props_[i].world;
+      return std::any_of(wide.begin(), wide.end(), [&](const Vec3& at) {
+        return std::fabs(at.x - w.m[0][3]) < 0.01f && std::fabs(at.y - w.m[1][3]) < 0.01f && std::fabs(at.z - w.m[2][3]) < 0.01f;
+      });
+    });
   for (uint32_t i : taken) {
     if (decorUnder_[i]++ > 0) continue;  // (out already, under another)
     const int c = props_[i].cell;
