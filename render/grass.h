@@ -308,7 +308,7 @@ class GroundCover {
   // [gpuscenery] (indirectModels) the lists' draws written on the card after the placing, and whether they were this frame
   gfx::Pipeline modelArgs_;
   gfx::Buffer modelArgsBuffer_;
-  bool modelArgsTried_ = false, modelArgsNow_ = false;
+  bool modelArgsTried_ = false, modelArgsBufferTried_ = false, modelArgsNow_ = false;
   struct Far {
     gfx::Texture cover, densityA, densityB;
     float mapWidth = 0, mapHeight = 0, waterLevel = -1e9f;

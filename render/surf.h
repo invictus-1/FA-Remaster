@@ -363,6 +363,12 @@ SurfWet SurfWetAt(float2 xz, float y, float level, float2 mapSize, float4 area, 
   // [cliffline] (it lies on a beach; off a rock face it has run at once. A full one on a cliff that faces away from the eye
   // mirrored the sky at its strongest, a pale ruled line along the cliff's foot. Whole up to 32 degrees, none from 53 on)
   s.film *= smoothstep(0.6, 0.85, s.up.y);
+  // [inland] (by height alone low flat ground was wet however far from the sea, and where the nearest shore changes half way
+  // between two, so did how exposed it is: a straight edge across the land. Whole to 6 world units from the water, none from
+  // 14 on, before the field's distance ends at 16)
+  float inland = 1 - smoothstep(6, 14, -d);
+  s.wet *= inland;
+  s.film *= inland;
   return s;
 }
 

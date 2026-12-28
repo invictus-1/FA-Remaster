@@ -2280,6 +2280,10 @@ class World {
   };
   std::future<SurroundAhead> surroundAhead_;
   void TakeSurroundAhead();
+  // Before anything writes the map's heights while it may still run: taken first. `edge`: they change along the map's edge,
+  // to which the surround was joined as they were: read again by the first frame, as without the reading ahead.
+  void SurroundBeforeHeights(bool edge);
+  bool surroundEarly_ = false;  // (taken by it, and no frame begun since)
   // (surround) its scenery (surroundScenery): each piece's model and place, by squares of kSurroundCell world units (only
   // those with any; each its box and its group of still scenery with the model renderer, made the first time it is in
   // view), read the first time it is wanted (ReadSurroundScenery); from how far past the map's edge to how far its trees

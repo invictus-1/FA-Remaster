@@ -515,6 +515,12 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
       if (!wet[i] && nearWet[i] >= 0) exposed[i] = exposed[static_cast<size_t>(nearWet[i])];
       open[i] *= exposed[i];
     }
+    // [inland] (half way between two shores the nearest one changes at once, and with it how far up the land is wet: a
+    // straight edge over a narrow neck. Over the land the mean round about instead, whole from 8 world units inland on; at
+    // the waterline as it was)
+    const std::vector<float> round = BoxMean(open, w, h, std::max(1, static_cast<int>(6 / cell)));
+    for (size_t i = 0; i < count; ++i)
+      if (!wet[i]) open[i] += (round[i] - open[i]) * Smooth(2.0f, 8.0f, -distance[i]);
   }
   // (out at sea the distance's lines of equal value have corners, where the nearest shore changes: the waves' crests
   // would follow them; rounded off by the mean over three cells, then eight, the farther out the more)
