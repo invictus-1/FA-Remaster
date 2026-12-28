@@ -646,6 +646,23 @@ it when they lose a target). With 16 Loyalists whose third shot is
 made to find no target all 16 were dead after 48 shots; with the repair they fired 349 in 450 seconds. For everybody, not only computer
 players.
 
+### 32. FAF's map of who holds what is worked out on every map (2026-12-28)
+
+Computer players of FAF keep a map, cell by cell and ground by ground (a label = land that hangs together), of who holds each part
+(`lua/AI/GridPresence.lua`). A mass point's ground is looked up with a search around the point, a cell's list holds only the grounds
+inside the cell: a point near a cell's border can belong to one that is not on the list. Adding to nothing is an error, and it ended the
+thread in its first round, for the whole match. Seen on two of the first 22 of the game's own maps (SCMP_013, SCMP_018), for every such
+player there. The cell now takes that ground onto its list first (`data/fixes/hook/lua/AI/GridPresence.lua`).
+
+### 33. Two more ways in which a group of FAF's computer players stopped for good (2026-12-28)
+
+- `DirectionsFrom` (`lua/sim/NavUtils.lua`) answered an empty list where no place far enough off can be reached; the attack and raid
+  groups test only for no list, asked for the first of none, and their plan ended with an error: the tanks stood there from then on
+  (eight times in fifteen minutes on SCMP_019). It answers "no results" now, as the functions beside it do, and the groups take the way
+  they already have for that.
+- `UseTransports` (`lua/AI/Transportutilities.lua`) asked for the group's name when some of it had not got on board; the adaptive
+  AI's groups have none. The plan ended with an error and those on board were never flown off (once, on SCMP_005). It gets a name.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)

@@ -1,4 +1,4 @@
--- FA Remastered, the engine's script fixes (docs/deviations.md 30). Joined to the end of /lua/AI/Transportutilities.lua when Sim::fixes is on.
+-- FA Remastered, the engine's script fixes (docs/deviations.md 30, 33). Joined to the end of /lua/AI/Transportutilities.lua when Sim::fixes is on.
 
 do
     -- A transport called home was given the order to put its passengers down as itself, not as a list of one: the order went to
@@ -103,5 +103,15 @@ do
         local pool = aiBrain:GetPlatoonUniquelyNamed('ArmyPool')
         if pool and not pool.BuilderName then pool.BuilderName = 'ArmyPool' end
         return Watch(transport, units, aiBrain, UnitPlatoon)
+    end
+end
+
+do
+    -- The adaptive AI's groups have no name either. Where some of such a group had not got on board, the name was asked for: an
+    -- error, the group's plan ended there, and those who had got on were never flown off.
+    local Use = UseTransports
+    function UseTransports(aiBrain, transports, location, UnitPlatoon, IsEngineer)
+        if UnitPlatoon and not UnitPlatoon.BuilderName then UnitPlatoon.BuilderName = 'Unnamed' end
+        return Use(aiBrain, transports, location, UnitPlatoon, IsEngineer)
     end
 end
