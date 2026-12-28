@@ -673,7 +673,7 @@ the grounds of its own four squares; and, on any map, the ground of a mass point
 
 In the original every script of the simulation runs in one Lua state, one after another, on one core. A game with the option
 `Options.RemasterThinkApart = "teams"` gives the computer players of a mod that asks for it (a `think.lua` in its folder; our
-variant of M28AI has one) a script state of their own, one for each team. Once a beat, after the match's own script threads,
+variant of M28AI has one) a script state of their own, one for each team (at most four: more teams share them in turn). Once a beat, after the match's own script threads,
 all of these states think at the same time while the match stands still: they read it and change nothing. What they want done
 (orders, gifts, a unit's settings) is kept with its arguments and carried out in the match afterwards, team after team in a
 fixed order, so a game is the same on one core and on eight. Each has its own random stream, made from the match's seed.

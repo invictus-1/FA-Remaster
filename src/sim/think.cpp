@@ -543,6 +543,10 @@ std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std:
   lua_settop(L, top);
   if (begins.empty()) return spaces;
   std::map<int, ThinkSpace*> ofTeam;
+  // Each space holds the game's scripts, the blueprints and the mod's picture of the map once more (about 250 MB): not one for
+  // every player of a match without teams.
+  const char* const asked = getenv("MOHO64_THINK_SPACES");
+  const size_t most = asked && std::atoi(asked) > 0 ? static_cast<size_t>(std::atoi(asked)) : 4;
   for (size_t a = 0; a < replay.armies.size(); ++a) {
     int team = 1;
     bool its = false;
@@ -556,6 +560,7 @@ std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std:
     lua_settop(L, top);
     if (!its) continue;
     ThinkSpace*& sp = ofTeam[team > 1 ? team : -1 - static_cast<int>(a)];  // (team 1 is "no team")
+    if (!sp && spaces.size() >= most) sp = spaces[(ofTeam.size() - 1) % most].get();  // (several teams in one, in turn)
     if (!sp) {
       spaces.push_back(std::make_unique<ThinkSpace>());
       sp = spaces.back().get();
