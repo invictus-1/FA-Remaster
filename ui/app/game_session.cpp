@@ -1338,6 +1338,40 @@ void StampOrdersAfterDefeat(lua_State* L) {
   lua_pushstring(L, "on");
   lua_rawset(L, -3);
 }
+
+// A new game's options (the table on the stack's top): in our own order the computer players of a mod that asks for it
+// (a think.lua in its folder: our variant of M28AI) think apart, one script state a team, all at the same time
+// (RemasterThinkApart = "teams"; docs/deviations.md 36). It goes with the mod and has no row of its own. In the options it
+// is in the record and in a save; one made without it plays as it was made. What the options hold already stands, but a
+// network game has none for now (every client takes it out alike). `mods`: the launch's list of mods, a stack index.
+void StampThinkApart(lua_State* L, int mods, bool network, const Vfs& vfs) {
+  if (!lua_istable(L, -1)) return;
+  const int options = lua_gettop(L);
+  lua_getfield(L, options, "RemasterSimOrder");
+  const bool parallel = lua_isstring(L, -1) && std::string(lua_tostring(L, -1)) == "parallel";
+  lua_getfield(L, options, "RemasterThinkApart");
+  const bool given = !lua_isnil(L, -1);
+  lua_settop(L, options);
+  if (network && given) {
+    lua_pushstring(L, "RemasterThinkApart");
+    lua_pushnil(L);
+    lua_rawset(L, options);
+  }
+  if (network || given || !parallel || !lua_istable(L, mods)) return;
+  bool asked = false;
+  for (int i = 1; !asked; ++i) {
+    lua_rawgeti(L, mods, i);
+    if (!lua_istable(L, -1)) break;
+    lua_getfield(L, -1, "location");
+    asked = lua_type(L, -1) == LUA_TSTRING && vfs.Exists(std::string(lua_tostring(L, -1)) + "/think.lua");
+    lua_settop(L, options);
+  }
+  lua_settop(L, options);
+  if (!asked) return;
+  lua_pushstring(L, "RemasterThinkApart");
+  lua_pushstring(L, "teams");
+  lua_rawset(L, options);
+}
 }  // namespace
 
 // The timeline's host side for one replay: its length, the moments' scan on its own thread (the engine's
@@ -2325,6 +2359,11 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
       lua_rawset(L, -3);
     }
     StampOrdersAfterDefeat(L);
+    const int options = lua_gettop(L);
+    lua_getfield(L, config, "GameMods");
+    lua_insert(L, options);  // (the options on top again)
+    StampThinkApart(L, options, lobby != nullptr, *vfs_);
+    lua_remove(L, options);
   }
   lua_pop(L, 1);
   if (!SessionFromGameConfig(L, config, params, &session, why)) return false;
@@ -2504,6 +2543,11 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
       }
     }
     StampOrdersAfterDefeat(L);
+    const int options = lua_gettop(L);
+    lua_getfield(L, info, "scenarioMods");
+    lua_insert(L, options);  // (the options on top again)
+    StampThinkApart(L, options, false, *vfs_);
+    lua_remove(L, options);
     lua_pop(L, 1);
   }
   lua_pop(L, 1);
