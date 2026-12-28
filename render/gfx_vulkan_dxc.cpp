@@ -293,6 +293,9 @@ std::vector<uint32_t> WithoutImageFormats(const std::vector<uint32_t>& in) {
 // set 0 (and the ray tracing scenes there) with how many each binding holds.
 bool Reflect(const std::vector<uint32_t>& made, SpirvShader* out) {
   if (made.size() < 5 || made[0] != 0x07230203u) return false;
+  // (every shader ends with OpFunctionEnd. A kept file cut short between two instructions read as a whole one, and the
+  // driver fell over it at every start: it is made anew, as one cut within an instruction always was)
+  if (made.back() != ((1u << 16) | 56u)) return false;
   const std::vector<uint32_t> in = WithoutImageFormats(made);  // [anyformat]
   std::vector<std::pair<uint32_t, uint32_t>> locations;      // id, location
   std::vector<std::pair<uint32_t, std::string>> semantics;   // id, semantic
