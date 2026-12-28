@@ -171,6 +171,8 @@ class HPathTables {
     double seconds = 0;
   } aheadCounts;
   int ArmyPathcap() const;
+  // Set by the sim each beat: a game with the engine's fixes (docs/deviations.md 35).
+  bool longPaths = false;
 
   struct Cluster {
     std::vector<uint8_t> nx, nz;  // local node cells
