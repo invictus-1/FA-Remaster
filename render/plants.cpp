@@ -308,7 +308,8 @@ void PlantLife::SetMap(float mapWidth, float mapHeight) {
 
 void PlantLife::AddBurn(float x, float z, float radius, float strength, double born) {
   radius *= burnSize;  // [deathtest]
-  if (strength <= 0.001f || radius <= 0 || x < -radius || z < -radius || x > mapWidth_ + radius || z > mapHeight_ + radius) return;
+  // (said as what must hold: a place or size that is no number is left out too)
+  if (!(strength > 0.001f && radius > 0 && x >= -radius && z >= -radius && x <= mapWidth_ + radius && z <= mapHeight_ + radius)) return;
   static const bool debug = getenv("MOHO64_DEBUG_BURNS") != nullptr;  // (each burn laid: where, how large, how strong)
   if (debug && strength > 0.05f) printf("render: plants: a burn at %.1f, %.1f, radius %.2f, strength %.2f, at %.1f s\n", x, z, radius, strength, born);
   if (burns_.size() >= 4096) burns_.erase(burns_.begin());  // (a backlog never drawn)
@@ -325,7 +326,7 @@ void PlantLife::AddWreck(float x, float z, float radius, double born) {
 }
 
 void PlantLife::Heal(float x, float z, float radius, double when) {
-  if (radius <= 0 || heals_.size() >= 1024) return;
+  if (!(radius > 0) || !std::isfinite(x + z) || heals_.size() >= 1024) return;
   static const bool debug = getenv("MOHO64_DEBUG_BURNS") != nullptr;  // (as AddBurn's)
   if (debug) printf("render: plants: a wreck gone at %.1f, %.1f: what burnt within %.2f goes, from %.1f s\n", x, z, radius, when);
   heals_.push_back({x, z, radius, 1, when});

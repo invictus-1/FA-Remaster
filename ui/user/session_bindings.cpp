@@ -773,6 +773,25 @@ void RequestFocusArmyChecked(lua_State* L, int wanted) {
   sim->RequestFocusArmy(wanted);
 }
 
+// moho64ui_Watching() -> true for a player who only watches (ours: a loaded game's score list, savedgame.lua): launched
+// without an army, or defeated and his source in no army's set any more, with observing allowed; not in a replay.
+static int l_Watching(lua_State* L) {
+  UserState* user = UserState::From(L);
+  const Sim* sim = user->config().liveSim;
+  bool watching = sim && !(user->economyCopied ? user->isReplayCopy : sim->isReplay);
+  if (watching && user->config().ownArmy >= 0) {
+    watching = ObservingAllowed(L);
+    const int source = user->config().commandSource;
+    auto holds = [&](const std::vector<int>& set) { return std::find(set.begin(), set.end(), source) != set.end(); };
+    if (user->economyCopied)
+      for (const std::vector<int>& set : user->armySourcesCopy) watching = watching && !holds(set);
+    else
+      for (const auto& a : sim->armies()) watching = watching && !holds(a->sources);
+  }
+  lua_pushboolean(L, watching);
+  return 1;
+}
+
 // The chat messages sent since the last frame reach the game's script (see above).
 void DeliverChat(lua_State* L) {
   const int top = lua_gettop(L);
@@ -1168,6 +1187,7 @@ void RegisterSessionBindings(lua_State* L) {
   SetGlobal(L, "IsObserver", l_IsObserver);
   SetGlobal(L, "TeamColorMode", l_TeamColorMode);
   SetGlobal(L, "SetFocusArmy", l_SetFocusArmy);
+  SetGlobal(L, "moho64ui_Watching", l_Watching);
   // moho64ui_ModelColors() -> the units' own colours by army as handed over now (empty: the game's own); for tests.
   lua_register(L, "moho64ui_ModelColors", [](lua_State* L) -> int {
     std::vector<uint32_t> colors;

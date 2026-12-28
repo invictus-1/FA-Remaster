@@ -137,6 +137,15 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
    and have no shield object: a script error, and the engineers of that zone were left without their next jobs. The
    line now asks whether there is one first, as M28 does everywhere else. Without such units nothing changes.
 
+15. **The zones' work spread by its size** (2026-12-28, `lua/AI/M28Land.lua` `ManageAllLandZones`, `lua/AI/M28Navy.lua`
+   `ManageAllWaterZones`). M28 looks after every zone of the map once a second and spreads the zones over the ten beats
+   of that second by counting them: an empty one counted as much as one with a hundred units, so beats with several
+   full zones took far longer than the others. A zone now counts by the units it holds (its own / 6, enemies / 15).
+   Every zone still has its turn once a second, only in another beat of it. On one recorded game of eight M28s the
+   zones' work took 40 ms instead of 55 in the slowest beat of a hundred, 67 instead of 93 in the longest. Which beat a zone
+   is looked after in changes what happens later, so games play out differently. In 16 games on Seton's Clutch with
+   one team on it and one without, sides swapped, neither was measurably stronger (each better in 8).
+
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
 ## How the variant is proven, and what that cannot promise (2026-10-31)

@@ -886,7 +886,7 @@ const Model* ModelCache::FromDisplay(const std::string& key, const std::string& 
     m->nothing = true;
     return m;
   }
-  m->scale = entry.scale > 0 ? entry.scale : 1;
+  m->scale = MeshScale(entry.scale);
   // [spikes] A prop's look as the simulation has it that names the very files its blueprint file does (a map's props once
   // the game has begun: every kind of them had its model made from its .bp file as the map opened, and was made again
   // from the simulation's looks in the game's first frames, a hundred models of the map in one frame): the model made
@@ -930,9 +930,11 @@ bool ModelCache::SameSources(const std::vector<LodSource>& a, const std::vector<
 
 const Model* ModelCache::Mesh(const std::string& meshPath, const std::string& albedoPath, const std::string& shader, float uniformScale) {
   const std::string mesh = moho::Vfs::Normalize(meshPath);
-  const std::string key = "mesh:" + mesh + "|" + albedoPath + "|" + shader + "|" + std::to_string(uniformScale);
+  const std::string any = "mesh:" + mesh + "|" + albedoPath + "|" + shader, key = any + "|" + std::to_string(uniformScale);
   auto it = models_.find("display:" + key);
   if (it != models_.end()) return it->second.get();
+  auto& [sizes, first] = meshScales_[any];
+  if (sizes >= kMeshScales) return first;
   DisplayEntry entry;
   entry.scale = uniformScale;
   LodSource lod;
@@ -946,7 +948,9 @@ const Model* ModelCache::Mesh(const std::string& meshPath, const std::string& al
   const size_t slash = mesh.rfind('/');
   std::string base = mesh.substr(slash == std::string::npos ? 0 : slash + 1);
   base = base.substr(0, base.rfind('.'));
-  return FromDisplay(key, base, entry, std::string());
+  const Model* made = FromDisplay(key, base, entry, std::string());
+  if (!sizes++) first = made;
+  return made;
 }
 
 const Model* ModelCache::Wreck(const Model* of, bool ownScale) {

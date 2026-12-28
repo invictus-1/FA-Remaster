@@ -451,13 +451,13 @@ function ManageAllWaterZones(aiBrain, iTeam)
                 if bDebugMessages == true then LOG(sFunctionRef..': iPond='..iPond..'; iWaterZone='..iWaterZone..'; Is table of enemey units empty='..tostring(M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subrefTEnemyUnits]))..'; Is table of friendly units empty='..tostring(M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]))) end
                 --First check all units in here are alive
                 if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subrefTEnemyUnits]) == false then
-                    iCurCycleRefreshCount = iCurCycleRefreshCount + 1
+                    iCurCycleRefreshCount = iCurCycleRefreshCount + table.getn(tWZTeamData[M28Map.subrefTEnemyUnits]) / 15  --FA Remastered variant: by how many units it holds, not 1 (README 15)
                 end
                 if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.reftWZEnemyAirUnits]) == false then
-                    iCurCycleRefreshCount = iCurCycleRefreshCount + 1
+                    iCurCycleRefreshCount = iCurCycleRefreshCount + table.getn(tWZTeamData[M28Map.reftWZEnemyAirUnits]) / 15
                 end
                 if M28Utilities.IsTableEmpty(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) == false then
-                    iCurCycleRefreshCount = iCurCycleRefreshCount + 1
+                    iCurCycleRefreshCount = iCurCycleRefreshCount + table.getn(tWZTeamData[M28Map.subreftoLZOrWZAlliedUnits]) / 6
                 end
 
                 ForkThread(ManageSpecificWaterZone, aiBrain, iTeam, iPond, iWaterZone)

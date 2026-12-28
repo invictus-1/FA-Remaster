@@ -2692,11 +2692,14 @@ class WorldView : public Control {
       // only an order, kind 1, starts the formation), and the event goes on (0x87110f: al 0); the button let go over
       // the view gives it (above: commandmode.EndCommandMode(false), so the mode "ping" pings at the mouse). The kept
       // action stays until the next right press here, as the original's.
+      // (Without a focus army the original's right button does nothing there, 0x81ecc4..0x81ed2c, as its left button,
+      // 0x81f899: a watcher who pressed an order's key kept its cursor, and could select nothing, until Esc (GitHub
+      // issue 35). Ours: his right click ends an order's mode too.)
       rightEndsMode_ = false;
       {
         std::string mode, name;
         CommandMode(L, &mode, &name);
-        if (!mode.empty() && UserState::From(L)->focusArmyCopy >= 0) {
+        if (!mode.empty() && (UserState::From(L)->focusArmyCopy >= 0 || mode == "order")) {
           rightEndsMode_ = true;
           return false;
         }

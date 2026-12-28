@@ -617,10 +617,57 @@ within 10 of where it was, so that a patrol does not run round a cliff and back 
   there (`lua/AI/GridBrain.lua`, `CountReclaimingEngineers`). The platoon behaviour in use (`platoon-adaptive-reclaim.lua`) never takes
   anybody off that list; it is a weak table, so a dead one counts until the collector clears his entry. Reported and traced by axisrow (issue 34): after 33 minutes all 101 counted were dead. Cells stay full
   of them, and whether the next engineer goes hangs on the moment of a collection.
-- **What we do:** only the living are counted (`data/fixes/hook/lua/AI/GridBrain.lua`). A living one who has gone on to another cell still
-  counts in the old one too, as in FAF.
+- **What we do:** only the living are counted (`data/fixes/hook/lua/AI/GridBrain.lua`). (One who has gone on: 30.)
 - **Proof:** Seton's Clutch, three adaptive players, seed 7, 24,000 beats: with a whole collection forced at beat 18,000 the match went
   another way from beat 20,302 on; with the count of the living it is the same in every beat.
+
+### 30. FAF's computer players: transports, and engineers who have moved on (2026-12-27)
+
+FAF's scripts only; `data/fixes/hook`, always on in new games.
+
+- A loaded transport called home was given the order to unload as itself, not as a list of one, so nobody got it: the passengers stayed
+  aboard for as long as nobody else called for it. In 12 matches of eight computer players over 50 minutes 21 of 48 players had
+  passengers in their free transports, 41,355 passenger-seconds in all; with the repair 0 of 48. They are put down first, where the
+  transport is, or at the base when that cannot be done within 20 seconds; the transport is in a group of its own meanwhile. Over
+  water it goes on to the nearest base on land first if any of them would drown (the unload order has no test for water, 0x626390: a tank put down there is lost).
+- A transport that gives up waiting for its passengers names its group in the log. In the pool of spare units there is no name: an
+  error, and the transport stood there for minutes. A transport shot down meanwhile broke the way home off for the others.
+- When a transport had no room for some of a group, the script named the computer player twice in handing them over: an error, and the
+  group's plan ended where it stood.
+- An engineer who reclaims counts in a cell only while he, and his group, are still at it there. Nothing took him out of the cell he had
+  left, and a few of these closed it to everybody else: 3,745 of 5,455 counted ones were gone. Over 20 matches 4.6 % more mass was
+  reclaimed (more in 13 of them); nothing else moved clearly.
+
+### 31. FAF's Cybran missile redirector survives a lost missile (2026-12-27)
+
+When another gun took the missile first, the redirector of the Loyalist, the cruiser and the carrier had no target as its shot came: an
+error in the middle of firing. The Loyalist's gun stayed in that state for good and its unit counted as busy (the ships' guns come out of
+it when they lose a target). With 16 Loyalists whose third shot is
+made to find no target all 16 were dead after 48 shots; with the repair they fired 349 in 450 seconds. For everybody, not only computer
+players.
+
+### 32. FAF's map of who holds what, on the small maps (2026-12-28)
+
+Computer players of FAF keep a map, cell by cell and ground by ground (a label = land that hangs together), of who holds each part
+(`lua/AI/GridPresence.lua`). A cell asks for its grounds by its own number in the navigation's 16 by 16 squares; on a map of 256 by 256
+there are only 8 by 8 cells, so all of them took their grounds from the map's first quarter. A mass point on ground its cell did not
+list then ended the thread in its first round, for the whole match (seen on SCMP_013 and SCMP_018, both 256 by 256). Each cell now takes
+the grounds of its own four squares; and, on any map, the ground of a mass point that lies just over its border
+(`data/fixes/hook/lua/AI/GridPresence.lua`).
+
+### 33. Three more ways in which a group of FAF's computer players stopped for good (2026-12-28)
+
+- `DirectionsFrom` (`lua/sim/NavUtils.lua`) answered an empty list where no place far enough off can be reached; the attack and raid
+  groups test only for no list, asked for the first of none, and their plan ended with an error: the tanks went where they had been sent and stood there from then on
+  (eight times in fifteen minutes on SCMP_019). It answers "no results" now, as the functions beside it do, and the groups take the way
+  they already have for that. (Not all of it: what such a group does after the attack, or when it retreats, can still end on ground
+  this small.)
+- `UseTransports` (`lua/AI/Transportutilities.lua`) asked for the group's name when some of it had not got on board; groups made by
+  the adaptive AI's own plans have none. The plan ended with an error and those on board were never flown off (once, on SCMP_005). It gets a name.
+- `EngineerBuildAI` (`lua/platoon.lua`): an engineer about to found an expansion base (land or sea) calls off his escort with `PlatoonDisband`,
+  which the newer kind of groups does not have. The plan ended with an error, there was no base, and the engineer stood idle (or was
+  given other work; on seven
+  of the first 40 maps). The escort is told `ExitGuard`, as the same plan does it for mass points.
 
 ## Looked broken, left alone
 

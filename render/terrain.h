@@ -494,7 +494,7 @@ class Terrain {
   // those are drawn by the mud's pipeline: the rest of the ground as without it, paying nothing.
   std::vector<int> mudBlocks_;
   int mudBlocksW_ = 0, mudBlocksH_ = 0;
-  float mudBlock_ = 0;
+  float mudBlock_ = 0, mudBlockZ_ = 0;
   std::vector<uint8_t> patchMud_;
   bool markMud_ = false;  // (Draw: the patches are marked this time)
   bool MudNear(float x, float z, float size) const;

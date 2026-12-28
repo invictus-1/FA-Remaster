@@ -3848,6 +3848,7 @@ bool Terrain::MudMaskReady() {
                 }
         mudBlocksW_ = bw, mudBlocksH_ = bh;
         mudBlock_ = static_cast<float>(map_->width) / static_cast<float>(bw);
+        mudBlockZ_ = static_cast<float>(map_->height) / static_cast<float>(bh);
         mudBlocks_.assign(static_cast<size_t>(bw + 1) * static_cast<size_t>(bh + 1), 0);
         int share = 0;
         for (int z = 0; z < bh; ++z)
@@ -3883,8 +3884,8 @@ gfx::Texture Terrain::CoverMask() {
 // not known)
 bool Terrain::MudNear(float x, float z, float size) const {
   if (mudBlocks_.empty()) return true;
-  auto block = [&](float v, int n) { return std::clamp(static_cast<int>(std::floor(v / mudBlock_)), 0, n - 1); };
-  const int x0 = block(x, mudBlocksW_), x1 = block(x + size, mudBlocksW_), z0 = block(z, mudBlocksH_), z1 = block(z + size, mudBlocksH_);
+  auto block = [](float v, float wide, int n) { return std::clamp(static_cast<int>(std::floor(v / wide)), 0, n - 1); };
+  const int x0 = block(x, mudBlock_, mudBlocksW_), x1 = block(x + size, mudBlock_, mudBlocksW_), z0 = block(z, mudBlockZ_, mudBlocksH_), z1 = block(z + size, mudBlockZ_, mudBlocksH_);
   const size_t row = static_cast<size_t>(mudBlocksW_ + 1);
   auto at = [&](int bx, int bz) { return mudBlocks_[static_cast<size_t>(bz) * row + static_cast<size_t>(bx)]; };
   return at(x1 + 1, z1 + 1) - at(x0, z1 + 1) - at(x1 + 1, z0) + at(x0, z0) > 0;

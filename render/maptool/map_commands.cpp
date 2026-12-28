@@ -20,6 +20,7 @@
 #include "core/vfs.h"
 #include "map_textures.h"
 #include "picture_file.h"
+#include "save_set.h"
 #include "sim/terrain.h"
 #include "unit_marks.h"
 #include "unit_seams.h"
@@ -1199,7 +1200,7 @@ const std::vector<Command>& Commands() {
         {"glow", "number", false, 0, 1, "a light of its own: a crystal all over, others in their cracks; prop_color gives it another colour"},
         {"draft", "yesno", false, 0, 0, "quicker, with coarser textures, and in no undo: while a slider moves. Send the last one without it"}}},
       {"rock_save",
-       "Keeps the rock as a prop of your own: prop_list has it (from yours), prop_place and prop_scatter take it on every map. One of that name is replaced.",
+       "Keeps the rock as a prop of your own: prop_list has it (from yours), prop_place and prop_scatter take it on every map. One of that name is replaced (a prop that was no rock of yours is kept in props_removed: other_props_kept).",
        {{"name", "text", true, 0, 0, "small letters, digits and _, a letter first, at most 40"}, {"place", "yesno", false, 0, 0, "it stays where it stands as a placed prop, and the work on it ends (no)"}}},
       {"rock_more",
        "More of the same sort, each another rock and a little larger or smaller, saved as <name>_2, <name>_3 ...: together a set for prop_scatter. rock_save first.",
@@ -1536,107 +1537,6 @@ bool WriteWhole(const std::string& to, const std::string& text, std::string* why
   if (out) std::filesystem::rename(to + ".new", to, error);
   return out && !error ? true : (*why = to + " could not be written", false);
 }
-
-// [wholesave] The files of one save, all of them or none: each is written beside its target first (".new"), and only once all are there
-// do they take their targets' places, a copy of the old ones kept beside them (".old") until Keep. What is not kept by then is taken back
-// when the set goes: the new files away, the old ones in their places again. A target is never missing, not even if the program ends
-// half-way: the old one is copied, not moved, and the new one goes over it in one rename.
-class SaveSet {
- public:
-  SaveSet() = default;
-  SaveSet(const SaveSet&) = delete;
-  SaveSet& operator=(const SaveSet&) = delete;
-  ~SaveSet() {
-    Back(nullptr);
-    std::error_code no;
-    // Only a file of ours: a folder by that name is not touched.
-    for (const File& f : files_)
-      if (std::filesystem::is_regular_file(std::filesystem::path(f.to + ".new"), no)) std::filesystem::remove(std::filesystem::path(f.to + ".new"), no);
-  }
-  // `to`'s new bytes, beside it for now (its folder is made); false: they could not be written.
-  bool Add(const std::string& to, const std::string& bytes) {
-    Known(to);
-    std::error_code no;
-    std::filesystem::create_directories(std::filesystem::path(to).parent_path(), no);
-    std::ofstream out(std::filesystem::path(to + ".new"), std::ios::binary);
-    out << bytes;
-    out.close();
-    return static_cast<bool>(out);
-  }
-  // One whose new file something else writes beside it (`to` + ".new").
-  void Added(const std::string& to) { Known(to); }
-  // All in their targets' places. False: one could not be (`why`: which, and what the system said), and every old file is in its place again.
-  bool Place(std::string* why) {
-    for (File& f : files_) {
-      const std::filesystem::path to(f.to), fresh(f.to + ".new"), old(f.to + ".old");
-      std::error_code error;
-      f.had = std::filesystem::exists(to, error);
-      if (error) return *why = f.to + ": " + error.message(), Back(why), false;
-      if (f.had) {
-        // An .old left by an earlier save (one that could not be put back, or a stop before Keep) may be the only copy of an older file:
-        // it is kept under the first free name <file>.old1, .old2 ..., never overwritten.
-        // (status and is_regular_file with an error code report a missing file as an error; exists does not: here a missing one is none)
-        const std::filesystem::file_type was = std::filesystem::symlink_status(old, error).type();
-        if (was == std::filesystem::file_type::not_found) error.clear();
-        if (!error && was == std::filesystem::file_type::regular) {  // (a folder by that name is not ours: copy_file below fails on it)
-          std::filesystem::path aside;
-          for (int n = 1; !error && (aside.empty() || std::filesystem::exists(aside, error)); ++n) aside = f.to + ".old" + std::to_string(n);
-          if (!error) std::filesystem::rename(old, aside, error);  // (a name that cannot be looked at is never renamed over)
-        }
-        if (error) return *why = f.to + ".old: " + error.message(), Back(why), false;
-        std::filesystem::copy_file(to, old, std::filesystem::copy_options::none, error);
-        if (error) return *why = f.to + ": " + error.message(), Back(why), false;
-      }
-      std::filesystem::rename(fresh, to, error);
-      if (error) {
-        std::error_code no;
-        if (f.had) std::filesystem::remove(old, no);  // its old one is still in place: the copy goes
-        return *why = f.to + ": " + error.message(), Back(why), false;
-      }
-      f.placed = true;
-    }
-    return true;
-  }
-  // After Place: the old files in their places again (as on a failure), one that cannot be is added to `why`.
-  void Undo(std::string* why) { Back(why); }
-  // The new files stay: the old ones away.
-  void Keep() {
-    std::error_code no;
-    for (File& f : files_) {
-      if (f.placed && f.had) std::filesystem::remove(std::filesystem::path(f.to + ".old"), no);
-      f.placed = false;
-    }
-  }
-
- private:
-  struct File {
-    std::string to;
-    bool had = false, placed = false;  // an old file was there; the new one is in its place
-  };
-  // The old files in their places again, the last placed first; where there was none, the new one away. One that cannot be put back
-  // is added to `why` (its old one stays as <file>.old).
-  void Back(std::string* why) {
-    for (auto f = files_.rbegin(); f != files_.rend(); ++f) {
-      if (!f->placed) continue;
-      std::error_code error;
-      if (f->had) std::filesystem::rename(std::filesystem::path(f->to + ".old"), std::filesystem::path(f->to), error);
-      else std::filesystem::remove(std::filesystem::path(f->to), error);
-      if (error && why) *why += "; and " + f->to + " could not be put back as it was (" + error.message() + (f->had ? ": the old one is " + f->to + ".old)" : ")");
-      f->placed = false;
-    }
-  }
-  // A target once only: named again (in another case too), its new bytes replace the earlier ones, as the last written won before.
-  void Known(const std::string& to) {
-    auto low = [](std::string s) {
-      for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c == '\\' ? '/' : c)));
-      return s;
-    };
-    for (const File& f : files_)
-      if (low(f.to) == low(to)) return;
-    files_.push_back({to});
-  }
-  std::vector<File> files_;
-};
 
 // "/maps/x1ca_001/x1ca_001.scmap" -> "x1ca_001"
 std::string NameOf(const std::string& path) {
@@ -4032,8 +3932,9 @@ bool MapCommands::SavePaint(const std::string& unit, std::string* why, std::stri
   set.Keep();
   for (const char* name : {"_color.png", "_relief.png", "_material.png", "_tint.png", "_wipe.png"})
     if (const std::string file = PaintFile(unit, name); !written.contains(file) && std::filesystem::exists(std::filesystem::path(file), error)) {
-      std::filesystem::rename(std::filesystem::path(file), std::filesystem::path(file + ".before"), error);
-      if (error) std::fprintf(stderr, "moho64map: paint: %s is of an earlier save and could not be put aside: %s\n", file.c_str(), error.message().c_str());
+      const std::string aside = AsideName(file, ".before");
+      if (!aside.empty()) std::filesystem::rename(std::filesystem::path(file), std::filesystem::path(aside), error);
+      if (aside.empty() || error) std::fprintf(stderr, "moho64map: paint: %s is of an earlier save and could not be put aside: %s\n", file.c_str(), error ? error.message().c_str() : "no name for it");
     }
   paintSaved_[unit] = PaintOf(unit);
   *json = "{\"saved\":" + Quoted(to) + ",\"pictures\":[" + files + "],\"strokes\":" + std::to_string(paint.strokes.size()) + left + "}";
@@ -4475,8 +4376,9 @@ bool MapCommands::KeepMaterial(const JsonValue& v, std::string* why, std::string
   std::error_code error;
   if (v["layer"].kind != JsonValue::Number) {  // (material_remove: put aside, not deleted)
     if (!FileThere(file)) return *why = "there is no material \"" + name + "\" of your own", false;
-    std::filesystem::rename(file, file + ".removed", error);
-    if (error) return *why = file + " could not be put aside", false;
+    const std::string aside = AsideName(file, ".removed");
+    if (!aside.empty()) std::filesystem::rename(std::filesystem::path(file), std::filesystem::path(aside), error);
+    if (aside.empty() || error) return *why = file + " could not be put aside", false;
     *json = "{\"removed\":" + Quoted(name) + "}";
     return true;
   }

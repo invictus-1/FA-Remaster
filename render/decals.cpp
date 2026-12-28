@@ -808,6 +808,7 @@ void Decals::ForgetGame(uint32_t lastOfMap, size_t depositsOfMap) {
   pads_.clear();
   scars_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return d.scar; }));
   waterDecals_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return d.water; }));
+  splats_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return static_cast<bool>(d.ramp); }));
   cells_.clear();  // [settled] (every settled scar was the game's)
   givenScars_.clear();
   settledCount_ = 0;
@@ -906,7 +907,12 @@ bool Decals::AddLight(const std::string& texture, const std::string& ramp, Vec3 
   const gfx::Texture t = textures_->Get(texture);
   const gfx::Texture r = vfs_->Exists(ramp) ? textures_->Get(ramp, textures_->White()) : textures_->White();
   if (!t) return false;
+  if (splats_ >= kMostSplats) {  // (they stand in the order they came)
+    const auto oldest = std::find_if(decals_.begin(), decals_.end(), [](const Decal& d) { return static_cast<bool>(d.ramp); });
+    if (oldest != decals_.end()) decals_.erase(oldest), --splats_;
+  }
   decals_.push_back({t, r, centre, size, size, 0, 0, born, seconds});
+  if (r) ++splats_;
   return true;
 }
 
@@ -1177,6 +1183,7 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
     decals_.erase(std::remove_if(decals_.begin(), decals_.end(), over), decals_.end());
     scars_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return d.scar; }));
     waterDecals_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return d.water; }));
+    splats_ = static_cast<int>(std::count_if(decals_.begin(), decals_.end(), [](const Decal& d) { return static_cast<bool>(d.ramp); }));
   }
   visible_.clear();
   pads_.clear();  // [tarmac]
