@@ -6928,15 +6928,16 @@ void GameSession::HoldScans() {
 }
 
 // The game is behind and the running beat about to end: the frame about to be drawn would hold up the next beat until it
-// is shown (7 ms of a 9 ms frame, so some 6 ms lost a beat at the highest speed, the engine's measure of 2026-12-27: a
-// quarter of the time there). So this frame waits for that end, when less is left of the beat than half a frame, once a
-// beat. MOHO64UI_BEAT_WAIT=<part of a frame> another limit, 0 none.
+// is shown (some 4 to 6 ms lost a beat at the highest speed, measured 2026-12-27: up to a quarter of the time there). So
+// this frame waits for that end, when less is left of the beat than a frame takes, once a beat. Only while the beats are
+// short, a game run fast: where one takes 100 ms and more, these ms are nothing, and a frame held once a beat would be
+// seen. MOHO64UI_BEAT_WAIT=<part of a frame> another limit, 0 none.
 bool GameSession::WaitForNearEnd() {
   static const double part = [] {
     const char* v = std::getenv("MOHO64UI_BEAT_WAIT");
-    return v ? std::atof(v) : 0.5;
+    return v ? std::atof(v) : 1.0;
   }();
-  if (part <= 0 || !window || !glide_.on || !worker_ || beatSeconds_ <= 0 || waitedFor_ == beatFrom_) return false;
+  if (part <= 0 || beatSeconds_ > 0.05 || !window || !glide_.on || !worker_ || beatSeconds_ <= 0 || waitedFor_ == beatFrom_) return false;
   const double limit = outsideSeconds_ * part;
   const double left = beatSeconds_ - std::chrono::duration<double>(std::chrono::steady_clock::now() - beatBegunAt_).count();
   if (left > limit || left < -0.25 * beatSeconds_) return false;  // (or it is far longer than the last ones: no telling when)
@@ -6947,9 +6948,9 @@ bool GameSession::WaitForNearEnd() {
 void GameSession::Advance(double seconds) {
   HoldScans();
   if (!sim_) return;
-  const auto beganAt = std::chrono::steady_clock::now();
+  advanceBeganAt_ = std::chrono::steady_clock::now();
   if (advanceEndedAt_ != std::chrono::steady_clock::time_point{})
-    outsideSeconds_ = std::min(0.1, std::chrono::duration<double>(beganAt - advanceEndedAt_).count());
+    outsideSeconds_ = std::min(0.1, std::chrono::duration<double>(advanceBeganAt_ - advanceEndedAt_).count());
   struct AtEnd {  // (whichever way it returns)
     GameSession& s;
     double seconds;
@@ -7073,7 +7074,8 @@ void GameSession::StartBeatOnThread() {
   beatToFinish_ = true;
   beatBegunAt_ = std::chrono::steady_clock::now();
   if (glide_.on && workerEndedAt_ != std::chrono::steady_clock::time_point{})  // (behind: what is lost between two beats)
-    Times().beatGaps += std::chrono::duration<double>(beatBegunAt_ - workerEndedAt_).count(), ++Times().gaps;
+    Times().beatGaps += std::chrono::duration<double>(beatBegunAt_ - workerEndedAt_).count(),
+        Times().gapWork += std::chrono::duration<double>(beatBegunAt_ - std::max(advanceBeganAt_, workerEndedAt_)).count(), ++Times().gaps;
   workerEndedAt_ = {};
   // (what the beats' thread needs of this one's for the beat's sounds: see DecideBeatSounds)
   const bool decideSounds = sounds != nullptr;

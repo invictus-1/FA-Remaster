@@ -754,7 +754,7 @@ class GameSession {
   // begins at once and not a frame later: how long the beats took lately, the frame's time outside Advance, the last
   // beat waited for, and when the beat on the thread was over.
   double beatSeconds_ = 0, outsideSeconds_ = 0;
-  std::chrono::steady_clock::time_point advanceEndedAt_{}, workerEndedAt_{};
+  std::chrono::steady_clock::time_point advanceBeganAt_{}, advanceEndedAt_{}, workerEndedAt_{};
   uint32_t waitedFor_ = 0xffffffffu;
   bool WaitForNearEnd();
   void StartBeatOnThread();

@@ -1206,8 +1206,9 @@ struct FrameTimes {
   double worldDraw = 0;
   int worldDraws = 0;
   int heldPictures = 0;  // frames whose moment lay past the newest beat there was: the world stood still
-  // while the game is behind: the time from a beat's end on its thread to the next one's start, and how many
-  double beatGaps = 0;
+  // while the game is behind: the time from a beat's end on its thread to the next one's start, the part of it that is
+  // this thread's work for the beat (its sync to the scripts, the next one's orders), and how many
+  double beatGaps = 0, gapWork = 0;
   int gaps = 0;
   double simLuaKB = 0;   // the simulation's Lua heap after the last beat (lua_getgccount; the stats overlay)
   // the game's beats: the simulation's own, the picture's per-beat update, the sounds

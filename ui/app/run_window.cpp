@@ -885,8 +885,8 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     Logf(LogLevel::Info, "moho64ui: window: %d of %d frames showed the world standing still (the next beat not there yet)",
          now.heldPictures - timesBefore.heldPictures, counted);
     if (const int gaps = now.gaps - timesBefore.gaps; gaps > 0)
-      Logf(LogLevel::Info, "moho64ui: window: behind at %d beats: %.2f ms from one's end to the next one's start", gaps,
-           (now.beatGaps - timesBefore.beatGaps) * 1000.0 / gaps);
+      Logf(LogLevel::Info, "moho64ui: window: behind at %d beats: %.2f ms from one's end to the next one's start (%.2f of it the work between them)",
+           gaps, (now.beatGaps - timesBefore.beatGaps) * 1000.0 / gaps, (now.gapWork - timesBefore.gapWork) * 1000.0 / gaps);
   }
   if (!pointersShown.empty()) Logf(LogLevel::Info, "moho64ui: window: mouse pointers shown: %s", pointersShown.c_str());
   if (window2) {
