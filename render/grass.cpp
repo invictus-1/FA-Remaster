@@ -1791,7 +1791,9 @@ cbuffer ModelArgs : register(b2) {
 )hlsl";
 
 void GroundCover::MakeModelPlace() {
-  if (indirectModels && !modelArgsTried_ && device_->IndirectDraws()) {  // [gpuscenery]
+  // [plantdraws] (a map being opened or warmed has no card buffers yet, but the pipeline is made ahead there: made in the first
+  // frame shown instead, it held that frame up 100 to 330 ms. Its buffer from the first frame that may have one)
+  if (indirectModels && !modelArgsTried_ && device_->IndirectDrawsLater()) {  // [gpuscenery]
     modelArgsTried_ = true;
     std::string error;
     gfx::ComputeDesc cd;
@@ -1799,11 +1801,15 @@ void GroundCover::MakeModelPlace() {
     cd.source = kModelArgsShader;
     cd.entry = "ArgsCS";
     modelArgs_ = device_->CreateCompute(cd, &error);
+    if (!modelArgs_) fprintf(stderr, "render: the ground cover's 3D plants cannot be drawn indirectly (%s)\n", error.c_str());
+  }
+  if (modelArgs_ && !modelArgsBuffer_ && !modelArgsBufferTried_ && device_->IndirectDraws()) {
+    modelArgsBufferTried_ = true;
     gfx::BufferDesc bd;
     bd.kind = gfx::BufferKind::Card;
     bd.size = PlantModels::kMostKinds * PlantModels::kLevels * 32;
-    if (modelArgs_) modelArgsBuffer_ = device_->CreateBuffer(bd);
-    if (!modelArgsBuffer_) fprintf(stderr, "render: the ground cover's 3D plants cannot be drawn indirectly (%s)\n", error.c_str());
+    modelArgsBuffer_ = device_->CreateBuffer(bd);
+    if (!modelArgsBuffer_) fprintf(stderr, "render: the ground cover's 3D plants cannot be drawn indirectly (no buffer for it)\n");
   }
   if (modelPlaceTried_) return;
   {
@@ -2020,7 +2026,7 @@ void GroundCover::PlaceFar(const View& view, const Camera& camera, gfx::Texture 
       if (want[b] > 0) room_[b] = static_cast<uint32_t>(std::min<double>(PlantModels::kMostInBucket, want[b] * 1.3 + 32));
   }
   // [gpuscenery] (drawn by the lists' own counts: each list that may have plants its whole room)
-  modelArgsNow_ = indirectModels && modelArgs_ && modelArgsBuffer_ && device_->IndirectDraws();
+  modelArgsNow_ = indirectModels && modelArgs_ && modelArgsBuffer_ && device_->IndirectDraws() && device_->PipelineReady(modelArgs_) && device_->PipelineMade(modelArgs_);
   if (modelArgsNow_)
     for (uint32_t& r : room_)
       if (r) r = PlantModels::kMostInBucket;

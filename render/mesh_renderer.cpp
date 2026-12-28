@@ -3875,9 +3875,8 @@ int MeshRenderer::CardPassOf(const View& view) const {
 // no lamp's reach), and the camera's motion of what sways when motion is on. False: the processor draws the scenery.
 bool MeshRenderer::CardPrepare(const std::vector<const View*>& views) {
   static_assert(sizeof(Instance) == 24 * sizeof(float), "card_scenery.h reads an instance as 24 floats");
-  if (!device_->IndirectDraws()) return false;
-  if (!card_) card_ = std::make_unique<CardScenery>(device_, static_cast<int>(prepassPixels_));
-  if (!CardPipelines()) return false;
+  const bool made = CardAhead();  // [plantdraws] (the picking's three too: not in this frame, the processor picks until they are there)
+  if (!device_->IndirectDraws() || !made || !card_->Ready()) return false;
   ++cardFrame_;
   CardGive();
   cardViews_.clear();
@@ -3962,17 +3961,24 @@ bool MeshRenderer::CardPays() {
   return cardPays_;
 }
 
+// [plantdraws] What the card's picking draws with asked for on the device's own thread, also while a map is opened or warmed,
+// when there are no card buffers yet (Device::IndirectDrawsLater): the first frames shown after it had them to make, 160 ms
+// of one of them. True once the models' variants are there (CardPipelines).
+bool MeshRenderer::CardAhead() {
+  if (!device_->IndirectDrawsLater()) return false;
+  if (!card_) card_ = std::make_unique<CardScenery>(device_, static_cast<int>(prepassPixels_));
+  device_->BeginBackgroundPipelines();  // [zoomhitch] (the picking's own, likewise)
+  card_->PrepareAhead();
+  device_->EndBackgroundPipelines();
+  return CardPipelines();
+}
+
 // [step2b] A frame the card does not pick for (cardByNeed): what it will need kept ready all the same, the variants of the
 // pipelines asked for in the background and the groups that changed given to it, so that the first frame it picks again
 // has no more to do than any other.
 void MeshRenderer::CardKeep() {
-  if (!device_->IndirectDraws()) return;
-  if (!card_) card_ = std::make_unique<CardScenery>(device_, static_cast<int>(prepassPixels_));
-  CardPipelines();
-  device_->BeginBackgroundPipelines();  // [zoomhitch] (the picking's own, likewise)
-  card_->PrepareAhead();
-  device_->EndBackgroundPipelines();
-  CardGive();
+  CardAhead();
+  if (device_->IndirectDraws()) CardGive();
 }
 
 // The variants of the models' pipelines that read the card's lists: of each the world has made (the plain ones, and those
