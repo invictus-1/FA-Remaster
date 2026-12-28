@@ -2702,6 +2702,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   session.replay = true;     // (the simulation's SessionIsReplay)
   session.focusArmy = -1;    // the player watches: no army of his (INFERRED: the original's start)
   session.adjustableSpeed = true;
+  if (h->mapSum.compare(0, 2, "1:") == 0) mapSumThen_ = h->mapSum;  // (what the map was then: OpenRecords compares; "2:": a later build's way)
   // The mods are the header's (GameMods as the launch had them: a list of tables with a uid).
   std::vector<std::string> uids;
   const int top = lua_gettop(L);
@@ -2727,10 +2728,6 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
       // recordings) the engine's own rule stands: no fixes for a replay.
       lua_getfield(L, -1, "RemasterFixes");
       if (lua_isstring(L, -1) && std::string(lua_tostring(L, -1)) == "on") session.fixes = 1;
-      lua_pop(L, 1);
-      lua_getfield(L, -1, "RemasterMapSum");  // (what the map was then: OpenRecords compares)
-      if (lua_isstring(L, -1)) mapSumThen_ = lua_tostring(L, -1);
-      if (mapSumThen_.compare(0, 2, "1:") != 0) mapSumThen_.clear();  // (a later build's own way of adding up)
     }
   }
   lua_settop(L, top);
@@ -2779,7 +2776,6 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
 namespace {
 // A replay file's header, the original's format (as the engine's ReadReplayHeader reads it, sim/replay.cpp); the command
 // stream follows it.
-// (`mapSum`: a sum of the map, noted beside the script fixes, or ""; app/map_sum.h)
 std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim, const std::string& mapSum) {
   const ReplayHeader& h = session.header;
   std::string out;
@@ -2798,22 +2794,27 @@ std::string ReplayHeaderBytes(const SessionDescription& session, const Sim& sim,
   // The table is made in a scratch Lua state, never the sim's: an object made there outside the
   // game's own flow would shift the sim's object serials, and with them its pairs() order.)
   std::string scenario = h.scenario;
-  if (sim.fixes || !mapSum.empty()) {
+  if (sim.fixes) {
     lua_State* S = lua_open();
     const int top = lua_gettop(S);
     if (PushSerializedLua(S, h.scenario) && lua_istable(S, -1)) {
       lua_pushstring(S, "Options");
       lua_rawget(S, top + 1);
       if (lua_istable(S, -1)) {
-        auto note = [&](const char* key, const char* value) { lua_pushstring(S, key), lua_pushstring(S, value), lua_rawset(S, -3); };
-        if (sim.fixes) note("RemasterFixes", "on");
-        if (!mapSum.empty()) note("RemasterMapSum", mapSum.c_str());
+        lua_pushstring(S, "RemasterFixes");
+        lua_pushstring(S, "on");
+        lua_rawset(S, -3);
         scenario.clear();  // (SerializeLua appends)
         SerializeLua(S, top + 1, &scenario);
       }
     }
     lua_close(S);
   }
+  // (The map's sum, app/map_sum.h, beside that mark as bytes of its own, not through the table: ReadReplayHeader cuts the
+  // same bytes out again, so that a replay's simulation gets its options as they are without it, their order too.)
+  static const std::string fixesMark("\1RemasterFixes\0\1on\0", 19);
+  if (const size_t at = scenario.find(fixesMark); !mapSum.empty() && at != std::string::npos && scenario.find(fixesMark, at + 1) == std::string::npos)
+    scenario.insert(at + fixesMark.size(), std::string("\1RemasterMapSum\0\1", 17) + mapSum + '\0');
   blob(scenario);
   out.push_back(static_cast<char>(h.sources.size()));
   for (const ReplayHeader::Source& s : h.sources) cstr(s.name), u32(static_cast<uint32_t>(s.pausesAllowed));
