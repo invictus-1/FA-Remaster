@@ -131,6 +131,31 @@ int main() {
     }
     Check(most < 0.5, "a minute's pause, then late: no leap", most);
   }
+  {  // every tenth beat quick among slow ones: no jump to the newest beat, no standing after it
+    const Seen s = Play([](uint32_t n) { return n % 10 ? 0.18 : 0.045; }, 1.0 / 60, 3, 120);
+    Check(s.most < 0.35, "a quick beat among slow ones: no jump", s.most);
+    Check(s.stood * 10 < s.frames, "a quick beat among slow ones: standing in under a tenth of the frames", 100.0 * s.stood / s.frames);
+    Check(s.back >= 0, "a quick beat among slow ones: never back", s.back);
+  }
+  {  // one late beat in a game that keeps up: caught up within a second, nothing left of it
+    const auto took = [](uint32_t n) { return n == 200 ? 0.35 : 0.04; };
+    const Seen all = Play(took, 1.0 / 60, 3, 60), s = Play(took, 1.0 / 60, 24, 60);
+    Check(all.back >= 0 && all.most < 1.0, "one late beat: never back, no leap", all.most);
+    Check(s.glided == 0 && s.unlike == 0, "one late beat: soon as if it had not been", s.glided);
+  }
+  {  // from slow beats to quick ones: the world runs to the newest beat and does not jump there
+    Glide g;
+    uint32_t n = 100;
+    double last = 0, most = 0, back = 0;
+    for (int i = 0; i < 600; ++i) {
+      if (i < 300 ? i % 20 == 0 : i % 4 == 0) ++n;  // (166 ms, then 33 ms)
+      g.Move(n, n + 9.0, frame);
+      if (i > 60) most = std::max(most, g.shown - last), back = std::min(back, g.shown - last);
+      last = g.shown;
+    }
+    Check(back >= 0 && most <= 1.0 + 1e-9, "slow beats, then quick ones: no step of more than a beat", most);
+    Check(g.shown == n + 1.0, "slow beats, then quick ones: at the newest beat", g.shown);
+  }
   {  // a game sped up, a beat each 33 ms and more asked for: the world stands at the newest beat, nothing drawn between
     Glide g;
     uint32_t n = 100;
