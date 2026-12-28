@@ -592,10 +592,12 @@ std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std:
     sp->armies.push_back(static_cast<int>(a));
   }
   // Two teams: what both work out for themselves (the map, its reclaim) costs what thinking at the same time saves (measured
-  // 28 December 2026: 0.96 of the speed; four teams of two 1.46, eight players 1.37 to 1.52). They think in the match.
+  // 28 December 2026: 0.96 of the speed; three teams 1.48, four 1.46, eight players 1.37 to 1.52). They think in the match.
+  // The word "teams" in a game's option means these numbers, from three teams on and at most four spaces: a replay plays by
+  // them, so other numbers need another word.
   const char* const forced = getenv("MOHO64_THINK_APART");
-  if (spaces.size() < 3 && !(forced && *forced)) {
-    if (!spaces.empty()) Logf(LogLevel::Info, "moho64: computer players of %zu team(s): they think in the match", spaces.size());
+  if (ofTeam.size() < 3 && !(forced && *forced)) {
+    if (!spaces.empty()) Logf(LogLevel::Info, "moho64: computer players of %zu team(s): they think in the match", ofTeam.size());
     spaces.clear();
   }
   for (const auto& [army, team] : others) {

@@ -1,6 +1,7 @@
 -- FA Remastered variant of M28AI (CC BY-NC-SA 4.0, see LICENSE; M28AI by maudlin27, https://github.com/maudlin27/M28AI):
 -- how M28's players think apart. The engine reads this file when a game asks for it (its src/sim/think_scripts.h says what
--- each name means): the M28 players of a team then run in a script state of their own, all teams at the same time.
+-- each name means): the M28 players of a team then run in a script state of their own, all teams at the same time
+-- (from three teams on, a player without a team counting as one; at most four states, which more teams share).
 -- Everywhere else, and on any other engine, nothing reads it and M28 runs as always.
 local A = '/mods/m28-variant/lua/AI/'
 
