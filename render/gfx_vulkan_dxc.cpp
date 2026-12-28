@@ -293,6 +293,9 @@ std::vector<uint32_t> WithoutImageFormats(const std::vector<uint32_t>& in) {
 // set 0 (and the ray tracing scenes there) with how many each binding holds.
 bool Reflect(const std::vector<uint32_t>& made, SpirvShader* out) {
   if (made.size() < 5 || made[0] != 0x07230203u) return false;
+  // (every shader ends with OpFunctionEnd. A kept file cut short between two instructions read as a whole one, and the
+  // driver fell over it at every start: it is made anew, as one cut within an instruction always was)
+  if (made.back() != ((1u << 16) | 56u)) return false;
   const std::vector<uint32_t> in = WithoutImageFormats(made);  // [anyformat]
   std::vector<std::pair<uint32_t, uint32_t>> locations;      // id, location
   std::vector<std::pair<uint32_t, std::string>> semantics;   // id, semantic
@@ -300,10 +303,14 @@ bool Reflect(const std::vector<uint32_t>& made, SpirvShader* out) {
   std::map<uint32_t, uint32_t> bindings, sets, pointee, arrays, constants;  // id -> binding, set, type, length id, value
   std::map<uint32_t, uint32_t> images;  // image type id -> SpirvImage::Kind
   std::vector<uint32_t> resources;      // variables of resources
+  std::set<uint32_t> wanted, there;     // the functions entered or called, those that are in the file
   out->words.assign(in.begin(), in.begin() + 5);
   for (size_t at = 5; at < in.size();) {
     const uint32_t count = in[at] >> 16, op = in[at] & 0xffff;
     if (count == 0 || at + count > in.size()) return false;
+    if (op == 15 && count >= 3) wanted.insert(in[at + 2]);  // OpEntryPoint
+    if (op == 57 && count >= 4) wanted.insert(in[at + 3]);  // OpFunctionCall
+    if (op == 54 && count >= 3) there.insert(in[at + 2]);   // OpFunction
     auto text = [&](size_t from) {
       std::string s;
       for (size_t w = from; w < at + count; ++w)
@@ -362,6 +369,8 @@ bool Reflect(const std::vector<uint32_t>& made, SpirvShader* out) {
         out->inputs.push_back({semantic, l.second});
       }
   }
+  for (uint32_t f : wanted)  // (cut short behind an earlier function's end)
+    if (!there.count(f)) return false;
   for (uint32_t v : resources) {
     if (!bindings.count(v) || (sets.count(v) && sets[v] != 0)) continue;
     uint32_t type = pointee.count(v) && pointee.count(pointee[v]) ? pointee[pointee[v]] : 0;  // (variable -> pointer -> type)
