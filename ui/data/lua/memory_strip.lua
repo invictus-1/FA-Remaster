@@ -1,7 +1,7 @@
 -- The Options' graphics-memory strip (ours; Chris's wish of 2026-11-14 through the engine: "a small vram calculator
 -- spot that tells you how much vram it'll eat and if too much is on it'll recommend to lower a few settings"; his aim:
 -- weak PCs as close to max as they carry). The numbers are the renderer's (ui/REQUESTS.md 57, render 106f227f:
--- WorldPicture::EstimateCardMemory, pure arithmetic from its measures, those of the units taken anew on 2026-12-25; within 1.4 % of every late-game run of 2026-11-14
+-- WorldPicture::EstimateCardMemory, pure arithmetic from its measures, those of the units taken anew on 2026-12-25, the map's, units' and effects' share on 2026-12-28; within 1.4 % of every late-game run of 2026-11-14
 -- at 8 GB; only the Large game is measured) through the host's moho64ui_CardMemoryEstimate, and the card's own memory
 -- and the system's budget for the program through moho64ui_CardMemoryNow (nil where no picture of the world is drawn on
 -- the interface's thread). The original game has no such thing.
