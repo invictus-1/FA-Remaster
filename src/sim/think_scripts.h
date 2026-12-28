@@ -149,14 +149,19 @@ end
 local changes = {}
 for _, w in {'Set', 'Add', 'Remove', 'Create', 'Make', 'Disband', 'Build', 'Assign', 'Kill', 'Destroy', 'Give', 'Take', 'Attach', 'Detach', 'Damage', 'Adjust',
   'Alter', 'Hide', 'Show', 'Play', 'Stop', 'Launch', 'Enable', 'Disable', 'Toggle', 'Transport', 'Queue', 'Flatten', 'Shake', 'Occupy', 'Clear', 'Reset',
-  'Change', 'Fire', 'Do', 'Force', 'Revert', 'Recover', 'Meander', 'End'} do changes[w] = true end
+  'Change', 'Fire', 'Do', 'Force', 'Revert', 'Recover', 'Meander', 'End', 'Aggressive', 'Move', 'Ferry', 'Patrol', 'Form', 'Use', 'Fall', 'Sink',
+  'Init', 'Restore', 'Recoil', 'Push', 'Request', 'Broadcast', 'Ignore', 'Melee', 'Scale', 'Generate', 'Notify', 'Flush', 'Split', 'Submit',
+  'Register', 'Coordinate', 'Initialize', 'Begin', 'Sim'} do changes[w] = true end
 changes.KillThread, changes.CreatePrefetchSet = false, false
+-- (a path search fills the match's path tables)
+changes.CanPathTo, changes.CanPathToCell, changes.CanPathToGoal = true, true, true
+for _, n in {'TryCopyPose', 'MetaImpact', 'LUnitMove', 'LUnitMoveNear', 'ArmyInitializePrebuiltUnits'} do changes[n] = true end
 local function refuse(to, from)
   local names = {}
   for n, f in from do
     if type(n) == 'string' and type(f) == 'cfunction' and rawget(to, n) == (to == from and f or nil) and changes[n] ~= false then
       local _, _, w = string.find(n, '^(%u%l+)')
-      if w and changes[w] then table.insert(names, n) end
+      if w and changes[w] or changes[n] or string.sub(n, 1, 3) == '_c_' then table.insert(names, n) end
     end
   end
   for _, n in names do
@@ -177,6 +182,10 @@ end
 own.Unit.HasEnhancement = function(self, name)
   for _, v in __thinkPeek('SimUnitEnhancements', self.EntityId) or {} do if v == name then return true end end
   return false
+end
+own.Unit.TestToggleCaps = function(self, name)
+  local caps = self.Blueprint.General.ToggleCaps
+  return caps and caps[name] or false
 end
 own.Unit.GetHealthPercent = function(self) return self:GetHealth() / self.Blueprint.Defense.MaxHealth end
 own.CAiBrain.IsDefeated = function(self)

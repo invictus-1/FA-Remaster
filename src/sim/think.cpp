@@ -725,7 +725,10 @@ void ThinkPrepareAll(Sim& sim) {
   if (!tr->ready) {  // (every unit blueprint's data, once a match)
     tr->ready = true;
     for (int i = 0; i < sim.blueprints().EntityCount(); ++i)
-      if (const BlueprintInfo* bp = sim.blueprints().ByEntityIndex(i); bp && bp->kind == BpKind::Unit) GetUnitBpData(L, *bp);
+      if (const BlueprintInfo* bp = sim.blueprints().ByEntityIndex(i); bp && bp->kind == BpKind::Unit) {
+        GetUnitBpData(L, *bp);
+        ThinkPrepareThreat(sim, *bp);
+      }
   }
   ThinkPrepareNavigators(sim);
   ThinkPrepareSites(sim);

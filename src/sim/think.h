@@ -73,6 +73,7 @@ std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std:
 void ThinkTrafficEnd(ThinkTraffic* t, bool tell);  // no news and no orders from now on (tell: what it took, into the log)
 void ThinkPrepareNavigators(class Sim& sim);  // sim/commands.cpp
 void ThinkPrepareSites(class Sim& sim);       // sim/build.cpp
+void ThinkPrepareThreat(class Sim& sim, const struct BlueprintInfo& bp);  // sim/ai_platoon.cpp
 void ThinkPrepareAll(class Sim& sim);         // both, and what else is made when first asked for: before every run
 void ThinkRun(class Sim& sim, unsigned tick);  // one beat: every space's threads, then the orders they gave, carried out in the match
 

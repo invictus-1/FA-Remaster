@@ -33,9 +33,9 @@ namespace moho::prof {
 namespace {
 using Clock = std::chrono::steady_clock;
 std::thread::id g_owner;
-// What is counted here has one writer, the thread measured: think spaces (sim/think.cpp) run scripts on several threads at
-// once, and a label two of them wrote at the same time broke the text's memory (a run now and then stood still).
-bool Mine() { return std::this_thread::get_id() == g_owner; }
+// Think spaces (sim/think.cpp) run scripts on several threads at once, and what is counted here has no lock: inside a
+// parallel stage only the thread measured writes (two writers of a label broke the text's memory).
+bool Mine() { return std::this_thread::get_id() == g_owner || !InParallelTask(); }
 int g_depth = 0;
 int g_next = -1;
 int g_source = kEngine;
@@ -57,7 +57,7 @@ std::map<std::string, std::pair<double, int>> g_fnTime;  // per function: inclus
 double g_totLastT = 0;  // MOHO64_PROFILE_LUATOTAL: the time of the last sample or Lua entry
 
 void Enter(lua_State*, int kind) {
-  if (!Mine()) return;
+  if (std::this_thread::get_id() != g_owner) return;
   if (g_depth++ != 0) return;
   g_source = g_next >= 0 ? g_next : (kind == 1 ? kThreadOther : kEngine);
   g_next = -1;
@@ -70,7 +70,7 @@ void Enter(lua_State*, int kind) {
 }
 
 void Exit(lua_State*) {
-  if (!Mine()) return;
+  if (std::this_thread::get_id() != g_owner) return;
   if (--g_depth != 0) return;
   const double ms = std::chrono::duration<double, std::milli>(Clock::now() - g_t0).count();
   g_sinceTake += ms;
@@ -82,7 +82,7 @@ void Exit(lua_State*) {
 }
 
 void GcHook(lua_State*, int end) {
-  if (!Mine()) return;
+  if (InParallelTask()) return;  // (the think spaces' own collections: not the match's)
   if (!end) {
     g_gcT0 = NowMs();
     return;
@@ -179,7 +179,7 @@ TotVal& TotEntry(lua_State* L, lua_Debug* d, bool needInfo) {
   return v;
 }
 void TotHook(lua_State* L, lua_Debug* ar) {
-  if (!Mine()) return;
+  if (std::this_thread::get_id() != g_owner) return;
   if (ar->event == LUA_HOOKCALL) {
     ++TotEntry(L, ar, true).calls;
     return;
