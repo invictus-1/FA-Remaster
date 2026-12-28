@@ -423,8 +423,12 @@ class ModelCache {
   const Model* Made(const std::string& blueprintPath) const;
   void Renew(const std::string& blueprintPath);
   // A model from a mesh file and an albedo texture named outright, with a shader's name (what the
-  // game's interface script places in the world, placed.h). One level; `uniformScale` is its scale.
+  // game's interface script places in the world, placed.h). One level; `uniformScale` is its scale. A script that goes through
+  // sizes frame by frame does not get a model for each: past kMeshScales of one mesh it is the first of them, whose own scale is
+  // another. So whoever draws it takes the size from MeshScale(uniformScale), not from the model.
   const Model* Mesh(const std::string& meshPath, const std::string& albedoPath, const std::string& shader, float uniformScale = 1);
+  static float MeshScale(float uniformScale) { return uniformScale > 0 ? uniformScale : 1.0f; }
+  static constexpr int kMeshScales = 32;
   // The same model as wreckage (the game's "..._mesh_wreck": the mesh with a burnt look). `ownScale`: keep
   // the model's scale (a burnt tree); otherwise it is 1 and whoever places it gives the size (a dead
   // unit's wreck: the script sizes the prop).
@@ -647,6 +651,7 @@ class ModelCache {
   std::unordered_map<std::string, bool> byUnitFiles_;  // [byunit] (ShotEffectByUnit: whether the file is there)
   TextureCache* textures_;
   std::unordered_map<std::string, std::unique_ptr<Model>> models_;
+  std::unordered_map<std::string, std::pair<int, const Model*>> meshScales_;  // (Mesh) how many sizes of one there are, and the first (never let go of)
   std::unordered_map<std::string, PersonalShieldLook> personalShields_;  // by unit id
   std::unordered_map<std::string, std::string> factions_;  // [wakes] by unit id (Faction)
   std::unordered_map<std::string, std::vector<std::string>> categories_;  // [debriscommander] by unit id (HasCategory)

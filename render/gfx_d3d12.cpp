@@ -1097,6 +1097,7 @@ D3D12Device::~D3D12Device() {
   if (generating_) StopPresenter();
   if (queue_ && fence_) WaitIdle();
   // ([devicelost] not a lost device's: what it would write of its library is not to be trusted over the kept file)
+  pipelineStore_.StopKeeping();  // [keepinplay]
   if (!Lost()) pipelineStore_.Save();  // [hitches] (the pipelines made since the map opened, for the next run)
   if (measureLatency) {
     latencyRecord_.Print(latency_ ? "Direct3D 12 (low latency)" : "Direct3D 12", vsync_ ? grid_.Period() * Interval() : 0, grid_.Period());
@@ -1462,6 +1463,7 @@ bool D3D12Device::Init(const DeviceDesc& desc, std::string* error) {
   // reported as an error by the library's "not found" answer)
   pipelineStore_.Open(device_.Get(), desc.debug ? std::string() : shaderCache_, blob->GetBufferPointer(), blob->GetBufferSize(),
                       gDeviceLostHere.load(std::memory_order_acquire));  // ([devicelost])
+  pipelineStore_.KeepInPlay([this] { return !Lost(); });  // [keepinplay]
   {  // [gpuscenery] indirect draws: one indexed draw's five arguments (none where the driver will not: IndirectDraws false)
     D3D12_INDIRECT_ARGUMENT_DESC arg = {};
     arg.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;

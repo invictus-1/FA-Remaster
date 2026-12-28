@@ -157,7 +157,7 @@ void PlacedMeshes::Draw(const View& view, const std::vector<PlacedMesh>& meshes,
     const std::string kind = Lower(p.shader);
     const bool rings = kind == "fakerings";
     const int feedback = Feedback(p.shader);  // [pings]
-    float size = model->scale, shows = 1;
+    float size = ModelCache::MeshScale(p.uniformScale), shows = 1;
     if (rings) {
       shows = std::clamp(p.fractionComplete, 0.0f, 1.0f);
     } else if (feedback) {

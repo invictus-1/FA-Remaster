@@ -276,6 +276,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       return false;
     }
     std::string why;
+    if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of before its heights are)
+    surroundEarly_ = false;
     if (!LoadMap(*file, &map, &why)) {
       *error = "map " + mapPath + ": " + why;
       return false;
@@ -345,7 +347,6 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     if (!propLooksGiven.by.empty()) SetPropLooks(propLooksGiven);  // [texedit] (the season's props are known now)
     if (options.lodPixels > 0) terrain.quadPixels = options.lodPixels, terrain.finerRidges = false;  // ([ridges] as asked for)
     distantLand.Forget(map, mapPath);  // (beyondland: read from this map as opened; the land far off made when it is wanted)
-    if (surroundAhead_.valid()) surroundAhead_.get();  // [surahead] (the map before's, never taken: let go of first)
     surround.Forget();                 // (surround: looked for when it is first wanted)
     water.ocean.outside.heights = {};  // [seastrip] (its picture is gone with it: Begin says the new one)
     water.ocean.outside.scale = 0;
@@ -705,6 +706,7 @@ void World::RestartGame() {
   // the ground: the heights as the map was opened (the simulation laid some flat under its structures: ChangeGround), drawn
   // so by the next Begin (the height texture is written within a frame); the ray tracing scene's ground made again from them
   if (heightsAtOpen_.size() == map.heights.size()) {
+    SurroundBeforeHeights(false);
     map.heights = heightsAtOpen_;
     treeHeights_ = heightsAtOpen_;  // [treeground]
     heightsRestored_ = true;
@@ -956,6 +958,11 @@ void World::Give(const Kept& kept) {
   if (!kept.looks.empty()) SetLooks(kept.looks);
   // the ground as the game left it (drawn so by the next Begin, as RestartGame's; the ray tracing scene's ground from it)
   if (kept.heights.size() == map.heights.size() && kept.heights != map.heights) {
+    const size_t row = static_cast<size_t>(map.width) + 1;
+    bool edge = false;
+    for (size_t i = 0; !edge && i < map.heights.size(); ++i)
+      edge = (i < row || i + row >= map.heights.size() || i % row == 0 || i % row + 1 == row) && kept.heights[i] != map.heights[i];
+    SurroundBeforeHeights(edge);
     map.heights = kept.heights;
     heightsRestored_ = true;
     raysGround_ = false, ceilingOf_ = 0;
@@ -1326,7 +1333,8 @@ void World::StepShips(const Frame& frame) {  // [shipmotion] (ship_motion.h)
   }
   shipsNow_.clear();
   for (const FrameUnit& u : frame.units) {
-    if (std::fabs(u.position[1] - map.water.elevation) >= 0.5f || u.dead || !u.Seen()) continue;
+    // (a place that is no number would go over into the ships near it, and stay in their springs)
+    if (!(std::fabs(u.position[1] - map.water.elevation) < 0.5f) || !std::isfinite(u.position[0] + u.position[2]) || u.dead || !u.Seen()) continue;
     if (u.blueprint >= unitModels_.size() || !unitModels_[u.blueprint].known || u.blueprint >= frame.blueprints->size()) continue;
     const Model* model = unitModels_[u.blueprint].model;
     if (!model || !model->ok) continue;
@@ -2420,6 +2428,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     TakeSurroundAhead();
     surroundTried_ = true;
   }
+  surroundEarly_ = false;
   c.planetWater[3] = planet.glare;  // [planet] (in the map's own light too)
   terrain.beyondReach = 0;
   terrain.beyondCopies = true;
@@ -3371,7 +3380,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (p.hidden || PlacedMeshes::Flat(p.shader)) continue;
     const Model* model = models.Mesh(p.mesh, p.texture, p.shader, p.uniformScale);
     if (!model->ok) continue;
-    Mat4 at = Mat4::FromTRS(p.position, p.orientation, model->scale);
+    Mat4 at = Mat4::FromTRS(p.position, p.orientation, ModelCache::MeshScale(p.uniformScale));
     for (int row = 0; row < 3; ++row) {
       at.m[row][0] *= p.scale.x;
       at.m[row][1] *= p.scale.y;
@@ -3599,6 +3608,14 @@ void World::TakeSurroundAhead() {
   if (r.upper) surround.SetUpper(r.upperOf);
   printf("render: the map's surround: read ahead beside the load in %.0f ms (its upper layer %s); the first frame waited %.1f ms for it\n", r.ms,
          r.upper ? "with it" : "not", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+}
+
+void World::SurroundBeforeHeights(bool edge) {
+  if (surroundAhead_.valid()) {
+    TakeSurroundAhead();
+    surroundTried_ = surroundEarly_ = true;
+  }
+  if (edge && surroundEarly_) surroundTried_ = false;
 }
 
 // (surround) The map before is gone: its surround's scenery with it (their groups emptied; looked for again when wanted).
@@ -3839,6 +3856,7 @@ void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
   struct Rect {
     int x0, z0, x1, z1;
   };
+  if (!changes.empty()) SurroundBeforeHeights(false);
   std::vector<Rect> dirty;
   constexpr int kNear = 8;  // grid points apart that still join one rectangle
   for (const FrameGroundChange& c : changes) {
@@ -3874,6 +3892,7 @@ void World::ChangeGround(const std::vector<FrameGroundChange>& changes) {
 void World::SetHeights(int x0, int z0, int x1, int z1, const std::vector<uint16_t>& heights) {  // [sculpt]
   const size_t across = static_cast<size_t>(x1 - x0 + 1);
   if (!haveMap_ || x0 < 0 || z0 < 0 || x1 > map.width || z1 > map.height || x0 > x1 || z0 > z1 || heights.size() != across * static_cast<size_t>(z1 - z0 + 1)) return;
+  SurroundBeforeHeights(x0 == 0 || z0 == 0 || x1 == map.width || z1 == map.height);
   // what stands there, with how high the ground under it was
   auto there = [&](float x, float z) { return x > static_cast<float>(x0 - 1) && z > static_cast<float>(z0 - 1) && x < static_cast<float>(x1 + 1) && z < static_cast<float>(z1 + 1); };
   auto ground = [&](float x, float z) { return map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height))); };
