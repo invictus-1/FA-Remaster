@@ -69,7 +69,7 @@ struct BuildTask : public ScriptObject {
   std::shared_ptr<struct EconRequest> capRequest;
   // CUnitMobileBuildTask: the reclaim child clearing the site (0x5f6ea0), the wreck being rebuilt
   BuildTask* sub = nullptr;
-  uint32_t subFrom = 0, rebuildWreck = 0;
+  uint32_t subFrom = 0, rebuildWreck = 0, rockTried = 0;  // (rockTried: FindSiteProp)
   std::shared_ptr<struct TransportTaskData> tdata;  // transport load / unload tasks (sim/transport.cpp)
   std::shared_ptr<struct GuardData> gdata;          // the guard task (CUnitGuardTask)
   std::shared_ptr<struct AttackData> adata;         // the attack task (CUnitAttackTargetTask)

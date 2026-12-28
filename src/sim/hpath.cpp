@@ -1089,10 +1089,10 @@ int HPathTables::ArmyPathcap() const {
   if (m >= 4096) return 20000;
   if (m >= 2048) return 10000;
   // With the engine's fixes a search on a 20 km map goes further: at 2000 it ended before the way round a long ridge was
-  // found (SCMP_006: tanks stopped 62 short of three mass deposits). MOHO64_PATHCAP: another value, for measuring.
+  // found (SCMP_006: tanks stopped 62 short of three mass deposits). 6000 finds it as well as
+  // 10000 does; more only makes a search that finds nothing dearer. MOHO64_PATHCAP: another value, for measuring.
   static const int asked = getenv("MOHO64_PATHCAP") ? std::atoi(getenv("MOHO64_PATHCAP")) : 0;
-  if (longPaths && asked > 0) return asked;
-  if (m >= 1024) return longPaths ? 10000 : 2000;
+  if (m >= 1024) return !longPaths ? 2000 : asked > 0 ? asked : 6000;
   if (m >= 512) return 1000;
   return 500;
 }

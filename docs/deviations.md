@@ -673,15 +673,17 @@ the grounds of its own four squares; and, on any map, the ground of a mass point
 
 An engineer clears its site of the props marked OBSTRUCTSBUILDING (0x5f6ea0). A few maps have a small rock that blocks the ground
 but is marked RECLAIMABLE only (SCMP_002's Hydrocarbon 07, X1MP_003's Mass 04): the order ended there without a word and the
-engineer stood idle until a player had the rock reclaimed. With the fixes, when the site is not free and nothing is being built
-there, a reclaimable prop on it is cleared in the same way.
+engineer stood idle until a player had the rock reclaimed. With the fixes, when the site is not free and the same building is
+not already begun there, a reclaimable prop on it that blocks the ground is cleared in the same way, each one tried once: where it
+cannot be reached or taken, the order ends as before.
 
 ### 35. The path search on 20 km maps goes further (2026-12-28)
 
 The original ends a search after a number of steps by the map's size: 500, 1000 (10 km), 2000 (20 km), 10000 (40 km), 20000
 (0x6ff6f7). On SCMP_006 the way round a ridge is about 840 long and is not found within 2000: tanks sent to three of the mass
-deposits stopped 62 short of them. With the fixes the 20 km maps have the 40 km maps' number. MOHO64_PATHCAP sets another one, for
-measuring.
+deposits stopped 62 short of them. With the fixes the 20 km maps have 6000, which finds the same ways there as
+10000. A search that finds nothing costs up to three times as much; the work of a beat keeps its limit. MOHO64_PATHCAP sets another
+number for these maps, for measuring.
 
 ## Looked broken, left alone
 
