@@ -25,6 +25,7 @@ local function go()
     local elevation = stat('Camera', 'Cursor', 'Elevation')
     check("the pointer's elevation is there, a Float", elevation and elevation.Type == 'Float' and type(elevation.Value) == 'number')
     check("a name it has not stays nil", elevation and elevation.Children == nil and elevation[1] == nil)
+    local own = rawget(_G, 'GetMouseTerrainElevation')  -- (FAF's)
     local land, sea, odd, deepest, wrong = 0, 0, 0, 0, 0
     for i = 1, 7 do
         for k = 1, 7 do
@@ -36,14 +37,14 @@ local function go()
             local depth = place[2] - ground
             if depth > 0.1 then sea = sea + 1 elseif depth > -0.1 then land = land + 1 else odd = odd + 1 end
             deepest = math.max(deepest, depth)
-            if GetMouseTerrainElevation and math.abs(GetMouseTerrainElevation() - ground) > 0.01 then wrong = wrong + 1 end
+            if own and math.abs(own() - ground) > 0.01 then wrong = wrong + 1 end
         end
     end
     local note = string.format("%d of land, %d of sea, the deepest %.1f", land, sea, deepest)
     check("places on land: the ground's height is the pointer's", land > 5, note)
     check("places at sea: the ground lies below the water", sea > 5 and deepest > 1, note)
     check("nowhere is the ground above the pointer's place", odd == 0, tostring(odd))
-    check("the game's own question gives the same", wrong == 0, GetMouseTerrainElevation and tostring(wrong) or "not without FAF")
+    check("the game's own question gives the same", wrong == 0, own and tostring(wrong) or "not without FAF")
     local ms, fps = stat('Frame', 'Time').Value, stat('Frame', 'FPS').Value
     check("the frame's time and rate belong together", ms > 0 and math.abs(ms * fps - 1000) < 1, string.format("%.2f ms, %.1f a second", ms, fps))
     for _, name in {'Reserved', 'Committed', 'Total', 'InUse', 'TotalCheck'} do
