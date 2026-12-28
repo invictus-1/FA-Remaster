@@ -491,7 +491,9 @@ void Lights::Sums() {
     const size_t i = std::min(static_cast<size_t>(t), ramp.size() - 1), j = std::min(i + 1, ramp.size() - 1);
     const Vec3 color = Lerp(ramp[i], ramp[j], t - static_cast<float>(i)) * (strength * night);
     const float radius = f.explosion ? f.size * reach : std::min(f.size * reach, calmFlashReach);  // [calmflash]
-    if (color.x + color.y + color.z > 0.003f) lights_.push_back(Light{f.position, radius, color, 1, {}, -2, {}});
+    if (!(color.x + color.y + color.z > 0.003f)) continue;
+    lights_.push_back(Light{f.position, radius, color, 1, {}, -2, {}});
+    lights_.back().air = 1 - (1 - largeFlashAir) * std::clamp((radius - 100) / 300, 0.0f, 1.0f);  // [flashair]
   }
   {  // (checks: MOHO64_DEBUG_LIGHTLIST: every frame's small lights)
     static const bool list = std::getenv("MOHO64_DEBUG_LIGHTLIST") != nullptr;

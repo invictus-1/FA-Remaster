@@ -6595,6 +6595,7 @@ void World::Render() {
   tracksCovering_ = 0;
   CpuTimes::Part("lights and lamp shadows placed");
   FlushLamps();  // [nightlight] (steadyLamps: the frame's lamps lit, once all are in)
+  lights.largeFlashAir = 1 - (1 - flashAir) * (timeOfDay >= 0 && look == Look::Modern ? std::clamp(skyLight.daylight, 0.0f, 1.0f) : 1.0f);  // [flashair]
   lights.steady = steadyLamps;
   lampShadowsDrawn = shadowed && lampShadows && look == Look::Modern ? lights.PlaceShadows(placing, view) : 0;
   // the light of flashes and explosions (the remastered look's: particles.h, Flash), fading over its time

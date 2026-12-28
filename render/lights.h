@@ -139,6 +139,9 @@ class Lights {
   // a warp-in's is 35 - three times that lit everything within 105 of a commander, the whole picture lifting into a grey
   // wash for two seconds and falling back). Explosions keep their reach (a nuke lights the land round it).
   float calmFlashReach = 24.0f;
+  // [flashair] how much of an explosion's flash whose reach is very large the air shows (1 all of it, as before; to 100 units' reach
+  // always all, from 400 on this). World sets it by the hour.
+  float largeFlashAir = 1;
   float night = 1;            // what flashes are multiplied by this frame (the night's dimming of the game's effects)
   // [nightlight] (World::steadyLamps) A beam that had a shadow map the frame before keeps it while no other is clearly nearer
   // to what the camera looks at (a quarter nearer), so that two lamps about as near do not take it in turns, the one
