@@ -243,7 +243,8 @@ int l_Index(lua_State* L) {
       lua_rawget(L, lua_upvalueindex(1));
       if (!lua_isnil(L, -1)) return 1;
       lua_pop(L, 1);
-      if (plain) {  // (an object of a kind that has no list of its own here: a manipulator)
+      // (an object of a kind that has no list of its own here, a manipulator: its questions; the rest runs in the match only, l_Method)
+      if (plain && (!std::strncmp(key, "Get", 3) || !std::strncmp(key, "Is", 2) || !std::strncmp(key, "Been", 4))) {
         lua_pushcfunction(L, f);
         return 1;
       }
@@ -725,7 +726,10 @@ void ThinkPrepareAll(Sim& sim) {
   if (!tr->ready) {  // (every unit blueprint's data, once a match)
     tr->ready = true;
     for (int i = 0; i < sim.blueprints().EntityCount(); ++i)
-      if (const BlueprintInfo* bp = sim.blueprints().ByEntityIndex(i); bp && bp->kind == BpKind::Unit) GetUnitBpData(L, *bp);
+      if (const BlueprintInfo* bp = sim.blueprints().ByEntityIndex(i); bp && bp->kind == BpKind::Unit) {
+        GetUnitBpData(L, *bp);
+        ThinkPrepareThreat(sim, *bp);
+      }
   }
   ThinkPrepareNavigators(sim);
   ThinkPrepareSites(sim);
