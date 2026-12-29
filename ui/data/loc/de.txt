@@ -2295,5 +2295,5 @@ tr: die Render-Skalierung steht jetzt auf „Ausgewogen“
 en: Head Lamp Brightness
 tr: Scheinwerferhelligkeit
 
-en: How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: off. 200: twice as bright.
-tr: Wie hell die Scheinwerfer der Remastered-Einheiten bei Nacht sind, ihre Lichtkegel und das Licht am Boden. 100: wie vorgesehen. 0: aus. 200: doppelt so hell.
+en: How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: no beams. 200: brightest.
+tr: Wie hell die Scheinwerfer der Remastered-Einheiten bei Nacht sind, ihre Lichtkegel und das Licht am Boden. 100: wie vorgesehen. 0: keine Lichtkegel. 200: am hellsten.

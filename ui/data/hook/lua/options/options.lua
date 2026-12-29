@@ -980,7 +980,7 @@ local looks = {
         -- wants brighter its a toggle like unit glow"). A taste setting, in no preset, as the lamps' colour above.
         title = "Head Lamp Brightness",
         key = 'remaster_head_lamp_brightness',
-        tip = "How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: off. 200: twice as bright.",
+        tip = "How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: no beams. 200: brightest.",
         type = 'slider',
         default = 100,
         set = Hundredths('remaster_head_lamp_brightness', 100),
