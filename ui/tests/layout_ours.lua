@@ -22,8 +22,10 @@ local kScreens = {
     end,
     whatsnew = function() import("/moho64ui/lua/whatsnew.lua").Show() end,
     release = function()
-        SetPreference(import("/moho64ui/lua/releasenotice.lua").kKey, false)
-        import("/moho64ui/lua/releasenotice.lua").Try()
+        local Notice = import("/moho64ui/lua/releasenotice.lua")
+        SetPreference(Notice.kKey, false)
+        Notice.State.state = 'off'  -- (the menu's own look has found it told in the test's settings)
+        if Notice.Try() ~= 'asking' then error("the word did not come: " .. Notice.State.state) end
     end,
     keys = function() import("/lua/ui/dialogs/keybindings.lua").CreateUI() end,
     photo = function() import("/moho64ui/lua/photomode.lua").Open() end,
