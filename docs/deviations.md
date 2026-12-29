@@ -981,6 +981,9 @@ Found on 26 December while measuring where the time goes, always on:
   different ones. The base then counted that factory, and what it builds, 292 times, which filled its limit of factories (FactoryCapCheck) too, and the questions to the list took a quarter of all script time
   late in a match of eight.
 
+- The old build drones' beams: a mod's Cybran builder that still uses FAF's old drones (BlackOps' commander) had drones that
+  built without a beam, for the script no longer named the bone it starts from.
+
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
 
