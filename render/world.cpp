@@ -7639,7 +7639,30 @@ void World::Render() {
     Stage("ghosts");
     meshes.ghostTurn = 2;
     meshes.Draw(view, environment_, false, true, 2);  // (2: no scenery to test again)
+    // [ghoststeady] (Chris's big test of 2026-12-29: "while holding a building to be built there is very light flickering
+    // like anti aliasing isn't on") The temporal upscaler took the ghosts, drawn after what it keeps as the solid scene, for
+    // something that changes in every frame, and let go of the frames before on them: their edges came raw, jumping with
+    // the jitter. Ghosts that stand as they stood the frame before are drawn over the kept picture too, as the fog of war
+    // is. One that has moved since: as before, so that it draws no trail.
+    if (temporalNow_) {
+      uint64_t now = 1469598103934665603ull;
+      const auto add = [&now](const void* data, size_t size) {
+        for (size_t i = 0; i < size; ++i) now = (now ^ static_cast<const unsigned char*>(data)[i]) * 1099511628211ull;
+      };
+      for (const Ghost& g : ghosts) {
+        add(g.blueprint.data(), g.blueprint.size());
+        const float at[7] = {g.position.x, g.position.y, g.position.z, g.heading, g.tint.x, g.tint.y, g.tint.z};
+        add(at, sizeof(at));
+      }
+      if (now == ghostsBefore_ && post.BeginKept(true)) {
+        meshes.Draw(view, environment_, false, true, 2);
+        post.ContinueScene();
+      }
+      ghostsBefore_ = now;
+    }
     meshes.ghostTurn = 0;
+  } else if (temporalNow_) {
+    ghostsBefore_ = 0;
   }
   Stage("rain, snow");
   // (cinecam) what falls is drawn in a box round what the game's camera looks at, as large as that is far off; a
