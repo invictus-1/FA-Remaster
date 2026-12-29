@@ -15,6 +15,7 @@
 #include <unordered_map>
 
 #include "core/log.h"
+#include "core/workers.h"
 #include "script/script_state.h"
 #include "sim/air.h"
 #include "sim/build.h"
@@ -1091,7 +1092,9 @@ int l_RestoreCommandCaps(lua_State* L) {
 int l_TestCommandCaps(lua_State* L) {
   Unit* u = CheckObject<Unit>(L, 1);
   const uint32_t bit = CommandCapBit(L, luaL_checkstring(L, 2));
-  lua_pushboolean(L, ((u->blueprint ? UnitCommandCaps(L, *u->blueprint) : 0u) & bit) != 0);
+  // (a player that thinks apart: the caps as they were read at the load, nothing is kept from there)
+  const uint32_t caps = !u->blueprint ? 0u : InParallelTask() ? u->blueprint->commandCaps : UnitCommandCaps(L, *u->blueprint);
+  lua_pushboolean(L, (caps & bit) != 0);
   return 1;
 }
 }  // namespace

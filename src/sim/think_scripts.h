@@ -35,6 +35,14 @@ for _, news in import(__thinkPlan).News do
   end
 end
 for _, f in all do f[1][f[2]] = f[3] end
+-- the resource deposits and the playable area, as the match makes them (kThinkSession)
+for _, n in {'CreateResourceDeposit', 'SetPlayableRect'} do
+  local name, make = n, rawget(_G, n)
+  rawset(_G, name, function(...)
+    make(unpack(arg))
+    send('', name, unpack(arg))
+  end)
+end
 )lua";
 
 // The session as a space's scripts read it: the map's save file (markers, areas) in ScenarioInfo.Env and the players.
@@ -46,6 +54,16 @@ doscript('/lua/dataInit.lua')
 doscript(ScenarioInfo.save, ScenarioInfo.Env)
 rawset(_G, 'Scenario', ScenarioInfo.Env.Scenario)
 ResetSyncTable()
+-- The playable area as FAF's scripts read it (the navigation's mesh, the mod's map), when the match sets it (kThinkForward)
+ScenarioInfo.MapData = {}
+rawset(_G, 'SetPlayableRect', function(x0, z0, x1, z1) ScenarioInfo.MapData.PlayableRect = {x0, z0, x1, z1} end)
+-- FAF's lists of the start places and of the mass and hydrocarbon points: made as the match makes them, each point when the
+-- match has made its deposit; the ground itself is the match's
+rawset(_G, 'CreateResourceDeposit', function() end)
+if DiskGetFileInfo('/lua/sim/markerutilities.lua') then
+  local ok, err = pcall(import('/lua/sim/markerutilities.lua').Setup)
+  if not ok then WARN('Error running lua script: (the lists of places) ' .. tostring(err)) end
+end
 local each = rawget(import(__thinkPlan), 'Brain')
 rawset(_G, '__thinkMinds', {})
 rawset(_G, '__thinkBrain', function(index, brain, name, nickname, human, civilian, own, minds)
@@ -82,10 +100,83 @@ local function anothers(x)
   if not army and x.unit then army = x.unit.Army end
   return army and minds[army] == false
 end
-local function order(how, a, b, args)
+-- The orders a unit was given in this pass and that are still on their way: its queue shows them already, as it does in the match
+-- right after an order (M28 reads it to see whether what it noted of a unit still stands), and a unit that was killed is dead.
+-- Each order takes its own share out again when it is carried out: from then on the match shows it. A rally point is not in
+-- that queue.
+local given = {}  -- unit -> { clear = its own queue is emptied, the entries behind it }
+local kinds = { IssueStop = 1, IssueMove = 2, IssueMoveOffFactory = 2, IssueDive = 3, IssueFormMove = 4, IssueBuildFactory = 7, IssueBuildMobile = 8,
+  IssueBuildAllMobile = 8, IssueAttack = 10, IssueFormAttack = 11, IssueNuke = 12, IssueTactical = 13, IssueTeleport = 14, IssueGuard = 15,
+  IssueFactoryAssist = 15, IssuePatrol = 16, IssueFerry = 17, IssueFormPatrol = 18, IssueReclaim = 19, IssueRepair = 20, IssueCapture = 21,
+  IssueTransportLoad = 22, IssueTransportUnload = 24, IssueTeleportToBeacon = 24, IssueTransportUnloadSpecific = 25, IssueUpgrade = 27,
+  IssueScript = 28, IssueKillSelf = 30, IssueDestroySelf = 31, IssueSacrifice = 32, IssuePause = 33, IssueOverCharge = 34,
+  IssueAggressiveMove = 35, IssueFormAggressiveMove = 36, IssueToUnitMove = 2, IssueToUnitMoveOffFactory = 2, IssueToUnitStop = 1,
+  IssueClearCommands = 0, IssueToUnitClearCommands = 0 }  -- (the command's number: commands.h, CommandType; 0: the queue is emptied)
+-- what the order will show in its units' queues, and the shares it takes out again: { a unit's list, how many }
+local function queue(name, args)
+  local kind, units = kinds[name], args[1]
+  if not kind or type(units) ~= 'table' then return end
+  if string.sub(name, 1, 11) == 'IssueToUnit' then units = { units } end
+  local shares = {}
+  local function add(u, e, n)
+    local g = given[u]
+    if not g then g = { n = 0 } given[u] = g end
+    for _ = 1, n do
+      g.n = g.n + 1
+      g[g.n] = e
+    end
+    table.insert(shares, { g, n })
+  end
+  local e, n = { commandType = kind, x = 0, y = 0, z = 0 }, 1
+  local at, bp = args[2], args[3]
+  if type(at) == 'string' then
+    e.blueprintId = at
+  elseif type(at) == 'table' then
+    if twin[getmetatable(at) or 0] then
+      e.target = at
+      local p = at:GetPosition()
+      if p then e.x, e.y, e.z = p[1], p[2], p[3] end
+    elseif type(at[1]) == 'number' then
+      e.x, e.y, e.z = at[1], at[2], at[3]
+    end
+    if type(bp) == 'string' then e.blueprintId = bp end
+  end
+  if kind == 7 and type(bp) == 'number' and bp > 1 then n = bp end
+  local any
+  for i, u in units do
+    if type(i) == 'number' and type(u) == 'table' and twin[getmetatable(u) or 0] and not anothers(u) then
+      any = true
+      if kind == 0 then
+        local g = { clear = true, n = 0 }
+        given[u] = g
+        table.insert(shares, { g, 0 })
+      else
+        add(u, e, n)
+      end
+    end
+  end
+  if any and kind == 22 and e.target and not anothers(e.target) then  -- (the transport gets the same command)
+    add(e.target, e, 1)
+  end
+  return shares
+end
+local function carried(shares)
+  for _, share in shares do
+    local g = share[1]
+    if g.dead then
+      if not g.dead:BeenDestroyed() then rawset(g.dead, 'Dead', nil) end  -- (one that has ended meanwhile stays dead)
+    elseif share[2] == 0 then
+      g.clear = nil
+    else
+      for i = 1, g.n do g[i] = g[i + share[2]] end
+      g.n = g.n - share[2]
+    end
+  end
+end
+local function order(how, a, b, args, shares)
   for i = 1, args.n do args[i] = keep(args[i], 1) end
   nOrders = nOrders + 1
-  orders[nOrders] = { how, a, b, args }
+  orders[nOrders] = { how, a, b, args, shares }
 end
 -- The buffs a mod makes itself (BuffBlueprint, below): name -> as the match has it (false: not yet). A script may change its
 -- buff's fields afterwards: every pass compares, and the match gets it anew before the orders that use it.
@@ -111,19 +202,23 @@ rawset(_G, '__thinkFlush', function()
     orders, nOrders = {}, 0
     for i = 1, n do
       local o = list[i]
+      if o[5] then carried(o[5]) end
       local ok, err = pcall(o[1], o[2], o[3], unpack(o[4]))
       if not ok then WARN('Error running lua script: (order ' .. tostring(o[3]) .. ') ' .. tostring(err)) end
     end
   end
+  given = {}
   if next(paused) then paused = {} end  -- (news an order gave rise to)
 end)
 local scripted = {}
+local waits = { HideUnit = true, DestroyUnit = true }  -- (the script functions among these that wait)
 local function act(kind, names, where)
   own[kind], scripted[kind] = own[kind] or {}, scripted[kind] or {}
   where = where or own
   for _, n in names do
     local name = n
-    where[kind][name] = function(self, ...) if not anothers(self) then order(__thinkDo, self, name, arg) end end
+    local how = waits[name] and __thinkDoThread or __thinkDo
+    where[kind][name] = function(self, ...) if not anothers(self) then order(how, self, name, arg) end end
   end
 end
 act('Unit', {'SetPaused', 'SetCustomName', 'SetAutoMode', 'SetScriptBit', 'ToggleScriptBit', 'SetFireState', 'Kill', 'Destroy', 'SetProductionPerSecondMass',
@@ -137,7 +232,7 @@ act('CAiNavigatorImpl', {'SetGoal', 'AbortMove', 'SetSpeedThroughGoal', 'SetDest
 for k, v in _G do
   if type(k) == 'string' and (type(v) == 'function' or type(v) == 'cfunction') and string.sub(k, 1, 5) == 'Issue' then
     local name = k
-    rawset(_G, name, function(...) order(__thinkCall, '', name, arg) end)
+    rawset(_G, name, function(...) order(__thinkCall, '', name, arg, queue(name, arg)) end)
   end
 end
 -- (the engine's other functions that change the match)
@@ -145,19 +240,26 @@ for _, n in {'Warp', 'SetAlliance', 'SetArmyUnitCap'} do
   local name = n
   rawset(_G, name, function(...) order(__thinkCall, '', name, arg) end)
 end
--- The engine's other functions that change something, by their first word: not while the spaces think
-local changes = {}
-for _, w in {'Set', 'Add', 'Remove', 'Create', 'Make', 'Disband', 'Build', 'Assign', 'Kill', 'Destroy', 'Give', 'Take', 'Attach', 'Detach', 'Damage', 'Adjust',
-  'Alter', 'Hide', 'Show', 'Play', 'Stop', 'Launch', 'Enable', 'Disable', 'Toggle', 'Transport', 'Queue', 'Flatten', 'Shake', 'Occupy', 'Clear', 'Reset',
-  'Change', 'Fire', 'Do', 'Force', 'Revert', 'Recover', 'Meander', 'End'} do changes[w] = true end
-changes.KillThread, changes.CreatePrefetchSet = false, false
+-- Of the engine's other functions only the questions, by their first word or by name: every other one could change the match, draw from its
+-- random stream or fill something the match keeps, and is refused while the spaces think
+local asks = {}
+for _, n in {'Get', 'Is', 'Been', 'Has', 'Num', 'Reached', 'At', 'Following', 'Platoon', 'Calculate', 'Check', 'Weapon', 'Test', 'Entity',
+  'CanBuild', 'CanBuildStructureAt', 'CanBuildPlatoon', 'CanFormPlatoon', 'FindPlaceToBuild', 'FindUpgradeBP', 'FindClosestArmyWithBase', 'CanConsiderFormingPlatoon',
+  'ArmyGetHandicap', 'ArmyIsCivilian', 'ArmyIsOutOfGame', 'ListArmies', 'OkayToMessWithArmy', 'SessionIsReplay', 'ShouldCreateInitialArmyUnits',
+  'EconomyEventIsDone', 'ParseEntityCategory', 'SecondsPerTick', 'SelectedUnit', 'DebugGetSelection', 'EnumColorNames',
+  'Dirname', 'Basename', 'FileCollapsePath', 'DiskFindFiles', 'DiskGetFileInfo', 'DiskToLocal', 'StringJoin', 'DrawCircle', 'DrawLine', 'DrawLinePop',
+  'Sound', 'RPCSound', 'Rect', 'Vector', 'Vector2', 'VAdd', 'VDiff', 'VDist2', 'VDist2Sq', 'VDist3', 'VDist3Sq', 'VDot', 'VMult', 'VPerpDot',
+  'EulerToQuaternion', 'OrientFromDir', 'MinLerp', 'MinSlerp', 'MATH_IRound', 'MATH_Lerp', 'STR_GetTokens', 'STR_Utf8Len', 'STR_Utf8SubString', 'STR_itox', 'STR_xtoi',
+  'Random', 'LOG', 'WARN', 'SPEW', 'Trace', 'CreatePrefetchSet',
+  'CurrentThread', 'ForkThread', 'KillThread', 'ResumeThread', 'SuspendCurrentThread', 'WaitFor', 'WaitTicks'} do asks[n] = true end
+local function question(n)
+  local _, _, w = string.find(n, '^(%u%l+)')
+  return asks[n] or w and asks[w] or string.find(n, '^[%l_]') and string.sub(n, 1, 3) ~= '_c_'  -- (Lua's own, and ours)
+end
 local function refuse(to, from)
   local names = {}
   for n, f in from do
-    if type(n) == 'string' and type(f) == 'cfunction' and rawget(to, n) == (to == from and f or nil) and changes[n] ~= false then
-      local _, _, w = string.find(n, '^(%u%l+)')
-      if w and changes[w] then table.insert(names, n) end
-    end
+    if type(n) == 'string' and type(f) == 'cfunction' and rawget(to, n) == (to == from and f or nil) and not question(n) then table.insert(names, n) end
   end
   for _, n in names do
     local name, told = n, false
@@ -168,6 +270,16 @@ local function refuse(to, from)
   end
 end
 refuse(_G, _G)
+-- (a killed unit is dead at once for the scripts that go on in this pass)
+for _, n in {'Kill', 'Destroy'} do
+  local name = n
+  own.Unit[name] = function(self, ...)
+    if anothers(self) then return end
+    local alive = rawget(self, 'Dead') == nil
+    if alive then rawset(self, 'Dead', true) end
+    order(__thinkDo, self, name, arg, alive and { { { dead = self }, 0 } } or nil)
+  end
+end
 local orderPaused = own.Unit.SetPaused
 own.Unit.SetPaused = function(self, on) if anothers(self) then return end paused[self] = on and true or false orderPaused(self, on) end
 own.Unit.IsPaused = function(self)
@@ -189,7 +301,18 @@ own.Shield = {
 }
 own.UnitWeapon = { GetAimManipulator = function(self) return self.AimControl end }
 act('CAiBrain', {'CreateBrainShared'}, scripted)
-own.Unit.GetCommandQueue = import('/lua/sim/Unit.lua').Unit.GetCommandQueue
+local queueNow, engineIdle = import('/lua/sim/Unit.lua').Unit.GetCommandQueue, nil
+own.Unit.GetCommandQueue = function(self)
+  local g = given[self]
+  if not g or g.n == 0 and not g.clear then return queueNow(self) end
+  local q = not g.clear and queueNow(self) or {}
+  for i = 1, g.n do table.insert(q, g[i]) end
+  return q
+end
+own.Unit.IsIdleState = function(self)
+  local g = given[self]
+  return not g and engineIdle(self) or g and g.n == 0 and (g.clear or engineIdle(self)) or false
+end
 for _, k in {'GetListOfUnits', 'GetUnitsAroundPoint'} do own.CAiBrain[k] = import('/lua/aibrain.lua').AIBrain[k] end
 -- (engine functions such players call all the time: from the kind's own table, without asking the match which one it is; a class whose
 -- script has replaced one: __thinkScripted)
@@ -201,7 +324,7 @@ local often = {
 rawset(_G, '__thinkMake', function(t, kind, class)
   local meta = metas[kind]
   if not meta then
-    if kind == 'Unit' then enginePaused = rawget(class, 'IsPaused') end
+    if kind == 'Unit' then enginePaused, engineIdle = rawget(class, 'IsPaused'), rawget(class, 'IsIdleState') end
     own[kind] = own[kind] or {}
     refuse(own[kind], class)
     if often[kind] then
@@ -286,7 +409,10 @@ end
 -- News of the match: the function that takes it here (the mod's think.lua may put one of its own before it)
 local plan = import(__thinkPlan)
 local receive = rawget(plan, 'Receive')
-rawset(_G, '__thinkGet', function(path, name) return receive and receive(path, name) or import(path)[name] end)
+rawset(_G, '__thinkGet', function(path, name)
+  if path == '' then return rawget(_G, name) end
+  return receive and receive(path, name) or import(path)[name]
+end)
 )lua";
 
 }  // namespace moho

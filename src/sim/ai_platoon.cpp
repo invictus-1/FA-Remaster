@@ -32,6 +32,7 @@
 #include "sim/sim.h"
 #include "sim/sim_cache.h"
 #include "sim/terrain.h"
+#include "sim/think.h"
 #include "sim/units.h"
 #include "sim/vecmath.h"
 
@@ -218,6 +219,9 @@ float AddThreat(float sum, const ThreatLevels& t, int type) {
 }
 
 }  // namespace
+
+// (BlueprintThreat asks the match's Lua the first time: a player that thinks apart may not)
+void ThinkPrepareThreat(Sim& sim, const BlueprintInfo& bp) { BlueprintThreat(sim, &bp); }
 
 // ---- squads and platoons ---------------------------------------------------------------------------------------
 
