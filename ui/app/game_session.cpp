@@ -1346,10 +1346,32 @@ void StampOrdersAfterDefeat(lua_State* L) {
 // (RemasterThinkApart = "teams"; docs/deviations.md 36). It goes with the mod and has no row of its own. In the options it
 // is in the record and in a save; one made without it plays as it was made. What the options hold already stands, but a
 // network game has none for now (every client takes it out alike). `mods`: the launch's list of mods, a stack index.
-// Not in a mission (the engine would pass it over there: replay.cpp ScenarioThinkApart), nor on a PC with little memory:
-// an hour with four teams takes 4.2 GB in the simulation instead of 1.9 (the engine's measure, 2026-12-28).
-constexpr double kThinkApartGB = 11.5;  // (a PC of 12 GB: Windows says a little less than what is built in)
-void StampThinkApart(lua_State* L, int mods, bool network, bool mission, const Vfs& vfs) {
+// Not in a mission (the engine would pass it over there: replay.cpp ScenarioThinkApart), nor on a PC with too little memory:
+// an hour with four teams takes 4.2 GB in the simulation instead of 1.9, a map of 80 km 8.1 instead of 5.4 (measured
+// 2026-12-28), and the picture comes on top. A little under what is built in, as Windows says less than that.
+constexpr double kThinkApartGB = 15, kThinkApartLargeGB = 23;  // (a PC of 16 GB; of 24 GB on a map of more than 40 km)
+
+// The longer side of a map, from its scenario file's `size = { x, z }`; 0 when it cannot be read.
+int ScenarioSide(const Vfs& vfs, const std::string& file) {
+  const auto data = file.empty() ? std::nullopt : vfs.ReadFile(file);
+  if (!data) return 0;
+  std::string text;  // (without its comments)
+  for (size_t i = 0; i < data->size(); ++i) {
+    if ((*data)[i] == '-' && i + 1 < data->size() && (*data)[i + 1] == '-')
+      while (i < data->size() && (*data)[i] != '\n') ++i;
+    if (i < data->size()) text += static_cast<char>((*data)[i]);
+  }
+  for (size_t at = text.find("size"); at != std::string::npos; at = text.find("size", at + 4)) {
+    if (at && (std::isalnum(static_cast<unsigned char>(text[at - 1])) || text[at - 1] == '_')) continue;
+    int x = 0, z = 0;
+    const char* rest = text.c_str() + at + 4;
+    rest += std::strspn(rest, "'\"] \t\r\n");
+    if (std::sscanf(rest, "= { %d , %d", &x, &z) == 2 && x > 0 && z > 0) return std::max(x, z);
+  }
+  return 0;
+}
+
+void StampThinkApart(lua_State* L, int mods, bool network, bool mission, const std::string& scenario, const Vfs& vfs) {
   if (!lua_istable(L, -1)) return;
   const int options = lua_gettop(L);
   lua_getfield(L, options, "RemasterSimOrder");
@@ -1373,9 +1395,14 @@ void StampThinkApart(lua_State* L, int mods, bool network, bool mission, const V
   }
   lua_settop(L, options);
   if (!asked) return;
-  if (const double memory = ComputerMemoryGB(); memory > 0 && memory < kThinkApartGB) {  // (0: not known)
-    Logf(LogLevel::Info, "moho64ui: this PC has %.1f GB of memory: the computer players of this game think in the match, not apart", memory);
-    return;
+  if (const double memory = ComputerMemoryGB(); memory > 0 && memory < kThinkApartLargeGB) {  // (0: not known)
+    const int side = ScenarioSide(vfs, scenario);
+    const bool large = side <= 0 || side > 2048;  // (a size that cannot be read: taken for a large one)
+    if (const double needed = large ? kThinkApartLargeGB : kThinkApartGB; memory < needed) {
+      Logf(LogLevel::Info, "moho64ui: this PC has %.1f GB of memory, under the %.0f for a map of this size (%d): the computer players of this game think in the match, not apart",
+           memory, needed, side);
+      return;
+    }
   }
   lua_pushstring(L, "RemasterThinkApart");
   lua_pushstring(L, "teams");
@@ -2369,9 +2396,12 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
     }
     StampOrdersAfterDefeat(L);
     const int options = lua_gettop(L);
+    lua_getfield(L, options, "ScenarioFile");
+    const std::string scenario = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+    lua_pop(L, 1);
     lua_getfield(L, config, "GameMods");
     lua_insert(L, options);  // (the options on top again)
-    StampThinkApart(L, options, lobby != nullptr, false, *vfs_);
+    StampThinkApart(L, options, lobby != nullptr, false, scenario, *vfs_);
     lua_remove(L, options);
   }
   lua_pop(L, 1);
@@ -2556,9 +2586,12 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
     lua_getfield(L, options - 1, "type");  // (scenarioInfo, below its options)
     const bool mission = lua_type(L, -1) == LUA_TSTRING && !std::strncmp(lua_tostring(L, -1), "campaign", 8);
     lua_pop(L, 1);
+    lua_getfield(L, options - 1, "file");
+    const std::string scenario = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+    lua_pop(L, 1);
     lua_getfield(L, info, "scenarioMods");
     lua_insert(L, options);  // (the options on top again)
-    StampThinkApart(L, options, false, mission, *vfs_);
+    StampThinkApart(L, options, false, mission, scenario, *vfs_);
     lua_remove(L, options);
     lua_pop(L, 1);
   }
