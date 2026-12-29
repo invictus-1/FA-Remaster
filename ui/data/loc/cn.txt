@@ -2295,5 +2295,5 @@ tr: 渲染比例现为“均衡”
 en: Head Lamp Brightness
 tr: 前灯亮度
 
-en: How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: off. 200: twice as bright.
-tr: 重制版单位的前灯在夜间有多亮，包括光束和照在地面上的光。100：原样。0：关闭。200：亮度翻倍。
+en: How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: no beams. 200: brightest.
+tr: 重制版单位的前灯在夜间有多亮，包括光束和照在地面上的光。100：原样。0：无光束。200：最亮。
