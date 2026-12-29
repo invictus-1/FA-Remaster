@@ -43,16 +43,16 @@ float4 StreamIceAt(float2 p, float in01, float frozen, float grain, out float sn
   // snow blown over it: thick along the banks, in the middle drifts drawn out by the wind, with ragged edges, and bare ice
   // between them (each size left out as it comes near a pixel's)
   float3 a = IceStreaks(p, float2(0.9, 2.1), 3.1), b = IceStreaks(p, float2(3.3, 6.1), 5.7), c = IceStreaks(p, float2(12, 19), 8.9), d = IceStreaks(p, float2(43, 37), 9.7);
-  float seenB = saturate(1.6 - grain * 9), seenC = saturate(1.6 - grain * 26), seenD = saturate(1.6 - grain * 60);
-  float drift = 0.96 - 0.72 * in01 + (broad - 0.5) * 1.3 + (mid - 0.5) * 0.6 + (a.x - 0.5) * 0.75 + (b.x - 0.5) * (0.42 * seenB) + (c.x - 0.5) * (0.24 * seenC) + (d.x - 0.5) * (0.12 * seenD);
+  float seenA = saturate(1.6 - grain * 3), seenB = saturate(1.6 - grain * 9), seenC = saturate(1.6 - grain * 26), seenD = saturate(1.6 - grain * 60);
+  float drift = 0.96 - 0.72 * in01 + (broad - 0.5) * 1.3 + (mid - 0.5) * 0.6 + (a.x - 0.5) * (0.75 * seenA) + (b.x - 0.5) * (0.42 * seenB) + (c.x - 0.5) * (0.24 * seenC) + (d.x - 0.5) * (0.12 * seenD);
   float soft = 0.035 + min(grain * 3, 0.25);
   snow = smoothstep(0.5 - soft, 0.5 + soft, drift);
-  climb = (a.yz * 0.05 + b.yz * (0.011 * seenB) + c.yz * (0.0028 * seenC) + d.yz * (0.0011 * seenD)) * snow;
-  climb += (a.yz * 0.75 + b.yz * (0.42 * seenB)) * (0.16 * snow * (1 - snow));  // (the step from the ice up onto a drift)
+  climb = (a.yz * (0.05 * seenA) + b.yz * (0.011 * seenB) + c.yz * (0.0028 * seenC) + d.yz * (0.0011 * seenD)) * snow;
+  climb += (a.yz * (0.75 * seenA) + b.yz * (0.42 * seenB)) * (0.16 * snow * (1 - snow));  // (the step from the ice up onto a drift)
   // the bare ice: dark water under it, clouded, frosted toward the drifts, with cracks, scratches and bubbles near by
   float clouded = CloudNoise(float3(p * 3.7, 13.1));
   float3 bare = lerp(float3(0.045, 0.075, 0.095), float3(0.13, 0.19, 0.23), clouded * clouded * 1.4);
-  bare = lerp(bare, float3(0.30, 0.35, 0.39), smoothstep(0.12, 0.5, drift) * (0.35 + 0.65 * b.x) * 0.75);
+  bare = lerp(bare, float3(0.30, 0.35, 0.39), smoothstep(0.12, 0.5, drift) * (0.35 + 0.65 * lerp(0.5, b.x, seenB)) * 0.75);
   float near = saturate(1.6 - grain * 22);
   [branch] if (near > 0 && snow < 1) {
     float2 bent = p + (float2(mid, clouded) - 0.5) * 0.5;
@@ -60,7 +60,7 @@ float4 StreamIceAt(float2 p, float in01, float frozen, float grain, out float sn
     float crackA = saturate(1 - abs(CloudNoise(float3(bent * 1.1, 31.9)) - 0.5) / wide);
     float crackB = saturate(1 - abs(CloudNoise(float3(bent * 2.6, 47.2)) - 0.5) / (wide * 1.6));
     float crack = max(crackA, crackB * 0.7) * near;
-    float scratch = smoothstep(0.80, 0.92, IceStreaks(float2(p.y, p.x) + mid * 0.3, float2(1.6, 34), 12.3).x) * saturate(1.6 - grain * 34);
+    float scratch = smoothstep(0.80, 0.92, IceStreaks(float2(p.y, p.x) + mid * 0.3, float2(1.6, 34), 12.3).x) * saturate(1.6 - grain * 48);
     float2 cell = floor(p * 7), in7 = p * 7 - cell - 0.5;
     float h = CloudHash(float3(cell, 17.9));
     float2 at = (float2(CloudHash(float3(cell, 23.1)), h * 7.3 - floor(h * 7.3)) - 0.5) * 0.6;
