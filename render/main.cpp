@@ -1544,6 +1544,7 @@ struct Options {
   float pan[2] = {0, 0};                // --pan
   float airDust = -1, airSun = -1, airLamps = -1;  // --air-dust, --air-sun, --air-lamps (negative: the default)
   bool airRingMend = true;              // --air-rings 1: as before [airrings]
+  bool airWaterEnds = true;             // --air-under-water 1: as before [seafog]
   int airAcross = 0, airDeep = 0;       // --air-cells
   float airKeep = -1;                   // [glitches] --air-keep
   float airLetGo = -1;                  // [glitches] --air-let-go
@@ -2365,6 +2366,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
       if (sscanf(v, "%d,%d", &o->airAcross, &o->airDeep) != 2) return false;
     }
     else if (a == "--air-rings") o->airRingMend = atoi(v) == 0;  // [airrings]
+    else if (a == "--air-under-water") o->airWaterEnds = atoi(v) == 0;  // [seafog]
     else if (a == "--air-let-go") o->airLetGo = static_cast<float>(atof(v));  // [glitches]
     else if (a == "--air-places") o->airPlaces = atoi(v);  // [airsteady]
     else if (a == "--air-keep") o->airKeep = static_cast<float>(atof(v));  // [glitches]
@@ -3713,6 +3715,7 @@ int main(int argc, char** argv) {
   if (opt.airSun >= 0) world.air.sunInAir = opt.airSun;
   if (opt.airLamps >= 0) world.air.lampsInAir = opt.airLamps;
   world.air.ringMend = opt.airRingMend;  // [airrings]
+  world.air.waterEnds = opt.airWaterEnds;  // [seafog]
   if (opt.airAcross > 0) world.air.across = opt.airAcross;
   if (opt.airReach >= 0) world.air.farthestPerHeight = opt.airReach;  // [airreach]
   if (opt.airLetGo >= 0) world.air.letGo = opt.airLetGo;  // [glitches]
