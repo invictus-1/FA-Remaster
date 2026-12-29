@@ -6058,6 +6058,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     num("bloomIntensity", w->bloomIntensity);
     num("sharpen", w->post.sharpen);
     num("hazeMist", w->hazeMist);
+    num("headLampStrength", w->headLampStrength);
     num("hullGlow", w->hullGlow);
     num("decalFadeFraction", w->decalFadeFraction);
     boolean("worldBeyond", w->worldBeyond);  // (the game's sky and the map's edge: SkyOnWorld)
