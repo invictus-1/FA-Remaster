@@ -62,6 +62,7 @@ cbuffer Bubble : register(b2) {
                             // the lit shell: its hex's steps to an icosahedron's edge, or -(1 + whose) from the base game's
                             // look of whose shield it is (0 UEF, 1 Aeon, 2 Cybran, 3 Seraphim); 0: the plain shell
   float4 hits[8];           // xyz: the way from its centre to where it was struck; w: how many seconds ago
+  float4 hitSizes[2];       // [serahit] how large each hit was (1: one in twenty-five of the shield)
 };
 Texture2D albedoMap : register(t0);  // the dome's texture (its faction's pattern)
 Texture2D normalsMap : register(t3);    // [basepattern] (ShellPS) its other textures, for the base game's look of it
@@ -320,14 +321,14 @@ void SeraphimLap(float3 n, out float lap, out float wet, out float spot) {
   lap = wet = spot = 0;
   float waver = CloudNoise(n * 5 + float3(0, time * 0.25, 3.7)) - 0.5 + 0.5 * (CloudNoise(n.zxy * 11 + float3(time * 0.3, 1.3, 0)) - 0.5);
   for (int k = 0; k < (int)(info.x + 0.5); ++k) {
-    float age = hits[k].w, left = saturate(1 - age / 1.6);
+    float age = hits[k].w, big = hitSizes[k >> 2][k & 3], left = saturate(1 - age / 1.6) * min(big, 1);
     float away = acos(clamp(dot(n, hits[k].xyz), -1, 1));  // (radians over the shell)
-    float front = 0.5 * (1 - exp(-1.9 * age)), at = away + waver * 0.16 * saturate(away * 8);
-    float width = 0.045 + 0.05 * age, x = (at - front) / width, y = (at - front * 0.55) / width;
+    float front = 0.5 * big * (1 - exp(-1.9 * age)), at = away + waver * 0.16 * saturate(away * 8);
+    float width = (0.045 + 0.05 * age) * (0.4 + 0.6 * big), x = (at - front) / width, y = (at - front * 0.55) / width;
     x *= x > 0 ? 1.6 : 0.7;  // (steep before it, long behind)
     lap = max(lap, (exp(-x * x) + 0.45 * exp(-y * y) * smoothstep(0.2, 0.6, age)) * left * sqrt(left));
     wet = max(wet, (1 - smoothstep(front - 0.1, front + 0.02, at)) * left * left);
-    spot = max(spot, exp(-away * away * 260) * saturate(1 - age / 0.35));
+    spot = max(spot, exp(-away * away * 260 / (big * big)) * saturate(1 - age / 0.35) * min(big, 1));
   }
 }
 
@@ -339,11 +340,11 @@ void SeraphimFields(float3 n, out float core, out float rim) {
   float3 q = normalize(n + bend * 0.16);
   float field = 0;
   for (int k = 0; k < (int)(info.x + 0.5); ++k) {
-    float age = hits[k].w, left = saturate(1 - age / 1.8);
+    float age = hits[k].w, big = hitSizes[k >> 2][k & 3], left = saturate(1 - age / 1.8);
     float3 d = hits[k].xyz;
     if (left <= 0 || dot(q, d) < 0.6) continue;
     float3 x = normalize(cross(abs(d.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0), d)), y = cross(d, x);
-    float out_ = 0.26 * (1 - exp(-1.7 * age)), size = 0.05 + 0.1 * (1 - exp(-4 * age));
+    float out_ = 0.26 * big * (1 - exp(-1.7 * age)), size = (0.05 + 0.1 * (1 - exp(-4 * age))) * (0.3 + 0.7 * big);
     float turned = dot(d, float3(37.1, 17.7, 23.3));
     [unroll] for (int j = 0; j < 4; ++j) {
       float a = turned + j * 1.75, far = out_ * (0.55 + 0.45 * frac(turned * 0.37 + j * 0.41));
@@ -524,8 +525,9 @@ float4 LitShell(VOut i, float3 n, float3 v) {
     }
     float4 address = normalsMap.Sample(samplerAniso, i.uv + float2(0.003, -0.0045) * time);
     float3 v5 = specularMap.Sample(samplerAniso, i.uv * 5 + float2(-0.00153, -0.0159) * time + address.rb * (0.1 + 0.12 * lap)).rgb;
-    float vein = saturate(dot(v5, 1.0 / 3) * 1.4);
-    vein *= vein;
+    // (where the wave stands its veins swell, those close together into one thick soft body, and part again as it sinks)
+    float raw = saturate(dot(v5, 1.0 / 3) * 1.4), swell = saturate(lap + 0.35 * wet);
+    float vein = lerp(raw * raw, smoothstep(0.12, 0.62, raw + 0.18 * swell), swell);
     float3 cool = float3(0.15, 0.55, 1.0), hot = float3(0.7, 0.93, 1.0);
     glow = tint * spark * 4 + lines * drizzle * 0.35 * (tint * 0.6 + 0.4) +
            (lerp(cool, hot, saturate(lap * vein * 1.5)) * lap * (0.18 + 2.6 * vein) * frameInfo.w + cool * wet * (0.05 + 1.1 * vein) + hot * spot * (0.6 + 2 * vein)) *
@@ -869,9 +871,9 @@ bool EnergyShields::OwnHitAt(Vec3 at) const {
   return (aeonDomes && faction == 1) || (seraphimHit > 0 && litShell && faction == 3);  // [serahit]
 }
 
-void EnergyShields::AddHit(Vec3 at, Vec3 toward, float age) {
+void EnergyShields::AddHit(Vec3 at, Vec3 toward, float age, float size) {
   if (age < 0) return;
-  hits_.push_back({at, toward, age});
+  hits_.push_back({at, toward, age, size});
 }
 
 void EnergyShields::AddOwner(Vec3 position, float shieldRatio) { owners_.push_back({position, shieldRatio}); }
@@ -910,7 +912,7 @@ bool EnergyShields::Lay(const View& view, float* frame) {
       ++best->hits;
     }
     const Vec3 d = Normalize(h.toward);
-    best->hit[slot][0] = d.x, best->hit[slot][1] = d.y, best->hit[slot][2] = d.z, best->hit[slot][3] = h.age;
+    best->hit[slot][0] = d.x, best->hit[slot][1] = d.y, best->hit[slot][2] = d.z, best->hit[slot][3] = h.age, best->hitSize[slot] = h.size;
   }
   // how much of each shield is left: its unit's, the one standing under its centre
   for (Bubble* b : order_) {
@@ -986,9 +988,10 @@ void EnergyShields::Dome(const Bubble& b, Vec3 eye) {
                                      : -1.0f - static_cast<float>(std::clamp(b.model->lods[0].faction, 0, 3));  // [basepattern]
     for (int k = 0; k < kMostHits; ++k)
       for (int j = 0; j < 4; ++j) out[24 + k * 4 + j] = k < b.hits ? b.hit[k][j] : 0.0f;
+    for (int k = 0; k < kMostHits; ++k) out[24 + kMostHits * 4 + k] = k < b.hits ? std::clamp(b.hitSize[k], 0.2f, 1.3f) : 1.0f;  // [serahit]
   };
   const ModelLod& lod = b.model->lods[0];
-  float constants[24 + kMostHits * 4];
+  float constants[24 + kMostHits * 5];
   bubbleConstants(b, constants);
   device_->SetConstants(2, constants, sizeof constants);
   device_->SetTexture(0, lod.albedo);
@@ -1096,6 +1099,10 @@ void EnergyShieldsTestFrame(int count, Vec3 around, double clock, float every, c
     u.layer = 1;
     u.hasShield = true;
     u.shieldRatio = kRatios[(b / 4 + b) % 4];
+    {  // [serahit] (each hit takes a tenth of the shield or a 250th, by turns, and it comes back)
+      const double since = clock - hash(static_cast<uint32_t>(b), 7) * every, n = std::floor(since / every);
+      if (n >= 0 && every < 100) u.shieldRatio *= 1 - (std::fmod(n, 2.0) < 1 ? 0.1f : 0.004f) * static_cast<float>(std::exp(-(since - n * every) / 0.8));
+    }
     frame->units.push_back(u);
     const Vec3 centre = foot + Vec3{0, kind.up, 0};
     FrameEntity e;
