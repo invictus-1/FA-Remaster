@@ -172,7 +172,8 @@ struct ViewConstants {
   // last fifth), z the haze in it at the ground (share of light lost per world unit), w the haze under the clouds' layer
   // (the same; the rays below breaks in the clouds). shaftGround: x the ground's height unit (Terrain::HeightUnit), y, z the
   // map's width and height, w the water's level (-1e9: none). shaftMore: x the share of the band's haze over open ground (the
-  // woods hold all of it); y [seafog] the water's level where the light in the air ends (Air::waterEnds; -1e9: nowhere); z, w unused. shaftLow: the low haze under broken clouds (its thickness: shaftBand.w): x the
+  // woods hold all of it); y [seafog] the water's level where the light in the air ends (Air::waterEnds; -1e9: nowhere); z, w
+  // [misttone] the strength and the forward scattering of the shafts' pass's light in the band. shaftLow: the low haze under broken clouds (its thickness: shaftBand.w): x the
   // height it thins to 1/e over, y its forward scattering, z how far from the eye the shafts' pass works out its sunlight
   // (finely, through the clouds' shadow at every step; the light in the air leaves it to the pass; 0: the light in the air
   // keeps it: a soft glow), w unused. driftPicture: this frame's picture of the drifting shadows round what the camera
