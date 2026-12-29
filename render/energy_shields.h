@@ -45,7 +45,8 @@ class EnergyShields {
   void AddBubble(const Model* model, const Mat4& world, bool hex = false);
   // A hit: a flash made at a bubble's centre `at`, `toward` the way from there to where it struck (unit length),
   // `age` seconds ago.
-  void AddHit(Vec3 at, Vec3 toward, float age);
+  // `size`: how much it took of the shield ([serahit]; 1: one in twenty-five; World::HitSize).
+  void AddHit(Vec3 at, Vec3 toward, float age, float size = 1);
   // A unit with a shield, and how much of its shield is left (0..1): the bubble round it weakens with it.
   void AddOwner(Vec3 position, float shieldRatio);
   bool Any() const { return !bubbles_.empty(); }
@@ -105,21 +106,33 @@ class EnergyShields {
   // over the upper side, as on 2026-11-03 (viewer --energy-rain all). (With rainShimmer 0, as Classic1028, neither.)
   bool rainFromHits = true;
   // [aeondomes] (Chris, 2026-12-22) the Aeon's domes: light flowing over them as on moving water, in place of their seams
-  // (`aeonFlow`: how strong at rest), a hit's rings in their own colour. AeonAt: whether the bubble a flash at that place
-  // belongs to is one of theirs (the flash's own disc is then left out). False: as before.
+  // (`aeonFlow`: how strong at rest), a hit's rings in their own colour. False: as before.
   bool aeonDomes = false;
   float aeonFlow = 0.3f;
-  bool AeonAt(Vec3 at) const;
+  // [serahit] (Chris's big test, 2026-12-29) a hit on a Seraphim shell matches its flowing look, in place of rings and
+  // ticks: 1 a wave lapping outward through its own drifting veins, 2 soft fields that swell and run together. 0: as before.
+  int seraphimHit = 1;
+  // Whether the bubble a flash at that place belongs to shows a hit in a way of its own (the flash's own disc is then left out).
+  bool OwnHitAt(Vec3 at) const;
   // [domecover] (issue 15, NukemD: domes over each other should hide each other as in the original, and cost less) What of
   // domes over each other is drawn (dome_cover.h): 0 all of it, as before; 1 each dome only where no other's near side lies
   // nearer (its own far side still seen through it); 2 the nearest surface alone, as the original; 3 all shells as before, but
   // what is behind them bent and lit only by the nearest (the others' work there is drawn over).
   int cover = 0;
+  // [softshell] (Chris's big test, 2026-12-29: shields "a tad more transparent", "should blend a bit better", "a bit too hard edged")
+  // `softEdge`: how softly a shell comes up from its outline, and ends at the ground and the units it meets (in place of a cut
+  // with a line of light on it); 0: as before. `thin`: how much of each faction's shell at rest is there (UEF, Aeon, Cybran,
+  // Seraphim; 1: as before); a hit's light stays as it was.
+  float softEdge = 1, thin[4] = {0.8f, 0.8f, 0.8f, 0.6f};
+  // How much of the light of the Seraphim's veins stays while its shell is thinned (0: they go with it; 1: only the cover goes).
+  float keepVeins = 1;
   void Classic1028() {
     bend = 1, veil = restLines = farSide = restShimmer = contactGlow = 1, weakFlicker = 0.85f, weakFlickerRate = 9;
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;
     sunGlint = 1, lowSunGlint = true;  // [shellglint]
     wideGlint = false, calmThreads = 0;  // [wideglint] [calmthreads]
+    softEdge = 0, thin[0] = thin[1] = thin[2] = thin[3] = 1;  // [softshell]
+    seraphimHit = 0;  // [serahit]
   }
   // [clearshell] The map's ground (Terrain::HeightTexture, HeightUnit; the map's width and height), for steadyUnits; none: all of
   // what is behind bends.
@@ -134,7 +147,7 @@ class EnergyShields {
  private:
   struct Hit {
     Vec3 at, toward;
-    float age;
+    float age, size;
   };
   struct Owner {
     Vec3 at;
@@ -151,13 +164,14 @@ class EnergyShields {
     int hits = 0;
     bool hex = false;  // [litshell]
     float hit[8][4];  // toward, age
+    float hitSize[8];
   };
   bool Init();
   bool Lay(const View& view, float* frame);
   void Dome(const Bubble& b, Vec3 eye);
   gfx::Device* device_;
   int state_ = 0;  // 0 the shaders not tried yet, 1 made, -1 they cannot be
-  gfx::Pipeline inside_, shell_;
+  gfx::Pipeline inside_, shell_, soft_;
   gfx::Pipeline mirrorShell_;  // [fxmirror] (made the first time: MirrorReady)
   bool mirrorTried_ = false;
   std::vector<Bubble> bubbles_;
