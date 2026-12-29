@@ -750,7 +750,17 @@ float4 SoftPS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   [branch] if (nearest > 0) {
     float2 uv = i.position.xy * viewport.zw;
     float4 p = mul(fromScreen, float4(uv.x * 2 - 1, 1 - uv.y * 2, nearest, 1));
-    c *= smoothstep(0, shellCover.y * clamp(0.05 * sphere.w, 0.4, 1.5), length(p.xyz / p.w - i.world));
+    // (how far it lies behind along the eye's way; over the map's ground also how high the shell stands above that: seen from
+    // low the way behind its foot is long at once, and it would look cut again. A small shell's end is narrower.)
+    float over = length(p.xyz / p.w - i.world);
+    [branch] if (shellGround.z > 0 && all(i.world.xz >= 0) && all(i.world.xz < shellGround.xy)) {
+      int2 a = int2(i.world.xz);
+      float2 f = i.world.xz - a;
+      float g = lerp(lerp(groundHeights.Load(int3(a, 0)), groundHeights.Load(int3(a + int2(1, 0), 0)), f.x),
+                     lerp(groundHeights.Load(int3(a + int2(0, 1), 0)), groundHeights.Load(int3(a + int2(1, 1), 0)), f.x), f.y) * shellGround.z;
+      over = min(over, abs(i.world.y - g));
+    }
+    c *= smoothstep(0, shellCover.y * min(clamp(0.05 * sphere.w, 0.4, 1.5), 0.12 * sphere.w), over);
   }
   return c;
 }
@@ -1088,8 +1098,10 @@ void EnergyShields::Draw(const View& view, Post* post) {
     device_->SetConstants(0, &view.constants, sizeof view.constants);
     device_->SetConstants(1, frame, sizeof frame);
     device_->SetTexture(2, post->Depth());
+    if (ground) device_->SetTexture(6, groundHeights_);
     for (const Bubble* b : order_) drawDome(*b);
     device_->SetTexture(2, {});
+    if (ground) device_->SetTexture(6, {});
     post->ContinueScene();
     drawn = static_cast<int>(order_.size());
     return;
