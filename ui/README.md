@@ -543,8 +543,8 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   `moho64ui_MeasureFrameCost` / `moho64ui_FrameCost`: the median of 120 frames after 30 left out, the card's own
   time `WorldPicture::LastStats().gpuMs`, not the frame interval). Above 16.7 ms a dialog (the game's
   `UIUtil.QuickDialog`) gives the time and asks: "Lower settings" first sets Render Scale Balanced with
-  FSR 3 (`RemasterScaleStep`; Chris, 2026-12-29; on 1080 lines and more; last where the player
-  has turned a smaller one down already, `RemasterNextStep`), then turns Ray Tracing off, then takes the Remastered
+  FSR 3 (`RemasterScaleStep`; Chris, 2026-12-29; on 1080 lines and more; where the player
+  has turned a smaller one down already only when nothing else is left to ask for, `RemasterNextStep`), then turns Ray Tracing off, then takes the Remastered
   Preset one level at a time (`RemasterLowerStep` in the options hook; never to Off, never raising what the
   player set lower), measured again after each step (the looks turned off take effect at once), until the card
   keeps up or Low is reached, then one note says what changed; "Keep" changes nothing. Either way the profile's
