@@ -19,7 +19,7 @@
 -- the preset down to one the card draws in about 16.7 ms. So that the menu and the first match neither ask twice nor
 -- contradict each other: "Keep my settings" here, on a box that rests on the card's measured speed, also marks the
 -- match's check as done (it never asks; on a box by memory alone the match still measures); "Use recommended" marks the
--- advice 2, and the match then measures without a word and asks only if the card is still too slow, saying "still";
+-- advice 2 ("Lower the settings", so without FSR 3: 3), and the match then measures without a word and asks only if the card is still too slow, saying "still";
 -- nothing to recommend: the match's check as before. A profile whose first match has checked already (a game begun
 -- while the menu still waited for its test) gets no box: the match has decided.
 -- [builtin] (Chris, 2026-12-22: "integrated graphics [...] if someone is launching it with that it starts low") Where the
@@ -400,7 +400,7 @@ function Show(want, lines, speedKnown, fsr)
             local chosen = other and want or used and (fsr or want) or false
             used = chosen and true or false
             if used then Use(chosen) end
-            MarkAsked(used and 2 or 1, not used and speedKnown)  -- (kept, by the card's speed: the first match does not ask either)
+            MarkAsked(used and (other and 3 or 2) or 1, not used and speedKnown)  -- (kept, by the card's speed: the first match does not ask either)
             State.state = used and 'used' or 'kept'
             LOG("FA Remastered: the first start's recommendation: " .. (used and (chosen == fsr and "FSR 3 used" or "used") or "kept as it was"))
         end,

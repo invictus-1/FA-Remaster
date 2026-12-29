@@ -1,11 +1,12 @@
 -- The first-start graphics check (ui/data/hook/lua/ui/game/gamemain.lua; the measurement: the host's
--- FrameCostMeter): seven games one after another in one run, each started over (RestartSession) from the one before,
+-- FrameCostMeter): eight games one after another in one run, each started over (RestartSession) from the one before,
 -- with the card's time made up by the tests' moho64ui_SetFrameCostForTests (a run without a window draws no frames on
 -- the card). 1: a fast card, no question, the check noted in the profile. 2: a slow card, the question with the
 -- number; "Keep" changes nothing. 3: the next game asks no more. 4: "Lower settings" with the card staying slow: Render
 -- Scale Balanced with FSR 3 first, Ray Tracing off next (where the card can ray trace), then the Remastered Preset a level at a time, stopping at Low; the
 -- note. 5: "Lower settings" with the card fast after the first step: one step only; a Render Scale of the
--- player's own stays. 6: at Low already (a GTX 1080 on 2026-12-29: no question then, 21 ms a frame): Render Scale alone. 7: the question left up and the
+-- player's own stays. 6: at Low already (a GTX 1080 on 2026-12-29: no question then, 21 ms a frame): Render Scale alone. 8: after
+-- the menu's "Lower the settings" (advice 3): the Render Scale last. 7: the question left up and the
 -- program ended at once, for a --screenshot of it. [speedtest] Game 5 is played as after the main menu's "Use recommended"
 -- (remaster_first_start_advice = 2): its question says "still". Run it like restart.lua (--prefs on a COPY of a preferences file:
 -- the script keeps the stage there; with the world's picture) and --frames 6000:
@@ -188,6 +189,17 @@ ForkThread(function()
         check("Lower settings: lowered", WaitFor(function() return main.RemasterFirstStart.state == 'lowered' end, 60), true)
         check("Render Scale and FSR 3, the looks as they were", table.getn(main.RemasterFirstStart.steps) .. " " .. Scale(logic.GetCurrent()) .. " " .. tostring(Remastered() == LevelLine(1)), "1 0.59 1 true")
         check("the note", main.RemasterFirstStart.note, "To keep the game smooth, Render Scale is now Balanced. Your graphics card now takes 11 ms a frame. Options > Remastered changes it back.")
+        NextGame(8, false, 3, 2)
+        return
+    end
+    if stage == 8 then
+        check("a player who chose lower settings before a smaller Render Scale: the question", WaitFor(function() return main.RemasterFirstStart.state == 'asking' end, 30), true)
+        check("which says still, and does not name the Render Scale", main.RemasterFirstStart.question,
+            "Even with the recommended settings, your graphics card still takes 24 ms a frame; 60 frames a second need under 16.7. Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.")
+        ButtonOf(main.RemasterFirstStart.dialog, "Lower settings"):OnClick({Left = true})
+        check("Lower settings: lowered", WaitFor(function() return main.RemasterFirstStart.state == 'lowered' end, 60), true)
+        local steps = main.RemasterFirstStart.steps
+        check("Low first, the Render Scale last", table.getn(steps) .. " " .. tostring(steps[1].changes.remaster_preset) .. " " .. Scale(steps[2] and steps[2].changes or { remaster_upscale = 0 }), "2 1 0.59 1")
         NextGame(7, false)
         return
     end

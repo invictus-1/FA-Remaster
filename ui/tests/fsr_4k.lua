@@ -118,6 +118,21 @@ ForkThread(function()
         c.remaster_upscale = 0.59
         logic.SetCurrent(c)
         check("a Render Scale of the player's own stays with the original's look", look(0), "0.59 0 off")
+        if large then  -- (a profile of before 2026-12-29: Quality by itself)
+            c = logic.GetCurrent()
+            c.remaster_upscale, c.remaster_temporal_upscale = 0.67, 1
+            c.remaster_fsr_told = 1
+            look(4)
+            logic.SetCurrent(c)
+            look(4)
+            check("such a screen's own then: not in the settings file", string.find((import("/moho64ui/lua/settingsfile.lua").Text(logic.GetCurrent())), "remaster_upscale", 1, true) == nil, true)
+            check("Quality with FSR 3, the original's look chosen: both off", look(0), off)
+            check("and back with ours, as it was", look(4), "0.67 1 on")
+            c = logic.GetCurrent()
+            c.remaster_upscale, c.remaster_temporal_upscale = 0.59, 0
+            logic.SetCurrent(c)
+            look(0)
+        end
         local File = import("/moho64ui/lua/settingsfile.lua")
         check("the player's own goes with the settings file", string.find((File.Text(logic.GetCurrent())), "remaster_upscale = 0.59", 1, true) ~= nil, true)
         look(4)

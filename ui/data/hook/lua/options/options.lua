@@ -1409,6 +1409,7 @@ function RemasterLargeScreen()
     return RemasterScreenPixels() >= 7000000
 end
 RemasterLargeScreenValues = { remaster_upscale = 0.59, remaster_temporal_upscale = 1 }
+RemasterLargeScreenBefore = { remaster_upscale = 0.67, remaster_temporal_upscale = 1 }  -- (what a 4K screen had by itself until 2026-12-29)
 -- The same two as the first step where a card is too slow (the main menu's advice and the first match's check), on a screen of
 -- about 1080 lines and more: a GTX 1080 took 21 ms a frame at Low there, and about 11 with Balanced (2026-12-29). The changes, or nil
 -- where they are nothing to offer: the original's look, or a Render Scale or FSR 3 of the player's own.
@@ -1420,6 +1421,16 @@ function RemasterScaleStep(current)
     local step = {}
     for key, value in RemasterLargeScreenValues do step[key] = value end
     return step
+end
+-- The first match's next step down: the Render Scale first, then RemasterLowerStep's. For a player who has turned a smaller Render
+-- Scale down already it is the last, when nothing else is left: on a 4K screen, where it is on unless switched off, and after
+-- the main menu's "Lower the settings" (firstadvice.lua: the advice 3).
+function RemasterNextStep(current)
+    local scale = RemasterScaleStep(current)
+    if scale and not RemasterLargeScreen() and current.remaster_first_start_advice ~= 3 then return scale end
+    local changes, level = RemasterLowerStep(current)
+    if changes then return changes, level end
+    return scale
 end
 for _, item in looks do
     if RemasterLargeScreenValues[item.key] then

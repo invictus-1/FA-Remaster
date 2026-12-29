@@ -289,6 +289,7 @@ ForkThread(function()
     check("the first match's check is left to run", tostring(options().remaster_first_start_advice) .. " " .. tostring(options().remaster_first_start_check), "2 nil")
     case(2560, 1440, 2, 15, 25, 4, 14)
     check("Lower settings: the preset, no FSR 3", press("other") .. " " .. five(options()), "used false 2 0 3 1.00 0")
+    check("and it is noted that FSR 3 was turned down (3)", options().remaster_first_start_advice, 3)
     for _, way in { { ENTER, "used false 4 0 3 0.59 1" }, { ESC, "kept false 4 0 3 1.00 0" } } do
         case(2560, 1440, 2, 15, 25, 4, 14)
         moho64ui_Key(way[1])

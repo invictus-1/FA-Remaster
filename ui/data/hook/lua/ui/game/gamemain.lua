@@ -7,7 +7,7 @@
 -- time, not the frame interval that vertical sync holds at the screen's rate). Above 16.7 ms (60 frames a second) a
 -- dialog asks whether to lower the settings. Only on "Lower settings": Render Scale Balanced with FSR 3 goes first (Chris,
 -- 2026-12-29: "balanced should be the norm"; in this match FSR 1 does it where the picture has anti-aliasing, FSR 3 from the next
--- one; options.lua's RemasterScaleStep), then Ray Tracing off, then the Remastered
+-- one; options.lua's RemasterNextStep), then Ray Tracing off, then the Remastered
 -- Preset one level at a time (options.lua's RemasterLowerStep), measured again after each step, until the card keeps
 -- up or Low is reached (never Off, the original's look); then one note says what was changed. The changes go in as the
 -- Options dialog's OK puts them in (optionslogic SetCurrent: each option's own `set`, the remaster_* console commands,
@@ -16,7 +16,8 @@
 -- (another program) nothing runs; a run without a window never finishes one (the card draws no frames), so it never
 -- asks.
 -- [speedtest] (ui/REQUESTS.md 97) With the main menu's first start's advice (/moho64ui/lua/firstadvice.lua): "Keep my
--- settings" there marks this check as done too (it never runs); "Use recommended" there (remaster_first_start_advice = 2):
+-- settings" there marks this check as done too (it never runs); "Use recommended" there (remaster_first_start_advice = 2, or 3 for
+-- "Lower the settings", without the Render Scale):
 -- this check measures as always and, where the card is still too slow, its question says "still".
 local RemasterUIUtil = import("/lua/ui/uiutil.lua")
 -- (the quick load's box says which map or mod is not here as it was, or whose game files the save needs: otherfiles.lua)
@@ -67,9 +68,9 @@ local function RemasterLower(ms)
     local scaled, rayTracingOff, level = false, false, nil
     while ms > remasterBudgetMs do
         local current = logic.GetCurrent()
-        local changes, stepLevel = looks.RemasterScaleStep(current), nil
-        if changes then scaled = true else changes, stepLevel = looks.RemasterLowerStep(current) end
+        local changes, stepLevel = looks.RemasterNextStep(current)
         if not changes then break end
+        if changes.remaster_upscale then scaled = true end
         for key, value in changes do current[key] = value end
         logic.SetCurrent(current)  -- (the Options dialog's OK: each changed option's `set`, then the profile saved)
         if changes.remaster_ray_tracing == 0 then rayTracingOff = true end
@@ -119,15 +120,17 @@ function RemasterFirstStartCheck()
         return
     end
     local logic, looks = import("/lua/options/optionslogic.lua"), import("/lua/options/options.lua")
-    local scale = looks.RemasterScaleStep(logic.GetCurrent())
-    if not scale and not looks.RemasterLowerStep(logic.GetCurrent()) then
+    local first = looks.RemasterNextStep(logic.GetCurrent())
+    local scale = first and first.remaster_upscale
+    if not first then
         RemasterLog(string.format("the card takes %.2f ms a frame, but the remastered looks are as low as they go: no question", ms))
         RemasterCheckDone()
         RemasterFirstStart.state = 'nothing'
         return
     end
     while IsNISMode() do WaitSeconds(0.5) end
-    local recommended = (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}).remaster_first_start_advice == 2
+    local recommended = (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}).remaster_first_start_advice
+    recommended = recommended == 2 or recommended == 3
     local text = string.format(recommended and LOC("Even with the recommended settings, your graphics card still takes %.0f ms a frame; 60 frames a second need under 16.7.")
         or LOC("Your graphics card takes %.0f ms a frame; 60 frames a second need under 16.7."), ms) .. " " ..
         (scale and LOC("Lowering the settings keeps the game smooth: Render Scale Balanced goes first (the world is drawn a little smaller and sharpened up to your screen), then Ray Tracing goes off, then the Remastered Preset goes down one level at a time.")
