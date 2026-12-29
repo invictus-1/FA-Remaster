@@ -1364,6 +1364,8 @@ void WorldCameraGoTo(lua_State* L, const std::vector<uint32_t>& ids);
 // <the preferences' folder>/screenshots, named by the PC clock's date and time (in any game).
 void CineCameraCommand(lua_State* L, const std::string& value);
 void CinePhotoCommand(lua_State* L, const std::string& rest = std::string());
+// `weather <kind> [strength]` (ours): the weather of this player's picture (maui/worldview.cpp).
+void WeatherCommand(lua_State* L, const std::string& rest);
 // Dump_Frame, the game's "Take a screen shot" (Ctrl-F): the window as it shows, interface and all, as a PNG beside the photos.
 void ScreenshotCommand(lua_State* L);
 // cam_SetLOD <camera> <scale> (worldview.cpp): the LOD scale of a camera, as the original's console command sets it.

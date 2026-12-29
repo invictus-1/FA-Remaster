@@ -32,7 +32,7 @@ after the tables); a name in the game may differ a little from the table's.*
 |---|---|---|
 | Time of Day | A real sky with sun and moon instead of the map's fixed light: the light follows the hour, nights have stars and a moon | **Map's Own Light** (default), Dawn, Morning, Noon, Afternoon, Dusk, Night, Random |
 | Length of Day | How long a whole day and night take in game time | Time Stands Still, 5 to 120 minutes |
-| Weather | Clouds and their shadows, rain, storms with lightning, fog, snow. It follows from the game's seed, so every player and every replay sees the same weather | Changing (temperate, cold or dry), or one kind for the whole game: None, Clear, Cloudy, Overcast, Rain, Storm, Fog, Snow. With **Map's Own Light** there is no weather |
+| Weather | Clouds and their shadows, rain, storms with lightning, fog, snow. It follows from the game's seed, so every player and every replay sees the same weather | Changing (temperate, cold or dry), or one kind for the whole game: None, Clear, Cloudy, Overcast, Rain, Storm, Fog, Snow. With **Map's Own Light** there is no weather. During a game the console's `weather rain` (or `clear`, `fair`, `cloudy`, `overcast`, `storm`, `fog`, `snow`; a number after it is the strength in percent) sets what you alone see until `weather auto` or the next game |
 | Map Edge | What lies round the map, where no unit can go | Land round the map (default: the land and the sea go on past the edge, faintly dimmed), the map mirrored outward, **Machinery** (the original's frame) |
 
 Rain wets the ground (darker and shinier, with puddles that mirror the sky, and rings where drops
