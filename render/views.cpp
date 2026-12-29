@@ -64,6 +64,7 @@ void World::SwapView(ViewSide& s) {
   std::swap(screenWidth_, s.screenWidth);
   std::swap(screenHeight_, s.screenHeight);
   barAnchors.swap(s.barAnchors);
+  std::swap(ghostsBefore_, s.ghostsBefore);  // [ghoststeady]
   std::swap(temporalNow_, s.temporalNow);
   std::swap(temporalBefore_, s.temporalBefore);
   std::swap(temporalCut_, s.temporalCut);
