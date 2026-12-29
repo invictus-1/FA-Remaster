@@ -214,8 +214,8 @@ ForkThread(function()
     local function layout(strip, box, what)
         local wrong = ""
         for name, b in strip.buttons do if not inside(b.label, b) or not inside(b, box) then wrong = wrong .. " " .. name end end
-        for _, b in { strip.places, strip.large } do if not inside(b.label, b) or not inside(b, box) then wrong = wrong .. " " .. b.label:GetText() end end
-        for name, b in { sides = strip.buttons.sides, x = strip.buttons.x, y = strip.buttons.y, odd = strip.buttons.odd, alone = strip.buttons.alone, places = strip.places, large = strip.large } do
+        for _, b in { strip.places, strip.ai, strip.fill, strip.clear, strip.large } do if not inside(b.label, b) or not inside(b, box) then wrong = wrong .. " " .. b.label:GetText() end end
+        for name, b in { sides = strip.buttons.sides, x = strip.buttons.x, y = strip.buttons.y, odd = strip.buttons.odd, alone = strip.buttons.alone, places = strip.places, ai = strip.ai, fill = strip.fill, clear = strip.clear, large = strip.large } do
             moho64ui_MouseMove((b.Left() + b.Right()) / 2, (b.Top() + b.Bottom()) / 2)
             WaitFrames(1)
             if strip.hint:GetText() == "" or not inside(strip.hint, box) then wrong = wrong .. " hint of " .. name end
@@ -280,6 +280,98 @@ ForkThread(function()
     Fill(8)
     WaitFrames(2)
     panel = State.panel
+    -- (above it: eight places by hand; from here: Fill Slots and Clear Slots)
+    local function row()
+        local line = ""
+        for slot = 1, 8 do
+            local p = settings.PlayerOptions[slot]
+            line = line .. " " .. (p and (p.Human and "me" or p.AIPersonality) or settings.ClosedSlots[slot] and "closed" or "open")
+        end
+        return string.sub(line, 2)
+    end
+    local kinds = import('/lua/ui/lobby/aitypes.lua').aitypes
+    press(panel.clear)
+    check("Clear Slots: the player alone", row(), "me open open open open open open open")
+    check("before anything is chosen: Adaptive", panel.ai.label:GetText(), LOC("<LOC lobui_0368>AI: Adaptive"))
+    lobby.HostTryAddPlayer(me, 3, 'AI: Tech', false, 'tech', 7, nil, 4)
+    lobby.HostCloseSlot(me, 5)
+    WaitFrames(2)
+    press(panel.ai)
+    check("a list of all the game's computer players", table.getsize(State.list.rows), table.getn(kinds))
+    local out, box = "", GetFrame(0)
+    for key, entry in State.list.rows do
+        if not inside(entry, box) or not inside(entry.label, entry) or entry.label:GetText() == "" then out = out .. " " .. key end
+        for other, two in State.list.rows do
+            if other ~= key and entry.Left() < two.Right() - 2 and two.Left() < entry.Right() - 2 and entry.Top() < two.Bottom() - 2 and two.Top() < entry.Bottom() - 2 then out = out .. " " .. key .. "/" .. other end
+        end
+    end
+    check("the list on the screen, no entry over another", out, "")
+    moho64ui_Key(ESC)
+    WaitFrames(3)
+    check("Escape closes the list, and only it", tostring(State.list) .. " " .. tostring(IsDestroyed(GUI.panel)), "false false")
+    press(panel.ai)
+    moho64ui_MouseButton("Left", true, 5, 5)
+    moho64ui_MouseButton("Left", false, 5, 5)
+    WaitFrames(3)
+    check("a click beside it closes it", State.list, false)
+    press(panel.ai)
+    press(State.list.rows.rushcheat)
+    check("chosen: its name on the button, kept in the profile", tostring(State.list) .. " " .. panel.ai.label:GetText() .. " " .. Prefs.GetFromCurrentProfile('Remaster_Fill_AI'),
+        "false " .. LOC("<LOC lobui_0380>AIx: Rush") .. " rushcheat")
+    before = GetSystemTimeSeconds()
+    panel.fill:OnClick()
+    LOG(string.format("TEST note Fill Slots, five places: %.0f ms", (GetSystemTimeSeconds() - before) * 1000))
+    WaitFrames(2)
+    check("Fill Slots: every open place; who is there and the closed one stay", row(), "me rushcheat tech rushcheat closed rushcheat rushcheat rushcheat")
+    check("the one there keeps his team and colour", settings.PlayerOptions[3].Team .. " " .. settings.PlayerOptions[3].PlayerColor, "4 7")
+    local colours, twice = {}, ""
+    for slot, p in settings.PlayerOptions do
+        if p then
+            if colours[p.PlayerColor] then twice = twice .. " " .. slot end
+            colours[p.PlayerColor] = true
+        end
+    end
+    check("a colour of his own for everyone", twice, "")
+    local filled = settings.PlayerOptions[8].PlayerName
+    lobby.HostRemoveAI(8)
+    WaitFrames(2)
+    GUI.slots[8].name:OnClick(table.find(GUI.slots[8].name.slotKeys, 'rushcheat'), LOC("<LOC lobui_0380>AIx: Rush"))  -- (by the row's own list)
+    WaitFrames(2)
+    check("named as by the row's own list", filled, settings.PlayerOptions[8].PlayerName)
+    check("each on the map and in its row", table.getsize(State.marks) .. " " .. tostring(GUI.slots[8].name:IsDisabled()), "8 false")
+    press(panel.fill)
+    check("again: nothing changes", row(), "me rushcheat tech rushcheat closed rushcheat rushcheat rushcheat")
+    press(panel.buttons.sides)
+    check("Two Sides after it: seven, four against three", State.status == Said("Team 1: 4  Team 2: 3  Uneven") or State.status == Said("Team 1: 3  Team 2: 4  Uneven"), true)
+    -- (the player elsewhere, the same from the large map)
+    press(panel.clear)
+    check("Clear Slots: the closed place stays closed", row(), "me open open open closed open open open")
+    press(State.marks[6])
+    press(panel.large)
+    window = State.window
+    press(window.strip.ai)
+    check("the list over the large map", State.list and State.list.Depth() > window.Depth(), true)
+    press(State.list.rows.easy)
+    check("chosen there: both buttons say it", tostring(State.window == window) .. " " .. tostring(window.strip.ai.label:GetText() == panel.ai.label:GetText()) .. " " .. panel.ai.label:GetText(),
+        "true true " .. LOC("<LOC lobui_0347>AI: Easy"))
+    press(window.strip.fill)
+    check("Fill Slots there, around the player", row(), "easy easy easy easy closed me easy easy")
+    check("the large map shows them", table.getsize(window.marks) .. " " .. window.marks[1].name:GetText(), "8 " .. LOC(settings.PlayerOptions[1].PlayerName))
+    press(window.strip.clear)
+    check("Clear Slots there", row(), "open open open open closed me open open")
+    press(window.strip.large)
+    -- (a map of two places)
+    lobby.SetGameOption('ScenarioFile', '/maps/SCMP_016/SCMP_016_scenario.lua')
+    WaitFrames(2)
+    if lobby.IsObserver(me) then press(State.marks[1]) end
+    press(panel.fill)
+    check("a map of two places: one computer player", row(), "me easy open open closed open open open")
+    lobby.SetGameOption('ScenarioFile', '/maps/SCMP_009/SCMP_009_scenario.lua')
+    WaitFrames(2)
+    lobby.HostOpenSlot(me, 5)
+    press(panel.fill)
+    check("back on eight places: filled up", row(), "me easy easy easy easy easy easy easy")
+
     check("a second visit has it too", table.getsize(State.marks) .. " " .. tostring(IsDestroyed(panel)), "8 false")
     -- (one team alone: a match of the kind without an end may have it)
     for i = 1, 8 do settings.PlayerOptions[i].Team = 2 end
