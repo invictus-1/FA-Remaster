@@ -1133,6 +1133,7 @@ void Decals::DrawInAir(const View& view, const Camera& camera, gfx::Texture scen
 // [markscover]
 void Decals::DrawOverCover(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now) {
   coverOnly_ = true;
+  ride = nullptr;
   Draw(view, camera, sceneDepth, now, true);
   coverOnly_ = false;
 }
