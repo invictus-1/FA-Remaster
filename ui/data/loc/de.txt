@@ -148,8 +148,8 @@ tr: Ab dem nächsten Spiel an
 en: Frame Rate
 tr: Bildrate
 
-en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing. Uncapped: as fast as the PC can. A number: at most that many frames a second.
-tr: Wie oft ein neues Bild gezeichnet wird. „Vertikale Synchronisation“: im Takt des Monitors, ohne zerrissene Bilder. „Unbegrenzt“: so schnell, wie der PC kann. Eine Zahl: höchstens so viele Bilder pro Sekunde.
+en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing (a 60 Hz screen shows 60 frames a second at most). Uncapped: as fast as the PC can. A number: at most that many frames a second.
+tr: Wie oft ein neues Bild gezeichnet wird. „Vertikale Synchronisation“: im Takt des Monitors, ohne zerrissene Bilder (ein Monitor mit 60 Hz zeigt höchstens 60 Bilder pro Sekunde). „Unbegrenzt“: so schnell, wie der PC kann. Eine Zahl: höchstens so viele Bilder pro Sekunde.
 
 en: Vertical Sync
 tr: Vertikale Synchronisation
@@ -199,8 +199,8 @@ tr: Vulkan
 en: Render Scale
 tr: Render-Skalierung
 
-en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.
-tr: Wie groß die Welt gezeichnet wird, bevor sie auf Bildschirmgröße hochskaliert wird: Kleiner heißt höhere Bildrate, aber weicheres Bild. Hochskaliert wird mit AMD FSR 1 oder, wenn „Temporales Upscaling (FSR 3)“ an ist, mit FSR 3. Aus: in Bildschirmgröße gezeichnet. Auf einem 4K-Bildschirm startet das Spiel mit „Qualität“: fast dasselbe Bild bei deutlich höherer Bildrate.
+en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Balanced: almost the same picture at a much higher frame rate.
+tr: Wie groß die Welt gezeichnet wird, bevor sie auf Bildschirmgröße hochskaliert wird: Kleiner heißt höhere Bildrate, aber weicheres Bild. Hochskaliert wird mit AMD FSR 1 oder, wenn „Temporales Upscaling (FSR 3)“ an ist, mit FSR 3. Aus: in Bildschirmgröße gezeichnet. Auf einem 4K-Bildschirm startet das Spiel mit „Ausgewogen“: fast dasselbe Bild bei deutlich höherer Bildrate.
 
 en: Ultra Quality
 tr: Ultra-Qualität
@@ -2213,3 +2213,9 @@ tr: seine Skripte sind nicht gestartet; ein Mod oder eine Karte mit einem Fehler
 
 en: files of FA Remastered itself are missing (data/fixes): run its installer again
 tr: Dateien von FA Remastered selbst fehlen (data/fixes): Führen Sie das Installationsprogramm erneut aus
+
+en: Lowering the settings keeps the game smooth: Render Scale Balanced goes first (the world is drawn a little smaller and sharpened up to your screen), then Ray Tracing goes off, then the Remastered Preset goes down one level at a time.
+tr: Niedrigere Einstellungen halten das Spiel flüssig: Zuerst geht die „Render-Skalierung“ auf „Ausgewogen“ (die Welt wird etwas kleiner gezeichnet und scharf auf Bildschirmgröße hochgerechnet), dann geht „Raytracing“ aus, dann sinkt die „Remastered-Voreinstellung“ Stufe um Stufe.
+
+en: Render Scale is now Balanced
+tr: die Render-Skalierung steht jetzt auf „Ausgewogen“

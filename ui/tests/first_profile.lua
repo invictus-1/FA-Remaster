@@ -76,7 +76,7 @@ ForkThread(function()
     local low = kind ~= "1"
     check("the new profile's preset", options.remaster_preset, low and 1 or 4)
     check("Render Scale and FSR 3 by the screen", string.format("%.2f", options.remaster_upscale or -1) .. " " .. tostring(options.remaster_temporal_upscale) .. " " .. tostring(upscaled()),
-        large and "0.67 1 true" or "1.00 0 false")
+        large and "0.59 1 true" or "1.00 0 false")
     check("noted", tostring(options.remaster_first_start_low), low and kind or "nil")
     check("the looks in force", moho64ui_Looks().rayTracing == true or moho64ui_Looks().rayTracing == 1, not low)
     LOG("TEST done: " .. failed .. " failed")

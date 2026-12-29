@@ -29,10 +29,11 @@
 -- begun without the menu or before its next look), noted in the profile (remaster_first_start_low). The Intel graphics of a 2019 laptop took 901 ms for
 -- a picture at Ultra, and Linux resets such a chip after 640. The box then comes as ever, says why it started so, and may
 -- offer more, but only by the card's measured speed. Every other PC starts at the highest as before.
--- [fsr] (Chris, 2026-12-25: "Yes, offer it") On a screen of about 1440 lines (kFsrPixels up to a 4K one, where FSR 3 is on by
+-- [fsr] (Chris, 2026-12-25: "Yes, offer it") On a screen of about 1080 lines and more (up to a 4K one, where FSR 3 is on by
 -- itself), where the card's measured speed says that it does not hold 60 frames a second at the settings as they are: FSR 3 with
--- Render Scale Quality is offered beside the lower preset, as a choice of its own; where even the lowest suggestion is too slow
--- without it, it is part of the recommendation. Never set without a click, not at 1080 lines (about 720 would be drawn).
+-- Render Scale Balanced is offered beside the lower preset, as a choice of its own; where even the lowest suggestion is too slow
+-- without it, it is part of the recommendation. Never set without a click. (Until 2026-12-29 Quality, and not at
+-- 1080 lines; Chris, after a GTX 1080 at 1080p: "without render scale its rough but with it on its very playable".)
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 -- How things stand, for the tests: state 'off' (not tried yet), 'waiting' (no graphics device to ask yet), 'none'
@@ -55,7 +56,6 @@ local kCheckKey = 'remaster_first_start_check'  -- (the first match's check: the
 kSpeedKey = 'remaster_card_speed'  -- (all profiles: one result per card and driver)
 local kBudgetMs = 1000 / 60
 local kSlowMs = 16.7 * 1.15  -- (the renderer's "near enough": WorldPicture::SuggestedPreset's kNear)
-local kFsrPixels = 3300000  -- (2560 x 1440, in a window on such a desktop too; 2560 x 1080 is below)
 -- How many looks (two seconds apart) the test waits for the shader compiler to fall quiet before the advice goes on by
 -- memory alone (a first start compiles for a minute and more).
 kQuietLooks = 90
@@ -271,18 +271,15 @@ function Offer(s, current, noRays)
     return want
 end
 
--- [fsr] What FSR 3 with Render Scale Quality allows on this card: a table as Offer's with those two keys in it, or nil. `s` the
+-- [fsr] What FSR 3 with Render Scale Balanced allows on this card: a table as Offer's with those two keys in it, or nil. `s` the
 -- suggestion as things are set, `ask(preset, streaming, scale, fsr3)` the host's. Second result: true when it is a choice beside
 -- the lower preset `want` (FSR 3 lets the card keep more looks), false when it belongs into the recommendation (the card is too slow
 -- even for what is suggested without it).
 function FsrOffer(s, current, want, ask, noRays)
     local options = import("/lua/options/options.lua")
-    local pixels = options.RemasterScreenPixels()
-    if pixels < kFsrPixels or options.RemasterLargeScreen() then return nil end
-    if current.remaster_look == 'original' or (current.remaster_preset or 4) == 0 or current.remaster_preset == 5 then return nil end
-    if (current.remaster_upscale or 1) ~= 1 or (current.remaster_temporal_upscale or 0) ~= 0 then return nil end
+    local values = not options.RemasterLargeScreen() and current.remaster_preset ~= 5 and options.RemasterScaleStep(current)
+    if not values then return nil end
     if not s.card_ms or s.card_ms <= 0 or not s.card_ms_now or s.card_ms_now <= kSlowMs then return nil end
-    local values = options.RemasterLargeScreenValues
     local t = ask(current.remaster_preset, nil, values.remaster_upscale, values.remaster_temporal_upscale)
     if not t or not t.preset or t.preset < 0 or not t.card_ms or t.card_ms <= 0 then return nil end
     local with = Offer(t, current, noRays) or

@@ -148,8 +148,8 @@ tr: 从下一局开始开启
 en: Frame Rate
 tr: 帧率
 
-en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing. Uncapped: as fast as the PC can. A number: at most that many frames a second.
-tr: 绘制新画面的频率。垂直同步：与屏幕刷新同步，无撕裂。不限制：以电脑所能达到的最快速度。数字：每秒最多绘制该帧数。
+en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing (a 60 Hz screen shows 60 frames a second at most). Uncapped: as fast as the PC can. A number: at most that many frames a second.
+tr: 绘制新画面的频率。垂直同步：与屏幕刷新同步，无撕裂（60 Hz 的屏幕每秒最多显示 60 帧）。不限制：以电脑所能达到的最快速度。数字：每秒最多绘制该帧数。
 
 en: Vertical Sync
 tr: 垂直同步
@@ -199,8 +199,8 @@ tr: Vulkan
 en: Render Scale
 tr: 渲染比例
 
-en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.
-tr: 画面在放大至屏幕分辨率前的渲染比例：比例越低，帧率越高，但画面越模糊。由 AMD FSR 1 放大，或当“时域超分辨率（FSR 3）”开启时由 FSR 3 放大。关闭：以屏幕原始尺寸绘制。在 4K 屏幕上，游戏初始即为“画质”：画面几乎相同，帧率高得多。
+en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Balanced: almost the same picture at a much higher frame rate.
+tr: 画面在放大至屏幕分辨率前的渲染比例：比例越低，帧率越高，但画面越模糊。由 AMD FSR 1 放大，或当“时域超分辨率（FSR 3）”开启时由 FSR 3 放大。关闭：以屏幕原始尺寸绘制。在 4K 屏幕上，游戏初始即为“均衡”：画面几乎相同，帧率高得多。
 
 en: Ultra Quality
 tr: 极致画质
@@ -2213,3 +2213,9 @@ tr: 游戏脚本未能启动；可能是某个模组或地图有错误，或游�
 
 en: files of FA Remastered itself are missing (data/fixes): run its installer again
 tr: FA Remastered 自身的文件缺失（data/fixes）：请重新运行安装程序
+
+en: Lowering the settings keeps the game smooth: Render Scale Balanced goes first (the world is drawn a little smaller and sharpened up to your screen), then Ray Tracing goes off, then the Remastered Preset goes down one level at a time.
+tr: 降低设置可保持游戏流畅：先将渲染比例设为“均衡”（画面以略小的尺寸绘制，再锐化放大至屏幕），再关闭光线追踪，然后逐级降低重制版预设。
+
+en: Render Scale is now Balanced
+tr: 渲染比例现为“均衡”
