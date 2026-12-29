@@ -327,8 +327,7 @@ SurfWet SurfWetAt(float2 xz, float y, float level, float2 mapSize, float4 area, 
   s.ground = level - f.g;
   s.up = normalize(float3(fx.g - f.g, 1, fz.g - f.g));
   float2 inside = min(xz, mapSize.xy - xz);
-  float onMap = saturate(1 + min(inside.x, inside.y) / 16);
-  s.open = f.a * onMap;
+  s.open = f.a * saturate(1 + min(inside.x, inside.y) / 16);
   float d = f.r;
   // its stretch of shore and that stretch's waves (as SurfAt's: the place carried out to the waterline)
   float2 seaward = float2(fx.r, fz.r) - d;
@@ -346,7 +345,7 @@ SurfWet SurfWetAt(float2 xz, float y, float level, float2 mapSize, float4 area, 
   s.wet = 1 - smoothstep(top * 1.2, top * 1.2 + band, above);
   // (by the run-up's own measure, not uneven, the place lies higher by kSurfSwash a world unit inland: its sheet slopes down;
   // and lower by what the swell's crests add to the water's height there, 0.07: water.cpp's kRise)
-  float h = y - level - min(d, 0) * kSurfSwash * onMap - 0.07;  // ([surfring] the slope as SurfAt's, fading past the map's edge)
+  float h = y - level - min(d, 0) * kSurfSwash - 0.07;
   // the film: this wave's when it has run over the place and drained off it again, else the last one's (the run-up rises
   // above the place at `on` and falls below it at `off`, shares of a period, SurfAt's sin(pi tau^0.7) over look2.z of it)
   float since = 2;
