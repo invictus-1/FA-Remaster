@@ -940,8 +940,28 @@ void DrawRows(Draw& d, const std::vector<ListRow>& rows, float y, int max_rows, 
     }
 }
 
+// The first release's word (Chris, 2026-12-29): in red, on the setup's and the launcher's first page. To go with a later version.
+void FirstReleaseNote(Draw& d, D2D1_RECT_F r, const std::wstring& head, const std::wstring& body) {
+    const uint32_t red = 0xFF4D5E;
+    d.Fill(r, 8, C(kPanel, 0.82f));
+    d.Fill(r, 8, C(red, 0.13f));
+    d.Stroke(D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), 7.5f, C(red, 0.75f), 1);
+    const float x = r.left + 16, w = d.Width(head, F_BodyBold);
+    if (r.bottom - r.top < 44) {  // (one line)
+        const float m = (r.top + r.bottom) / 2;
+        d.Text(head, D2D1::RectF(x, m - 11, x + w + 4, m + 12), F_BodyBold, C(red));
+        d.Text(body, D2D1::RectF(x + w + 12, m - 9, r.right - 8, m + 11), F_Small, C(kText, 0.92f));
+        return;
+    }
+    d.Text(head, D2D1::RectF(x, r.top + 9, r.right - 12, r.top + 32), F_BodyBold, C(red));
+    d.Text(body, D2D1::RectF(x, r.top + 33, r.right - 12, r.bottom - 4), F_Small, C(kText, 0.92f));
+}
+
 void PageWelcome(Draw& d) {
     App& a = *d.app;
+    FirstReleaseNote(d, D2D1::RectF(kL, 50, kR, 126), L"First release: expect bugs",
+                     L"It is very playable, but not finished. It may crash, show visual glitches or run slowly, above all on an older PC. "
+                     L"If you spot something, please report it: Report a Problem in the game's main menu (Ctrl + F1).");
     // The big mark on the right, inside the background's rings.
     float pulse = 0.5f + 0.5f * (float)sin(a.now * 1.3);
     d.Circle(760, 300, 92, C(kAccent, 0.035f + 0.02f * pulse));
@@ -986,7 +1006,7 @@ void PageWelcome(Draw& d) {
     D2D1_POINT_2F ch[3] = {rot(-2.5f, -5), rot(2.5f, 0), rot(-2.5f, 5)};
     d.Partial(ch, 3, 1, lc, 1.6f);
     static const wchar_t* lines[] = {
-        L"Reads your own Forged Alliance (and FAF, if you use it), and changes nothing of theirs.",
+        L"Reads your own Forged Alliance (and FAF, if used) and changes nothing in it.",
         L"Installs into a folder of its own, which you choose.",
         L"Keeps its settings, saved games and replays in a folder of its own.",
         L"Can be removed again, from Windows' Apps list or its uninstall.exe.",

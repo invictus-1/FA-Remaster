@@ -409,7 +409,7 @@ end
 
 -- A box of ours on the main menu, one at a time (cardnotice.lua's too): title, lines (sentences, wrapped here; number `white`
 -- in white), one button or two (yes, no). answer(true) once for yes and Enter, answer(false, true) for no, answer(false) for Escape and a click beside it.
--- [fsr] A third button between the two (other): answer(false, false, true).
+-- [fsr] A third button between the two (other): answer(false, false, true). With `red` the box is in larger letters, its title and its line number `red` in red.
 function Box(spec)
     if Controls.box and not IsDestroyed(Controls.box) then return Controls.box end
     local Popup = import("/lua/ui/controls/popups/popup.lua").Popup
@@ -418,14 +418,15 @@ function Box(spec)
     local WrapText = import("/lua/maui/text.lua").WrapText
     local parent = GetFrame(0)
     local content = Group(parent)
-    local probe = UIUtil.CreateText(content, "", 14, UIUtil.bodyFont)
+    local size = spec.red and 16 or 14
+    local probe = UIUtil.CreateText(content, "", size, UIUtil.bodyFont)
     probe:Hide()
     local width = 600
-    local rows = { { text = spec.title, size = 18, colour = UIUtil.fontColor }, { text = "", size = 6 } }
+    local rows = { { text = spec.title, size = spec.red and 24 or 18, colour = spec.red and 'FFFF4D5E' or UIUtil.fontColor }, { text = "", size = 6 } }
     for i, line in spec.lines do
-        local colour = i == spec.white and 'FFFFFFFF' or 'FFA0A8B0'
+        local colour = i == spec.red and 'FFFF4D5E' or i == spec.white and 'FFFFFFFF' or 'FFA0A8B0'
         for _, part in WrapText(line, LayoutHelpers.ScaleNumber(width), function(t) return probe:GetStringAdvance(t) end) do
-            table.insert(rows, { text = part, size = 14, colour = colour })
+            table.insert(rows, { text = part, size = size, colour = colour })
         end
         table.insert(rows, { text = "", size = 2 })
     end

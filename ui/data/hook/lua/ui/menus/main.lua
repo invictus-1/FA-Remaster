@@ -332,6 +332,8 @@ function CreateUI(...)
                 pcall(RemasterShowShaderWork, group)
                 -- (none of the boxes below over the Options or another screen: the Options' OK would put back what a box has set)
                 local free = not RemasterMenuAway and (not RemasterMenuLeft or CurrentTime() > RemasterMenuLeft + 3)
+                -- (the first release's word, once: /moho64ui/lua/releasenotice.lua; before the others, which wait while it is up)
+                if free then pcall(function() import("/moho64ui/lua/releasenotice.lua").Try() end) end
                 -- (what draws the picture, when it is not the player's card: /moho64ui/lua/cardnotice.lua; before the recommendation)
                 if free then pcall(function() import("/moho64ui/lua/cardnotice.lua").Try() end) end
                 -- (files of the installed parts that are gone: /moho64ui/lua/partsnotice.lua)
