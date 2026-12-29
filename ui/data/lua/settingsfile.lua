@@ -77,10 +77,14 @@ function Text(current)
     }
     -- (Render Scale and FSR 3 as this PC's screen has them by itself are the screen's and not the player's: on by default on a 4K
     -- one alone, options.lua RemasterLargeScreen; changed by the player they go with the file)
-    local screens, own = rawget(import("/lua/options/options.lua"), 'RemasterLargeScreenValues') or {}, {}
+    local O, own = import("/lua/options/options.lua"), {}
+    local screens = rawget(O, 'RemasterLargeScreenValues') or {}
+    local before = O.RemasterLargeScreen() and O.RemasterLargeScreenBefore or {}  -- (such a screen's own until 2026-12-29)
+    local older = next(before) ~= nil
+    for key, value in before do older = older and current[key] == value end
     for _, tab in Rows() do
         for _, item in tab.items do
-            if screens[item.key] ~= nil and current[item.key] ~= item.default then screens = {} end
+            if screens[item.key] ~= nil and current[item.key] ~= item.default and not older then screens = {} end
         end
     end
     for key in screens do own[key] = true end

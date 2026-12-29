@@ -50,7 +50,7 @@ ground. Rain and snow are one choice, so they cannot be had together.
 | Rich Ground on Remastered Maps | Extra ground detail (creases, roughness, layers that blend by height) on maps made for it | On (default), Off |
 | Tracks in Snow | Units leave tracks in the snow, and with Ground Detail on deep tracks in every soft ground | On (default), Off |
 | Scorch Glow (Remastered tab) | Where a unit dies, its hot scorch: a deep-red bed with bright cracks, or the brighter orange sheet | Soft (default), **Bright** |
-| Upscaling (FSR 1) | AMD FidelityFX Super Resolution 1, for slower graphics cards | Off (default), Ultra Quality, Quality, Balanced, Performance |
+| Upscaling (FSR 1) | AMD FidelityFX Super Resolution 1, for slower graphics cards | Off (default; on a 4K screen Balanced with FSR 3), Ultra Quality, Quality, Balanced, Performance |
 | Frame Rate | Held to the screen, or capped, or free | Vertical Sync (default), Uncapped, 60, 120, 144 |
 | Graphics API | Vulkan needs `dxcompiler.dll` beside the program (see Licences); takes effect from the next map | On Windows: Direct3D 12 (default), Vulkan. On Linux and Mac: Vulkan only |
 

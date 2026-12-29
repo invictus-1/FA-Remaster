@@ -144,8 +144,8 @@ tr: 從下一局開始開啟
 en: Frame Rate
 tr: 幀率
 
-en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing. Uncapped: as fast as the PC can. A number: at most that many frames a second.
-tr: 繪製新畫面的頻率。垂直同步：與螢幕更新同步，無撕裂。不限制：以電腦所能達到的最快速度。數字：每秒最多繪製該幀數。
+en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing (a 60 Hz screen shows 60 frames a second at most). Uncapped: as fast as the PC can. A number: at most that many frames a second.
+tr: 繪製新畫面的頻率。垂直同步：與螢幕更新同步，無撕裂（60 Hz 的螢幕每秒最多顯示 60 幀）。不限制：以電腦所能達到的最快速度。數字：每秒最多繪製該幀數。
 
 en: Vertical Sync
 tr: 垂直同步
@@ -195,8 +195,8 @@ tr: Vulkan
 en: Render Scale
 tr: 渲染比例
 
-en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.
-tr: 畫面在放大至螢幕解析度前的渲染比例：比例越低，幀率越高，但畫面越模糊。由 AMD FSR 1 放大，或當「時域超解析度（FSR 3）」開啟時由 FSR 3 放大。關閉：以螢幕原始尺寸繪製。在 4K 螢幕上，遊戲初始即為「畫質」：畫面幾乎相同，幀率高得多。
+en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Balanced: almost the same picture at a much higher frame rate.
+tr: 畫面在放大至螢幕解析度前的渲染比例：比例越低，幀率越高，但畫面越模糊。由 AMD FSR 1 放大，或當「時域超解析度（FSR 3）」開啟時由 FSR 3 放大。關閉：以螢幕原始尺寸繪製。在 4K 螢幕上，遊戲初始即為「均衡」：畫面幾乎相同，幀率高得多。
 
 en: Ultra Quality
 tr: 極致畫質
@@ -2281,3 +2281,9 @@ tr: 對局至少需要兩支隊伍
 
 en: Uneven
 tr: 人數不均
+
+en: Lowering the settings keeps the game smooth: Render Scale Balanced goes first (the world is drawn a little smaller and sharpened up to your screen), then Ray Tracing goes off, then the Remastered Preset goes down one level at a time.
+tr: 降低設定可保持遊戲流暢：先將渲染比例設為「均衡」（畫面以略小的尺寸繪製，再銳化放大至螢幕），再關閉光線追蹤，然後逐級降低重製版預設集。
+
+en: Render Scale is now Balanced
+tr: 渲染比例現為「均衡」
