@@ -61,7 +61,7 @@ end
 
 -- Render Scale Balanced first, then Ray Tracing off, then the Remastered Preset a level at a time, measured after each step;
 -- then the note.
-local function RemasterLower(ms)
+local function RemasterLower(ms, scaleNamed)
     local logic = import("/lua/options/optionslogic.lua")
     local looks = import("/lua/options/options.lua")
     RemasterFirstStart.state = 'lowering'
@@ -69,7 +69,8 @@ local function RemasterLower(ms)
     while ms > remasterBudgetMs do
         local current = logic.GetCurrent()
         local changes, stepLevel = looks.RemasterNextStep(current)
-        if not changes then break end
+        -- (not without a word to a player who has turned a smaller Render Scale down: only where the question named it)
+        if not changes or changes.remaster_upscale and not scaleNamed then break end
         if changes.remaster_upscale then scaled = true end
         for key, value in changes do current[key] = value end
         logic.SetCurrent(current)  -- (the Options dialog's OK: each changed option's `set`, then the profile saved)
@@ -143,7 +144,7 @@ function RemasterFirstStartCheck()
         "Lower settings", function()
             RemasterLog("the player chose to lower the settings")
             RemasterCheckDone()
-            ForkThread(RemasterLower, ms)
+            ForkThread(RemasterLower, ms, scale)
         end,
         "Keep", function()
             RemasterLog("the player kept the settings")

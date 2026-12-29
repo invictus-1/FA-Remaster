@@ -6,7 +6,7 @@
 -- Scale Balanced with FSR 3 first, Ray Tracing off next (where the card can ray trace), then the Remastered Preset a level at a time, stopping at Low; the
 -- note. 5: "Lower settings" with the card fast after the first step: one step only; a Render Scale of the
 -- player's own stays. 6: at Low already (a GTX 1080 on 2026-12-29: no question then, 21 ms a frame): Render Scale alone. 8: after
--- the menu's "Lower the settings" (advice 3): the Render Scale last. 7: the question left up and the
+-- the menu's "Lower the settings" (advice 3): the Render Scale is neither named nor touched. 7: the question left up and the
 -- program ended at once, for a --screenshot of it. [speedtest] Game 5 is played as after the main menu's "Use recommended"
 -- (remaster_first_start_advice = 2): its question says "still". Run it like restart.lua (--prefs on a COPY of a preferences file:
 -- the script keeps the stage there; with the world's picture) and --frames 6000:
@@ -199,7 +199,8 @@ ForkThread(function()
         ButtonOf(main.RemasterFirstStart.dialog, "Lower settings"):OnClick({Left = true})
         check("Lower settings: lowered", WaitFor(function() return main.RemasterFirstStart.state == 'lowered' end, 60), true)
         local steps = main.RemasterFirstStart.steps
-        check("Low first, the Render Scale last", table.getn(steps) .. " " .. tostring(steps[1].changes.remaster_preset) .. " " .. Scale(steps[2] and steps[2].changes or { remaster_upscale = 0 }), "2 1 0.59 1")
+        check("Low, and the Render Scale left as it is", table.getn(steps) .. " " .. tostring(steps[1].changes.remaster_preset) .. " " .. Scale(logic.GetCurrent()), "1 1 1.00 0")
+        check("the note says where it is", string.find(main.RemasterFirstStart.note, "Render Scale in Options", 1, true) ~= nil, true)
         NextGame(7, false)
         return
     end
