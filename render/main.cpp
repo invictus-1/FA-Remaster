@@ -387,6 +387,7 @@
 //           rain's sparks lighting its cells, the bending at full, units bent too; EnergyShields::Classic1028); default the
 //           clearer look of 2026-11-03 (Chris's big test); --energy-bend b: how much what is behind bends (0.35; 1 as of
 //           2026-10-28; 0 none); --energy-steady on|off: what stands off the ground (units) is never bent (on);
+//           --energy-soft s, --energy-thin u,a,c,s ([softshell] EnergyShields' softEdge and thin; 0 and 1,1,1,1: as before),
 //           --energy-light l, --energy-veil v, --energy-lines l, --energy-far f: EnergyShields' light, veil, restLines, farSide
 //           [shellglint] --energy-glint old|wide|<strength> (wide: [wideglint] a soft sheen in place of the disc, the default since 2026-12-26; a number: the disc that strong): the sun's mirror image on the lit shell as before (old: at full, and
 //           while the sun is low), or that strength (0.35 unless given), gone while the sun is low (EnergyShields::sunGlint,
@@ -1445,6 +1446,7 @@ struct Options {
   bool energyRainAll = false;           // --energy-rain all ([rainhits])
   float energyBend = -1;                // --energy-bend b ([clearshell]; -1: its own)
   int energySteady = -1;                // --energy-steady on|off ([clearshell]; -1: its own)
+  float energySoft = -1, energyThin[4] = {-1, -1, -1, -1};  // [softshell] --energy-soft, --energy-thin
   float energyLight = -1, energyVeil = -1, energyLines = -1, energyFar = -1;  // --energy-light/-veil/-lines/-far ([clearshell])
   float energyThreads = -1;             // --energy-threads <the brightest a thread may be> ([calmthreads]; -1: its own; 0: as they were)
   float energyGlint = -1;               // --energy-glint ([shellglint]; -1: its own, -2: old)
@@ -2234,6 +2236,8 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--energy-bend") o->energyBend = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-steady") o->energySteady = std::string(v) == "off" ? 0 : 1;
     else if (a == "--energy-light") o->energyLight = std::max(0.0f, static_cast<float>(atof(v)));
+    else if (a == "--energy-soft") o->energySoft = std::max(0.0f, static_cast<float>(atof(v)));  // [softshell]
+    else if (a == "--energy-thin") sscanf(v, "%f,%f,%f,%f", &o->energyThin[0], &o->energyThin[1], &o->energyThin[2], &o->energyThin[3]);
     else if (a == "--energy-veil") o->energyVeil = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-lines") o->energyLines = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-far") o->energyFar = std::max(0.0f, static_cast<float>(atof(v)));
@@ -3588,6 +3592,9 @@ int main(int argc, char** argv) {
   if (opt.energySteady >= 0) world.energy.steadyUnits = opt.energySteady != 0;
   if (opt.energyLight >= 0) world.energy.light = opt.energyLight;
   if (opt.energyVeil >= 0) world.energy.veil = opt.energyVeil;
+  if (opt.energySoft >= 0) world.energy.softEdge = opt.energySoft;  // [softshell]
+  for (int k = 0; k < 4; ++k)
+    if (opt.energyThin[k] >= 0) world.energy.thin[k] = opt.energyThin[k];
   if (opt.energyLines >= 0) world.energy.restLines = opt.energyLines;
   if (opt.energyFar >= 0) world.energy.farSide = opt.energyFar;
   if (opt.energyGlint == -2) world.energy.sunGlint = 1, world.energy.lowSunGlint = true, world.energy.wideGlint = false;  // [shellglint] (old)

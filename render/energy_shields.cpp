@@ -21,7 +21,7 @@ namespace {
 
 constexpr int kMostLit = 32;  // bubbles whose light on what is inside them each pixel adds up (the nearest)
 constexpr int kMostHits = 8;  // a bubble's hits at once (the newest)
-constexpr int kFrameFloats = 16 + 4 + kMostLit * 8 + 6 * 4;  // the frame's constants ([shellglint] its row after the ground's)
+constexpr int kFrameFloats = 16 + 4 + kMostLit * 8 + 7 * 4;  // the frame's constants ([shellglint] its row after the ground's; [softshell] the last)
 
 // Two passes over each bubble's dome (its own mesh, at the place the frame has it):
 //  InsidePS, over the shell nearest the eye, before anything see-through: the picture behind it (Post::CopyBehind),
@@ -51,7 +51,10 @@ cbuffer Shields : register(b1) {
   // (shellGlint.w: [aeondomes] 0 the Aeon's as before; else 1 + how strong the light flowing over it at rest)
   float4 shellGlint;               // [shellglint] x: how strong the sun's mirror image on the lit shell; y: 1 = also while the
                                    // sun is low (as before)
-  float4 shellCover;               // [domecover] x: EnergyShields::cover (0 all of every dome; 1, 2, 3)
+  float4 shellCover;               // [domecover] x: EnergyShields::cover (0 all of every dome; 1, 2, 3); [softshell] y: how soft
+                                   // the shell meets what is behind it (0: cut, as before); z: over how much of the way in
+                                   // from its outline it comes up (the cosine toward the eye; 0: at once, as before)
+  float4 shellThin;                // [softshell] how much of each faction's shell at rest (1: as before)
 };
 cbuffer Bubble : register(b2) {
   float4 row0, row1, row2;  // the dome's model -> world
@@ -350,6 +353,11 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   float3 N = dot(n, v) >= 0 ? n : -n;  // (the side the eye sees)
   float nDotV = saturate(dot(N, v));
   float fresnel = 0.04 + 0.96 * pow(1 - nDotV, 5);
+  // [softshell] (Chris's big test, 2026-12-29: shields "a tad more transparent", "should blend a bit better", "a bit too hard
+  // edged") At its outline a shell was at its densest in the last pixel before nothing: it comes up over the first bit in from
+  // there. And what of it is there at rest, less by its faction; what a hit does stays as strong as it was.
+  float outline = shellCover.z > 0 && info.y < 0.5 ? smoothstep(0, shellCover.z, nDotV) : 1;
+  float rest = shellThin[info.w > 0.5 ? 0 : clamp(int(-info.w - 0.5), 0, 3)] * outline;
   float dark = falling.w > 0 ? falling.w : 1;
   float3 tint = tintHealth.rgb;
   float health = saturate(tintHealth.w), weak = 1 - health;
@@ -452,7 +460,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   // (the haze less where it is seen face on, where the units inside are looked at, than toward the rim, where it gives the
   // dome its shape: up to twice as much there)
   float veil = hex > 0 ? lerp(shellLook.x, min(1, shellLook.x * 2), pow(1 - nDotV, 2.5)) * far : 1, restLines = hex > 0 ? shellLook.w * far : 1;
-  float3 glow = tint * (lines * ((0.12 + 0.9 * rim) * pulse * night * hex * restLines + h * 2.2 * frameInfo.w + flare * 2.5) * on + lines * weak * weak * weak * 0.7 * on * tint * hex +
+  float3 glow = tint * (lines * ((0.12 + 0.9 * rim) * pulse * night * hex * restLines * rest + h * 2.2 * frameInfo.w + flare * 2.5) * on + lines * weak * weak * weak * 0.7 * on * tint * hex +
                         (1 - lines) * ((h * 0.55 * frameInfo.w + flare * 0.9) * on ) * tint + spark * 4 * (tint * 0.6 + 0.4) +
                         lines * drizzle * 0.35 * (tint * 0.6 + 0.4));
   // [hitpatterns] (light along its own lines where a hit's rings pass and where it struck; faint at rest, toward the rim)
@@ -466,6 +474,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
            float3(0.35, 1.0, 0.75) * (hitLines * (shellGlint.w - 1) * 0.16 * (0.35 + 0.65 * rim) * night);
   }
   glow *= 1 - 0.5 * nDotV * nDotV;  // (less where seen face on, where the units inside are looked at)
+  glow *= outline;  // [softshell]
   // the world's light on it
   float shadow = SunShadow(i.world, N) * CloudShadow(i.world);
   float3 sun = ToLinear(sunColor) * (lightMultiplier * modern.x);
@@ -501,12 +510,12 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   float3 lit = lines * calm * tint * (sun * nDotL * shadow * 0.06 + SkyAmbient(N) * 0.08);
   // (its faction's colour toward its rim, as the plain bubble's: the shield reads as its side's from afar)
   float edge = pow(1 - nDotV, 2.5);
-  float pattern = hex > 0 ? lines * (0.08 + 0.25 * rim) * restLines : baseAlpha * 0.8 + (hitLines * (h + flare) * 0.3 + glyph * 0.3) * on;
-  float alpha = saturate((0.012 + fresnel * lerp(0.35, 0.45, hex) + edge * lerp(0.12, 0.22, hex)) * veil + pattern + (h * 0.12 + flare * 0.15) * on + spark * 0.3 +
+  float pattern = hex > 0 ? lines * (0.08 + 0.25 * rim) * restLines * rest : baseAlpha * 0.8 * rest + (hitLines * (h + flare) * 0.3 + glyph * 0.3) * on;
+  float alpha = saturate((0.012 + fresnel * lerp(0.35, 0.45, hex) + edge * lerp(0.12, 0.22, hex)) * veil * rest + pattern + (h * 0.12 + flare * 0.15) * on + spark * 0.3 +
                          lines * drizzle * 0.04) *
                 lerp(0.6, 1, dark);
-  float3 color = (sky * fresnel * lerp(0.5, 1, hex) + small + tint * ((0.03 + 0.9 * edge) * night * (0.06 + 0.22 * edge) / 0.28)) * veil + glint * far +
-                 lit * restLines + glow + base * (2.5 * baseAlpha) * night;
+  float3 color = (sky * fresnel * lerp(0.5, 1, hex) + small + tint * ((0.03 + 0.9 * edge) * night * (0.06 + 0.22 * edge) / 0.28)) * veil * rest + glint * far * rest +
+                 lit * restLines * rest + glow + base * (2.5 * baseAlpha) * night * rest;
   // (with its texture's pattern: all of it stutters below two fifths, as the plain bubble's)
   float stutter = info.w > 0.5 ? 0 : saturate((CloudNoise(float3(time * 6, info.z, 0.5)) - 0.55) * 5) * saturate((0.4 - health) * 5);
   color *= 1 - 0.6 * stutter;
@@ -615,13 +624,14 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     // and drew a second ring inside the dome)
     float side = dot(normalize(q.xyz / q.w - sphere.xyz), normalize(cameraPosition - sphere.xyz));
     float far = info.y < 0.5 ? lerp(shellRest.x, 1, smoothstep(-0.25, 0.25, side)) : 1;
-    contact = tintHealth.rgb * (exp(-off / (0.15 + 0.008 * sphere.w)) * shellLook.z * 0.5 * dim * far);
+    // ([softshell] wider and weaker, a glow and no line)
+    contact = tintHealth.rgb * (exp(-off / ((0.15 + 0.008 * sphere.w) * (1 + 1.5 * shellCover.y))) * shellLook.z * 0.5 * dim * far * saturate(1 - 0.5 * shellCover.y));
   }
   return float4(lerp(seen, dot(seen, luma) * hue, amount) * (1 + 0.3 * amount) + light * (0.01 * night * frameInfo.z) + contact, 1);
 }
 
 // The shell itself, both sides, laid over by its alpha (premultiplied: its rings and flares add their light).
-float4 ShellPS(VOut i) : SV_Target {
+float4 Shell(VOut i) {
   float3 n = normalize(i.world - sphere.xyz);
   float3 v = normalize(cameraPosition - i.world);
   [branch] if (shellCover.x > 0.5 && shellCover.x < 2.5) {  // [domecover]
@@ -651,6 +661,27 @@ float4 ShellPS(VOut i) : SV_Target {
   float faceOn = abs(dot(n, v));
   glow *= 1 - 0.5 * faceOn * faceOn;
   return float4((plain * alpha + glow) * (1 - 0.6 * stutter), alpha);
+}
+float4 ShellPS(VOut i) : SV_Target { return Shell(i); }
+
+// [softshell] The shell where nothing solid lies nearer (asked of the scene's depth here, not by the pass), going out softly
+// toward what stands or lies just behind it: the ground it comes down on, a unit that reaches through it.
+float4 SoftPS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
+  int2 pixel = int2(i.position.xy);
+  coverage = 0;
+  float nearest = 0;
+  for (int sm = 0; sm < SAMPLES; ++sm) {
+    float d = SCENE_DEPTH(pixel, sm);
+    if (d <= i.position.z) coverage |= 1u << sm, nearest = max(nearest, d);
+  }
+  if (coverage == 0) discard;
+  float4 c = Shell(i);
+  [branch] if (nearest > 0) {
+    float2 uv = i.position.xy * viewport.zw;
+    float4 p = mul(fromScreen, float4(uv.x * 2 - 1, 1 - uv.y * 2, nearest, 1));
+    c *= smoothstep(0, shellCover.y * clamp(0.05 * sphere.w, 0.4, 1.5), length(p.xyz / p.w - i.world));
+  }
+  return c;
 }
 
 #if FX_MIRROR
@@ -720,6 +751,14 @@ bool EnergyShields::Init() {
     pd.depthTarget = true;
     pd.blend = gfx::Blend::Premultiplied;
     shell_ = device_->CreatePipeline(pd, &error);
+    if (shell_) {  // [softshell] (where it cannot be made, the shell cut as before)
+      std::string why;
+      pd.name = "energy shields, the shell, soft";
+      pd.pixelEntry = "SoftPS";
+      pd.depthTest = pd.depthTarget = false;  // (the shader reads the scene's depth)
+      soft_ = device_->CreatePipeline(pd, &why);
+      if (!soft_) fprintf(stderr, "render: energy shields' shells cannot end softly (%s)\n", why.c_str());
+    }
   }
   if (!inside_ || !shell_) {
     fprintf(stderr, "render: energy shields cannot be drawn (%s); the plain bubbles stay\n", error.c_str());
@@ -887,6 +926,8 @@ bool EnergyShields::Lay(const View& view, float* frame) {
   look[18] = rainFromHits ? 1.0f : 0.0f;  // [rainhits] (shellGlint.z)
   look[19] = aeonDomes ? 1 + std::clamp(aeonFlow, 0.0f, 2.0f) : 0.0f;  // [aeondomes]
   look[20] = static_cast<float>(std::clamp(cover, 0, 3));  // [domecover] (shellCover)
+  look[21] = std::clamp(softEdge, 0.0f, 2.0f), look[22] = 0.35f * look[21];  // [softshell]
+  for (int k = 0; k < 4; ++k) look[24 + k] = std::clamp(thin[k], 0.0f, 2.0f);
   return true;
 }
 
@@ -966,6 +1007,18 @@ void EnergyShields::Draw(const View& view, Post* post) {
     device_->SetTexture(1, {});
     device_->SetTexture(2, {});
     if (ground) device_->SetTexture(6, {});
+  }
+  if (softEdge > 0 && soft_) {  // [softshell] the shells over it, by the scene's depth as the shader reads it
+    post->BeginColorOnly();
+    device_->SetPipeline(soft_);
+    device_->SetConstants(0, &view.constants, sizeof view.constants);
+    device_->SetConstants(1, frame, sizeof frame);
+    device_->SetTexture(2, post->Depth());
+    for (const Bubble* b : order_) drawDome(*b);
+    device_->SetTexture(2, {});
+    post->ContinueScene();
+    drawn = static_cast<int>(order_.size());
+    return;
   }
   // then the shells over it, tested against the scene's depth
   post->ContinueScene();

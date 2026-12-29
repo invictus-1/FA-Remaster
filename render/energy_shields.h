@@ -115,11 +115,17 @@ class EnergyShields {
   // nearer (its own far side still seen through it); 2 the nearest surface alone, as the original; 3 all shells as before, but
   // what is behind them bent and lit only by the nearest (the others' work there is drawn over).
   int cover = 0;
+  // [softshell] (Chris's big test, 2026-12-29: shields "a tad more transparent", "should blend a bit better", "a bit too hard edged")
+  // `softEdge`: how softly a shell comes up from its outline, and ends at the ground and the units it meets (in place of a cut
+  // with a line of light on it); 0: as before. `thin`: how much of each faction's shell at rest is there (UEF, Aeon, Cybran,
+  // Seraphim; 1: as before); a hit's light stays as it was.
+  float softEdge = 1, thin[4] = {0.8f, 0.8f, 0.8f, 0.6f};
   void Classic1028() {
     bend = 1, veil = restLines = farSide = restShimmer = contactGlow = 1, weakFlicker = 0.85f, weakFlickerRate = 9;
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;
     sunGlint = 1, lowSunGlint = true;  // [shellglint]
     wideGlint = false, calmThreads = 0;  // [wideglint] [calmthreads]
+    softEdge = 0, thin[0] = thin[1] = thin[2] = thin[3] = 1;  // [softshell]
   }
   // [clearshell] The map's ground (Terrain::HeightTexture, HeightUnit; the map's width and height), for steadyUnits; none: all of
   // what is behind bends.
@@ -157,7 +163,7 @@ class EnergyShields {
   void Dome(const Bubble& b, Vec3 eye);
   gfx::Device* device_;
   int state_ = 0;  // 0 the shaders not tried yet, 1 made, -1 they cannot be
-  gfx::Pipeline inside_, shell_;
+  gfx::Pipeline inside_, shell_, soft_;
   gfx::Pipeline mirrorShell_;  // [fxmirror] (made the first time: MirrorReady)
   bool mirrorTried_ = false;
   std::vector<Bubble> bubbles_;
