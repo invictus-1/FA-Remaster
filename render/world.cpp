@@ -760,6 +760,7 @@ void World::RestartGame() {
   shellHits_.clear();
   impactBorn_.clear();
   impactBornNext_.clear();
+  shieldHurt_.clear(), hitSizes_.clear(), hitSizesNext_.clear();  // [serahit]
   aeonRung_.clear();
   aeonPools_.clear(), aeonSites_.clear(), aeonSitesNew_.clear();
   moving_.clear();
@@ -6131,6 +6132,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   // the flash where it is hit read those of the shield's faction first: the flash's mesh is shared by
   // three factions. The faction is the bubble's, and a flash is made at its bubble's centre.)
   impactBornNext_.clear();
+  hitSizesNext_.clear();
+  if (energyShields && energy.seraphimHit > 0 && look == Look::Modern) ShieldsHurt(frame);  // [serahit]
   if (entitiesLook_ != effectsLook) {
     entityModels_.clear();
     entityMeshes_.clear();
@@ -6215,7 +6218,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       // [energy shields] a hit: the flash is made at its bubble's centre, its +z toward where it struck (shield.lua)
       if (energyHere)
         energy.AddHit({f.position[0], f.position[1], f.position[2]},
-                      Rotate(Quat{f.orientation[0], f.orientation[1], f.orientation[2], f.orientation[3]}, Vec3{0, 0, 1}), static_cast<float>(clock_ - born));
+                      Rotate(Quat{f.orientation[0], f.orientation[1], f.orientation[2], f.orientation[3]}, Vec3{0, 0, 1}), static_cast<float>(clock_ - born),
+                      energy.seraphimHit > 0 ? HitSize(f, born) : 1.0f);
       continue;
     }
     // (keyed apart from the units: the top bit set)
@@ -6230,6 +6234,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
                       [&](const Vec4& a, const Vec4& b) { return Length(Vec3{a.x, a.y, a.z} - eye) < Length(Vec3{b.x, b.y, b.z} - eye); });
   }
   impactBorn_.swap(impactBornNext_);
+  hitSizes_.swap(hitSizesNext_);  // [serahit]
   for (const AeonFlash& f : aeonFlashes_)  // [aeondomes] (an Aeon dome shows a hit by its rings alone, [serahit] a Seraphim one by its veins)
     if (aeonRung_.count(f.id) || energy.OwnHitAt({f.at.m[0][3], f.at.m[1][3], f.at.m[2][3]})) aeonRungNext_.insert(f.id);
     else meshes.Add(f.model, f.at, f.aged);
@@ -6248,6 +6253,48 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   if (wildlife && look == Look::Modern) wildlifeDraw.Listen(frame, combat_);  // (the fighting the birds hear: wildlife.h)
   combat_.clear();         // (handed over above to the looks that answer it: AddCombat)
   CpuTimes::Part(nullptr);
+}
+
+// [serahit] What each shield has lost of late (within a third of a second: a shot's flash and what it took reach a frame
+// together or a few frames apart).
+void World::ShieldsHurt(const Frame& frame) {
+  shieldOwners_.clear();
+  for (const FrameUnit& u : frame.units)
+    if (u.hasShield && !u.dead) shieldOwners_.push_back({{u.position[0], u.position[1], u.position[2]}, u.id});
+  if (shieldHurt_.size() > shieldOwners_.size() * 2 + 64) shieldHurt_.clear();
+  for (const FrameUnit& u : frame.units) {
+    if (!u.hasShield || u.dead) continue;
+    ShieldHurt& s = shieldHurt_[u.id];
+    if (clock_ - s.at > 0.3) s.lost = 0;
+    if (s.last > 0 && u.shieldRatio >= 0 && u.shieldRatio < s.last) {
+      if (s.lost <= 0) s.at = clock_;
+      s.lost += s.last - u.shieldRatio;
+    }
+    s.last = u.shieldRatio;
+    s.before = s.flashes, s.flashes = 0;
+  }
+}
+
+// [serahit] A flash's size: 1 for a hit that took one in twenty-five of the shield, by the root of it, 0.35 the least; settled
+// within the first third of a second, then kept.
+float World::HitSize(const FrameEntity& flash, double born) {
+  const auto known = hitSizes_.find(flash.id);
+  float size = known == hitSizes_.end() ? 0.35f : known->second;
+  if (clock_ - born < 0.3) {
+    ShieldHurt* hurt = nullptr;
+    float nearest = std::max(2.0f, flash.scale[0] * 0.075f);
+    for (const auto& [at, id] : shieldOwners_) {
+      const float d = std::hypot(at.x - flash.position[0], at.z - flash.position[2]);
+      if (d < nearest)
+        if (const auto it = shieldHurt_.find(id); it != shieldHurt_.end()) nearest = d, hurt = &it->second;
+    }
+    if (hurt) {
+      ++hurt->flashes;
+      const float share = hurt->lost / static_cast<float>(std::max({hurt->flashes, hurt->before, 1}));
+      size = std::max(size, std::clamp(0.35f + 0.65f * std::sqrt(share / 0.04f), 0.35f, 1.25f));
+    }
+  }
+  return hitSizesNext_[flash.id] = size;
 }
 
 void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation) {

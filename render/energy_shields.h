@@ -45,7 +45,8 @@ class EnergyShields {
   void AddBubble(const Model* model, const Mat4& world, bool hex = false);
   // A hit: a flash made at a bubble's centre `at`, `toward` the way from there to where it struck (unit length),
   // `age` seconds ago.
-  void AddHit(Vec3 at, Vec3 toward, float age);
+  // `size`: how much it took of the shield ([serahit]; 1: one in twenty-five; World::HitSize).
+  void AddHit(Vec3 at, Vec3 toward, float age, float size = 1);
   // A unit with a shield, and how much of its shield is left (0..1): the bubble round it weakens with it.
   void AddOwner(Vec3 position, float shieldRatio);
   bool Any() const { return !bubbles_.empty(); }
@@ -144,7 +145,7 @@ class EnergyShields {
  private:
   struct Hit {
     Vec3 at, toward;
-    float age;
+    float age, size;
   };
   struct Owner {
     Vec3 at;
@@ -161,6 +162,7 @@ class EnergyShields {
     int hits = 0;
     bool hex = false;  // [litshell]
     float hit[8][4];  // toward, age
+    float hitSize[8];
   };
   bool Init();
   bool Lay(const View& view, float* frame);

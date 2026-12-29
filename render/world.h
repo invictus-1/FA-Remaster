@@ -1999,6 +1999,18 @@ class World {
   // when each flash on a shield (a script's entity with such a mesh) was first seen, by the
   // frames' clock: its look goes by its age
   std::unordered_map<uint32_t, double> impactBorn_, impactBornNext_;
+  // [serahit] How large a hit on a shield was: what its unit's shield lost about when its flash was made, shared among the flashes
+  // made then (a frame has a shield's strength and its flashes, not what each shot did).
+  struct ShieldHurt {
+    float last = -1, lost = 0;  // its strength in the frame before; what it lost of late
+    double at = -1e9;           // when
+    int flashes = 0, before = 0;  // its flashes of late, counted this frame and in the one before
+  };
+  std::unordered_map<uint32_t, ShieldHurt> shieldHurt_;
+  std::unordered_map<uint32_t, float> hitSizes_, hitSizesNext_;  // (by flash)
+  std::vector<std::pair<Vec3, uint32_t>> shieldOwners_;          // (this frame's units with a shield, where they stand)
+  void ShieldsHurt(const Frame& frame);
+  float HitSize(const FrameEntity& flash, double born);
   int massIcon_[2] = {-2, -2}, hydrocarbonIcon_[2] = {-2, -2};  // the deposits' icons, small and larger (-2: not asked for yet)
   // [fogwar] whether a unit kind is a structure (its blueprint's Physics.MotionType none), by FrameUnit::blueprint:
   // -1 not asked yet, 0 no, 1 yes
