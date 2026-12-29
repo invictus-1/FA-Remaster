@@ -70,6 +70,9 @@
 // prints into the renderer's sink)
 #define RENDER_LOG_PRINT_NO_MACROS
 #include "render/log_print.h"
+namespace render::gfx {
+std::string NoVulkanReason();  // gfx_vulkan.cpp ([cardpick])
+}
 #endif
 #include "script/mount.h"
 #include "script/script_state.h"
@@ -2174,7 +2177,15 @@ int main(int argc, char** argv) {
     session.WaitForBeat();  // (a beat still on its thread at the end: done before anything looks at the game again)
     if (done < 0) {
       ok = false;
-      TellPlayer("FA Remastered cannot start: its window could not be opened.\n\nThe log names the cause:\n" + ui::RunLogFile(), true, false);
+      std::string why;
+#ifdef MOHO64UI_WORLD_PICTURE
+      why = render::gfx::NoVulkanReason();  // (issue 15: a card without a driver is named here)
+#endif
+      if (!why.empty()) Logf(LogLevel::Error, "moho64ui: %s", why.c_str());
+      for (const char* before : {" There is an ", " (it is not", " if NVIDIA's"})  // (the box is as wide as its longest line)
+        if (const size_t at = why.find(before); at != std::string::npos) why[at] = '\n';
+      TellPlayer("FA Remastered cannot start: its window could not be opened.\n\n" + (why.empty() ? std::string() : why + ".\n\n") +
+                     "The log names the cause:\n" + ui::RunLogFile(), true, false);
     }
   } else {
     // Without a window each frame is 1/60 s of the game, as fast as the frames go. MOHO64UI_REAL_TIME=1 (tests): at

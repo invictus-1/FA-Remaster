@@ -6437,6 +6437,21 @@ void VulkanDevice::PresentExtras() {
 
 }  // namespace
 
+// [cardpick] (issue 15) Why no window can be made for Vulkan here, in words for the player; empty: it is not Vulkan. SDL opens the window
+// before there is a device, and without any driver that already fails ("doesn't implement the VK_KHR_surface extension"), so the
+// device's own words were never reached.
+std::string NoVulkanReason() {
+  std::string why;
+  if (!LoadLoader(&why)) return why;
+  uint32_t n = 0;
+  vkEnumerateInstanceExtensionProperties(nullptr, &n, nullptr);
+  std::vector<VkExtensionProperties> have(n);
+  vkEnumerateInstanceExtensionProperties(nullptr, &n, have.data());
+  for (const VkExtensionProperties& e : have)
+    if (std::strcmp(e.extensionName, VK_KHR_SURFACE_EXTENSION_NAME) == 0) return "";
+  return "Vulkan: no graphics card's driver was found that can draw into a window (it is not installed or does not load)" + CardWithoutDriver();
+}
+
 // [cardlist] (gfx.h, Device::Cards) Asked of an instance of its own, whose functions are fetched into places of their own: a device may
 // be drawing meanwhile with the ones above. The order and the ranks are VulkanDevice::Init's.
 std::vector<Card> VulkanCards() {
