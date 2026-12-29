@@ -2306,3 +2306,18 @@ tr: 游戏完全可以玩，但尚未完善。它可能会崩溃、出现画面�
 
 en: If you spot something, please report it: Report a Problem in the main menu%s.
 tr: 如果您发现问题，请报告：主菜单中的“报告问题”%s。
+
+en: The computer player that Fill Slots puts in.
+tr: “填满空位”会加入的电脑玩家。
+
+en: Fill Slots
+tr: 填满空位
+
+en: This computer player into every open place. Whoever is there already stays, and so do closed places.
+tr: 让此电脑玩家占满所有空位。已有的玩家和已关闭的位置保持不变。
+
+en: Clear Slots
+tr: 清空位置
+
+en: All computer players out. You stay, and closed places stay closed.
+tr: 移除所有电脑玩家。您会留下，已关闭的位置仍保持关闭。

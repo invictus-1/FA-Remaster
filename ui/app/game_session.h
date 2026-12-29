@@ -1057,6 +1057,14 @@ class GameSession {
   std::unique_ptr<SessionDescription> last_;
   std::vector<std::string> lastUids_;
   Sky skyNow_;  // the running game's (kept for Relaunch)
+  // The console's `timeofday` (Picture::SetForcedHour): the hour asked for (-1: the match's own), and the way to it, from
+  // the hour shown when it was asked, over a second and a half. The match's: DressGamePicture forgets it.
+  struct DayAsked {
+    float hour = -1, from = 0, shown = 0, along = 0, way = 0;
+    double at = -1;  // (its last frame, seconds)
+    bool moving = false;
+  };
+  DayAsked dayAsked_;
   // The launch being loaded (BeginLoad): its description, its simulation until FinishLoad hands it
   // to sim_, and what the worker found (written there, read here after it).
   enum class Load { None, Due, Running };

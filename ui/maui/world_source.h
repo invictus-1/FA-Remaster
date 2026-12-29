@@ -409,6 +409,10 @@ class WorldSource {
   // picture's alone (WorldPicture::SetForcedWeather): the day goes on, the simulation knows nothing of it.
   virtual void SetForcedWeather(int, float) {}
   virtual int ForcedWeather() const { return -1; }
+  // The hour the player asked for in the console (`timeofday`), 0 to 24, standing still; -1: the match's own. The
+  // picture's alone, as the weather above: the match's own day goes on under it.
+  virtual void SetForcedHour(float) {}
+  virtual float ForcedHour() const { return -1; }
   // The photo mode's lens (World::lens while it is open and while the picture eases back from it).
   virtual void SetPhotoLens(const PhotoLens&) {}
   // What is under a pixel of the picture last drawn (WorldPicture::FocusAt): its distance along the line of sight; 0

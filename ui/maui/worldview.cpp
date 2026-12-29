@@ -3785,8 +3785,62 @@ void WeatherCommand(lua_State* L, const std::string& rest) {
   if (Looks().originalLook)
     return ConsolePrint(L, "weather: " + word + " is noted, but the Original look shows no weather");
   if (source->GetPhotoMoment().hour < 0)
-    return ConsolePrint(L, "weather: " + word + " is noted, but this game has the map's own light, which shows no weather. Choose a time of day when you set up the game");
+    return ConsolePrint(L, "weather: " + word + " is noted, but this game has the map's own light, which shows no weather. \"timeofday day\" gives it a day");
   ConsolePrint(L, "weather: " + word + (percent == 100 ? std::string() : " at " + std::to_string(percent) + " %") + ", in your picture only. \"weather auto\" brings the match's own back");
+}
+
+// `timeofday <hour>` (ours, Chris 2026-12-29: "we need a time of day command too"): the hour this player's picture shows, 0
+// to 24 (18.5 and 18:30 are the same) or one of the words, standing still until `timeofday auto` or the match's end. As
+// `weather`, only seen, by this player alone; the weather, asked for or the match's own, goes on with it. Alone it says
+// the hour shown and what there is. The words' hours are the setup's own (GameSession: RemasterDayStart).
+void TimeOfDayCommand(lua_State* L, const std::string& rest) {
+  UserState* user = UserState::From(L);
+  if (!user->gameInterface) return ConsoleNoSession(L);
+  WorldSource* source = user->config().world;
+  if (!source || source->WeatherKinds().empty()) return ConsolePrint(L, "timeofday: there is no picture of the world");
+  std::string word;
+  std::istringstream words(rest);
+  words >> word;
+  for (char& c : word) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  auto clock = [](float hour) {
+    const int minutes = static_cast<int>(hour * 60 + 0.5f) % 1440;
+    char text[16];
+    std::snprintf(text, sizeof(text), "%d:%02d", minutes / 60, minutes % 60);
+    return std::string(text);
+  };
+  const std::string choices = "Choices: dawn, day, dusk, night, auto, or an hour from 0 to 24: timeofday 18.5";
+  const float asked = source->ForcedHour();
+  if (word.empty()) {
+    const float hour = asked >= 0 ? asked : source->GetPhotoMoment().hour;
+    return ConsolePrint(L, "timeofday: " + (hour < 0 ? std::string("auto (the map's own light, which has no hour)") : clock(hour) + (asked >= 0 ? "" : " (auto, the match's own)")) + ". " + choices);
+  }
+  if (word == "auto" || word == "off" || word == "default") {
+    source->SetForcedHour(-1);
+    return ConsolePrint(L, "timeofday: auto (the match's own)");
+  }
+  static const struct {
+    const char* name;
+    float hour;
+  } kWords[] = {{"dawn", 6.5f}, {"day", 12.0f}, {"noon", 12.0f}, {"dusk", 17.5f}, {"night", 0.0f}, {"midnight", 0.0f}};
+  float hour = -1;
+  for (const auto& w : kWords)
+    if (word == w.name) hour = w.hour;
+  if (hour < 0) {
+    char* end = nullptr;
+    double value = std::strtod(word.c_str(), &end);
+    bool good = end != word.c_str() && std::isdigit(static_cast<unsigned char>(word[0]));
+    if (good && *end == ':' && std::isdigit(static_cast<unsigned char>(end[1]))) {  // (18:30)
+      const char* minutes = end + 1;
+      const double m = std::strtod(minutes, &end);
+      good = m < 60;
+      value += m / 60;
+    }
+    if (!good || *end != 0 || !(value >= 0 && value <= 24)) return ConsolePrint(L, "timeofday: there is no \"" + word + "\". " + choices);
+    hour = static_cast<float>(value);
+  }
+  source->SetForcedHour(hour);
+  if (Looks().originalLook) return ConsolePrint(L, "timeofday: " + clock(hour) + " is noted, but the Original look has the map's own light");
+  ConsolePrint(L, "timeofday: " + clock(hour) + ", in your picture only. \"timeofday auto\" brings the match's own back");
 }
 
 // --- the photo mode (ours, not the original's: Chris's approval of 2026-10-18, the visuals session's look 7) ---

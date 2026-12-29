@@ -1370,6 +1370,8 @@ void CineCameraCommand(lua_State* L, const std::string& value);
 void CinePhotoCommand(lua_State* L, const std::string& rest = std::string());
 // `weather <kind> [strength]` (ours): the weather of this player's picture (maui/worldview.cpp).
 void WeatherCommand(lua_State* L, const std::string& rest);
+// `timeofday <hour|dawn|day|dusk|night|auto>` (ours): the hour of this player's picture (maui/worldview.cpp).
+void TimeOfDayCommand(lua_State* L, const std::string& rest);
 // Dump_Frame, the game's "Take a screen shot" (Ctrl-F): the window as it shows, interface and all, as a PNG beside the photos.
 void ScreenshotCommand(lua_State* L);
 // cam_SetLOD <camera> <scale> (worldview.cpp): the LOD scale of a camera, as the original's console command sets it.

@@ -39,6 +39,15 @@ local remasterTeams, RemasterTeams = pcall(import, '/moho64ui/lua/skirmishteams.
 if not remasterTeams then WARN("FA Remastered: teams in the skirmish setup: " .. tostring(RemasterTeams)) end
 if remasterTeams then
     local Teams = RemasterTeams
+    -- (many slots changed at once: the lobby drawn anew once, at the end, not after each of them)
+    local function Together(does)
+        local gameUpdate = UpdateGame
+        UpdateGame = function() end
+        local ran, why = pcall(does)
+        UpdateGame = gameUpdate
+        UpdateGame()
+        if not ran then WARN("FA Remastered: teams in the skirmish setup: " .. tostring(why)) end
+    end
     local lobby = {
         Settings = function() return gameInfo end,
         Gui = function() return GUI end,
@@ -68,6 +77,25 @@ if remasterTeams then
         end,
         Close = function(slot)
             if gameInfo.ClosedSlots[slot] then HostOpenSlot(hostID, slot) else HostCloseSlot(hostID, slot) end
+        end,
+        -- (as an entry of a row's own list does it)
+        Fill = function(key, name)
+            Together(function()
+                -- (a map may have more places than there are rows: a player put there could not be seen, nor taken out)
+                for slot = 1, math.min(numOpenSlots, LobbyComm.maxPlayerSlots) do
+                    if not gameInfo.PlayerOptions[slot] and not gameInfo.ClosedSlots[slot] then
+                        HostTryAddPlayer(hostID, slot, LOC(name), false, key, false, false, false)
+                    end
+                end
+            end)
+        end,
+        Clear = function()
+            Together(function()
+                for slot = 1, LobbyComm.maxPlayerSlots do
+                    local player = gameInfo.PlayerOptions[slot]
+                    if player and not player.Human then HostRemoveAI(slot) end
+                end
+            end)
         end,
     }
     -- (an error in ours leaves the game's own lobby as it was)

@@ -2306,3 +2306,18 @@ tr: Sie ist gut spielbar, aber nicht fertig. Sie kann abstürzen, Bildfehler zei
 
 en: If you spot something, please report it: Report a Problem in the main menu%s.
 tr: Fällt Ihnen etwas auf? Bitte melden: „Problem melden“ im Hauptmenü%s.
+
+en: The computer player that Fill Slots puts in.
+tr: Der Computergegner für „Plätze füllen“.
+
+en: Fill Slots
+tr: Plätze füllen
+
+en: This computer player into every open place. Whoever is there already stays, and so do closed places.
+tr: Dieser Computergegner auf jeden offenen Platz. Wer schon da ist, bleibt; geschlossene Plätze bleiben zu.
+
+en: Clear Slots
+tr: Plätze leeren
+
+en: All computer players out. You stay, and closed places stay closed.
+tr: Alle Computergegner heraus. Sie bleiben, und geschlossene Plätze bleiben zu.

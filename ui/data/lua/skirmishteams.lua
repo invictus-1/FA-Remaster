@@ -5,7 +5,8 @@
 -- many each team has, plain to see when they are uneven; and the map large, with the names.
 -- Used by /lua/ui/lobby/lobby.lua's hook (ui/data/plain/hook), in a skirmish only: a LAN game keeps the game's own. FAF's lobby has its
 -- own way and is not touched. `lobby` is what that hook gives: Settings() (the lobby's gameInfo), Gui(), Me() (the player's slot),
--- Colour(index), SetTeams({ [slot] = team }), SetRandom(on), MoveTo(slot), Close(slot).
+-- Colour(index), SetTeams({ [slot] = team }), SetRandom(on), MoveTo(slot), Close(slot), Fill(key, name) (that computer player in every
+-- open place), Clear() (the computer players out).
 -- A player's Team is the game's number: 1 none, 2 to 5 the teams named 1 to 4.
 local UIUtil = import('/lua/ui/uiutil.lua')
 local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
@@ -16,8 +17,8 @@ local kTeams = { 'FF9AA6B2', 'FF45A0FF', 'FFFF7433', 'FF58CC62', 'FFF4CF45' }  -
 local kEdge, kBack, kOver, kText, kDim, kWarn = 'FF5E93AD', 'E0081018', 'FF17405A', 'FFE4EEF4', 'FF9FB4C0', 'FFFFB640'
 
 -- For the tests: panel (the strip under the players), window (the large map or false), marks (by slot, the small map's),
--- status (the counts as one line), uneven, places ({ [slot] = { x, y } } from 0 to 1).
-State = { panel = false, window = false, marks = {}, status = "", uneven = false, places = {} }
+-- status (the counts as one line), uneven, places ({ [slot] = { x, y } } from 0 to 1), list (the computer players to choose from or false).
+State = { panel = false, window = false, list = false, marks = {}, status = "", uneven = false, places = {} }
 
 local function Size(control, width, height)
     control.Width:Set(LayoutHelpers.ScaleNumber(width))
@@ -206,7 +207,72 @@ local function Flat(parent, label, width, does, say, hint)
     return button
 end
 
--- The strip: the counts, the usual set-ups, how the places are given out. 690 wide, 100 high. `large`: the large map's own.
+-- A text smaller where it is long.
+local function Fit(text, most, size)
+    for size = size, 9, -1 do
+        text:SetFont(UIUtil.bodyFont, size)
+        if text.Width() <= LayoutHelpers.ScaleNumber(most) then return end
+    end
+end
+
+-- The computer player that Fill Slots puts in: the one chosen last (kept in the profile), Adaptive at first. The game's own list has
+-- them all, a mod's too.
+local function Chosen()
+    local kept, first = import('/lua/user/prefs.lua').GetFromCurrentProfile('Remaster_Fill_AI'), nil
+    for _, ai in import('/lua/ui/lobby/aitypes.lua').aitypes do
+        if ai.key == kept then return ai end
+        if not first or ai.key == 'adaptive' then first = ai end
+    end
+    return first
+end
+
+function CloseList()
+    local list = State.list
+    import('/lua/ui/uimain.lua').RemasterEscapeDrop(CloseList)
+    if not list then return end
+    State.list = false
+    if not IsDestroyed(list) then list:Destroy() end
+    local gui = list.lobby.Gui()
+    if not State.window and gui and gui.chatEdit and not IsDestroyed(gui.chatEdit) then gui.chatEdit:AcquireFocus() end
+end
+
+-- The computer players to choose from, above `button` (there is no room below it). A click beside the list or Escape closes it.
+local function OpenList(button, lobby)
+    if State.list then return end
+    local gui = lobby.Gui()
+    local cover = Bitmap(gui)
+    cover:SetSolidColor('00000000')
+    LayoutHelpers.FillParent(cover, GetFrame(0))
+    cover.Depth:Set(GetFrame(0):GetTopmostDepth() + 1)
+    cover.lobby, cover.rows = lobby, {}
+    State.list = cover
+    cover.HandleEvent = function(self, event)
+        if event.Type == 'ButtonPress' then CloseList() end
+        return true
+    end
+    local kRows, kWide, kHigh = 14, 150, 23
+    local chosen, all = Chosen(), import('/lua/ui/lobby/aitypes.lua').aitypes
+    local rows = math.min(kRows, table.getn(all))
+    for i, ai in all do
+        local ai, column, row = ai, math.floor((i - 1) / kRows), math.mod(i - 1, kRows)
+        local entry = Flat(cover, ai.name, kWide, function()
+            import('/lua/user/prefs.lua').SetToCurrentProfile('Remaster_Fill_AI', ai.key)
+            CloseList()
+            State.panel.Refresh()
+            if State.window then State.window.Refresh() end
+        end, function() end)
+        entry.Height:Set(LayoutHelpers.ScaleNumber(kHigh + 1))  -- (one line between two of them)
+        entry.Left:Set(function() return button.Left() + LayoutHelpers.ScaleNumber(column * (kWide - 1)) end)
+        entry.Top:Set(function() return button.Top() - LayoutHelpers.ScaleNumber((rows - row) * kHigh + 3) end)
+        Fit(entry.label, kWide - 10, 13)
+        if ai == chosen then entry.label:SetColor(kTeams[5]) end
+        cover.rows[ai.key] = entry
+    end
+    if gui.chatEdit then gui.chatEdit:AbandonFocus() end
+    import('/lua/ui/uimain.lua').RemasterEscapePush(CloseList)
+end
+
+-- The strip: the counts, the usual set-ups, how the places are given out, the computer players all at once. 690 wide, 100 high. `large`: the large map's own.
 local function Strip(parent, lobby, large)
     local strip = Group(parent)
     Size(strip, 690, 100)
@@ -249,12 +315,28 @@ local function Strip(parent, lobby, large)
         LayoutHelpers.AtLeftTopIn(button, strip, (i - 1) * 139, 24)
         strip.buttons[one[2]] = button
     end
-    strip.places = Flat(strip, "", 272, function() lobby.SetRandom(lobby.Settings().GameOptions.TeamSpawn ~= 'random') end, Say,
+    strip.places = Flat(strip, "", 186, function() lobby.SetRandom(lobby.Settings().GameOptions.TeamSpawn ~= 'random') end, Say,
         "Fixed: everyone starts where the map shows. Random: the places are drawn when the match starts.")
     LayoutHelpers.AtLeftTopIn(strip.places, strip, 0, 54)
-    strip.large = Flat(strip, large and "<LOC _Close>Close" or "Large Map", 133, function() if large then CloseLarge() else OpenLarge(lobby) end end, Say,
+    strip.ai = Flat(strip, "", 150, function() OpenList(strip.ai, lobby) end, Say, "The computer player that Fill Slots puts in.")
+    LayoutHelpers.AtLeftTopIn(strip.ai, strip, 192, 54)
+    for k = 0, 4 do  -- (a small arrow: there is a list)
+        local i, line = k, Solid(strip.ai, kDim)
+        Size(line, 1 + 2 * i, 1)
+        line.Left:Set(function() return strip.ai.Right() - LayoutHelpers.ScaleNumber(11 + i) end)
+        line.Top:Set(function() return strip.ai.Top() + LayoutHelpers.ScaleNumber(11 + i) end)
+        line.Depth:Set(function() return strip.ai.Depth() + 2 end)
+    end
+    strip.fill = Flat(strip, "Fill Slots", 102, function()
+        local ai = Chosen()
+        if ai then lobby.Fill(ai.key, ai.name) end
+    end, Say, "This computer player into every open place. Whoever is there already stays, and so do closed places.")
+    LayoutHelpers.AtLeftTopIn(strip.fill, strip, 348, 54)
+    strip.clear = Flat(strip, "Clear Slots", 102, function() lobby.Clear() end, Say, "All computer players out. You stay, and closed places stay closed.")
+    LayoutHelpers.AtLeftTopIn(strip.clear, strip, 456, 54)
+    strip.large = Flat(strip, large and "<LOC _Close>Close" or "Large Map", 126, function() if large then CloseLarge() else OpenLarge(lobby) end end, Say,
         large and "Back to the skirmish setup." or "The map large, with everyone's name.")
-    LayoutHelpers.AtLeftTopIn(strip.large, strip, 556, 54)
+    LayoutHelpers.AtLeftTopIn(strip.large, strip, 564, 54)
 
     function strip.Refresh()
         for _, chip in strip.chips do chip:Destroy() end
@@ -295,6 +377,9 @@ local function Strip(parent, lobby, large)
             elseif uneven then Chip(LOC("Uneven"), kWarn) end
         end
         State.status, State.uneven = table.concat(line, "  "), uneven
+        local ai = Chosen()
+        strip.ai.label:SetText(LOC(ai and ai.name or ""))
+        Fit(strip.ai.label, 116, 13)
         strip.places.label:SetText(LOC(lobby.Settings().GameOptions.TeamSpawn == 'random' and "Start Places: Random" or "Start Places: Fixed"))
         Say(nil)
     end
@@ -421,7 +506,7 @@ end
 -- Once, as the lobby's window is made.
 function Attach(lobby)
     local gui = lobby.Gui()
-    State.window, State.lobby = false, lobby
+    State.window, State.list, State.lobby = false, false, lobby
     State.panel = Strip(gui.observerPanel, lobby)
     LayoutHelpers.AtLeftTopIn(State.panel, gui.observerPanel, 9, 9)
     State.panel.bars = {}

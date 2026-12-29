@@ -10,6 +10,7 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 Entries = {
     { date = "2026-12-29", lines = {
         "You can choose the weather yourself during a game: open the console and type weather rain, or storm, snow, fog or clear. Weather auto brings the match's own back. Only you see it, and nothing in the game changes.",
+        "You can choose the time of day during a game too: open the console and type timeofday dusk, or dawn, day, night, or an hour such as 18.5. Timeofday auto brings the match's own back. It works together with the weather, and only you see it.",
         "The range circles of moving units, such as fast spy planes, now follow their unit smoothly instead of jumping after it.",
         "FSR 3 now starts with Render Scale Balanced instead of Quality: a clearly higher frame rate for almost the same picture. If your graphics card is too slow for your settings, this is the first thing the game offers, on 1080p screens too.",
         "Aeon and Cybran units light the ground ahead of them at night, Cybran gun turrets too, and the commanders' lamps are softer. New option for how bright: Options > Remastered > Head Lamp Brightness.",
@@ -17,6 +18,7 @@ Entries = {
         "On Seton's Clutch Remastered, the small streams freeze over when snow lies for a while. The first mission of the campaign has new ground up close.",
         "Fixed: no more rings in the mist over the sea when you zoom.",
         "Playing without FAF, the skirmish setup shows the teams on the map. Click a place to change its team, or set all teams with one button. It counts the players in each team and tells you when they are uneven.",
+        "Playing without FAF, the skirmish setup fills up with one click: choose a computer player next to Fill Slots, and it takes every open place. Clear Slots takes them all out again.",
     } },
     { date = "2026-12-28", lines = {
         "When a battle is more than your PC can keep up with, units keep moving smoothly, only slower, instead of stopping and jumping.",
