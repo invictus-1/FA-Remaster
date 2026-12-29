@@ -105,11 +105,14 @@ class EnergyShields {
   // over the upper side, as on 2026-11-03 (viewer --energy-rain all). (With rainShimmer 0, as Classic1028, neither.)
   bool rainFromHits = true;
   // [aeondomes] (Chris, 2026-12-22) the Aeon's domes: light flowing over them as on moving water, in place of their seams
-  // (`aeonFlow`: how strong at rest), a hit's rings in their own colour. AeonAt: whether the bubble a flash at that place
-  // belongs to is one of theirs (the flash's own disc is then left out). False: as before.
+  // (`aeonFlow`: how strong at rest), a hit's rings in their own colour. False: as before.
   bool aeonDomes = false;
   float aeonFlow = 0.3f;
-  bool AeonAt(Vec3 at) const;
+  // [serahit] (Chris's big test, 2026-12-29) a hit on a Seraphim shell laps outward through its own drifting veins, in place of
+  // rings and ticks. False: as before.
+  bool seraphimLap = true;
+  // Whether the bubble a flash at that place belongs to shows a hit in a way of its own (the flash's own disc is then left out).
+  bool OwnHitAt(Vec3 at) const;
   // [domecover] (issue 15, NukemD: domes over each other should hide each other as in the original, and cost less) What of
   // domes over each other is drawn (dome_cover.h): 0 all of it, as before; 1 each dome only where no other's near side lies
   // nearer (its own far side still seen through it); 2 the nearest surface alone, as the original; 3 all shells as before, but
@@ -120,6 +123,7 @@ class EnergyShields {
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;
     sunGlint = 1, lowSunGlint = true;  // [shellglint]
     wideGlint = false, calmThreads = 0;  // [wideglint] [calmthreads]
+    seraphimLap = false;  // [serahit]
   }
   // [clearshell] The map's ground (Terrain::HeightTexture, HeightUnit; the map's width and height), for steadyUnits; none: all of
   // what is behind bends.
