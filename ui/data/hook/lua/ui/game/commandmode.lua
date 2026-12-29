@@ -1,7 +1,7 @@
 -- FA Remastered: units the spawner makes for the player's defeated army give him that army back (this file is a hook: the
 -- program reads it after the game's /lua/ui/game/commandmode.lua, which stays as it is). FAF's "Debug Spawn and Army
 -- Focus" window places its units through the build mode, `cheat` and `army` in the mode's data. The rest is in
--- gameresult.lua's hook (RemasterSpawnedFor); the window of the game without FAF: ui/data/plain, createunit.lua.
+-- gameresult.lua's hook (RemasterSpawnedFor); without FAF the spawner makes no unit for a defeated army, as in the original.
 local RemasterGameOnCommandIssued = OnCommandIssued
 if type(RemasterGameOnCommandIssued) == 'function' and type(GetCommandMode) == 'function' then
     function OnCommandIssued(command)

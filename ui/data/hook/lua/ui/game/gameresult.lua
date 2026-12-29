@@ -84,8 +84,8 @@ function DoGameResult(armyIndex, result)
     end)
 end
 
--- Units made for the defeated army by the unit spawner (a game with cheats on; the hooks of commandmode.lua and
--- createunit.lua call this at each) while the view is free: the player gets his army back, as by a click on its name in
+-- Units made for the defeated army by the unit spawner (FAF's, a game with cheats on; the hook of
+-- commandmode.lua calls this at each) while the view is free: the player gets his army back, as by a click on its name in
 -- the score list, else he could neither select nor order them (Chris's big test, 2026-12-29: "I can't move any units I
 -- spawn after death"). Once a defeat: who then goes back to the free view by himself keeps it.
 function RemasterSpawnedFor(army)

@@ -268,8 +268,8 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   away a moment after the defeat had put it up; the one change the hook makes itself is not passed on to that
   handler (`tests/draw.lua` case together, `tests/watch_defeat.lua`). Units made for the defeated army with the unit
   spawner (cheats on) give the player that army back, once a defeat, so that he can order them (2026-12-29;
-  `RemasterSpawnedFor` there, called by the hooks of `commandmode.lua` and, without FAF, `createunit.lua`;
-  `tests/spawn_after_defeat.lua`, with FAF and without).
+  `RemasterSpawnedFor` there, called by the hook of `commandmode.lua`; `tests/spawn_after_defeat.lua`). Without FAF the
+  spawner makes no unit for a defeated army, as in the original.
 - A transport's Unload and Ferry buttons give their orders (2026-11-11). Both buttons, and their keys, gave NO order until then: the table an order mode's click is issued from (`IssueOrder`, `user/user_units.cpp`) had neither `Transport` (the button's name for the order to unload: the command type TransportUnloadUnits, `UnitCommandCapToCommandType` 0x821f50) nor `Ferry`. Found by the first test that pressed them (`tests/orders_air.lua`, written with `orders_work.lua` and `orders_missiles.lua` for the eight orders no test gave: reclaim, sacrifice, overcharge, unload, ferry, nuke, tactical missile, teleport; `tests/orders_sim.lua` makes their units in the simulation). The other six worked. 
   What such an order goes to is READ since 2026-12-11 (next point).
 - An order chosen by its button or key goes where the original's does (2026-12-11; the cases of
