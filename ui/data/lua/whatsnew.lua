@@ -12,7 +12,7 @@ Entries = {
         "You can choose the weather yourself during a game: open the console and type weather rain, or storm, snow, fog or clear. Weather auto brings the match's own back. Only you see it, and nothing in the game changes.",
         "The range circles of moving units, such as fast spy planes, now follow their unit smoothly instead of jumping after it.",
         "FSR 3 now starts with Render Scale Balanced instead of Quality: a clearly higher frame rate for almost the same picture. If your graphics card is too slow for your settings, this is the first thing the game offers, on 1080p screens too.",
-        "Many more units light the ground ahead of them at night, Cybran units above all. New option for how bright: Options > Remastered > Head Lamp Brightness.",
+        "Aeon and Cybran units light the ground ahead of them at night, Cybran gun turrets too, and the commanders' lamps are softer. New option for how bright: Options > Remastered > Head Lamp Brightness.",
         "Playing without FAF, the skirmish setup shows the teams on the map. Click a place to change its team, or set all teams with one button. It counts the players in each team and tells you when they are uneven.",
     } },
     { date = "2026-12-28", lines = {
