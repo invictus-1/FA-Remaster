@@ -152,6 +152,7 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.energyShields = looks.energyShields;
   w.lampsTeamColour = looks.lampsTeamColour;  // (Unit Glow Colour: team or faction, render 1fd45da)
   w.headLampColour = std::min(2, std::max(0, looks.headLampColour));  // (Head Lamp Colour: white, faction, team; render e4a967c1)
+  w.headLampStrength = std::max(0.0f, std::min(2.0f, looks.headLampStrength));  // (Head Lamp Brightness: 1 as made)
   w.heat.softScorch = looks.softScorch;        // (Scorch Glow: soft or bright, render 5d77cf6)
   // (the renderer's looks from Chris's big test, each with the earlier look as Off: LookSettings)
   w.water.ocean.glitter = looks.oceanGlitter ? 1 : 0;  // (Ocean Glitter)
