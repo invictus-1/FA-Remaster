@@ -35,6 +35,14 @@ for _, news in import(__thinkPlan).News do
   end
 end
 for _, f in all do f[1][f[2]] = f[3] end
+-- the resource deposits and the playable area, as the match makes them (kThinkSession)
+for _, n in {'CreateResourceDeposit', 'SetPlayableRect'} do
+  local name, make = n, rawget(_G, n)
+  rawset(_G, name, function(...)
+    make(unpack(arg))
+    send('', name, unpack(arg))
+  end)
+end
 )lua";
 
 // The session as a space's scripts read it: the map's save file (markers, areas) in ScenarioInfo.Env and the players.
@@ -46,6 +54,16 @@ doscript('/lua/dataInit.lua')
 doscript(ScenarioInfo.save, ScenarioInfo.Env)
 rawset(_G, 'Scenario', ScenarioInfo.Env.Scenario)
 ResetSyncTable()
+-- The playable area as FAF's scripts read it (the navigation's mesh, the mod's map), when the match sets it (kThinkForward)
+ScenarioInfo.MapData = {}
+rawset(_G, 'SetPlayableRect', function(x0, z0, x1, z1) ScenarioInfo.MapData.PlayableRect = {x0, z0, x1, z1} end)
+-- FAF's lists of the start places and of the mass and hydrocarbon points: made as the match makes them, each point when the
+-- match has made its deposit; the ground itself is the match's
+rawset(_G, 'CreateResourceDeposit', function() end)
+if DiskGetFileInfo('/lua/sim/markerutilities.lua') then
+  local ok, err = pcall(import('/lua/sim/markerutilities.lua').Setup)
+  if not ok then WARN('Error running lua script: (the lists of places) ' .. tostring(err)) end
+end
 local each = rawget(import(__thinkPlan), 'Brain')
 rawset(_G, '__thinkMinds', {})
 rawset(_G, '__thinkBrain', function(index, brain, name, nickname, human, civilian, own, minds)
@@ -391,7 +409,10 @@ end
 -- News of the match: the function that takes it here (the mod's think.lua may put one of its own before it)
 local plan = import(__thinkPlan)
 local receive = rawget(plan, 'Receive')
-rawset(_G, '__thinkGet', function(path, name) return receive and receive(path, name) or import(path)[name] end)
+rawset(_G, '__thinkGet', function(path, name)
+  if path == '' then return rawget(_G, name) end
+  return receive and receive(path, name) or import(path)[name]
+end)
 )lua";
 
 }  // namespace moho
