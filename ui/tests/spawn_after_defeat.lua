@@ -46,7 +46,7 @@ ForkThread(function()
     waitFor(function() return watching.state == 'watching' end, 40)
     check("after the defeat the view is free over the whole map", watching.state .. " " .. GetFocusArmy(), "watching -1")
     check("the game goes on for the others", SessionIsGameOver(), false)
-    WaitSeconds(15)  -- (FAF destroys the army's units within ten seconds of the defeat, new ones too)
+    WaitSeconds(25)  -- (the army's units are destroyed 10 seconds after the defeat, without FAF 20, new ones too)
 
     -- the spawner's window, first opened now: it makes units for the player's army, not for none
     local createunit = import("/lua/ui/dialogs/createunit.lua")
