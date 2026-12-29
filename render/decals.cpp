@@ -366,6 +366,20 @@ float4 PS(VOut i) : SV_Target {
 #endif
     }
   }
+  // [markscover] a unit's mark drawn after the ground cover: on the ground under the plant that is seen there, where that
+  // stands no higher than undergrowth does (what the marks laid just before the ground cover took is left as it was)
+  [branch] if (i.options.w > 0.5 && i.options.z > 2.5 && i.options.z < 3.5 && groundInfo.z > 0) {
+    float3 ray = world - cameraPosition;
+    float bed = groundHeights.SampleLevel(samplerLinearClamp, (world.xz + 0.5) * groundInfo.xy, 0) * groundInfo.z;
+    float over = world.y - bed;
+    if (over > 2 + 0.01 * length(ray)) discard;  // (far off the ground is drawn coarser than its heights)
+    if (over > 0.05 + 0.002 * length(ray)) {
+      [unroll] for (int k = 0; k < 3; ++k) {
+        world += ray * ((bed - world.y) / min(ray.y, -0.05 * length(ray)));
+        bed = groundHeights.SampleLevel(samplerLinearClamp, (world.xz + 0.5) * groundInfo.xy, 0) * groundInfo.z;
+      }
+    }
+  }
   float3 d = world - i.centre.xyz;
   if (abs(d.y) > i.centre.w) discard;
   // into the decal's own frame (the heading turned back)
@@ -803,6 +817,7 @@ void Decals::ForgetGame(uint32_t lastOfMap, size_t depositsOfMap) {
   marks_.clear();
   seaMarks_.clear();
   airMarks_.clear();
+  coverMarks_.clear();
   marksBefore_ = {};
   changedMarks_.clear();
   pads_.clear();
@@ -1038,6 +1053,7 @@ bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, 
   // water 5.2 on its surface, 5.3 about a unit under it, 5.37 and 5.43 a flying one's
   if (d.inAir) n.light = d.up.y < 0 ? 5.43f : 5.37f, n.age = d.up.x, n.glow = d.up.z;
   else if (d.ofUnit && SeaMark(d)) n.light = !overWater ? 3.25f : d.centre.y < waterLevel - 0.3f ? 5.3f : 5.2f;
+  if (d.ofUnit && !d.inAir && !overWater && marksOverCover) n.glow = 1;  // [markscover]
   if (d.street && road.level >= 2 && !d.normal && !d.mark && !d.water && !d.ramp) n.glow = -static_cast<float>(road.level);
   *out = {d.texture.id, d.ramp.id, d.relief.id, d.water ? 4 : d.mark ? 3 : d.ramp ? 2 : d.normal ? 1 : 0, n, d.mapOwn};
   d.seenAt = wall_;  // [settled] (a scar settles while no view shows it)
@@ -1112,6 +1128,14 @@ void Decals::DrawInAir(const View& view, const Camera& camera, gfx::Texture scen
   ride = nullptr;
   Draw(view, camera, sceneDepth, now, true);
   airOnly_ = false;
+}
+
+// [markscover]
+void Decals::DrawOverCover(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now) {
+  coverOnly_ = true;
+  ride = nullptr;
+  Draw(view, camera, sceneDepth, now, true);
+  coverOnly_ = false;
 }
 
 // [markwhole] The units' marks of this frame against those of the view's frame before: new ones (for four frames; a moved one
@@ -1209,8 +1233,8 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
       visible_.push_back(dent);
     }
   }
-  const std::vector<Decal>& marks = !overWater ? marks_ : changedOnly_ ? changedMarks_ : airOnly_ ? airMarks_ : seaMarks_;  // [seamarks]
-  for (size_t which = airOnly_ || changedOnly_ ? decals_.size() : 0; which < decals_.size() + marks.size(); ++which) {
+  const std::vector<Decal>& marks = !overWater ? marks_ : changedOnly_ ? changedMarks_ : coverOnly_ ? coverMarks_ : airOnly_ ? airMarks_ : seaMarks_;  // [seamarks]
+  for (size_t which = airOnly_ || changedOnly_ || coverOnly_ ? decals_.size() : 0; which < decals_.size() + marks.size(); ++which) {
     const Decal& d = which < decals_.size() ? decals_[which] : marks[which - decals_.size()];
     if (changedOnly_) {  // [markwhole] (both of its drawings at once: on the ground, and what of it the water's takes)
       Visible part;
@@ -1219,7 +1243,12 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
       if ((airOnly_ || SeaMark(d)) && Show(d, view, now, true, &part)) visible_.push_back(part);
       continue;
     }
-    if (overWater ? !airOnly_ && !d.water && !d.ofUnit : d.inAir) continue;
+    if (coverOnly_) {  // [markscover]
+      Visible part;
+      if (Show(d, view, now, false, &part)) visible_.push_back(part);
+      continue;
+    }
+    if (overWater ? !airOnly_ && !d.water && !d.ofUnit : d.inAir || (marksOverCover && d.ofUnit)) continue;
     // [tarmac] a pad the visuals track has a material for: drawn in it (Tarmacs), its "_normals" twin not at all
     if (pads && d.tarmac >= 0 && TarmacMaterial(d) >= 0) {
       tarmacs.Want(TarmacMaterial(d));  // [hitches] (its material read ahead wherever the pad lies: Tarmacs::Want)
@@ -1246,7 +1275,7 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
     }
   }
   // [seamarks] (those that reach the water wait for the Draw after it)
-  if (!changedOnly_) (airOnly_ ? airMarks_ : seaMarks_).clear();
+  if (!changedOnly_) (coverOnly_ ? coverMarks_ : airOnly_ ? airMarks_ : seaMarks_).clear();
   if (!overWater) {
     airMarks_.clear();
     for (const Decal& d : marks_)
@@ -1254,6 +1283,9 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
         const float reach = std::max(std::fabs(d.halfX), std::fabs(d.halfZ)) * 1.5f, high = reach * (d.inAir ? 1.0f : 0.7f) + 1.5f;  // (as Show's)
         if (view.BoxVisible(d.centre - Vec3{reach, high, reach}, d.centre + Vec3{reach, high, reach})) (d.inAir ? airMarks_ : seaMarks_).push_back(d);
       }
+    if (marksOverCover)  // [markscover]
+      for (const Decal& d : marks_)
+        if (d.ofUnit && !d.inAir) coverMarks_.push_back(d);
     marks_.clear();
   }
   if (visible_.empty() && pads_.empty()) return;
