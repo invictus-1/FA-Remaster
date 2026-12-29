@@ -2159,7 +2159,7 @@ float World::AdvanceWeather(float time, double clock) {
 // on as every frame moves it, then it and the hour kept aside.
 void World::PutMomentIn(float time, double clock) {
   TakeMomentOut();  // (a Begin whose Render did not come: the game's own back first)
-  if (timeOfDay >= 0) AdvanceWeather(time, clock);
+  momentDt_ = timeOfDay >= 0 ? AdvanceWeather(time, clock) : 0;
   gameWeather_ = {timeOfDay, cloudCover, rain, snow, fog, wet, snowLying, weatherAuto};
   timeOfDay = std::fmod(std::clamp(moment.hour, 0.0f, 24.0f), 24.0f);
   weatherAuto = false;
@@ -2576,7 +2576,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     // the weather: what it is by itself, its clouds, and what it has done to surfaces by now
     float flash = 0;
     uint32_t stroke = 0;
-    const float dt = momentShown_ ? 0.0f : AdvanceWeather(time, clock);  // (photomode: with a moment, PutMomentIn moved it on)
+    // (photomode: with a moment, PutMomentIn moved it on; [forceweather] under a forced weather the tracks go on being covered)
+    const float dt = momentShown_ ? (moment.live ? momentDt_ : 0.0f) : AdvanceWeather(time, clock);
     // ([planetair] a planet's lightning without rain: as a storm's of that strength, a stroke every 22 s to a minute and a half)
     flash = LightningAt(weatherSeed, clock, planetWeather && planet.dryLightning > 0 ? std::max(rain, 0.7f + 0.3f * planet.dryLightning) : rain, &stroke);
     // (the tracks in it: falling snow covers them again in about a minute and a half of heavy fall)
