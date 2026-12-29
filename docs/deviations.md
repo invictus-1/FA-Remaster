@@ -985,6 +985,8 @@ Found by Chris in his big test of 29 December, always on:
 
 - A UEF factory's arms rest while it upgrades itself: the script started their welding beams and sparks for every job, the
   factory's own upgrade too, so that they welded over an empty deck.
+- The old build drones' beams: a mod's Cybran builder that still uses FAF's old drones (BlackOps' commander) had drones that
+  built without a beam, for the script no longer named the bone it starts from.
 
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
