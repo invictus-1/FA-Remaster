@@ -369,8 +369,8 @@ tr: FA 重製版自製重製地圖上的增強地表。關閉：這些地圖的�
 en: Tracks in Snow
 tr: 雪地行跡
 
-en: Units tread tracks into lying snow.
-tr: 單位會在積雪上留下行進痕跡。
+en: Units leave tracks in the snow and, with Ground Detail on, in other soft ground too.
+tr: 單位會在雪地上留下行進痕跡；開啟「地面細節」時，在其他鬆軟地面上也會留下。
 
 en: Snow Bake
 tr: 積雪烘焙

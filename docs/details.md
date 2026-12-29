@@ -48,7 +48,7 @@ ground. Rain and snow are one choice, so they cannot be had together.
 | Effects Quality | How many particles every effect throws | Full (default), Three Quarters, Half |
 | Shell Tracers | Shells whose trail is a plain white line are drawn as hot tracers: white at the shell, through yellow and orange to dull red | On (default), **Original** |
 | Rich Ground on Remastered Maps | Extra ground detail (creases, roughness, layers that blend by height) on maps made for it | On (default), Off |
-| Tracks in Snow | Units tread prints into lying snow along the game's own track and footprint marks | On (default), Off |
+| Tracks in Snow | Units leave tracks in the snow, and with Ground Detail on deep tracks in every soft ground | On (default), Off |
 | Scorch Glow (Remastered tab) | Where a unit dies, its hot scorch: a deep-red bed with bright cracks, or the brighter orange sheet | Soft (default), **Bright** |
 | Upscaling (FSR 1) | AMD FidelityFX Super Resolution 1, for slower graphics cards | Off (default), Ultra Quality, Quality, Balanced, Performance |
 | Frame Rate | Held to the screen, or capped, or free | Vertical Sync (default), Uncapped, 60, 120, 144 |
