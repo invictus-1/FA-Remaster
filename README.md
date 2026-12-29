@@ -6,6 +6,15 @@ simulation that uses more than one core. For solo play, with your own copy of th
 
 <p align="center"><img src="docs/images/showcase/intro.webp" alt="The original game slides over into FA Remastered in three scenes: a battle, a walker at the beach, a march at night" width="100%"></p>
 
+> [!CAUTION]
+> # First release: expect bugs
+> **It is very playable, but it is not finished and not bug free.** It works well on the PCs I could test, which doesn't mean it
+> works well on yours. You may run into crashes, visual glitches or low frame rates, above all on an older or weaker PC.
+>
+> **If you spot something, please report it:** *Report a Problem* in the main menu (or Ctrl+F1) puts one zip on your desktop,
+> ready for an [issue](https://github.com/invictus-1/FA-Remaster/issues). A screenshot helps a lot with visual issues. Every report makes the
+> next version better.
+
 | | |
 |---|---|
 | ![Where the stream runs into the sea, gunships on patrol](docs/images/showcase/34_stream_beach.jpg) | ![UEF against Cybran on the land bridge: a Monkeylord under fire, a shield behind it](docs/images/showcase/33_battle_land_bridge.jpg) |
