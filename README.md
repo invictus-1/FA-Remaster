@@ -202,8 +202,9 @@ requests usually won't be merged, but I do read them, and a good idea may make i
 FA Remastered is MIT licensed (see `LICENSE`): use it, change it, build on it. It is an independent reimplementation
 with no code or data from the original game; the game's files are loaded from your own installation.
 
-**Our own remastered models, textures and maps are free for everyone, for any use.** The game itself, its names and its designs
-belong to their owners, and parts made by others keep their own licences.
+**Our own work on the remastered models, textures and maps is free for everyone, for any use.** The units' designs and names
+and the game itself belong to their owners. The ground, plants and some effects are made with free (CC0) material, and some
+plants with TreeGen Studio (MIT); each map's `LICENCES.json` lists its sources.
 
 <details>
 <summary><b>Third-party code and its licences</b></summary>
@@ -259,5 +260,7 @@ Supreme Commander and Forged Alliance are trademarks of their owners.
 - maudlin27, for M28AI, the opponent most of the tests are played against.
 - axisrow, for the Mac fixes and the detailed bug reports.
 - SimonSchick, for the rest of the no-rush rule and for finding faults in games without FAF.
+- Poly Haven, ambientCG, Kenney, Unity Labs and the BlenderKit artists Richard Robert and Felipe Severo, for free textures
+  and effects; SamG-Coder and contributors, for TreeGen Studio.
 - The authors of Lua, zlib, mimalloc, FidelityFX Super Resolution, the Vulkan headers, the
   DirectX Shader Compiler, pl_mpeg, SDL, stb and the Tracy Profiler.
