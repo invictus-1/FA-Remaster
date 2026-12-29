@@ -7113,6 +7113,12 @@ void World::Render() {
   Stage("light in the air");
   air.sunlight = view.constants.shaftBand[0] > 0;  // [sunlight] (the light shafts' band and hazes: sunlight.h)
   air.heights = terrain.HeightTexture();
+  air.outside = surround.On() ? surround.Heights() : gfx::Texture{};  // [airland]
+  air.outsideUnit = surround.HeightUnit();
+  if (air.outside) {
+    air.outsideGrid[0] = surround.Origin()[0], air.outsideGrid[1] = surround.Origin()[1];
+    air.outsideGrid[2] = 1 / surround.Step(), air.outsideGrid[3] = 1 / static_cast<float>(surround.Samples());
+  }
   air.woods = sunlight.Woods();
   air.heightUnit = haveMap_ ? terrain.HeightUnit() : 0.0f;  // (airfix: no air under the ground, air.h)
   air.mapWidth = static_cast<float>(map.width);
@@ -7457,6 +7463,8 @@ void World::Render() {
     }
     if (sunlight.ShaftsNow() && air.Volume()) {  // [sunlight] the light shafts in the low band over the ground (sunlight.h)
       Stage("light shafts");
+      sunlight.outside = air.outside, sunlight.outsideUnit = air.outsideUnit;  // [airland]
+      std::copy(air.outsideGrid, air.outsideGrid + 4, sunlight.outsideGrid);
       sunlight.March(view, camera, post.Depth(), terrain.HeightTexture(), shadows.Map(), air.Volume(), cloudShadowsNow,
                      smokeNow_ ? smokeMap.Map() : gfx::Texture{}, air.DustNow(), groundMiddle_, air.thinsOver, air.sunInAir, air.sunForward);
       Stage("light shafts: laid");

@@ -17,7 +17,16 @@ Texture2D<float> shaftHeights : register(SHAFT_HEIGHTS);
 Texture2D<float> shaftWoods : register(SHAFT_WOODS);  // how much of a place is woods, over the map
 // The ground's height under a place: the map's heights (past its edge mirrored, as the world beyond lays them), or the
 // water's level where that is higher.
+#ifdef SHAFT_OUTSIDE
+// [airland] (the march: past the edges of a map that brings its own land there, that land's, as the light in the air has it: the
+// two share the sunlight out between them by how high a place is over the ground)
+Texture2D<float> shaftOutside : register(SHAFT_OUTSIDE);
+#endif
 float ShaftGround(float2 xz) {
+#ifdef SHAFT_OUTSIDE
+  [branch] if (shOutsideUnit.x > 0 && (any(xz < 0) || any(xz > shaftGround.yz)))
+    return max(shaftOutside.SampleLevel(samplerLinearClamp, ((xz - shOutside.xy) * shOutside.z + 0.5) * shOutside.w, 0) * shOutsideUnit.x, shaftGround.w);
+#endif
   float2 m = MirrorUv(xz / shaftGround.yz) * shaftGround.yz;
   float g = shaftHeights.SampleLevel(samplerLinearClamp, (m + 0.5) / (shaftGround.yz + 1), 0) * shaftGround.x;
   return max(g, shaftGround.w);
@@ -55,6 +64,8 @@ cbuffer Shafts : register(b1) {
   float4 shAir;    // x the air's dust at its floor, y that floor's height, z 1 / the height it thins over, w the sun's light in the air
   float4 shMore;   // x the sun's forward scattering; y, z the half-size picture's width and height; w the band's steps' spacing
   float4 shCloud;  // the clouds' shadow picture: x, y its middle (world x, z at their underside); z 1 / its width; w 1 = in use
+  float4 shOutside;      // [airland] Sunlight::outsideGrid
+  float4 shOutsideUnit;  // x Sunlight::outsideUnit (0: none)
 };
 #ifdef MSAA
 Texture2DMS<float> shDepth : register(t2);
@@ -422,7 +433,7 @@ bool Sunlight::Make() {
   tried_ = true;
   std::string error;
   const std::string head = std::string(gSceneSamples > 1 ? "#define MSAA 1\n" : "") + kViewShaderBlock;
-  const std::string march = head + kLightingShaderBlock + "#define SHAFT_HEIGHTS t1\n#define SHAFT_WOODS t3\n" + kShaftBandShaderBlock + kCommon + kMarch;
+  const std::string march = head + kLightingShaderBlock + "#define SHAFT_HEIGHTS t1\n#define SHAFT_WOODS t3\n#define SHAFT_OUTSIDE t5\n" + kCommon + kShaftBandShaderBlock + kMarch;
   gfx::PipelineDesc pd;
   pd.name = "light shafts: marched";
   pd.vertexSource = pd.pixelSource = march;
@@ -577,7 +588,9 @@ void Sunlight::March(const View& view, const Camera& camera, gfx::Texture sceneD
                        {a.x, a.y, a.z, std::max(look.strength, 0.0f)},
                        {std::max(airDust, 0.0f), airFloor, 1 / std::max(airThinsOver, 1.0f), std::max(airSun, 0.0f)},
                        {std::clamp(look.forward, -0.95f, 0.95f), halfW, halfH, std::max(look.spacing, 0.1f)},
-                       {cloud[0], cloud[1], cloud[2], cloud[3]}};
+                       {cloud[0], cloud[1], cloud[2], cloud[3]},
+                       {outsideGrid[0], outsideGrid[1], outsideGrid[2], outsideGrid[3]},
+                       {outside && outsideUnit > 0 ? outsideUnit : 0.0f, 0, 0, 0}};
   k_ = k;
   gfx::PassDesc pass;
   pass.clearColor = false;  // (every place is written)
@@ -599,6 +612,7 @@ void Sunlight::March(const View& view, const Camera& camera, gfx::Texture sceneD
   device_->SetTexture(2, sceneDepth);
   device_->SetTexture(3, woods_);
   device_->SetTexture(4, clouds_);
+  device_->SetTexture(5, k_.outsideUnit[0] > 0 ? outside : heights);  // [airland]
   device_->SetTexture(kShadowMapSlot, sunShadows);
   device_->SetTexture(kAirSlot, airVolume);
   device_->SetTexture(kCloudShadowSlot, cloudShadows);
@@ -612,7 +626,7 @@ void Sunlight::March(const View& view, const Camera& camera, gfx::Texture sceneD
   device_->SetTexture(0, rough_);
   device_->SetTexture(2, sceneDepth);
   device_->Draw(3);
-  for (int slot : {0, 1, 2, 3, 4}) device_->SetTexture(slot, {});
+  for (int slot : {0, 1, 2, 3, 4, 5}) device_->SetTexture(slot, {});
   marched_ = true;
 }
 
