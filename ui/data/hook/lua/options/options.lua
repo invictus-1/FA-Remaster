@@ -737,7 +737,7 @@ local looks = {
     {
         title = "Tracks in Snow",
         key = 'remaster_snow_tracks',
-        tip = "Units tread tracks into lying snow.",
+        tip = "Units leave tracks in the snow and, with Ground Detail on, in other soft ground too.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_snow_tracks"),
