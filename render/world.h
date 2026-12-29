@@ -2004,6 +2004,7 @@ class World {
   struct ShieldHurt {
     float last = -1, lost = 0;  // its strength in the frame before; what it lost of late
     double at = -1e9;           // when
+    int asks = -1;              // whether its shell shows it (a Seraphim's; -1 not looked yet)
     int flashes = 0, before = 0;  // its flashes of late, counted this frame and in the one before
   };
   std::unordered_map<uint32_t, ShieldHurt> shieldHurt_;

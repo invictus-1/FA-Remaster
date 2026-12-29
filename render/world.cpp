@@ -6259,14 +6259,18 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
 // together or a few frames apart).
 void World::ShieldsHurt(const Frame& frame) {
   shieldOwners_.clear();
-  for (const FrameUnit& u : frame.units)
-    if (u.hasShield && !u.dead) shieldOwners_.push_back({{u.position[0], u.position[1], u.position[2]}, u.id});
-  if (shieldHurt_.size() > shieldOwners_.size() * 2 + 64) shieldHurt_.clear();
+  if (shieldHurt_.size() > 4096) shieldHurt_.clear();
   for (const FrameUnit& u : frame.units) {
     if (!u.hasShield || u.dead) continue;
     ShieldHurt& s = shieldHurt_[u.id];
+    if (s.asks < 0) {  // (the Seraphim's shell alone asks how large a hit was; a mod's unit whose side its id does not say may be one)
+      const std::string side = frame.blueprints && u.blueprint < frame.blueprints->size() ? UnitFaction((*frame.blueprints)[u.blueprint]) : std::string();
+      s.asks = side.empty() || side == "seraphim" ? 1 : 0;
+    }
+    if (!s.asks) continue;
+    shieldOwners_.push_back({{u.position[0], u.position[1], u.position[2]}, u.id});
     if (clock_ - s.at > 0.3) s.lost = 0;
-    if (s.last > 0 && u.shieldRatio >= 0 && u.shieldRatio < s.last) {
+    if (s.last > 0 && u.shieldRatio > 0 && u.shieldRatio < s.last) {  // (0: down or switched off, no shot's doing)
       if (s.lost <= 0) s.at = clock_;
       s.lost += s.last - u.shieldRatio;
     }
@@ -6278,6 +6282,7 @@ void World::ShieldsHurt(const Frame& frame) {
 // [serahit] A flash's size: 1 for a hit that took one in twenty-five of the shield, by the root of it, 0.35 the least; settled
 // within the first third of a second, then kept.
 float World::HitSize(const FrameEntity& flash, double born) {
+  if (shieldOwners_.empty()) return 1;
   const auto known = hitSizes_.find(flash.id);
   float size = known == hitSizes_.end() ? 0.35f : known->second;
   if (clock_ - born < 0.3) {

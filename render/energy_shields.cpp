@@ -404,7 +404,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   float fresnel = 0.04 + 0.96 * pow(1 - nDotV, 5);
   // [softshell] (Chris's big test, 2026-12-29: shields "a tad more transparent", "should blend a bit better", "a bit too hard
   // edged") At its outline a shell was at its densest in the last pixel before nothing: it comes up over the first bit in from
-  // there. And what of it is there at rest, less by its faction; what a hit does stays as strong as it was.
+  // there. And what of it is there at rest, less by its faction; what a hit does stays as strong as it was, but for that first bit at the outline.
   float outline = shellCover.y > 0 && info.y < 0.5 ? smoothstep(0, 0.35 * shellCover.y, nDotV) : 1;
   float rest = shellThin[info.w > 0.5 ? 0 : clamp(int(-info.w - 0.5), 0, 3)] * outline;
   // (the Seraphim's flanks hid what is behind them; its veins are what Chris likes in it: the cover goes, their light may stay)
