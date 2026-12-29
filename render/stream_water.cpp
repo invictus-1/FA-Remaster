@@ -1,6 +1,6 @@
 #include "stream_water.h"
-#include "clear_stream.h"
-#include "stream_ice.h"  // [clearstream]
+#include "clear_stream.h"  // [clearstream]
+#include "stream_ice.h"    // [streamice]
 
 #include <algorithm>
 #include <cmath>
