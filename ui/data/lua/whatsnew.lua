@@ -11,6 +11,7 @@ Entries = {
     { date = "2026-12-29", lines = {
         "You can choose the weather yourself during a game: open the console and type weather rain, or storm, snow, fog or clear. Weather auto brings the match's own back. Only you see it, and nothing in the game changes.",
         "The range circles of moving units, such as fast spy planes, now follow their unit smoothly instead of jumping after it.",
+        "Playing without FAF, the skirmish setup shows the teams on the map. Click a place to change its team, or set all teams with one button. It counts the players in each team and tells you when they are uneven.",
     } },
     { date = "2026-12-28", lines = {
         "When a battle is more than your PC can keep up with, units keep moving smoothly, only slower, instead of stopping and jumping.",

@@ -2213,3 +2213,75 @@ tr: 游戏脚本未能启动；可能是某个模组或地图有错误，或游�
 
 en: files of FA Remastered itself are missing (data/fixes): run its installer again
 tr: FA Remastered 自身的文件缺失（data/fixes）：请重新运行安装程序
+
+en: Teams
+tr: 队伍
+
+en: Two Sides
+tr: 两方对阵
+
+en: Two teams of one size, by how the start places lie on this map.
+tr: 按此地图上起始位置的分布，分成人数相同的两队。
+
+en: Left / Right
+tr: 左 / 右
+
+en: The left half of the start places against the right half.
+tr: 左半边的起始位置对阵右半边。
+
+en: Top / Bottom
+tr: 上 / 下
+
+en: The upper half of the start places against the lower half.
+tr: 上半边的起始位置对阵下半边。
+
+en: Odd / Even
+tr: 单 / 双
+
+en: Rows 1, 3, 5, 7 against rows 2, 4, 6, 8.
+tr: 第 1、3、5、7 行对阵第 2、4、6、8 行。
+
+en: Everyone Alone
+tr: 各自为战
+
+en: No teams: everyone against everyone.
+tr: 不分队：所有人互相对战。
+
+en: Start Places: Fixed
+tr: 起始位置：固定
+
+en: Start Places: Random
+tr: 起始位置：随机
+
+en: Fixed: everyone starts where the map shows. Random: the places are drawn when the match starts.
+tr: 固定：每个人都从地图所示的位置开始。随机：对局开始时抽取位置。
+
+en: Large Map
+tr: 大地图
+
+en: The map large, with everyone's name.
+tr: 放大显示地图，并标出每个人的名称。
+
+en: Back to the skirmish setup.
+tr: 返回单机游戏设置。
+
+en: The start places are drawn when the match starts. Click a place on the map to fix them.
+tr: 起始位置在对局开始时抽取。点击地图上的位置即可将其固定。
+
+en: Click a place on the map for the next team, right click for the one before. You move to an open place.
+tr: 点击地图上的位置切换到下一队，右键点击回到上一队。点击空位则您移动到该处。
+
+en: Everyone alone: %d
+tr: 各自为战：%d
+
+en: Alone: %d
+tr: 无队伍：%d
+
+en: Team %d: %d
+tr: 队伍 %d：%d
+
+en: A match needs at least two teams
+tr: 对局至少需要两支队伍
+
+en: Uneven
+tr: 人数不均
