@@ -3550,7 +3550,7 @@ void WorldPicture::Impl::AdvanceForced(bool hold) {
   }
   if (!forcedNow.on) {  // (its first frame: from the game's own)
     forcedNow = {};
-    forcedNow.on = true;
+    forcedNow.on = forcedNow.live = true;
     forcedNow.clouds = w.cloudCover, forcedNow.rain = w.rain, forcedNow.snow = w.snow, forcedNow.fog = w.fog;
     forcedNow.wet = w.wet, forcedNow.snowLying = w.snowLying;
     forcedFrom = forcedNow;
@@ -3599,6 +3599,7 @@ void WorldPicture::Impl::AdvanceForced(bool hold) {
 void WorldPicture::SetForcedWeather(int weather, float strength) {
   Impl& m = *impl_;
   if (weather < 0 && !m.forcedOn) return;
+  if (m.forcedOn && std::min(weather, WeatherKindCount() - 1) == m.forcedKind && (weather < 0 || std::clamp(strength, 0.0f, 1.0f) == m.forcedStrength)) return;  // (asked for already: it goes on)
   m.forcedKind = weather < 0 ? -1 : std::min(weather, WeatherKindCount() - 1);
   if (weather >= 0) m.forcedStrength = std::clamp(strength, 0.0f, 1.0f);
   m.forcedOn = true;

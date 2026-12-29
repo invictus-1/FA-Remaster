@@ -1553,6 +1553,7 @@ class World {
     float hour = 12;                                   // 0..24
     float clouds = 0.3f, rain = 0, snow = 0, fog = 0;  // as cloudCover, rain, snow, fog
     float wet = 0, snowLying = 0;                      // what the weather has done to surfaces, 0..1
+    bool live = false;                                 // [forceweather] a match goes on under it (falling snow covers the tracks): not a photo's, which stands
     bool snowComes = false;                            // [forceweather] snow is about to fall: what it wants made ahead (SnowAhead)
   };
   Moment moment;
@@ -2212,6 +2213,7 @@ class World {
   // game's own hour and weather, kept aside meanwhile, put back (the end of Render)
   float AdvanceWeather(float time, double clock);
   void PutMomentIn(float time, double clock);
+  float momentDt_ = 0;  // [forceweather] (the time PutMomentIn moved the game's weather on by)
   struct GameWeather {
     float timeOfDay, cloudCover, rain, snow, fog, wet, snowLying;
     bool weatherAuto;
