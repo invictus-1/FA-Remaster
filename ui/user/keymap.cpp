@@ -330,6 +330,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_ground_detail", "remaster_frame_generation", "remaster_water_ripples", "remaster_lens", "remaster_cinecam",
         "weather", "weather_auto", "weather_clear", "weather_fair", "weather_cloudy", "weather_overcast", "weather_rain", "weather_storm",
         "weather_fog", "weather_snow", "weather_showers", "rain", "storm", "snow",
+        "timeofday", "timeofday_auto", "timeofday_dawn", "timeofday_day", "timeofday_dusk", "timeofday_night",
         "remaster_photo", "remaster_battle_effects", "remaster_energy_shields", "remaster_hidden_outlines",
         "remaster_photo_look", "remaster_low_latency", "remaster_photo_mode", "remaster_season", "remaster_color_vision",
         "remaster_palette", "remaster_timeline", "remaster_step", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
@@ -1572,6 +1573,9 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
   if (Upper(name) == "WEATHER") return WeatherCommand(L, rest);
   if (Upper(name).rfind("WEATHER_", 0) == 0) return WeatherCommand(L, name.substr(8) + " " + rest);
   if (Upper(name) == "RAIN" || Upper(name) == "STORM" || Upper(name) == "SNOW") return WeatherCommand(L, name + " " + rest);
+  // Its hour (ours, the same day): `timeofday dusk`, `timeofday 18.5`, and `timeofday_dusk` as the weather's.
+  if (Upper(name) == "TIMEOFDAY") return TimeOfDayCommand(L, rest);
+  if (Upper(name).rfind("TIMEOFDAY_", 0) == 0) return TimeOfDayCommand(L, name.substr(10) + " " + rest);
   if (Upper(name) == "REMASTER_PHOTO_MODE") return PhotoModeCommand(L, rest);
   // The command palette (ours: ui/data/lua/palette.lua): remaster_palette [on|off] (no word: it turns over), in the
   // front end and in a game. Its key action "Command palette" (Ctrl-Shift-P at first) runs it.

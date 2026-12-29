@@ -472,6 +472,48 @@ struct GameSession::Picture : WorldSource {
   std::vector<std::string> WeatherKinds() const override { return render::WorldPicture::WeatherKinds(); }
   void SetForcedWeather(int weather, float strength) override { picture.SetForcedWeather(weather, strength); }
   int ForcedWeather() const override { return picture.ForcedWeather(); }
+  // The console's `timeofday` (GameSession::DayAsked): the picture's day given another hour, which stands still, or the
+  // match's own again. From the map's own fixed light, and back to it, there is no way between: at once.
+  void SetForcedHour(float hour) override {
+    if (!session || !picture.world()) return;
+    DayAsked& d = session->dayAsked_;
+    if (hour < 0 && d.hour < 0 && !d.moving) return;
+    const float now = d.moving ? d.shown : picture.world()->timeOfDay;
+    d.hour = hour < 0 ? -1.0f : std::fmod(hour, 24.0f);
+    d.from = d.shown = now;
+    d.along = 0, d.at = -1;
+    d.moving = now >= 0 && (d.hour >= 0 || session->skyNow_.startHour >= 0);
+    if (!d.moving) GiveDay();
+  }
+  float ForcedHour() const override { return session ? session->dayAsked_.hour : -1.0f; }
+  // The picture's day as it is to stay: the hour asked for, else the match's own (startHour below 0: the map's light).
+  void GiveDay() {
+    const Sky& sky = session->skyNow_;
+    const float asked = session->dayAsked_.hour;
+    const bool changing = sky.startHour >= 0 && WeatherByItself(sky.weather);
+    if (asked >= 0) picture.SetDayAndWeather(asked, 0, changing);
+    else picture.SetDayAndWeather(sky.startHour, sky.dayLengthSeconds, changing);
+  }
+  // Each frame drawn while the hour is on its way, the shorter way round.
+  void MoveDay() {
+    if (!session || !session->dayAsked_.moving) return;
+    DayAsked& d = session->dayAsked_;
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    d.along += d.at < 0 ? 0.0f : static_cast<float>(std::clamp(now - d.at, 0.0, 0.1)) / 1.5f;
+    d.at = now;
+    if (d.along >= 1) {
+      d.moving = false;
+      return GiveDay();
+    }
+    const Sky& sky = session->skyNow_;
+    double to = d.hour;
+    if (to < 0)  // (the match's own hour, as WorldPicture::PrepareWorld reckons it)
+      to = sky.startHour + (sky.dayLengthSeconds > 0 ? FrameMoment() * 0.1 / static_cast<double>(sky.dayLengthSeconds) * 24.0 : 0.0);
+    const float way = static_cast<float>(std::remainder(to - static_cast<double>(d.from), 24.0));
+    const float t = d.along * d.along * (3 - 2 * d.along);
+    d.shown = std::fmod(d.from + way * t + 24.0f, 24.0f);
+    picture.SetDayAndWeather(d.shown, 0, WeatherByItself(sky.weather) && sky.startHour >= 0);
+  }
   void SetPhotoLens(const PhotoLens& lens) override {
     photoLens = lens;
     ApplyLens();
@@ -658,6 +700,7 @@ struct GameSession::Picture : WorldSource {
 
   const uint32_t* Draw(const WorldCamera& c, int width, int height) override {
     MoveRings();
+    MoveDay();
     render::Camera cam = ToRender(c);
     // (the cinematic camera's view while it shows; Shown is the game's camera once it has eased back)
     shownCine = CineShows() && cineGround;
@@ -4804,6 +4847,7 @@ void GameSession::ServeWindowMap() {
   if (wp.menuBehindGame) StartAfresh(wp.picture, true);
   if (!wp.picture.SwapMap()) return;
   wp.picture.ClearForcedWeather();  // (the console's `weather` was the match's)
+  dayAsked_ = DayAsked{};           // (and its `timeofday`)
   if (wp.letGo) StartAfresh(wp.picture, false), wp.letGo = false;  // (after LetGoOfWorld: the world's switches given again)
   wp.shows = Kind::Menu, wp.shownMap = wp.pendingMap;
   wp.pending = Kind::None;
@@ -6142,6 +6186,9 @@ void GameSession::DressGamePicture(Picture& pic) {
   // (the console's `weather` is for the match it was asked in: the next one begins with its own; a jump back in a replay
   // is the same match)
   if (!rewinding_) pic.picture.ClearForcedWeather();
+  // (and its `timeofday`: a match in the map's own light says nothing of the day below, so the picture is told here)
+  const bool dayWasAsked = dayAsked_.hour >= 0 || dayAsked_.moving;
+  if (!rewinding_) dayAsked_ = DayAsked{};
   // (a planet's own weather, ash or an aurora where the map's overlay has any, comes with the weather that changes by
   // itself: none with a kind that stays, nor in the map's own light. The renderer's and the ui's agreement of 2026-12-07)
   pic.picture.SetPlanetWeather(skyNow_.startHour >= 0 && WeatherByItself(skyNow_.weather));
@@ -6150,6 +6197,7 @@ void GameSession::DressGamePicture(Picture& pic) {
     Logf(LogLevel::Info, "moho64ui: session: the day starts at %.2f h, a day takes %.0f game seconds, weather \"%s\"",
          skyNow_.startHour, skyNow_.dayLengthSeconds, skyNow_.weather.c_str());
   }
+  if (dayWasAsked) dayAsked_.moving = false, pic.GiveDay();
   pic.picture.Beat(*sim_);
   if (played_) played_->listsTaken = true;  // (it took the hits and impacts so far)
 }

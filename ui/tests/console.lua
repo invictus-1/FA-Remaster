@@ -235,6 +235,8 @@ ConExecute("remaster_photo_mode")
 check("remaster_photo_mode without a game", take(), noSession)
 ConExecute("weather rain")  -- (the picture's weather: ui/tests/weather.lua)
 check("weather without a game", take(), noSession)
+ConExecute("timeofday dusk")  -- (the picture's hour: ui/tests/timeofday.lua)
+check("timeofday without a game", take(), noSession)
 ConExecute("remaster_timeline")  -- (the replay timeline: ui/tests/timeline.lua)
 check("remaster_timeline without a game", take(), noSession)
 -- the simulation's commands (their aliases run DoSimCommand, 0x41e6a0): its usage without a command (0x88e6b0), the
