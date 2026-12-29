@@ -722,7 +722,7 @@ which nothing went on: the group stood where it was for the rest of the match, o
 
 Code: `data/fixes/hook/lua/aibrains/platoons/platoon-base.lua`, `platoon-adaptive-guard.lua` beside it, `data/fixes/hook/lua/sim/NavUtils.lua`.
 Not touched: a retreat has no time limit, so a group that cannot get to its place can still wait on the way; groups on
-their way back to the base ask for a transport for ever, as their way has no eye for the enemy.
+their way back to the base ask for a transport for ever, as their way has no eye for the enemy; an engineer whose guard is destroyed or gives him up stays noted as guarded.
 
 ## Looked broken, left alone
 
