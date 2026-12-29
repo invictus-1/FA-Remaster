@@ -25,6 +25,8 @@ function Try()
     end
     if Advice.Controls.box and not IsDestroyed(Advice.Controls.box) then return State.state end
     if Advice.ProfileUnsure() then return State.state end  -- (never over the first start's dialog for the player's name)
+    -- (nor over a box of ours that the player has opened: the report's question while it is typed in, What's new, the settings file)
+    if import("/moho64ui/lua/report.lua").State.open or import("/lua/ui/uimain.lua").RemasterEscapeCount() > 0 then return State.state end
     State.state, State.lines = 'asking', Lines()
     Advice.Box({
         title = "First release: expect bugs", red = 1, lines = State.lines, white = 2, yes = "<LOC _Ok>",
