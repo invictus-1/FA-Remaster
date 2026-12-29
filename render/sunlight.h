@@ -116,6 +116,9 @@ class Sunlight {
   // where four noises were). False: none this frame (the option off, no clouds), the clouds' own stay.
   bool Drift(View* view, gfx::Texture cloudsOwn);
   gfx::Texture DriftPicture() const { return driftDrawn_ ? drift_ : gfx::Texture{}; }
+  // [airland] The land past the map's edges, for March (as Air::outside, outsideUnit, outsideGrid).
+  gfx::Texture outside;
+  float outsideUnit = 0, outsideGrid[4] = {};
   // After the solid scene and the water (between passes: it begins passes of its own): the band's sunlight along each
   // line of sight. `airDust`, `airFloor`, `airThinsOver`, `airSun`, `airForward`: the light in the air's numbers (air.h:
   // dust, the floor its haze thins above, thinsOver, sunInAir, sunForward), so that the band's light is reckoned as the
@@ -153,6 +156,7 @@ class Sunlight {
     float air[4];     // x the air's dust at its floor, y that floor's height, z 1 / the height it thins over, w the sun's light in the air
     float more[4];    // x the band's forward scattering; y, z the half-size picture's width and height; w the steps' spacing
     float cloud[4];   // the clouds' shadow picture: x, y its middle; z 1 / its width; w 1 = drawn this frame
+    float outside[4], outsideUnit[4];  // [airland]
   } k_ = {};
 };
 

@@ -7400,6 +7400,8 @@ void World::Render() {
     }
     if (sunlight.ShaftsNow() && air.Volume()) {  // [sunlight] the light shafts in the low band over the ground (sunlight.h)
       Stage("light shafts");
+      sunlight.outside = air.outside, sunlight.outsideUnit = air.outsideUnit;  // [airland]
+      std::copy(air.outsideGrid, air.outsideGrid + 4, sunlight.outsideGrid);
       sunlight.March(view, camera, post.Depth(), terrain.HeightTexture(), shadows.Map(), air.Volume(), cloudShadowsNow,
                      smokeNow_ ? smokeMap.Map() : gfx::Texture{}, air.DustNow(), groundMiddle_, air.thinsOver, air.sunInAir, air.sunForward);
       Stage("light shafts: laid");
