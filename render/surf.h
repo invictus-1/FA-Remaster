@@ -254,7 +254,7 @@ SurfHere SurfAt(float2 xz, float grain, float level, float2 mapSize, float4 area
   float breaks = saturate((S - 0.25 * (1 - rough)) * 2.5);
   float whiteLines = broken * breaks * max(faceWhite, 0.85 * trail) * lerp(1, stretches, lerp(0.7, 0.45, rough));
   // ([coast] the old foam between the waves less, 0.05 + 0.2 * rough before: in a storm it filled the band in evenly)
-  float white = (lerp(broken * 0.25 * breaks * lerp(1, stretches, 0.7), whiteLines, lines) + broken * (0.04 + 0.12 * rough) * streaks * onMap) *
+  float white = (lerp(broken * 0.25 * breaks * lerp(1, stretches, 0.7), whiteLines, lines) + broken * (0.04 + 0.12 * rough) * streaks) *
                 (0.45 + 0.55 * rough);
 
   // at the shore: the wave's water runs up the beach and drains back (n0, w0: the phase of the waves arriving here);
@@ -327,7 +327,8 @@ SurfWet SurfWetAt(float2 xz, float y, float level, float2 mapSize, float4 area, 
   s.ground = level - f.g;
   s.up = normalize(float3(fx.g - f.g, 1, fz.g - f.g));
   float2 inside = min(xz, mapSize.xy - xz);
-  s.open = f.a * saturate(1 + min(inside.x, inside.y) / 16);
+  float onMap = saturate(1 + min(inside.x, inside.y) / 16);
+  s.open = f.a * onMap;
   float d = f.r;
   // its stretch of shore and that stretch's waves (as SurfAt's: the place carried out to the waterline)
   float2 seaward = float2(fx.r, fz.r) - d;
@@ -345,7 +346,7 @@ SurfWet SurfWetAt(float2 xz, float y, float level, float2 mapSize, float4 area, 
   s.wet = 1 - smoothstep(top * 1.2, top * 1.2 + band, above);
   // (by the run-up's own measure, not uneven, the place lies higher by kSurfSwash a world unit inland: its sheet slopes down;
   // and lower by what the swell's crests add to the water's height there, 0.07: water.cpp's kRise)
-  float h = y - level - min(d, 0) * kSurfSwash - 0.07;
+  float h = y - level - min(d, 0) * kSurfSwash * onMap - 0.07;  // ([surfring] the slope as SurfAt's, fading past the map's edge)
   // the film: this wave's when it has run over the place and drained off it again, else the last one's (the run-up rises
   // above the place at `on` and falls below it at `off`, shares of a period, SurfAt's sin(pi tau^0.7) over look2.z of it)
   float since = 2;
