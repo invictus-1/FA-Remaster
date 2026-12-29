@@ -3782,6 +3782,8 @@ void WeatherCommand(lua_State* L, const std::string& rest) {
   }
   source->SetForcedWeather(static_cast<int>(found - kinds.begin()), static_cast<float>(percent) / 100);
   // (the map's own fixed light has no hour, and the original look has none either: the renderer shows no weather there)
+  if (Looks().originalLook)
+    return ConsolePrint(L, "weather: " + word + " is noted, but the Original look shows no weather");
   if (source->GetPhotoMoment().hour < 0)
     return ConsolePrint(L, "weather: " + word + " is noted, but this game has the map's own light, which shows no weather. Choose a time of day when you set up the game");
   ConsolePrint(L, "weather: " + word + (percent == 100 ? std::string() : " at " + std::to_string(percent) + " %") + ", in your picture only. \"weather auto\" brings the match's own back");

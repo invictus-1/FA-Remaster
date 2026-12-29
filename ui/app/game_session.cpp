@@ -2152,6 +2152,7 @@ void GameSession::LetGoOfMenuMap() {
     SkyOnWorld(*w, "beyond", -1, "");
   }
   Backdrop::Dress(wp.picture);
+  wp.picture.ClearForcedWeather();
   wp.picture.SetDayAndWeather(Backdrop::kDuskHour, 0, false);  // (the evening as the picture's day, as the flight's)
 }
 #endif
@@ -4800,6 +4801,7 @@ void GameSession::ServeWindowMap() {
   if (wp.pending != Kind::Menu || !wp.picture.MapReady() || (wp.menuBehindGame && wp.shows == Kind::Game)) return;
   if (wp.menuBehindGame) StartAfresh(wp.picture, true);
   if (!wp.picture.SwapMap()) return;
+  wp.picture.ClearForcedWeather();  // (the console's `weather` was the match's)
   if (wp.letGo) StartAfresh(wp.picture, false), wp.letGo = false;  // (after LetGoOfWorld: the world's switches given again)
   wp.shows = Kind::Menu, wp.shownMap = wp.pendingMap;
   wp.pending = Kind::None;
@@ -4938,6 +4940,7 @@ void GameSession::StartFlightOnPicture(WindowPicture& wp, bool restart) {
   FlightHaze(p.world(), wp.shownSky.taken, wp.shownSky.cinematicHaze);
   // (the hour as the picture's day (a session's world takes its light from it, not from Dress's timeOfDay: without it
   // the flight showed the map's own noon light, 2026-11-09's window check); Dusk's evening, standing still, fair)
+  p.ClearForcedWeather();
   p.SetDayAndWeather(Backdrop::kDuskHour, 0, false);
   p.Beat(*sim);
   p.CameraCut();
