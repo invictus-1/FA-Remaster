@@ -373,8 +373,8 @@ tr: Der üppigere Boden auf den eigenen Remastered-Karten von FA Remastered. Aus
 en: Tracks in Snow
 tr: Spuren im Schnee
 
-en: Units tread tracks into lying snow.
-tr: Einheiten hinterlassen Spuren im liegenden Schnee.
+en: Units leave tracks in the snow and, with Ground Detail on, in other soft ground too.
+tr: Einheiten hinterlassen Spuren im Schnee und, wenn Bodendetails eingeschaltet ist, auch in anderem weichem Boden.
 
 en: Snow Bake
 tr: Schneeschattierung vorberechnen

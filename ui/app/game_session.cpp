@@ -631,6 +631,9 @@ struct GameSession::Picture : WorldSource {
     cam.lodScale = c.lodScale;  // (the cinematic camera's views start at 1: the game camera's LOD scale, cam_SetLOD)
     cam.farthestZoom = c.farthestZoom;
     shownNow = cam;
+    // (Tracks in Snow, off: no deep tracks either, which Ground Detail lays in the snow tracks' place. Each frame, as the
+    // renderer switches them with the ground detail whenever one of its looks is set)
+    if (render::World* w = picture.world(); w && lookApplied) w->deepTracks = lookNow.groundDetail && lookNow.snowTracks;
     if (direct) {  // (drawn and shown with the interface by PresentToWindow)
       camera = cam, cameraW = width, cameraH = height;
       static const uint32_t token = 0;
@@ -5979,6 +5982,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("outsideShadows", w->surroundTreeShadows);
     boolean("richGround", w->terrain.richGround);
     boolean("snowTracks", w->tracks.on);
+    boolean("deepTracks", w->deepTracks);
     boolean("bloom", w->bloom);
     boolean("waterRipples", w->waterRipples);
     boolean("battleEffects", w->blastWaves && w->litSmoke && w->hotMetal && w->remasteredBuild);
