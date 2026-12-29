@@ -32,7 +32,7 @@ after the tables); a name in the game may differ a little from the table's.*
 |---|---|---|
 | Time of Day | A real sky with sun and moon instead of the map's fixed light: the light follows the hour, nights have stars and a moon | **Map's Own Light** (default), Dawn, Morning, Noon, Afternoon, Dusk, Night, Random |
 | Length of Day | How long a whole day and night take in game time | Time Stands Still, 5 to 120 minutes |
-| Weather | Clouds and their shadows, rain, storms with lightning, fog, snow. It follows from the game's seed, so every player and every replay sees the same weather | Changing (temperate, cold or dry), or one kind for the whole game: None, Clear, Cloudy, Overcast, Rain, Storm, Fog, Snow. With **Map's Own Light** there is no weather |
+| Weather | Clouds and their shadows, rain, storms with lightning, fog, snow. It follows from the game's seed, so every player and every replay sees the same weather | Changing (temperate, cold or dry), or one kind for the whole game: None, Clear, Cloudy, Overcast, Rain, Storm, Fog, Snow. With **Map's Own Light** there is no weather. During a game the console's `weather rain` (or `clear`, `fair`, `cloudy`, `overcast`, `storm`, `fog`, `snow`, `showers`; a number after it is the strength in percent) sets what you alone see until `weather auto` or the next game |
 | Map Edge | What lies round the map, where no unit can go | Land round the map (default: the land and the sea go on past the edge, faintly dimmed), the map mirrored outward, **Machinery** (the original's frame) |
 
 Rain wets the ground (darker and shinier, with puddles that mirror the sky, and rings where drops
@@ -50,7 +50,7 @@ ground. Rain and snow are one choice, so they cannot be had together.
 | Rich Ground on Remastered Maps | Extra ground detail (creases, roughness, layers that blend by height) on maps made for it | On (default), Off |
 | Tracks in Snow | Units leave tracks in the snow, and with Ground Detail on deep tracks in every soft ground | On (default), Off |
 | Scorch Glow (Remastered tab) | Where a unit dies, its hot scorch: a deep-red bed with bright cracks, or the brighter orange sheet | Soft (default), **Bright** |
-| Upscaling (FSR 1) | AMD FidelityFX Super Resolution 1, for slower graphics cards | Off (default), Ultra Quality, Quality, Balanced, Performance |
+| Upscaling (FSR 1) | AMD FidelityFX Super Resolution 1, for slower graphics cards | Off (default; on a 4K screen Balanced with FSR 3), Ultra Quality, Quality, Balanced, Performance |
 | Frame Rate | Held to the screen, or capped, or free | Vertical Sync (default), Uncapped, 60, 120, 144 |
 | Graphics API | Vulkan needs `dxcompiler.dll` beside the program (see Licences); takes effect from the next map | On Windows: Direct3D 12 (default), Vulkan. On Linux and Mac: Vulkan only |
 
@@ -64,7 +64,8 @@ Detail, and the presets) drive the new renderer and mean what they say.
   battle's flashes and fires seen in the sea.
 - **Cloud Layout**, with a "Varied" sky of mixed cloud.
 - **Ground relief by material**: the ground's fine relief follows what it is made of (on by default).
-- **Head Lamp Colour**: the units' lamps in white, in the faction's colour or in the team's.
+- **Head Lamp Colour**: the units' lamps in white, in the faction's colour or in the team's; **Head Lamp Brightness**: from off to
+  twice as bright.
 - **Allies' Pause Marks**: the pause mark on your allies' paused units, as the original shows it, or only on
   your own.
 - **Wrecks Appear Once Seen**: off by default (the original shows every wreck at once); when on, a wreck

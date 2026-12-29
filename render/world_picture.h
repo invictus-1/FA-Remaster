@@ -1097,9 +1097,20 @@ class WorldPicture {
   // The game's own hour and weather in the picture again, at once (the light in the air and the volumetric clouds then
   // settle over a few frames, as they do whenever the weather changes).
   void ClearPhotoMoment();
-  // The moment set; with none, the game's own as last drawn: its hour (-1: the map's own fixed light), the kind of
+  // The moment set; with none, the forced weather ([forceweather]) or the game's own as last drawn: its hour (-1: the map's own fixed light), the kind of
   // weather nearest to what it is now and that kind's strength.
   void GetPhotoMoment(float* hour, int* weather, float* strength) const;
+  // [forceweather] (ui request 105; Chris's big test, 2026-12-29: "weather commands so I can force weather") The picture's
+  // weather alone is the kind `weather` (a number of WeatherKinds) at `strength` (0..1, as a photo's moment has it), the
+  // hour goes on by the game's clock; -1: the game's own again. Eased from what is shown: clouds first, then what falls
+  // (10 seconds in all), the ground wet after some 15 and white or bare after some 35; back likewise. The photo mode's
+  // moment lies over it, and with it cleared this weather shows again. The picture's alone (nothing of it in the
+  // simulation or a replay); kept through a lost device and a world made anew. Shown only with an hour and in the modern
+  // look: with the map's own fixed light (GetPhotoMoment's hour -1) there is no weather to show, and it waits.
+  void SetForcedWeather(int weather, float strength = 1);
+  int ForcedWeather() const;  // the kind asked for; -1: none
+  // None, at once: for a match's start (SetForcedWeather(-1) would ease into the new match from the last one's weather).
+  void ClearForcedWeather();
   using WeatherNames = std::vector<std::string>;
   // The kinds of weather by their number: clear, fair, cloudy, overcast, rain, storm, fog, snow.
   static WeatherNames WeatherKinds();

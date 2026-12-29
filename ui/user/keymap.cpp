@@ -328,6 +328,8 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_rich_ground", "remaster_snow_tracks", "remaster_stats", "remaster_temporal_upscale", "remaster_tracers", "remaster_upscale",
         "remaster_atmosphere", "remaster_soft_shadows", "remaster_ray_tracing", "remaster_weather_effects", "remaster_real_ocean",
         "remaster_ground_detail", "remaster_frame_generation", "remaster_water_ripples", "remaster_lens", "remaster_cinecam",
+        "weather", "weather_auto", "weather_clear", "weather_fair", "weather_cloudy", "weather_overcast", "weather_rain", "weather_storm",
+        "weather_fog", "weather_snow", "weather_showers", "rain", "storm", "snow",
         "remaster_photo", "remaster_battle_effects", "remaster_energy_shields", "remaster_hidden_outlines",
         "remaster_photo_look", "remaster_low_latency", "remaster_photo_mode", "remaster_season", "remaster_color_vision",
         "remaster_palette", "remaster_timeline", "remaster_step", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
@@ -335,7 +337,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_gateway", "remaster_ghost_look", "remaster_guide", "remaster_cloak_look", "remaster_stealth_veil",
         "remaster_sea_sparkle", "remaster_clear_water", "remaster_ship_motion", "remaster_clear_streams", "remaster_ship_waves", "remaster_unit_detail", "remaster_fine_metal", "remaster_cloud_layout", "remaster_aeon_build", "remaster_sera_build", "remaster_deep_clouds", "remaster_effects_light", "remaster_shallow_light", "remaster_open_sea", "remaster_storm_clouds", "remaster_night_sky",
         "remaster_menu_background", "remaster_menu_sound", "remaster_haze_mist", "remaster_warpin_colours",
-        "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_reload_bars", "remaster_head_lamp_colour",
+        "remaster_water_mirror", "remaster_wrecks_once_seen", "remaster_allies_pause_marks", "remaster_reload_bars", "remaster_head_lamp_colour", "remaster_head_lamp_brightness",
         "remaster_wreck_poses", "remaster_land_mirror", "remaster_contrail_vapour", "remaster_outside_shadows", "remaster_sounds", "remaster_place_echo", "remaster_dense_shields", "remaster_light_prototype", "remaster_legacy_campaign", "remaster_texture_streaming", "remaster_snow_bake"};
     std::sort(all.begin(), all.end(), ConNameLess);
     return all;
@@ -499,6 +501,9 @@ int l_LooksForTests(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "headLampColour");  // (0 White, 1 Faction, 2 Team)
   lua_pushnumber(L, looks.headLampColour);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "headLampStrength");  // (0..2, 1 as made)
+  lua_pushnumber(L, looks.headLampStrength);
   lua_rawset(L, -3);
   lua_pushstring(L, "shieldBend");
   lua_pushnumber(L, looks.shieldBend);
@@ -1563,6 +1568,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
   // The cinematic camera for replays, the photo and the photo mode (ours: worldview.cpp)
   if (Upper(name) == "REMASTER_CINECAM") return CineCameraCommand(L, rest);
   if (Upper(name) == "REMASTER_PHOTO") return CinePhotoCommand(L, rest);
+  // The picture's weather (ours: Chris's wish of 2026-12-29): `weather rain`, and as he tried it `weather_rain` and `rain`.
+  if (Upper(name) == "WEATHER") return WeatherCommand(L, rest);
+  if (Upper(name).rfind("WEATHER_", 0) == 0) return WeatherCommand(L, name.substr(8) + " " + rest);
+  if (Upper(name) == "RAIN" || Upper(name) == "STORM" || Upper(name) == "SNOW") return WeatherCommand(L, name + " " + rest);
   if (Upper(name) == "REMASTER_PHOTO_MODE") return PhotoModeCommand(L, rest);
   // The command palette (ours: ui/data/lua/palette.lua): remaster_palette [on|off] (no word: it turns over), in the
   // front end and in a game. Its key action "Command palette" (Ctrl-Shift-P at first) runs it.
@@ -1908,6 +1917,10 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "REMASTER_HAZE_MIST") {  // (Haze & Mist: 0 clear air, 1 as made, up to 2; the bare name keeps it)
       if (!value.empty()) looks.hazeMist = std::max(0.0f, std::min(2.0f, static_cast<float>(std::atof(value.c_str()))));
+      return;
+    }
+    if (key == "REMASTER_HEAD_LAMP_BRIGHTNESS") {  // (Head Lamp Brightness: 0 off, 1 as made, up to 2; the bare name keeps it)
+      if (!value.empty()) looks.headLampStrength = std::max(0.0f, std::min(2.0f, static_cast<float>(std::atof(value.c_str()))));
       return;
     }
     if (key == "REMASTER_SCORCH") {  // (Scorch Glow: soft or bright; 1 / 0 too)

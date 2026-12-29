@@ -760,6 +760,7 @@ void World::RestartGame() {
   shellHits_.clear();
   impactBorn_.clear();
   impactBornNext_.clear();
+  shieldHurt_.clear(), hitSizes_.clear(), hitSizesNext_.clear();  // [serahit]
   aeonRung_.clear();
   aeonPools_.clear(), aeonSites_.clear(), aeonSitesNew_.clear();
   moving_.clear();
@@ -1718,6 +1719,7 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
     const size_t index = lit++;
     if (steadyLamps ? mostLit - static_cast<float>(index) <= 0 : index >= most) break;
     const float byMost = steadyLamps ? std::min(mostLit - static_cast<float>(index), 1.0f) : 1.0f;
+    if (light.head && headLampStrength <= 0) continue;  // [headstrength] (it keeps its place in the count: the unit's others stay as they are)
     Vec3 bonePlace{0, 0, 0};
     Quat boneTurn;
     if (light.bone >= 0) {
@@ -1800,6 +1802,7 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
       const float eyeNow = std::max(0.2126f * mixed.x + 0.7152f * mixed.y + 0.0722f * mixed.z, 1e-3f);
       tint = mixed * std::clamp(std::sqrt(eyeFile / eyeNow), 1.0f, 2.5f);
     }
+    if (light.head) on *= std::min(headLampStrength, 2.0f);  // [headstrength]
     float lampRadius = light.radius * model->scale;
     float lampAir = 1;
     if (light.hull) {  // [hullglow]
@@ -2042,7 +2045,7 @@ std::vector<SnowProp> World::SnowPropList(int* trees) const {
 // [snowhitch] Whether snow may come in this game: falling or lying now, or the weather changing by itself in a climate whose
 // spells bring snow (the cold one's; an autumn map's temperate weather draws from the autumn climate, as AdvanceWeather).
 bool World::SnowAhead() const {
-  if (snow > 0 || snowLying > 0) return true;
+  if (snow > 0 || snowLying > 0 || (moment.on && moment.snowComes)) return true;
   const Climate climateNow = ClimateNow();
   return weatherAuto && ClimateSnows(climateNow);
 }
@@ -2159,7 +2162,7 @@ float World::AdvanceWeather(float time, double clock) {
 // on as every frame moves it, then it and the hour kept aside.
 void World::PutMomentIn(float time, double clock) {
   TakeMomentOut();  // (a Begin whose Render did not come: the game's own back first)
-  if (timeOfDay >= 0) AdvanceWeather(time, clock);
+  momentDt_ = timeOfDay >= 0 ? AdvanceWeather(time, clock) : 0;
   gameWeather_ = {timeOfDay, cloudCover, rain, snow, fog, wet, snowLying, weatherAuto};
   timeOfDay = std::fmod(std::clamp(moment.hour, 0.0f, 24.0f), 24.0f);
   weatherAuto = false;
@@ -2576,7 +2579,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     // the weather: what it is by itself, its clouds, and what it has done to surfaces by now
     float flash = 0;
     uint32_t stroke = 0;
-    const float dt = momentShown_ ? 0.0f : AdvanceWeather(time, clock);  // (photomode: with a moment, PutMomentIn moved it on)
+    // (photomode: with a moment, PutMomentIn moved it on; [forceweather] under a forced weather the tracks go on being covered)
+    const float dt = momentShown_ ? (moment.live ? momentDt_ : 0.0f) : AdvanceWeather(time, clock);
     // ([planetair] a planet's lightning without rain: as a storm's of that strength, a stroke every 22 s to a minute and a half)
     flash = LightningAt(weatherSeed, clock, planetWeather && planet.dryLightning > 0 ? std::max(rain, 0.7f + 0.3f * planet.dryLightning) : rain, &stroke);
     // (the tracks in it: falling snow covers them again in about a minute and a half of heavy fall)
@@ -6131,6 +6135,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   // the flash where it is hit read those of the shield's faction first: the flash's mesh is shared by
   // three factions. The faction is the bubble's, and a flash is made at its bubble's centre.)
   impactBornNext_.clear();
+  hitSizesNext_.clear();
+  if (energyShields && energy.seraphimHit > 0 && look == Look::Modern) ShieldsHurt(frame);  // [serahit]
   if (entitiesLook_ != effectsLook) {
     entityModels_.clear();
     entityMeshes_.clear();
@@ -6210,12 +6216,13 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const double born = known == impactBorn_.end() ? clock_ : known->second;
       impactBornNext_[f.id] = born;
       const Vec3 aged{static_cast<float>(clock_ - born), static_cast<float>(std::fmod(born, 100.0)) * -0.01f, 0};
-      if (energyHere && energy.aeonDomes) aeonFlashes_.push_back({f.id, model, at, aged});  // [aeondomes] (laid below, when all bubbles are known)
+      if (energyHere && (energy.aeonDomes || energy.seraphimHit > 0)) aeonFlashes_.push_back({f.id, model, at, aged});  // [aeondomes] [serahit] (laid below, when all bubbles are known)
       else meshes.Add(model, at, aged);
       // [energy shields] a hit: the flash is made at its bubble's centre, its +z toward where it struck (shield.lua)
       if (energyHere)
         energy.AddHit({f.position[0], f.position[1], f.position[2]},
-                      Rotate(Quat{f.orientation[0], f.orientation[1], f.orientation[2], f.orientation[3]}, Vec3{0, 0, 1}), static_cast<float>(clock_ - born));
+                      Rotate(Quat{f.orientation[0], f.orientation[1], f.orientation[2], f.orientation[3]}, Vec3{0, 0, 1}), static_cast<float>(clock_ - born),
+                      energy.seraphimHit > 0 ? HitSize(f, born) : 1.0f);
       continue;
     }
     // (keyed apart from the units: the top bit set)
@@ -6230,8 +6237,9 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
                       [&](const Vec4& a, const Vec4& b) { return Length(Vec3{a.x, a.y, a.z} - eye) < Length(Vec3{b.x, b.y, b.z} - eye); });
   }
   impactBorn_.swap(impactBornNext_);
-  for (const AeonFlash& f : aeonFlashes_)  // [aeondomes] (an Aeon dome shows a hit by its rings alone)
-    if (aeonRung_.count(f.id) || energy.AeonAt({f.at.m[0][3], f.at.m[1][3], f.at.m[2][3]})) aeonRungNext_.insert(f.id);
+  hitSizes_.swap(hitSizesNext_);  // [serahit]
+  for (const AeonFlash& f : aeonFlashes_)  // [aeondomes] (an Aeon dome shows a hit by its rings alone, [serahit] a Seraphim one by its veins)
+    if (aeonRung_.count(f.id) || energy.OwnHitAt({f.at.m[0][3], f.at.m[1][3], f.at.m[2][3]})) aeonRungNext_.insert(f.id);
     else meshes.Add(f.model, f.at, f.aged);
   aeonRung_.swap(aeonRungNext_), aeonRungNext_.clear();
   aeonFlashes_.clear();
@@ -6248,6 +6256,53 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   if (wildlife && look == Look::Modern) wildlifeDraw.Listen(frame, combat_);  // (the fighting the birds hear: wildlife.h)
   combat_.clear();         // (handed over above to the looks that answer it: AddCombat)
   CpuTimes::Part(nullptr);
+}
+
+// [serahit] What each shield has lost of late (within a third of a second: a shot's flash and what it took reach a frame
+// together or a few frames apart).
+void World::ShieldsHurt(const Frame& frame) {
+  shieldOwners_.clear();
+  if (shieldHurt_.size() > 4096) shieldHurt_.clear();
+  for (const FrameUnit& u : frame.units) {
+    if (!u.hasShield || u.dead) continue;
+    ShieldHurt& s = shieldHurt_[u.id];
+    if (s.asks < 0) {  // (the Seraphim's shell alone asks how large a hit was; a mod's unit whose side its id does not say may be one)
+      const std::string side = frame.blueprints && u.blueprint < frame.blueprints->size() ? UnitFaction((*frame.blueprints)[u.blueprint]) : std::string();
+      s.asks = side.empty() || side == "seraphim" ? 1 : 0;
+    }
+    if (!s.asks) continue;
+    shieldOwners_.push_back({{u.position[0], u.position[1], u.position[2]}, u.id});
+    if (clock_ - s.at > 0.3) s.lost = 0;
+    if (s.last > 0 && u.shieldRatio > 0 && u.shieldRatio < s.last) {  // (0: down or switched off, no shot's doing)
+      if (s.lost <= 0) s.at = clock_;
+      s.lost += s.last - u.shieldRatio;
+    }
+    s.last = u.shieldRatio;
+    s.before = s.flashes, s.flashes = 0;
+  }
+}
+
+// [serahit] A flash's size: 1 for a hit that took one in twenty-five of the shield, by the root of it, 0.35 the least; settled
+// within the first third of a second, then kept.
+float World::HitSize(const FrameEntity& flash, double born) {
+  if (shieldOwners_.empty()) return 1;
+  const auto known = hitSizes_.find(flash.id);
+  float size = known == hitSizes_.end() ? 0.35f : known->second;
+  if (clock_ - born < 0.3) {
+    ShieldHurt* hurt = nullptr;
+    float nearest = std::max(2.0f, flash.scale[0] * 0.075f);
+    for (const auto& [at, id] : shieldOwners_) {
+      const float d = std::hypot(at.x - flash.position[0], at.z - flash.position[2]);
+      if (d < nearest)
+        if (const auto it = shieldHurt_.find(id); it != shieldHurt_.end()) nearest = d, hurt = &it->second;
+    }
+    if (hurt) {
+      ++hurt->flashes;
+      const float share = hurt->lost / static_cast<float>(std::max({hurt->flashes, hurt->before, 1}));
+      size = std::max(size, std::clamp(0.35f + 0.65f * std::sqrt(share / 0.04f), 0.35f, 1.25f));
+    }
+  }
+  return hitSizesNext_[flash.id] = size;
 }
 
 void World::PressUnit(const FrameUnit& u, const Frame& frame, const std::string& blueprint, const Model* model, Vec3 position, const Quat& orientation) {
@@ -7655,12 +7710,13 @@ void World::Render() {
                               up.x, up.y, up.z, static_cast<float>(view.width) / static_cast<float>(std::max(view.height, 1)),
                               back.x, back.y, back.z, camera.zNear};
       // (the water's level with a unit of reach for the swell and the surf's run up the sand; what came after the solid
-      // scene from a change of 0.02, a tenth of where the reactive mask begins; the ground and what lies within half a
-      // unit of it: grass, stones)
+      // scene from a change of 0.02, a tenth of where the reactive mask begins; the ground and what lies within a
+      // fifth of a unit of it: grass, stones. It was half a unit: that took the feet and lower legs of units for ground, and
+      // their edges blinked with the jitter)
       if (fsr3Steady)
         in.animated = post.Animated(view, axes, camera.Eye().y, haveMap_ && map.water.present ? map.water.elevation + 1.0f : -1e9f, 0.02f,
                                     haveMap_ ? terrain.HeightTexture() : gfx::Texture{}, static_cast<float>(map.width),
-                                    static_cast<float>(map.height), terrain.HeightUnit(), 0.5f);
+                                    static_cast<float>(map.height), terrain.HeightUnit(), 0.2f);
       in.steady = fsr3Steady;
     }
     in.reactive = post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); cloudZoomDraw.DrawReactive(view, clouds, motion.Texture(), post.Color()); });  // ([rainreactive] [cloudsmear])

@@ -1320,6 +1320,11 @@ class World {
   // The lamps' lit faces on the model are its texture's and keep their colour. A player's option (the viewer's
   // --head-lamp-colour file|faction|team).
   int headLampColour = 0;
+  // [headstrength] (Chris, 2026-12-29: "for headlights I wonder if we can have the new as a default and if someone wants
+  // brighter its a toggle like unit glow") How bright those head lamps are: 1 as their files have them, 0 none of their
+  // light (and no work for them), 2 twice it: the beam on the ground, its cone in the air and the glow at the lamp, as far
+  // as before. The lit faces on the model stay. A player's option (the viewer's --head-lamps <0..2>).
+  float headLampStrength = 1;
   // [hullglow] (Chris's big test of 2026-11-01: "lights being too bright at night", "a very bright red glow ... stacking on
   // top of other structures", "unit glow is a bit bright ... for battleship") a unit's own glow (its lamps of kind 'hull')
   // toned down: `hullGlow` times as strong and `hullReach` times as far as its lamps' file says (0.75 and 0.85, about half
@@ -1553,8 +1558,11 @@ class World {
     float hour = 12;                                   // 0..24
     float clouds = 0.3f, rain = 0, snow = 0, fog = 0;  // as cloudCover, rain, snow, fog
     float wet = 0, snowLying = 0;                      // what the weather has done to surfaces, 0..1
+    bool live = false;                                 // [forceweather] a match goes on under it (falling snow covers the tracks): not a photo's, which stands
+    bool snowComes = false;                            // [forceweather] snow is about to fall: what it wants made ahead (SnowAhead)
   };
   Moment moment;
+  void TakeMomentOut();  // the game's own hour and weather back, were a frame begun with a moment and never drawn (Render does it at its end)
   // (cinecam) The cinematic camera's lens (cinecam.h): its depth of field, on the finished light before the glow and
   // the tone curve (dof.h), in either look. Off at first.
   Lens lens;
@@ -1999,6 +2007,19 @@ class World {
   // when each flash on a shield (a script's entity with such a mesh) was first seen, by the
   // frames' clock: its look goes by its age
   std::unordered_map<uint32_t, double> impactBorn_, impactBornNext_;
+  // [serahit] How large a hit on a shield was: what its unit's shield lost about when its flash was made, shared among the flashes
+  // made then (a frame has a shield's strength and its flashes, not what each shot did).
+  struct ShieldHurt {
+    float last = -1, lost = 0;  // its strength in the frame before; what it lost of late
+    double at = -1e9;           // when
+    int asks = -1;              // whether its shell shows it (a Seraphim's; -1 not looked yet)
+    int flashes = 0, before = 0;  // its flashes of late, counted this frame and in the one before
+  };
+  std::unordered_map<uint32_t, ShieldHurt> shieldHurt_;
+  std::unordered_map<uint32_t, float> hitSizes_, hitSizesNext_;  // (by flash)
+  std::vector<std::pair<Vec3, uint32_t>> shieldOwners_;          // (this frame's units with a shield, where they stand)
+  void ShieldsHurt(const Frame& frame);
+  float HitSize(const FrameEntity& flash, double born);
   int massIcon_[2] = {-2, -2}, hydrocarbonIcon_[2] = {-2, -2};  // the deposits' icons, small and larger (-2: not asked for yet)
   // [fogwar] whether a unit kind is a structure (its blueprint's Physics.MotionType none), by FrameUnit::blueprint:
   // -1 not asked yet, 0 no, 1 yes
@@ -2210,7 +2231,7 @@ class World {
   // game's own hour and weather, kept aside meanwhile, put back (the end of Render)
   float AdvanceWeather(float time, double clock);
   void PutMomentIn(float time, double clock);
-  void TakeMomentOut();
+  float momentDt_ = 0;  // [forceweather] (the time PutMomentIn moved the game's weather on by)
   struct GameWeather {
     float timeOfDay, cloudCover, rain, snow, fog, wet, snowLying;
     bool weatherAuto;

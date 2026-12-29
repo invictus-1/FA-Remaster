@@ -5,7 +5,9 @@
 -- profile, in the player's first game (not a replay), when the game has settled, the graphics card's time per frame
 -- of the world's picture is measured (the host's moho64ui_MeasureFrameCost: the median of 120 frames, the card's own
 -- time, not the frame interval that vertical sync holds at the screen's rate). Above 16.7 ms (60 frames a second) a
--- dialog asks whether to lower the settings. Only on "Lower settings": Ray Tracing goes first, then the Remastered
+-- dialog asks whether to lower the settings. Only on "Lower settings": Render Scale Balanced with FSR 3 goes first (Chris,
+-- 2026-12-29: "balanced should be the norm"; in this match FSR 1 does it where the picture has anti-aliasing, FSR 3 from the next
+-- one; options.lua's RemasterNextStep), then Ray Tracing off, then the Remastered
 -- Preset one level at a time (options.lua's RemasterLowerStep), measured again after each step, until the card keeps
 -- up or Low is reached (never Off, the original's look); then one note says what was changed. The changes go in as the
 -- Options dialog's OK puts them in (optionslogic SetCurrent: each option's own `set`, the remaster_* console commands,
@@ -14,7 +16,8 @@
 -- (another program) nothing runs; a run without a window never finishes one (the card draws no frames), so it never
 -- asks.
 -- [speedtest] (ui/REQUESTS.md 97) With the main menu's first start's advice (/moho64ui/lua/firstadvice.lua): "Keep my
--- settings" there marks this check as done too (it never runs); "Use recommended" there (remaster_first_start_advice = 2):
+-- settings" there marks this check as done too (it never runs); "Use recommended" there (remaster_first_start_advice = 2, or 3 for
+-- "Lower the settings", without the Render Scale):
 -- this check measures as always and, where the card is still too slow, its question says "still".
 local RemasterUIUtil = import("/lua/ui/uiutil.lua")
 -- (the quick load's box says which map or mod is not here as it was, or whose game files the save needs: otherfiles.lua)
@@ -56,16 +59,19 @@ local function RemasterMeasure()
     return ms
 end
 
--- Ray Tracing off first, then the Remastered Preset a level at a time, measured after each step; then the note.
-local function RemasterLower(ms)
+-- Render Scale Balanced first, then Ray Tracing off, then the Remastered Preset a level at a time, measured after each step;
+-- then the note.
+local function RemasterLower(ms, scaleNamed)
     local logic = import("/lua/options/optionslogic.lua")
     local looks = import("/lua/options/options.lua")
     RemasterFirstStart.state = 'lowering'
-    local rayTracingOff, level = false, nil
+    local scaled, rayTracingOff, level = false, false, nil
     while ms > remasterBudgetMs do
         local current = logic.GetCurrent()
-        local changes, stepLevel = looks.RemasterLowerStep(current)
-        if not changes then break end
+        local changes, stepLevel = looks.RemasterNextStep(current)
+        -- (not without a word to a player who has turned a smaller Render Scale down: only where the question named it)
+        if not changes or changes.remaster_upscale and not scaleNamed then break end
+        if changes.remaster_upscale then scaled = true end
         for key, value in changes do current[key] = value end
         logic.SetCurrent(current)  -- (the Options dialog's OK: each changed option's `set`, then the profile saved)
         if changes.remaster_ray_tracing == 0 then rayTracingOff = true end
@@ -73,10 +79,11 @@ local function RemasterLower(ms)
         ms = RemasterMeasure()
         table.insert(RemasterFirstStart.steps, { changes = changes, ms = ms })
         RemasterLog(string.format("%s; the card now takes %.2f ms a frame",
-            stepLevel and ("the Remastered Preset lowered to " .. remasterLevelNames[stepLevel]) or "Ray Tracing turned off", ms))
+            stepLevel and ("the Remastered Preset lowered to " .. remasterLevelNames[stepLevel]) or changes.remaster_upscale and "Render Scale set to Balanced, with FSR 3" or "Ray Tracing turned off", ms))
     end
     local named = logic.GetCurrent().remaster_preset
     local changed = {}
+    if scaled then table.insert(changed, LOC("Render Scale is now Balanced")) end
     if rayTracingOff then table.insert(changed, LOC("Ray Tracing is now off")) end
     if level then
         if named == level then
@@ -113,18 +120,22 @@ function RemasterFirstStartCheck()
         RemasterFirstStart.state = 'fast'
         return
     end
-    local logic = import("/lua/options/optionslogic.lua")
-    if not import("/lua/options/options.lua").RemasterLowerStep(logic.GetCurrent()) then
+    local logic, looks = import("/lua/options/optionslogic.lua"), import("/lua/options/options.lua")
+    local first = looks.RemasterNextStep(logic.GetCurrent())
+    local scale = first and first.remaster_upscale
+    if not first then
         RemasterLog(string.format("the card takes %.2f ms a frame, but the remastered looks are as low as they go: no question", ms))
         RemasterCheckDone()
         RemasterFirstStart.state = 'nothing'
         return
     end
     while IsNISMode() do WaitSeconds(0.5) end
-    local recommended = (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}).remaster_first_start_advice == 2
+    local recommended = (import("/lua/user/prefs.lua").GetFromCurrentProfile('options') or {}).remaster_first_start_advice
+    recommended = recommended == 2 or recommended == 3
     local text = string.format(recommended and LOC("Even with the recommended settings, your graphics card still takes %.0f ms a frame; 60 frames a second need under 16.7.")
         or LOC("Your graphics card takes %.0f ms a frame; 60 frames a second need under 16.7."), ms) .. " " ..
-        LOC("Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time.")
+        (scale and LOC("Lowering the settings keeps the game smooth: Render Scale Balanced goes first (the world is drawn a little smaller and sharpened up to your screen), then Ray Tracing goes off, then the Remastered Preset goes down one level at a time.")
+            or LOC("Lowering the settings keeps the game smooth: Ray Tracing goes first, then the Remastered Preset one level at a time."))
     RemasterFirstStart.question = text
     RemasterFirstStart.state = 'asking'
     RemasterLog(string.format("the card takes %.2f ms a frame: asking", ms))
@@ -133,7 +144,7 @@ function RemasterFirstStartCheck()
         "Lower settings", function()
             RemasterLog("the player chose to lower the settings")
             RemasterCheckDone()
-            ForkThread(RemasterLower, ms)
+            ForkThread(RemasterLower, ms, scale)
         end,
         "Keep", function()
             RemasterLog("the player kept the settings")

@@ -247,7 +247,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   the water mirrors land and rocks strongly (on, the default: Chris's "Yes, default on"), or as before (off); the
   Remastered tab's Water, `remaster_land_mirror` (`docs/ui-options-layout.md` 8).
 - The Options' sliders show their effect while they are dragged (ours; Chris's pick of 2026-11-09): Unit Glow at
-  Night, Haze & Mist and Sharpen send their look at every step of a drag (the game's dialog calls an option's
+  Night, Head Lamp Brightness, Haze & Mist and Sharpen send their look at every step of a drag (the game's dialog calls an option's
   `update` there), so with the menu's flight or a game behind the dialog a look is judged at once. When the dialog
   closes each is given the profile's kept value: the new one after OK, the one before after Cancel, also for a
   slider on a tab the player has left (`data/hook/lua/options/options.lua` Preview / RemasterEndPreview, the
@@ -266,7 +266,10 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   `tests/watch_defeat.lua`, both ways). The defeat's Score button stays through that change (2026-11-11): FAF's
   `tabs.lua` clears its mode texts whenever the focus army changes before the game is over, which took the button
   away a moment after the defeat had put it up; the one change the hook makes itself is not passed on to that
-  handler (`tests/draw.lua` case together, `tests/watch_defeat.lua`).
+  handler (`tests/draw.lua` case together, `tests/watch_defeat.lua`). Units made for the defeated army with the unit
+  spawner (cheats on) give the player that army back, once a defeat, so that he can order them (2026-12-29;
+  `RemasterSpawnedFor` there, called by the hook of `commandmode.lua`; `tests/spawn_after_defeat.lua`). Without FAF the
+  spawner makes no unit for a defeated army, as in the original.
 - A transport's Unload and Ferry buttons give their orders (2026-11-11). Both buttons, and their keys, gave NO order until then: the table an order mode's click is issued from (`IssueOrder`, `user/user_units.cpp`) had neither `Transport` (the button's name for the order to unload: the command type TransportUnloadUnits, `UnitCommandCapToCommandType` 0x821f50) nor `Ferry`. Found by the first test that pressed them (`tests/orders_air.lua`, written with `orders_work.lua` and `orders_missiles.lua` for the eight orders no test gave: reclaim, sacrifice, overcharge, unload, ferry, nuke, tactical missile, teleport; `tests/orders_sim.lua` makes their units in the simulation). The other six worked. 
   What such an order goes to is READ since 2026-12-11 (next point).
 - An order chosen by its button or key goes where the original's does (2026-12-11; the cases of
@@ -539,7 +542,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   no cinematic showing, the graphics card's time per frame of the world's picture is measured (`FrameCostMeter`,
   `moho64ui_MeasureFrameCost` / `moho64ui_FrameCost`: the median of 120 frames after 30 left out, the card's own
   time `WorldPicture::LastStats().gpuMs`, not the frame interval). Above 16.7 ms a dialog (the game's
-  `UIUtil.QuickDialog`) gives the time and asks: "Lower settings" turns Ray Tracing off first, then the Remastered
+  `UIUtil.QuickDialog`) gives the time and asks: "Lower settings" first sets Render Scale Balanced with
+  FSR 3 (`RemasterScaleStep`; Chris, 2026-12-29; on 1080 lines and more; where the player
+  has turned a smaller one down already only when nothing else is left to ask for, `RemasterNextStep`), then turns Ray Tracing off, then takes the Remastered
   Preset one level at a time (`RemasterLowerStep` in the options hook; never to Off, never raising what the
   player set lower), measured again after each step (the looks turned off take effect at once), until the card
   keeps up or Low is reached, then one note says what changed; "Keep" changes nothing. Either way the profile's

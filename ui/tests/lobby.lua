@@ -116,7 +116,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight, and all of them", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text .. ", " .. items[1].custom.states[9].text, "9 Water, All Sections Open")
-    check("79 rows: Go to Section, 8 headers, 70 options", table.getn(items), 79)
+    check("80 rows: Go to Section, 8 headers, 71 options", table.getn(items), 80)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -186,10 +186,10 @@ video.remaster_tracers.set('remaster_tracers', 1, false)
 video.remaster_effects_quality.set('remaster_effects_quality', 0.5, false)
 check("and the effects quality follows", moho64ui_Looks().effectsQuality, 0.5)
 video.remaster_effects_quality.set('remaster_effects_quality', 1, false)
--- (on a 4K screen Quality and FSR 3 from the first start: Chris, 2026-12-25; this test runs on both sizes)
+-- (on a 4K screen Balanced and FSR 3 from the first start: Chris, 2026-12-25; this test runs on both sizes)
 local wide, high = moho64ui_WindowPixels(0)
 local large = wide * high >= 7000000
-check("the Remastered tab has Render Scale (FSR 1 or FSR 3 scale it up), off unless chosen or the screen is large", video.remaster_upscale and string.format("%.2f", video.remaster_upscale.default), large and "0.67" or "1.00")
+check("the Remastered tab has Render Scale (FSR 1 or FSR 3 scale it up), off unless chosen or the screen is large", video.remaster_upscale and string.format("%.2f", video.remaster_upscale.default), large and "0.59" or "1.00")
 -- FSR 3 (the renderer's request 30): off unless chosen; on, the scene is drawn with one sample a pixel
 -- (FAF 3840, 2026-11-04: new games are made by 3840's rules, and the menus name that version too: Chris)
 check("the front end's GetVersion: the version new games are made with", GetVersion(), "1.5.3840")

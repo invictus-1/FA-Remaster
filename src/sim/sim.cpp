@@ -1592,6 +1592,11 @@ constexpr char kCampaignBranchUid[] = "6aafe20a-e851-11db-b8be-ecc755d89593";
 }  // namespace
 
 bool Sim::RulesFixesWanted() const {
+  // (without FAF: the stock loader leaves a map's own blueprints out, docs/deviations.md "Without FAF")
+  if (PlainGameFiles(*vfs_)) {
+    const std::string folder = MapFolderOf(mapFile);
+    return !folder.empty() && !vfs_->FindFiles(folder, "*.bp").empty();
+  }
   for (const std::string& uid : modUids_)
     if (hostfs::ToLower(uid) == kCampaignBranchUid) return true;
   return false;
@@ -2052,12 +2057,20 @@ bool Sim::Start(const SessionDescription& session) {
   }
   // A fix made in the blueprints needs the rules state: the hosts load the rules (LoadRules) before the session
   // says whether the fixes are on, so the rules are the original's. With the fixes, and only in a game that has
-  // what such a fix is for (today the stock campaign mod's blueprints, deviations.md 4), they are loaded again,
-  // now with the fix files joined as in the sim state. Nothing else changes: a game without that mod, and every
-  // playback of the original's replays, keeps the rules as LoadRules made them.
-  if (fixes && rules_ && RulesFixesWanted() && !PlainGameFiles(*vfs_)) {
-    Logf(LogLevel::Info, "moho64: the rules are loaded again with the engine's script fixes (the stock campaign mod)");
-    if (!LoadRulesState(true)) return false;
+  // what such a fix is for (the stock campaign mod's blueprints, deviations.md 4; without FAF a map with blueprints of
+  // its own), they are loaded again, now with the fix files joined as in the sim state. Nothing else changes: any other
+  // game, and every playback of the original's replays, keeps the rules as LoadRules made them.
+  mapFile = session.header.map;
+  if (fixes && rules_ && RulesFixesWanted()) {
+    Logf(LogLevel::Info, "moho64: the rules are loaded again with the engine's script fixes (%s)",
+         PlainGameFiles(*vfs_) ? "the map's own blueprints" : "the stock campaign mod");
+    if (!LoadRulesState(true)) {
+      // (without FAF a map's broken blueprint stops the stock loader's later steps: such a map plays as it did there,
+      // without its own blueprints)
+      if (!PlainGameFiles(*vfs_)) return false;
+      Logf(LogLevel::Warning, "moho64: the map's own blueprints stop the game's rules from loading: played without them");
+      if (!LoadRulesState(false)) return false;
+    }
   }
   return Start(session.header);
 }

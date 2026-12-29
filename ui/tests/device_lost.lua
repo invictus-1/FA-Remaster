@@ -317,7 +317,7 @@ ForkThread(function()
             if world[k] ~= looks[k] then table.insert(wrong, k .. " " .. tostring(world[k]) .. "/" .. tostring(looks[k])) end
         end
         if (world.photoLook and 1 or 0) ~= (looks.photoLook ~= 0 and 1 or 0) then table.insert(wrong, "photoLook " .. tostring(world.photoLook) .. "/" .. tostring(looks.photoLook)) end
-        for _, k in { "sharpen", "hazeMist", "iconScale", "bloomIntensity", "meshDetail" } do
+        for _, k in { "sharpen", "hazeMist", "headLampStrength", "iconScale", "bloomIntensity", "meshDetail" } do
             if not near(world[k], looks[k], 1e-4) then table.insert(wrong, k .. " " .. tostring(world[k]) .. "/" .. tostring(looks[k])) end
         end
         return table.concat(wrong, ", ")
@@ -336,6 +336,7 @@ ForkThread(function()
     ConExecute("remaster_photo_look 2")
     ConExecute("remaster_sharpen 0.35")
     ConExecute("remaster_haze_mist 1.5")
+    ConExecute("remaster_head_lamp_brightness 1.7")
     ConExecute("remaster_tracers 0")
     ConExecute("remaster_energy_shields 0")
     ConExecute("remaster_night_sky 0")

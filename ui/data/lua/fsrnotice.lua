@@ -4,7 +4,7 @@
 -- a Render Scale or FSR 3 already, nor with the original's look. Called by the main menu's hook (ui/data/hook/lua/ui/menus/main.lua).
 local Advice = import("/moho64ui/lua/firstadvice.lua")
 
-local kKey = 'remaster_fsr_told'  -- (in the profile's options; 2: optionslogic.lua, FollowLook)
+local kKey = 'remaster_fsr_told'  -- (in the profile's options; 2, 4: optionslogic.lua, FollowLook)
 
 -- For the tests: state 'off' (nothing to say yet), 'before' (asked before, or on already), 'asking', 'used', 'kept'.
 State = { state = 'off' }
