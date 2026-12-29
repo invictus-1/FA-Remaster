@@ -22,7 +22,7 @@ namespace moho::simheap {
 
 constexpr uintptr_t kBase = 0x200000000000;        // (free in every 64-bit Windows and Linux process we start)
 constexpr size_t kReserve = size_t{64} << 30;      // address space only; memory is taken as the block grows
-constexpr int kHeaps = 130;
+constexpr int kHeaps = 146;
 
 bool Open();   // reserves the block and makes its bookkeeping; false: the address is taken (nothing changed)
 void Close();  // gives everything back: no pointer into the block may be used after it
@@ -36,7 +36,9 @@ size_t UsableSize(const void* p);
 // Where this thread's operator new takes its memory (src/app/new_delete.cpp) and where a Lua state made now goes: -1 =
 // the usual allocators, else a heap of the block. Heap 0 is the Lua states'.
 constexpr int kLuaHeap = 0, kSimThreadHeap = 1;  // (a pool worker w takes kSimThreadHeap + w)
+constexpr int kThinkHeap = 129;                   // (the script state of think space n: kThinkHeap + n, n = 1..16)
 inline thread_local int tl_heap = -1;
+inline thread_local int tl_luaHeap = kLuaHeap;  // where this thread's Lua takes its memory: a think space's own in its phase
 class Scope {
  public:
   explicit Scope(int heap) : was_(tl_heap) { tl_heap = heap; }

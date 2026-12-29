@@ -80,7 +80,11 @@ class SimBlueprints {
   // The sound objects CopyToSim made from these blueprints, by handle (sim/bp_reflect.cpp; multicore step 1: the
   // list was process-wide)
   std::shared_ptr<struct SoundState> sounds;
-  void PushTable(lua_State* L, const BlueprintInfo& bp) const { lua_rawgeti(L, LUA_REGISTRYINDEX, bp.ref); }
+  // (a think state has its own SimBlueprints of the same rules, and so its own references: the same ordinal there)
+  void PushTable(lua_State* L, const BlueprintInfo& bp) const {
+    const SimBlueprints* own = From(L);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, own && own != this ? own->all_[static_cast<size_t>(bp.ordinal)].ref : bp.ref);
+  }
   size_t Count() const { return all_.size(); }
 
   // Category name -> member entity indices (as listed in the blueprints' Categories).

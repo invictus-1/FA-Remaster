@@ -20,6 +20,7 @@
 // - CPlatoon:LoadUnits 0x730970 -> CPlatoon::LoadUnits 0x728a70, CPlatoon:UnloadUnitsAtLocation 0x730b90 ->
 //   CPlatoon::UnloadUnitsAtLocation 0x7291c0 (no script of the game or of the lab's mods calls either).
 // What is inferred and not read is said where it is used.
+#include "core/workers.h"
 #include "sim/ai_build.h"
 
 #include <algorithm>
@@ -406,7 +407,8 @@ bool AiBuildPlansBlock(Sim& sim, AiBrain* brain, const BlueprintInfo& bp, float 
     Unit* b = e && e->kind == Entity::Kind::Unit ? static_cast<Unit*>(e) : nullptr;
     const bool gone = !c || (c->units.empty() && std::find(sim.commandsEmptied.begin(), sim.commandsEmptied.end(), c) == sim.commandsEmptied.end());
     if (gone || !b || Dead(b)) {
-      it = plans.erase(it);
+      if (InParallelTask()) ++it;  // (a think space only asks: the next asker of the match's own thread clears it)
+      else it = plans.erase(it);
       continue;
     }
     // the order's blueprint (cmd+0x60) at its target (CAiTarget::GetTargetPosGun 0x5e2a90 of cmd+0x11c): its skirt

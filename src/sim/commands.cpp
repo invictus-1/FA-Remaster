@@ -3533,6 +3533,16 @@ static bool UnitHasNavigator(const Unit* u) {
   return u->motion.bp && u->motion.bp->motionType >= kMotionLand && u->motion.bp->motionType <= kMotionAmphibiousFloating;
 }
 
+void MakeNavigator(Sim& sim, Unit* u) {
+  auto nav = std::make_unique<NavigatorObject>();
+  nav->unit = u;
+  u->navigator = nav.get();
+  lua_State* M = sim.L();  // (always the main state's object, also when a think state asks first)
+  CreateObject(M, nav.get(), "CAiNavigatorImpl");
+  lua_pop(M, 1);
+  sim.Own(std::move(nav));
+}
+
 // cfunc_UnitGetNavigatorL 0x6cc350: unit+0x54c's Lua object, nil when there is none (0x6cc3e0) - also after
 // KillCleanup / ~Unit deleted it (EndNavigatorObject).
 int l_GetNavigator(lua_State* L) {
@@ -3541,20 +3551,19 @@ int l_GetNavigator(lua_State* L) {
     lua_pushnil(L);
     return 1;
   }
-  if (!u->navigator) {
-    auto nav = std::make_unique<NavigatorObject>();
-    nav->unit = u;
-    u->navigator = nav.get();
-    CreateObject(L, nav.get(), "CAiNavigatorImpl");
-    lua_pop(L, 1);
-    S(L)->Own(std::move(nav));
-  }
+  if (!u->navigator) MakeNavigator(*S(L), u);
   PushObject(L, u->navigator);
   return 1;
 }
 
 NavigatorObject* N(lua_State* L) { return CheckObject<NavigatorObject>(L, 1); }
 }  // namespace
+
+// (sim/think.cpp) every navigator object a think space may ask for in its phase
+void ThinkPrepareNavigators(Sim& sim) {
+  for (Unit* u : sim.units())
+    if (!u->navigator && !u->navigatorGone && UnitHasNavigator(u)) MakeNavigator(sim, u);
+}
 
 // The unit's navigator is deleted (Unit::KillCleanup 0x6a8804..0x6a881a: unit+0x54c deleted (vt[0] with 1) and set to
 // null; ~Unit 0x6a6cdb for a unit destroyed without a kill): its Lua table loses its object (IsDestroyed; its methods

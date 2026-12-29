@@ -139,6 +139,9 @@ template <> struct ScriptTypeOf<AiBrain> { static constexpr uint32_t bit = kType
 // parallel order, our own (new games: the same result at any thread count). Sim::order, decided by Start.
 enum class SimOrder { kOriginal, kParallel };
 
+class ThreadScheduler;
+class ThinkSpace;  // (sim/think.h)
+
 class Sim {
  public:
   Sim(Vfs* vfs, std::vector<std::string> hookDirs, std::vector<std::string> modUids);
@@ -286,6 +289,7 @@ class Sim {
   static bool UseWholeMap(const Army* a) { return a && a->ignorePlayableRect; }
   // The sim stream (Sim+0x904, CMersenneTwister; engine-ref sim_random.md): MT19937 seeded once with the
   // session seed. Every engine and sim-Lua draw comes from it, in the original's order.
+  std::mt19937* ThinkRandom(lua_State* L);  // (a think space's own stream; nullptr in the match's state)
   uint32_t NextUInt32() {
     uint32_t r = rng_();
     ++rngDraws_;
@@ -858,6 +862,9 @@ class Sim {
   // on, an army that is out of the game is ordered as any other army the source does not command (a cheat test).
   // Off: the original's, no orders for it at all.
   bool ordersAfterDefeat = false;
+  // Ours, a rule of a new game (replay.h ScenarioThinkApart; MOHO64_THINK_APART=0 / 1 for a test; docs/deviations.md 36):
+  // a mod's computer players think in script states of their own, one a team, at the same time (sim/think.h).
+  bool thinkApart = false;
   // Ours, a rule of a new game (replay.h ScenarioFastPaths; MOHO64_FAST_PATHS=0 / 1 for a test): the armies' path queues do
   // more work a beat (HPathTables::ArmyWork), so a big group sets off together.
   bool fastPaths = false;
@@ -995,6 +1002,9 @@ class Sim {
   std::unique_ptr<ScriptState> rules_;
   std::unique_ptr<ScriptState> state_;
   std::unique_ptr<ThreadScheduler> threads_;
+  // (thinkApart) script states beside the match's, one a team of computer players (sim/think.h)
+  std::vector<std::unique_ptr<ThinkSpace>> think_;
+  std::unique_ptr<struct ThinkTraffic> thinkTraffic_;
   std::unique_ptr<TerrainMap> map_;
   std::unique_ptr<Navigation> nav_;
   std::unique_ptr<EntityGrid> egrid_;

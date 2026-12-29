@@ -2201,3 +2201,15 @@ tr: 重型火炮、战列舰等射速较慢的单位会显示一个进度条，�
 
 en: This map has changed since the replay was recorded. The replay may play out differently.
 tr: 该地图在录制重播之后有过改动，重播的过程可能会有所不同。
+
+en: the map's file is missing
+tr: 地图文件缺失
+
+en: the map's file is damaged
+tr: 地图文件已损坏
+
+en: its scripts did not start; a mod or a map with a mistake in it, or a missing file of the game, can be the cause
+tr: 游戏脚本未能启动；可能是某个模组或地图有错误，或游戏缺少文件
+
+en: files of FA Remastered itself are missing (data/fixes): run its installer again
+tr: FA Remastered 自身的文件缺失（data/fixes）：请重新运行安装程序

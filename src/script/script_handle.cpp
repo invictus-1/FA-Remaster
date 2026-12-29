@@ -2,8 +2,10 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <vector>
 
 #include "script/script_state.h"
+#include "sim/script_object.h"
 
 namespace moho {
 namespace {
@@ -34,7 +36,99 @@ bool IsObjectHandleMeta(lua_State* L, int idx) {
 
 ScriptObject::~ScriptObject() { UnbindLua(); }
 
+ThinkTwins::ThinkTwins(lua_State* L, lua_State* match, Make make) : L_(L), match_(match), make_(make) {
+  ScriptState::From(L)->twins = this;
+  ScriptState::From(match)->listeners.push_back(this);
+}
+ThinkTwins::~ThinkTwins() {
+  for (auto& [o, t] : twins_)
+    if (t.box) *t.box = nullptr;
+  std::erase(ScriptState::From(match_)->listeners, this);
+  ScriptState::From(L_)->twins = nullptr;
+}
+ThinkTwins* ThinkTwins::Of(lua_State* L) {
+  const ScriptState* s = ScriptState::From(L);
+  return s ? s->twins : nullptr;
+}
+ThinkTwins::Twin& ThinkTwins::Get(lua_State* L, ScriptObject* obj) {
+  auto it = twins_.find(obj);
+  if (it != twins_.end()) return it->second;
+  lua_newtable(L);
+  const int t = lua_gettop(L);
+  void** box = static_cast<void**>(lua_newuserdata(L, sizeof(void*)));
+  *box = obj;
+  lua_gpg_checkgc(L);
+  lua_gpg_rawgetstr(L, LUA_REGISTRYINDEX, "moho64.cobject");
+  lua_setmetatable(L, -2);
+  lua_pushcobjectkey(L);
+  lua_insert(L, -2);
+  lua_rawset(L, t);
+  lua_pushvalue(L, t);
+  Twin tw;
+  tw.ref = luaL_ref(L, LUA_REGISTRYINDEX);
+  tw.box = box;
+  Twin& kept = twins_.emplace(obj, tw).first->second;  // (before make: its fields may ask for the object again)
+  make_(L, obj);  // the table on top: class and fields
+  lua_settop(L, t - 1);
+  return kept;
+}
+void ThinkTwins::Push(lua_State* L, ScriptObject* obj) { lua_rawgeti(L, LUA_REGISTRYINDEX, Get(L, obj).ref); }
+bool ThinkTwins::PushGone(lua_State* L, const void* table) {
+  auto it = gone_.find(table);
+  if (it == gone_.end()) return false;
+  lua_rawgeti(L, LUA_REGISTRYINDEX, it->second.ref);
+  return true;
+}
+void ThinkTwins::Beat(unsigned tick) {
+  tick_ = tick;
+  for (; !goneInOrder_.empty() && goneInOrder_.front().second <= tick; goneInOrder_.pop_front()) {
+    auto it = gone_.find(goneInOrder_.front().first);
+    if (it == gone_.end()) continue;
+    luaL_unref(L_, LUA_REGISTRYINDEX, it->second.ref);
+    luaL_unref(match_, LUA_REGISTRYINDEX, it->second.match);
+    gone_.erase(it);
+  }
+}
+void ThinkTwins::Drop(ScriptObject* obj, const void* table, int matchRef) {
+  auto it = twins_.find(obj);
+  if (it != twins_.end() && !gone_.count(table)) {
+    lua_rawgeti(L_, LUA_REGISTRYINDEX, it->second.ref);
+    const int ref = luaL_ref(L_, LUA_REGISTRYINDEX);
+    lua_rawgeti(match_, LUA_REGISTRYINDEX, matchRef);
+    gone_[table] = {ref, luaL_ref(match_, LUA_REGISTRYINDEX), tick_ + kGoneBeats};
+    goneInOrder_.emplace_back(table, tick_ + kGoneBeats);
+  }
+  if (it == twins_.end()) return;
+  if (obj->typeBits & kTypeUnit) {  // (as the match's own table says from then on)
+    lua_rawgeti(L_, LUA_REGISTRYINDEX, it->second.ref);
+    lua_pushstring(L_, "Dead");
+    lua_pushboolean(L_, 1);
+    lua_rawset(L_, -3);
+    lua_pop(L_, 1);
+  }
+  if (obj->typeBits & kTypeProp) {  // (what it was worth and where it lay: the match's own table still says so afterwards)
+    lua_rawgeti(L_, LUA_REGISTRYINDEX, it->second.ref);
+    for (const char* k : {"MaxMassReclaim", "MaxEnergyReclaim", "CachePosition"}) {
+      lua_pushstring(L_, k);
+      lua_pushstring(L_, k);
+      lua_gettable(L_, -3);
+      lua_rawset(L_, -3);
+    }
+    lua_pop(L_, 1);
+  }
+  *it->second.box = nullptr;
+  luaL_unref(L_, LUA_REGISTRYINDEX, it->second.ref);
+  if (it->second.positionRef != LUA_NOREF) luaL_unref(L_, LUA_REGISTRYINDEX, it->second.positionRef);
+  twins_.erase(it);
+}
+
 void ScriptObject::UnbindLua() {
+  if (const ScriptState* s = L_ && ref_ != LUA_NOREF ? ScriptState::From(L_) : nullptr; s && !s->listeners.empty()) {
+    lua_rawgeti(L_, LUA_REGISTRYINDEX, ref_);
+    const void* table = lua_topointer(L_, -1);
+    lua_pop(L_, 1);
+    for (ThinkTwins* t : s->listeners) t->Drop(this, table, ref_);
+  }
   if (box_) *box_ = nullptr;
   box_ = nullptr;
   if (L_ && ref_ != LUA_NOREF) luaL_unref(L_, LUA_REGISTRYINDEX, ref_);
@@ -79,11 +173,23 @@ void BindObject(lua_State* L, int idx, ScriptObject* obj) {
   obj->box_ = box;
 }
 
+void SetEndedHandle(lua_State* L, int t) {
+  void** box = static_cast<void**>(lua_newuserdata(L, sizeof(void*)));
+  *box = nullptr;
+  lua_gpg_checkgc(L);
+  lua_gpg_rawgetstr(L, LUA_REGISTRYINDEX, kBoxMeta);
+  lua_setmetatable(L, -2);
+  lua_pushcobjectkey(L);
+  lua_insert(L, -2);
+  lua_rawset(L, t);
+}
+
 void PushObject(lua_State* L, ScriptObject* obj) {
   if (!obj || obj->ref_ == LUA_NOREF) {
     lua_pushnil(L);
     return;
   }
+  if (ThinkTwins* t = ThinkTwins::Of(L)) return t->Push(L, obj);
   lua_rawgeti(L, LUA_REGISTRYINDEX, obj->ref_);
 }
 

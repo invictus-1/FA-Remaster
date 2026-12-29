@@ -1095,7 +1095,18 @@ bool BpInCategory(Sim& sim, const BlueprintInfo* bp, const char* name) {
 
 // ---- blueprint data --------------------------------------------------------------------------------
 
+void UnitWeapon::PushBlueprint(lua_State* L) const {
+  if (!ThinkTwins::Of(L)) return lua_rawgeti(L, LUA_REGISTRYINDEX, bpRef);
+  Sim::From(L)->blueprints().PushTable(L, *unit->blueprint);
+  lua_pushstring(L, "Weapon");
+  lua_rawget(L, -2);
+  lua_rawgeti(L, -1, bpIndex);
+  lua_replace(L, -3);
+  lua_pop(L, 1);
+}
+
 const WeaponBp& GetWeaponBp(lua_State* L, int bpRef) {
+  L = Sim::From(L)->L();  // (the reference is the match's own state's)
   // (by the table's address in the sim state)
   static const SimCache<std::map<const void*, std::unique_ptr<WeaponBp>>> cacheSlot;
   auto& cache = cacheSlot.For(*Sim::From(L));

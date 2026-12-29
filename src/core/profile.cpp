@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/workers.h"
 #include "script/lua.hpp"
 
 #ifdef _WIN32
@@ -78,6 +79,7 @@ void Exit(lua_State*) {
 }
 
 void GcHook(lua_State*, int end) {
+  if (InParallelTask()) return;  // (the think spaces' own, several at once)
   if (!end) {
     g_gcT0 = NowMs();
     return;
