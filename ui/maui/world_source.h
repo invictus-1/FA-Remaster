@@ -96,6 +96,7 @@ struct WorldRangeRing {
   float centre[3];
   float radius;
   float innerRadius;  // 0: none
+  uint32_t unit = 0xffffffffu;  // the unit whose ring it is and whom it follows; 0xffffffff: none (it stays)
 };
 struct WorldRangeGroup {
   uint32_t color = 0xffffffffu;      // 0xAARRGGBB
@@ -404,6 +405,10 @@ class WorldSource {
   virtual void ClearPhotoMoment() {}
   virtual PhotoMoment GetPhotoMoment() const { return PhotoMoment(); }
   virtual std::vector<std::string> WeatherKinds() const { return {}; }
+  // The weather the player asked for in the console (`weather`), a number of WeatherKinds, -1: the game's own. The
+  // picture's alone (WorldPicture::SetForcedWeather): the day goes on, the simulation knows nothing of it.
+  virtual void SetForcedWeather(int, float) {}
+  virtual int ForcedWeather() const { return -1; }
   // The photo mode's lens (World::lens while it is open and while the picture eases back from it).
   virtual void SetPhotoLens(const PhotoLens&) {}
   // What is under a pixel of the picture last drawn (WorldPicture::FocusAt): its distance along the line of sight; 0

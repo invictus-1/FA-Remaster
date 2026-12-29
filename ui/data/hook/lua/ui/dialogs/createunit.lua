@@ -24,3 +24,10 @@ if type(RemasterGameSearchInUnit) == 'function' then
         return string.find(id, t) or string.find(kept[1], t) or string.find(kept[2], t)
     end
 end
+
+-- The window first opened after the player's defeat, while he watches the whole map (Watch after Defeat): it takes the
+-- focus army as the army to make units for, and there is none; his own army then, as when he had opened it before.
+-- (The two files are one chunk: the game's own `currentArmy` is in reach here.)
+if currentArmy == -1 then
+    currentArmy = import("/lua/ui/game/gameresult.lua").RemasterWatchAfterDefeat.army or currentArmy
+end

@@ -2042,7 +2042,7 @@ std::vector<SnowProp> World::SnowPropList(int* trees) const {
 // [snowhitch] Whether snow may come in this game: falling or lying now, or the weather changing by itself in a climate whose
 // spells bring snow (the cold one's; an autumn map's temperate weather draws from the autumn climate, as AdvanceWeather).
 bool World::SnowAhead() const {
-  if (snow > 0 || snowLying > 0) return true;
+  if (snow > 0 || snowLying > 0 || (moment.on && moment.snowComes)) return true;
   const Climate climateNow = ClimateNow();
   return weatherAuto && ClimateSnows(climateNow);
 }

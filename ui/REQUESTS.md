@@ -4,7 +4,7 @@ What the interface needs from the other tracks: what, why, the smallest form of 
 track answers under the request.
 
 The closed requests (DONE, ANSWERED, DROPPED) are in `docs/archive/ui-requests-until-2026-12-12.md`, unchanged; a number
-named in the code or the notes that is not below is there. The next free number is 105.
+named in the code or the notes that is not below is there. The next free number is 106.
 
 ## To the engine track
 
@@ -55,6 +55,16 @@ what (2) costs a beat on replay 42's late part (it goes through all units), meas
 ui decides whether it runs in every game.
 
 ## To the renderer track
+
+### 105. DONE by the renderer 12-29 (render 291dff87, `SetForcedWeather`, `ForcedWeather`, `ClearForcedWeather`): A weather the player asks for, in the picture only (2026-12-29; Chris's wish in the big test)
+
+**DONE.**
+- **What:** `void SetForcedWeather(int weather, float strength = 1)` in `WorldPicture` (a number of `WeatherKinds`; -1: the
+  game's own again) and `int ForcedWeather() const` (-1: none). The day goes on by the game's clock; only the clouds, rain,
+  snow, fog, the wet and the lying snow are the kind's. Eased in and out over some seconds. The photo mode's moment lies
+  over it. It stays through a lost device and a world made anew; the interface sets -1 when a match begins.
+- **Why:** "We should have weather commands so I can force weather." The console's `weather rain|storm|...|auto`.
+- **Why not `SetPhotoMoment`:** it holds the hour too.
 
 ### 104. The real ocean with a value of its own beside the weather effects (2026-12-25; wanted for the Remastered tab's new order)
 

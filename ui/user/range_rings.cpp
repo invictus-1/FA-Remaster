@@ -544,6 +544,7 @@ void ToGroups(const RangeStore& store, const RangeView& view, const std::vector<
       for (int i = 0; i < 3; ++i) ring.centre[i] = r.at[i];
       ring.radius = r.outer;
       ring.innerRadius = r.inner > 0 ? r.inner : 0;
+      if (view.interpolate) ring.unit = r.unit;
       g.rings.push_back(ring);
       ids.push_back(r.unit);
     }
