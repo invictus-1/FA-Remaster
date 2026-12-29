@@ -153,7 +153,8 @@ class Sim {
   // data/fixes/hook at each call). For a host's own states that should see what the sim's see, e.g. the interface
   // host's blueprint state when `fixes` and RulesFixesWanted() (ui REQUESTS 35).
   static void JoinFixesHooks(ScriptState& st);
-  // A fix in the blueprints is for one of the game's mods (today the stock campaign mod, deviations.md 4): with
+  // A fix in the blueprints is for one of the game's mods (today the stock campaign mod, deviations.md 4) or, without
+  // FAF, for a map with blueprints of its own: with
   // `fixes`, Start(SessionDescription) loads the rules again with the fix files.
   bool RulesFixesWanted() const;
   // The rules state for a host's own state (ui REQUESTS 46). The original makes one RRuleGameRules per session
