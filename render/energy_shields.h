@@ -120,6 +120,8 @@ class EnergyShields {
   // with a line of light on it); 0: as before. `thin`: how much of each faction's shell at rest is there (UEF, Aeon, Cybran,
   // Seraphim; 1: as before); a hit's light stays as it was.
   float softEdge = 1, thin[4] = {0.8f, 0.8f, 0.8f, 0.6f};
+  // How much of the light of the Seraphim's veins stays while its shell is thinned (0: they go with it; 1: only the cover goes).
+  float keepVeins = 1;
   void Classic1028() {
     bend = 1, veil = restLines = farSide = restShimmer = contactGlow = 1, weakFlicker = 0.85f, weakFlickerRate = 9;
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;

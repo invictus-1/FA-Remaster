@@ -52,8 +52,8 @@ cbuffer Shields : register(b1) {
   float4 shellGlint;               // [shellglint] x: how strong the sun's mirror image on the lit shell; y: 1 = also while the
                                    // sun is low (as before)
   float4 shellCover;               // [domecover] x: EnergyShields::cover (0 all of every dome; 1, 2, 3); [softshell] y: how soft
-                                   // the shell meets what is behind it (0: cut, as before); z: over how much of the way in
-                                   // from its outline it comes up (the cosine toward the eye; 0: at once, as before)
+                                   // the shell meets what is behind it (0: cut, as before); z: how much of
+                                   // the light of the Seraphim's veins stays where its shell is made thinner (0: thinner with it)
   float4 shellThin;                // [softshell] how much of each faction's shell at rest (1: as before)
 };
 cbuffer Bubble : register(b2) {
@@ -356,8 +356,10 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   // [softshell] (Chris's big test, 2026-12-29: shields "a tad more transparent", "should blend a bit better", "a bit too hard
   // edged") At its outline a shell was at its densest in the last pixel before nothing: it comes up over the first bit in from
   // there. And what of it is there at rest, less by its faction; what a hit does stays as strong as it was.
-  float outline = shellCover.z > 0 && info.y < 0.5 ? smoothstep(0, shellCover.z, nDotV) : 1;
+  float outline = shellCover.y > 0 && info.y < 0.5 ? smoothstep(0, 0.35 * shellCover.y, nDotV) : 1;
   float rest = shellThin[info.w > 0.5 ? 0 : clamp(int(-info.w - 0.5), 0, 3)] * outline;
+  // (the Seraphim's flanks hid what is behind them; its veins are what Chris likes in it: the cover goes, their light may stay)
+  float veins = info.w < -3.5 ? lerp(rest, outline, shellCover.z) : rest;
   float dark = falling.w > 0 ? falling.w : 1;
   float3 tint = tintHealth.rgb;
   float health = saturate(tintHealth.w), weak = 1 - health;
@@ -515,7 +517,7 @@ float4 LitShell(VOut i, float3 n, float3 v) {
                          lines * drizzle * 0.04) *
                 lerp(0.6, 1, dark);
   float3 color = (sky * fresnel * lerp(0.5, 1, hex) + small + tint * ((0.03 + 0.9 * edge) * night * (0.06 + 0.22 * edge) / 0.28)) * veil * rest + glint * far * rest +
-                 lit * restLines * rest + glow + base * (2.5 * baseAlpha) * night * rest;
+                 lit * restLines * rest + glow + base * (2.5 * baseAlpha) * night * veins;
   // (with its texture's pattern: all of it stutters below two fifths, as the plain bubble's)
   float stutter = info.w > 0.5 ? 0 : saturate((CloudNoise(float3(time * 6, info.z, 0.5)) - 0.55) * 5) * saturate((0.4 - health) * 5);
   color *= 1 - 0.6 * stutter;
@@ -936,7 +938,7 @@ bool EnergyShields::Lay(const View& view, float* frame) {
   look[18] = rainFromHits ? 1.0f : 0.0f;  // [rainhits] (shellGlint.z)
   look[19] = aeonDomes ? 1 + std::clamp(aeonFlow, 0.0f, 2.0f) : 0.0f;  // [aeondomes]
   look[20] = static_cast<float>(std::clamp(cover, 0, 3));  // [domecover] (shellCover)
-  look[21] = std::clamp(softEdge, 0.0f, 2.0f), look[22] = 0.35f * look[21];  // [softshell]
+  look[21] = std::clamp(softEdge, 0.0f, 2.0f), look[22] = std::clamp(keepVeins, 0.0f, 1.0f);  // [softshell]
   for (int k = 0; k < 4; ++k) look[24 + k] = std::clamp(thin[k], 0.0f, 2.0f);
   return true;
 }

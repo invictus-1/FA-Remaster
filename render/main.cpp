@@ -1446,6 +1446,7 @@ struct Options {
   bool energyRainAll = false;           // --energy-rain all ([rainhits])
   float energyBend = -1;                // --energy-bend b ([clearshell]; -1: its own)
   int energySteady = -1;                // --energy-steady on|off ([clearshell]; -1: its own)
+  float energyVeins = -1;               // [softshell] --energy-veins
   float energySoft = -1, energyThin[4] = {-1, -1, -1, -1};  // [softshell] --energy-soft, --energy-thin
   float energyLight = -1, energyVeil = -1, energyLines = -1, energyFar = -1;  // --energy-light/-veil/-lines/-far ([clearshell])
   float energyThreads = -1;             // --energy-threads <the brightest a thread may be> ([calmthreads]; -1: its own; 0: as they were)
@@ -2237,6 +2238,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--energy-steady") o->energySteady = std::string(v) == "off" ? 0 : 1;
     else if (a == "--energy-light") o->energyLight = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-soft") o->energySoft = std::max(0.0f, static_cast<float>(atof(v)));  // [softshell]
+    else if (a == "--energy-veins") o->energyVeins = static_cast<float>(atof(v));  // [softshell] (0..1: EnergyShields::keepVeins)
     else if (a == "--energy-thin") sscanf(v, "%f,%f,%f,%f", &o->energyThin[0], &o->energyThin[1], &o->energyThin[2], &o->energyThin[3]);
     else if (a == "--energy-veil") o->energyVeil = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-lines") o->energyLines = std::max(0.0f, static_cast<float>(atof(v)));
@@ -3592,6 +3594,7 @@ int main(int argc, char** argv) {
   if (opt.energySteady >= 0) world.energy.steadyUnits = opt.energySteady != 0;
   if (opt.energyLight >= 0) world.energy.light = opt.energyLight;
   if (opt.energyVeil >= 0) world.energy.veil = opt.energyVeil;
+  if (opt.energyVeins >= 0) world.energy.keepVeins = opt.energyVeins;  // [softshell]
   if (opt.energySoft >= 0) world.energy.softEdge = opt.energySoft;  // [softshell]
   for (int k = 0; k < 4; ++k)
     if (opt.energyThin[k] >= 0) world.energy.thin[k] = opt.energyThin[k];
