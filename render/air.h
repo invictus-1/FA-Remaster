@@ -119,6 +119,10 @@ class Air {
   // (airfix) The ground, set by the world before Build (with `heights`): no air is gathered under it, and nothing is
   // summed past where each column of cells meets it (view.h, AirAt). Its heights' unit (Terrain::HeightUnit; 0: no
   // ground known, the cells go on under it as before), the map's width and height, the water's level (-1e9: none).
+  // [airland] The land drawn past the map's edges where the map brings its own (Surround::Heights: `outside`, its unit, and
+  // `outsideGrid` its first sample's place, 1 / their spacing and 1 / their number); none: the map's own ground mirrored.
+  gfx::Texture outside;
+  float outsideUnit = 0, outsideGrid[4] = {};
   float heightUnit = 0, mapWidth = 0, mapHeight = 0, waterLevel = -1e9f;
 
   // [views] What it keeps for one view (its pictures at that view's size, what it keeps of the frames before) swapped
