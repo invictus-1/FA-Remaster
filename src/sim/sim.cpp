@@ -2064,7 +2064,13 @@ bool Sim::Start(const SessionDescription& session) {
   if (fixes && rules_ && RulesFixesWanted()) {
     Logf(LogLevel::Info, "moho64: the rules are loaded again with the engine's script fixes (%s)",
          PlainGameFiles(*vfs_) ? "the map's own blueprints" : "the stock campaign mod");
-    if (!LoadRulesState(true)) return false;
+    if (!LoadRulesState(true)) {
+      // (without FAF a map's broken blueprint stops the stock loader's later steps: such a map plays as it did there,
+      // without its own blueprints)
+      if (!PlainGameFiles(*vfs_)) return false;
+      Logf(LogLevel::Warning, "moho64: the map's own blueprints stop the game's rules from loading: played without them");
+      if (!LoadRulesState(false)) return false;
+    }
   }
   return Start(session.header);
 }
