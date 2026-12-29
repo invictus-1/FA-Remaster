@@ -4132,6 +4132,7 @@ bool GameSession::FinishLoad(std::string* why) {
   }
   WaitForWorker();
   load_ = Load::None;
+  NoteFirstFrames();  // (the freeze watch, user/events.h: the driver may make what it needs in them)
   if (LongFrames().loading) {
     LongFrames().loading = false;
     if (!LongFrames().asides.empty())
