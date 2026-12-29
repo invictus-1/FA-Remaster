@@ -96,6 +96,7 @@ struct WorldRangeRing {
   float centre[3];
   float radius;
   float innerRadius;  // 0: none
+  uint32_t unit = 0xffffffffu;  // the unit whose ring it is and whom it follows; 0xffffffff: none (it stays)
 };
 struct WorldRangeGroup {
   uint32_t color = 0xffffffffu;      // 0xAARRGGBB
