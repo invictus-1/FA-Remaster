@@ -1320,6 +1320,11 @@ class World {
   // The lamps' lit faces on the model are its texture's and keep their colour. A player's option (the viewer's
   // --head-lamp-colour file|faction|team).
   int headLampColour = 0;
+  // [headstrength] (Chris, 2026-12-29: "for headlights I wonder if we can have the new as a default and if someone wants
+  // brighter its a toggle like unit glow") How bright those head lamps are: 1 as their files have them, 0 none of their
+  // light (and no work for them), 2 twice it: the beam on the ground, its cone in the air and the glow at the lamp, as far
+  // as before. The lit faces on the model stay. A player's option (the viewer's --head-lamps <0..2>).
+  float headLampStrength = 1;
   // [hullglow] (Chris's big test of 2026-11-01: "lights being too bright at night", "a very bright red glow ... stacking on
   // top of other structures", "unit glow is a bit bright ... for battleship") a unit's own glow (its lamps of kind 'hull')
   // toned down: `hullGlow` times as strong and `hullReach` times as far as its lamps' file says (0.75 and 0.85, about half
