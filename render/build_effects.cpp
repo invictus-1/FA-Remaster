@@ -671,7 +671,7 @@ float BuildEffects::Random() {
 bool BuildEffects::IsBuildBeam(const std::string& blueprint) {
   std::string b = blueprint;
   for (char& c : b) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return b.find("build_beam") != std::string::npos;
+  return b.find("build_beam") != std::string::npos || b.find("build_bot_beam") != std::string::npos;  // [botbeam] (the build drones')
 }
 
 void BuildEffects::Begin(double clock, bool on, bool side) {
