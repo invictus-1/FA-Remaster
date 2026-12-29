@@ -108,9 +108,9 @@ class EnergyShields {
   // (`aeonFlow`: how strong at rest), a hit's rings in their own colour. False: as before.
   bool aeonDomes = false;
   float aeonFlow = 0.3f;
-  // [serahit] (Chris's big test, 2026-12-29) a hit on a Seraphim shell laps outward through its own drifting veins, in place of
-  // rings and ticks. False: as before.
-  bool seraphimLap = true;
+  // [serahit] (Chris's big test, 2026-12-29) a hit on a Seraphim shell matches its flowing look, in place of rings and
+  // ticks: 1 a wave lapping outward through its own drifting veins, 2 soft fields that swell and run together. 0: as before.
+  int seraphimHit = 1;
   // Whether the bubble a flash at that place belongs to shows a hit in a way of its own (the flash's own disc is then left out).
   bool OwnHitAt(Vec3 at) const;
   // [domecover] (issue 15, NukemD: domes over each other should hide each other as in the original, and cost less) What of
@@ -123,7 +123,7 @@ class EnergyShields {
     rainSparks = 1, rainShimmer = 0, steadyUnits = softHorizon = false;
     sunGlint = 1, lowSunGlint = true;  // [shellglint]
     wideGlint = false, calmThreads = 0;  // [wideglint] [calmthreads]
-    seraphimLap = false;  // [serahit]
+    seraphimHit = 0;  // [serahit]
   }
   // [clearshell] The map's ground (Terrain::HeightTexture, HeightUnit; the map's width and height), for steadyUnits; none: all of
   // what is behind bends.

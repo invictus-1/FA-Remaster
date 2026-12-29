@@ -6210,7 +6210,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const double born = known == impactBorn_.end() ? clock_ : known->second;
       impactBornNext_[f.id] = born;
       const Vec3 aged{static_cast<float>(clock_ - born), static_cast<float>(std::fmod(born, 100.0)) * -0.01f, 0};
-      if (energyHere && (energy.aeonDomes || energy.seraphimLap)) aeonFlashes_.push_back({f.id, model, at, aged});  // [aeondomes] [serahit] (laid below, when all bubbles are known)
+      if (energyHere && (energy.aeonDomes || energy.seraphimHit > 0)) aeonFlashes_.push_back({f.id, model, at, aged});  // [aeondomes] [serahit] (laid below, when all bubbles are known)
       else meshes.Add(model, at, aged);
       // [energy shields] a hit: the flash is made at its bubble's centre, its +z toward where it struck (shield.lua)
       if (energyHere)

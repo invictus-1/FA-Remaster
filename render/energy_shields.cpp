@@ -51,8 +51,8 @@ cbuffer Shields : register(b1) {
   // (shellGlint.w: [aeondomes] 0 the Aeon's as before; else 1 + how strong the light flowing over it at rest)
   float4 shellGlint;               // [shellglint] x: how strong the sun's mirror image on the lit shell; y: 1 = also while the
                                    // sun is low (as before)
-  float4 shellCover;               // [domecover] x: EnergyShields::cover (0 all of every dome; 1, 2, 3); w: [serahit] 1 = a hit
-                                   // on a Seraphim shell laps through its own veins
+  float4 shellCover;               // [domecover] x: EnergyShields::cover (0 all of every dome; 1, 2, 3); w: [serahit] a hit on a
+                                   // Seraphim shell: 0 rings and ticks, 1 a wave through its own veins, 2 soft fields
 };
 cbuffer Bubble : register(b2) {
   float4 row0, row1, row2;  // the dome's model -> world
@@ -331,6 +331,33 @@ void SeraphimLap(float3 n, out float lap, out float wet, out float spot) {
   }
 }
 
+// The other way to match it (the visuals track's): soft round fields swell where it struck, four a hit, run together and
+// apart as thick drops do, drift outward and up over about a quarter of the shell and sink back within 1.8 seconds.
+// `core`: inside them, `rim`: along their joined edge.
+void SeraphimFields(float3 n, out float core, out float rim) {
+  float3 bend = float3(CloudNoise(n * 4 + float3(0, time * 0.22, 3.1)), CloudNoise(n * 4 + float3(7.7, 1.9, time * 0.18)), CloudNoise(n.zxy * 4 + float3(time * 0.2, 5.3, 2.7))) - 0.5;
+  float3 q = normalize(n + bend * 0.16);
+  float field = 0;
+  for (int k = 0; k < (int)(info.x + 0.5); ++k) {
+    float age = hits[k].w, left = saturate(1 - age / 1.8);
+    float3 d = hits[k].xyz;
+    if (left <= 0 || dot(q, d) < 0.6) continue;
+    float3 x = normalize(cross(abs(d.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0), d)), y = cross(d, x);
+    float out_ = 0.26 * (1 - exp(-1.7 * age)), size = 0.05 + 0.1 * (1 - exp(-4 * age));
+    float turned = dot(d, float3(37.1, 17.7, 23.3));
+    [unroll] for (int j = 0; j < 4; ++j) {
+      float a = turned + j * 1.75, far = out_ * (0.55 + 0.45 * frac(turned * 0.37 + j * 0.41));
+      float3 c = normalize(d + (x * cos(a) + y * sin(a)) * far + float3(0, 0.09 * age, 0));
+      float3 o = q - c;
+      field += exp(-dot(o, o) / (size * size)) * left * (0.75 + 0.25 * left);
+    }
+  }
+  field = min(field, 1.6);
+  core = smoothstep(0.35, 1.2, field);
+  float e = (field - 0.4) / 0.16;
+  rim = exp(-e * e);
+}
+
 // [rainhits] (EnergyShields::rainFromHits, shellGlint.z; Chris's second test, 2026-11-04: the rain's shimmer on a shield
 // "very good, exactly what I want", but he wished it came from where the rain hits, not all over) Where drops meet the
 // shell's upper side, a faint ring running out from each: the ground under it in cells about a twelfth of the dome's radius
@@ -488,8 +515,13 @@ float4 LitShell(VOut i, float3 n, float3 v) {
            float3(0.35, 1.0, 0.75) * (hitLines * (shellGlint.w - 1) * 0.16 * (0.35 + 0.65 * rim) * night);
   }
   [branch] if (seraLap) {  // [serahit] its own veins (original_shield.h), stirred and lit where the wave goes through them
-    float lap, wet, spot;
-    SeraphimLap(n, lap, wet, spot);
+    float lap, wet, spot, core = 0, edged = 0;
+    [branch] if (shellCover.w > 1.5) {
+      SeraphimFields(n, core, edged);
+      lap = core, wet = spot = 0;
+    } else {
+      SeraphimLap(n, lap, wet, spot);
+    }
     float4 address = normalsMap.Sample(samplerAniso, i.uv + float2(0.003, -0.0045) * time);
     float3 v5 = specularMap.Sample(samplerAniso, i.uv * 5 + float2(-0.00153, -0.0159) * time + address.rb * (0.1 + 0.12 * lap)).rgb;
     float vein = saturate(dot(v5, 1.0 / 3) * 1.4);
@@ -498,6 +530,9 @@ float4 LitShell(VOut i, float3 n, float3 v) {
     glow = tint * spark * 4 + lines * drizzle * 0.35 * (tint * 0.6 + 0.4) +
            (lerp(cool, hot, saturate(lap * vein * 1.5)) * lap * (0.18 + 2.6 * vein) * frameInfo.w + cool * wet * (0.05 + 1.1 * vein) + hot * spot * (0.6 + 2 * vein)) *
                on * lerp(0.45, 1, dark);
+    if (shellCover.w > 1.5)
+      glow = tint * spark * 4 + lines * drizzle * 0.35 * (tint * 0.6 + 0.4) +
+             (lerp(cool, hot, core) * core * (0.35 + 1.5 * vein) + cool * edged * (0.3 + 0.9 * vein)) * frameInfo.w * on * lerp(0.45, 1, dark);
     glyph = saturate(lap * (0.3 + vein) + 0.4 * wet * vein);  // (what it covers, below)
   }
   glow *= 1 - 0.5 * nDotV * nDotV;  // (less where seen face on, where the units inside are looked at)
@@ -831,7 +866,7 @@ bool EnergyShields::OwnHitAt(Vec3 at) const {
     if (const float d = Length(b.origin - at); d < std::max(1.0f, b.radius * 0.75f) && d < nearest) nearest = d, best = &b;
   if (!best || best->hex) return false;
   const int faction = best->model->lods[0].faction;
-  return (aeonDomes && faction == 1) || (seraphimLap && litShell && faction == 3);  // [serahit]
+  return (aeonDomes && faction == 1) || (seraphimHit > 0 && litShell && faction == 3);  // [serahit]
 }
 
 void EnergyShields::AddHit(Vec3 at, Vec3 toward, float age) {
@@ -925,7 +960,7 @@ bool EnergyShields::Lay(const View& view, float* frame) {
   look[18] = rainFromHits ? 1.0f : 0.0f;  // [rainhits] (shellGlint.z)
   look[19] = aeonDomes ? 1 + std::clamp(aeonFlow, 0.0f, 2.0f) : 0.0f;  // [aeondomes]
   look[20] = static_cast<float>(std::clamp(cover, 0, 3));  // [domecover] (shellCover)
-  look[23] = seraphimLap ? 1.0f : 0.0f;  // [serahit]
+  look[23] = static_cast<float>(std::clamp(seraphimHit, 0, 2));  // [serahit]
   return true;
 }
 
