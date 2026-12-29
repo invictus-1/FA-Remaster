@@ -2086,6 +2086,7 @@ class World {
   // the temporal upscaler (temporalUpscale): this frame's, whether the frame before had it, its shaders
   // (0 not made yet, 1 made, -1 they cannot be), the jitter's count, a cut, the camera's eye the frame before,
   // and the time between frames
+  uint64_t ghostsBefore_ = 0;  // [ghoststeady] the interface's ghosts of the frame before, as one number (0: none)
   bool temporalNow_ = false, temporalBefore_ = false, temporalCut_ = false;
   int fsr3State_ = 0, temporalFrame_ = 0;
   // frame generation (frameGeneration): its passes (0 not made yet, 1 made, -1 they cannot be), the device asked
