@@ -276,20 +276,19 @@ unchanged. Details: [ui/README.md](../ui/README.md); what is left and in which o
 
 ## Platforms
 
-**Windows (x64)** is the platform in daily use, and the only one the game has been played on.
+**Windows (x64)** is the platform in daily use.
 
 **Processor:** any 64-bit processor from about 2009 on (Intel Nehalem, AMD Bulldozer or newer). The
 program is built for the `x86-64-v2` level (SSE4.2, POPCNT) and will not start on older ones.
 
-We have only ever played it on one PC (a 16-core processor and a high-end graphics card at 3840 x 2160).
-How it runs on an ordinary machine is not known yet; a test on a mid-range PC is planned before anything
-is called ready for others.
+It has been played on two Windows PCs: a 16-core processor with a high-end graphics card at 3840 x 2160, and a Ryzen 5 3600
+with a GTX 1080 at 1920 x 1080 (a steady 60 frames a second with FSR 3 at Balanced in a match, just under 50 without it). Slower PCs
+are untested: the game measures your card and picks the settings.
 
-**Linux: a port is underway** (since 20 December 2026). On a real Linux PC (Zorin OS 18, GTX 1050 Ti) the code
-builds, a test game between two AIs plays out exactly as on Windows, and the main menu, short games, saving and
-loading work in a window, on X11 and on Wayland. Known fault: full screen gets stuck at about 1 start in 32. Not
-tried there yet: an AMD or Intel graphics card, another system than Zorin, long games. A download for players is
-being made (it will need glibc 2.38: Ubuntu 24.04, Fedora 39, Debian 13 or newer) and has no date yet.
+**Linux: a first test version** (since December 2026). On a real Linux PC (Zorin OS 18, GTX 1050 Ti and Intel graphics) the
+code builds, a test game between AIs plays out exactly as on Windows, and matches, saving and loading, full screen, sound and
+the campaign's first missions work, with FAF and without it. It needs glibc 2.38 (Ubuntu 24.04, Fedora 39, Debian 13 or newer).
+Not tried yet: an AMD graphics card and other systems than Zorin.
 
 **macOS: support exists in parts.** Nobody working on the project has a Mac yet, so we have not tested it on
 one. Read this as "may work, expect problems". A proper Mac version may follow later, once there is a Mac to test it on.
