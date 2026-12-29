@@ -13,6 +13,9 @@ Entries = {
         "The range circles of moving units, such as fast spy planes, now follow their unit smoothly instead of jumping after it.",
         "FSR 3 now starts with Render Scale Balanced instead of Quality: a clearly higher frame rate for almost the same picture. If your graphics card is too slow for your settings, this is the first thing the game offers, on 1080p screens too.",
         "Aeon and Cybran units light the ground ahead of them at night, Cybran gun turrets too, and the commanders' lamps are softer. New option for how bright: Options > Remastered > Head Lamp Brightness.",
+        "Shields are softer at the edge and a little easier to see through. A hit on a Seraphim shield runs through its own glowing veins, and a big shot makes a bigger wave.",
+        "On Seton's Clutch Remastered, the small streams freeze over when snow lies for a while. The first mission of the campaign has new ground up close.",
+        "Fixed: no more rings in the mist over the sea when you zoom.",
         "Playing without FAF, the skirmish setup shows the teams on the map. Click a place to change its team, or set all teams with one button. It counts the players in each team and tells you when they are uneven.",
     } },
     { date = "2026-12-28", lines = {
