@@ -171,6 +171,8 @@ LUA_API void  lua_gettable (lua_State *L, int idx);
 LUA_API void  lua_rawget (lua_State *L, int idx);
 LUA_API void  lua_rawgeti (lua_State *L, int idx, int n);
 LUA_API void  lua_gpg_rawgetstr (lua_State *L, int idx, const char *k);  /* moho64: makes and collects nothing */
+LUA_API int   lua_gpg_pushfound (lua_State *L, const char *s, size_t len);  /* moho64: 0 when the state has no such string */
+LUA_API void  lua_gpg_task_allow (lua_State *own, lua_State *peek);  /* moho64: this thread's task may use these (NULL: none) */
 /* moho64: lua_gettable in a protected call of its own, for host code outside any lua_pcall (lapi.c). 0: the key
 ** is replaced by the value, as lua_gettable leaves it; else the error's code, the key replaced by its message. */
 LUA_API int   lua_gpg_pgettable (lua_State *L, int idx);

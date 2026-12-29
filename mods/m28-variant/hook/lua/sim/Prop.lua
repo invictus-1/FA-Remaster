@@ -19,3 +19,15 @@ Prop = Class(M28OldProp) {
         end
     end,
 }
+
+--FA Remastered variant: where the teams think apart they keep a prop's reclaim values, so a later change is told to them
+local tellForget = rawget(_G, '__thinkForget')
+if tellForget then
+    local M28NewProp = Prop
+    Prop = Class(M28NewProp) {
+        SetMaxReclaimValues = function(self, timeMult, mass, energy)
+            M28NewProp.SetMaxReclaimValues(self, timeMult, mass, energy)
+            tellForget(self)
+        end,
+    }
+end

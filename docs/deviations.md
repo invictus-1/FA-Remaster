@@ -685,6 +685,45 @@ deposits stopped 62 short of them. With the fixes the 20 km maps have 6000, whic
 10000. A search that finds nothing costs up to three times as much; the work of a beat keeps its limit. MOHO64_PATHCAP sets another
 number for these maps, for measuring.
 
+### 36. Computer players that think apart (2026-12-28)
+
+In the original every script of the simulation runs in one Lua state, one after another, on one core. A game with the option
+`Options.RemasterThinkApart = "teams"` gives the computer players of a mod that asks for it (a `think.lua` in its folder; our
+variant of M28AI has one) a script state of their own, one for each team (at most four: more teams share them in turn). Once a beat, after the match's own script threads,
+all of these states think at the same time while the match stands still: they read it and change nothing. What they want done
+(orders, gifts, a unit's settings) is kept with its arguments and carried out in the match afterwards, team after team in a
+fixed order, so a game is the same on one core and on eight. Each has its own random stream, made from the match's seed.
+
+What this changes for the AI: an order takes hold at the end of the beat's thinking, not in the middle of it; two teams that
+think in the same beat see the same match. The option is written into a new game and kept in its replay and its saves. Without
+it (every replay of the original and of FAF, every game made before) nothing is different. Should a mod's `think.lua` have a
+fault, its players think in the match as always; in a mission they always do, and so do two teams or one: what each works out
+for itself would cost what is saved. Code: `src/sim/think.h`,
+`think.cpp`, `think_scripts.h`.
+
+### 37. A group that gives up (2026-12-29)
+
+The groups of FAF's adaptive computer player (raid, attack, guard) are small state machines, and several of their states had an end from
+which nothing went on: the group stood where it was for the rest of the match, or until the enemy had destroyed it.
+
+- Every way by land to the target passes the enemy's guns (a threat above 200). The group asks for a transport; where there are some but
+  the place to land is under fire as well it is refused at once, looks for a target again and has the same answer, every 1.2 seconds. Refused
+  for half a minute on end it now takes the way as it is; for twice as long before the next time, up to eight minutes, until it has
+  reached a target. Its own rules for the way stand: it turns back from what is too strong for it. Where no way by land exists it
+  still waits for a transport, for as long as it takes.
+- No way back from a threat (`RetreatDirectionFrom`): the ground is smaller than the 40 units asked for, or the middle of the group, from
+  which it is asked, lies on a rock. The attack group went into its state `Error`, which only waits; the others ended their thread.
+  Now a shorter way is looked for, and from where one of its units stands if its middle lies on other ground. Where there is next to none it
+  stands and fights for three seconds and looks again.
+- A raid found no spot beside its target to move to and went into `Error`. It starts anew, and the third time in a row looks for another target.
+- A group that guards engineers ended its thread when no engineer asked for a guard in the moment it looked, and when the one it guarded had
+  died. It looks again every five seconds. When it reached an engineer more than 60 away it looked for an enemy to attack there, found none, and
+  left him; it guards him now. And its search noted every engineer that asked as guarded, though it took only one of them.
+
+Code: `data/fixes/hook/lua/aibrains/platoons/platoon-base.lua`, `platoon-adaptive-guard.lua` beside it, `data/fixes/hook/lua/sim/NavUtils.lua`.
+Not touched: a retreat has no time limit, so a group that cannot get to its place can still wait on the way; groups on
+their way back to the base ask for a transport for ever, as their way has no eye for the enemy; an engineer whose guard is destroyed or gives him up stays noted as guarded.
+
 ## Looked broken, left alone
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)

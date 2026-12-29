@@ -1297,6 +1297,8 @@ struct GameSession::LoadAhead {
 
 // --- the replay timeline (ours, not the original's: Chris's approval of 2026-10-23; user/replay_timeline.h) ---
 
+double ComputerMemoryGB();  // (machine_info.cpp; 0: not known)
+
 namespace {
 // A replay's length in beats: its stream's Advances (sim/command_stream.cpp: messages {u8 type, u16 length with the
 // 3 bytes of the header, payload}; type 0 Advance, its payload the u32 count of beats, 1 in every replay seen), read
@@ -1337,6 +1339,74 @@ void StampOrdersAfterDefeat(lua_State* L) {
   lua_pushstring(L, "RemasterOrdersAfterDefeat");
   lua_pushstring(L, "on");
   lua_rawset(L, -3);
+}
+
+// A new game's options (the table on the stack's top): in our own order the computer players of a mod that asks for it
+// (a think.lua in its folder: our variant of M28AI) think apart, one script state a team, all at the same time
+// (RemasterThinkApart = "teams"; docs/deviations.md 36). It goes with the mod and has no row of its own. In the options it
+// is in the record and in a save; one made without it plays as it was made. What the options hold already stands, but a
+// network game has none for now (every client takes it out alike). `mods`: the launch's list of mods, a stack index.
+// Not in a mission (the engine would pass it over there: replay.cpp ScenarioThinkApart), nor on a PC with too little memory:
+// an hour with four teams takes 4.2 GB in the simulation instead of 1.9, a map of 80 km 8.1 instead of 5.4 (measured
+// 2026-12-28), and the picture comes on top. A little under what is built in, as Windows says less than that.
+constexpr double kThinkApartGB = 15, kThinkApartLargeGB = 23;  // (a PC of 16 GB; of 24 GB on a map of more than 40 km)
+
+// The longer side of a map, from its scenario file's `size = { x, z }`; 0 when it cannot be read.
+int ScenarioSide(const Vfs& vfs, const std::string& file) {
+  const auto data = file.empty() ? std::nullopt : vfs.ReadFile(file);
+  if (!data) return 0;
+  std::string text;  // (without its comments)
+  for (size_t i = 0; i < data->size(); ++i) {
+    if ((*data)[i] == '-' && i + 1 < data->size() && (*data)[i + 1] == '-')
+      while (i < data->size() && (*data)[i] != '\n') ++i;
+    if (i < data->size()) text += static_cast<char>((*data)[i]);
+  }
+  for (size_t at = text.find("size"); at != std::string::npos; at = text.find("size", at + 4)) {
+    if (at && (std::isalnum(static_cast<unsigned char>(text[at - 1])) || text[at - 1] == '_')) continue;
+    int x = 0, z = 0;
+    const char* rest = text.c_str() + at + 4;
+    rest += std::strspn(rest, "'\"] \t\r\n");
+    if (std::sscanf(rest, "= { %d , %d", &x, &z) == 2 && x > 0 && z > 0) return std::max(x, z);
+  }
+  return 0;
+}
+
+void StampThinkApart(lua_State* L, int mods, bool network, bool mission, const std::string& scenario, const Vfs& vfs) {
+  if (!lua_istable(L, -1)) return;
+  const int options = lua_gettop(L);
+  lua_getfield(L, options, "RemasterSimOrder");
+  const bool parallel = lua_isstring(L, -1) && std::string(lua_tostring(L, -1)) == "parallel";
+  lua_getfield(L, options, "RemasterThinkApart");
+  const bool given = !lua_isnil(L, -1);
+  lua_settop(L, options);
+  if (network && given) {
+    lua_pushstring(L, "RemasterThinkApart");
+    lua_pushnil(L);
+    lua_rawset(L, options);
+  }
+  if (network || given || mission || !parallel || !lua_istable(L, mods)) return;
+  bool asked = false;
+  for (int i = 1; !asked; ++i) {
+    lua_rawgeti(L, mods, i);
+    if (!lua_istable(L, -1)) break;
+    lua_getfield(L, -1, "location");
+    asked = lua_type(L, -1) == LUA_TSTRING && vfs.Exists(std::string(lua_tostring(L, -1)) + "/think.lua");
+    lua_settop(L, options);
+  }
+  lua_settop(L, options);
+  if (!asked) return;
+  if (const double memory = ComputerMemoryGB(); memory > 0 && memory < kThinkApartLargeGB) {  // (0: not known)
+    const int side = ScenarioSide(vfs, scenario);
+    const bool large = side <= 0 || side > 2048;  // (a size that cannot be read: taken for a large one)
+    if (const double needed = large ? kThinkApartLargeGB : kThinkApartGB; memory < needed) {
+      Logf(LogLevel::Info, "moho64ui: this PC has %.1f GB of memory, under the %.0f for a map of this size (%d): the computer players of this game think in the match, not apart",
+           memory, needed, side);
+      return;
+    }
+  }
+  lua_pushstring(L, "RemasterThinkApart");
+  lua_pushstring(L, "teams");
+  lua_rawset(L, options);
 }
 }  // namespace
 
@@ -2325,6 +2395,14 @@ bool GameSession::LaunchWith(lua_State* L, int config, net::LobbyCore* lobby, st
       lua_rawset(L, -3);
     }
     StampOrdersAfterDefeat(L);
+    const int options = lua_gettop(L);
+    lua_getfield(L, options, "ScenarioFile");
+    const std::string scenario = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+    lua_pop(L, 1);
+    lua_getfield(L, config, "GameMods");
+    lua_insert(L, options);  // (the options on top again)
+    StampThinkApart(L, options, lobby != nullptr, false, scenario, *vfs_);
+    lua_remove(L, options);
   }
   lua_pop(L, 1);
   if (!SessionFromGameConfig(L, config, params, &session, why)) return false;
@@ -2504,6 +2582,17 @@ bool GameSession::LaunchSinglePlayer(lua_State* L, int info, std::string* why) {
       }
     }
     StampOrdersAfterDefeat(L);
+    const int options = lua_gettop(L);
+    lua_getfield(L, options - 1, "type");  // (scenarioInfo, below its options)
+    const bool mission = lua_type(L, -1) == LUA_TSTRING && !std::strncmp(lua_tostring(L, -1), "campaign", 8);
+    lua_pop(L, 1);
+    lua_getfield(L, options - 1, "file");
+    const std::string scenario = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "";
+    lua_pop(L, 1);
+    lua_getfield(L, info, "scenarioMods");
+    lua_insert(L, options);  // (the options on top again)
+    StampThinkApart(L, options, false, mission, scenario, *vfs_);
+    lua_remove(L, options);
     lua_pop(L, 1);
   }
   lua_pop(L, 1);
@@ -2591,6 +2680,22 @@ std::string OtherFiles(const Vfs& vfs, const ReplayHeader& h) {
     ours = ours || h.scenario.find(mark, 0, std::strlen(mark) + 1) != std::string::npos;
   if (PlainGameFiles(vfs)) return ours ? "" : "original";
   return ours ? "plain" : "";  // (with FAF an old recording of the original's is tried as before, with a word in the log)
+}
+
+// Why the simulation did not start, in words for the player (the menu's notice, translated there; the log has the
+// engine's own). The map's file is looked at again, only then: the rest are scripts that failed.
+std::string WhyNoStart(const Vfs& vfs, const std::string& map) {
+  // (the engine's script fixes beside the program, as sim.cpp FixesHookFolder looks for them)
+  if (const std::string exe = hostfs::ProgramFolder(); !exe.empty() && !std::getenv("MOHO64_FIXES_DIR")) {
+    const std::string hook = PlainGameFiles(vfs) ? "/data/fixes/plain/hook" : "/data/fixes/hook";
+    if (!hostfs::IsDirectory(exe + hook) && !hostfs::IsDirectory(exe + "/.." + hook))
+      return "files of FA Remastered itself are missing (data/fixes): run its installer again";
+  }
+  const auto data = vfs.ReadFile(map);
+  if (!data) return "the map's file is missing";
+  std::string err;
+  if (!std::make_unique<TerrainMap>()->Load(*data, &err)) return "the map's file is damaged";
+  return "its scripts did not start; a mod or a map with a mistake in it, or a missing file of the game, can be the cause";
 }
 
 std::string OtherFilesText(const std::string& whose) {
@@ -3765,7 +3870,7 @@ void GameSession::BeginLoad() {
     collect(sim);
     sim->keepRules = true;  // (the rules state for the interface's copy: LoadInterfaceRules, ui REQUESTS 46)
     if (!sim->Start(*loadSession_)) {
-      loadWhy_ = "the simulation did not start";
+      loadWhy_ = WhyNoStart(*vfs_, loadSession_->header.map);
       return;
     }
     if (!AlwaysScan()) {

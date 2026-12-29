@@ -82,7 +82,7 @@ if not GetPreference('notices_test_second') then
 else
     local notices = moho64ui_Notices()
     LOG("TEST note back in the front end: " .. tostring(notices and notices[1]))
-    check("back in the front end: the host says why the game did not start", has(notices, "The game could not start: "), true)
+    check("back in the front end: the host says why the game did not start", has(notices, "The game could not start: the map's file is missing."), true)
     local box = main.RemasterMenuNotice.box
     check("and the menu shows it without being asked", box ~= false and not IsDestroyed(box) and has(main.RemasterMenuNotice.texts, "The game could not start: "), true)
     check("the box is the menu's own child (it goes with the menu)", box and box:GetParent() ~= GetFrame(0), true)

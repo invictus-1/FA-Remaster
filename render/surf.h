@@ -274,7 +274,9 @@ SurfHere SurfAt(float2 xz, float grain, float level, float2 mapSize, float4 area
   // ([groundfix] over the land the run-up's sheet slopes down toward its tip, kSurfSwash a world unit inland: how far it
   // runs is then the run-up's, not only the land's. Level, it spread over a flat berm all at once the moment it rose past
   // the berm's height: a step in the waterline, sweeping along the beach with an oblique wave)
-  s.lift += min(d, 0) * kSurfSwash;
+  // ([surfring] and no slope where the surf has faded out past the map's edge: there the sheet lies at the water's own level;
+  // left whole to the last, it ended all at once 16 units out, a square step in the waterline)
+  s.lift += min(d, 0) * kSurfSwash * onMap;
   // [coast] how much this wave brings to the shore: by how big it is (the smaller ones of a set lap) and how exposed the shore
   float wave0 = open * saturate((S0 - 0.22) * 2.5);
   // the sheet running up the beach is foam at first, clearing as it drains ([coast] over the beach alone: drawn over the

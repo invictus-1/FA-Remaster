@@ -219,6 +219,12 @@ struct SimPlaceWorld {
 
 }  // namespace
 
+// (sim/think.cpp) what the building questions make at their first use
+void ThinkPrepareSites(Sim& sim) {
+  DepositIndex(sim);
+  for (const char* c : {"SILO", "UPGRADE"}) BpCategoryMask(sim, c);
+}
+
 // ---- placement --------------------------------------------------------------------------------
 
 Vec3 SnapStructurePosition(Sim& sim, const BlueprintInfo& bp, Vec3 p) {
@@ -6059,7 +6065,7 @@ int l_IsPaused(lua_State* L) {  // exe 0x6c5f30: a destroyed unit is not paused 
 }
 int l_weapon_GetProjectileBlueprint(lua_State* L) {
   UnitWeapon* w = CheckObject<UnitWeapon>(L, 1);
-  lua_rawgeti(L, LUA_REGISTRYINDEX, w->bpRef);
+  w->PushBlueprint(L);
   lua_pushstring(L, "ProjectileId");
   lua_rawget(L, -2);
   const BlueprintInfo* bp = lua_isstring(L, -1) ? S(L)->blueprints().Find(lua_tostring(L, -1)) : nullptr;

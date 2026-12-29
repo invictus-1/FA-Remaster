@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 
+#include "core/backtrace.h"
 #include "core/hostfs.h"
 #include "core/log.h"
 #include "core/vfs.h"
@@ -63,6 +64,12 @@ int ScriptRename(const char* from, const char*) {
 int ScriptPanic(lua_State* L) {
   const char* msg = lua_tostring(L, -1);
   Logf(LogLevel::Error, "unprotected script error (the program ends): %s", msg ? msg : "(error object is not a string)");
+  void* fr[24];
+  const int n = CaptureFrames(fr, 24);
+  char where[640] = "";  // (no memory asked for: it may have run out)
+  for (int i = 0, at = 0; i < n && at < 600; ++i)
+    at += std::snprintf(where + at, sizeof where - at, " +0x%llx", static_cast<unsigned long long>(ImageOffset(fr[i])));
+  Logf(LogLevel::Error, "unprotected script error: engine frames%s", where);
   return 0;
 }
 }  // namespace

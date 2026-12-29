@@ -146,6 +146,17 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
    is looked after in changes what happens later, so games play out differently. In 16 games on Seton's Clutch with
    one team on it and one without, sides swapped, neither was measurably stronger (each better in 8).
 
+16. **Thinking apart** (2026-12-28, new file `think.lua`). In a game of FA Remastered that asks for it, the M28 players of
+   each team run in a script state of their own, all teams at the same time, on several cores. `think.lua` tells the
+   engine which players these are, which of M28's functions the game calls, and what is different there; M28's own files
+   are the same either way. It begins with three teams (a player without a team is one) and makes at most four states,
+   which more teams share; two teams think the usual way, since for them nothing would be won. An order takes hold at the end of a beat's thinking instead of at once, so a match does not
+   go as it would have gone the usual way. No other engine reads the file.
+
+17. **A paused engineer keeps its mark** (2026-12-28, `M28UnitInfo.lua`, PauseOrUnpauseUnit). When only shields and intel were
+   to come back on, an engineer or an upgrade with a shield, intel or stealth of its own lost M28's mark "paused" although it
+   stayed paused, and nothing ever unpaused it. This one changes how a match plays, with thinking apart and without it.
+
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
 ## How the variant is proven, and what that cannot promise (2026-10-31)

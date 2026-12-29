@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/log.h"
+#include "sim/sim.h"
 #include "script/script_state.h"
 #include "sim/units.h"
 
@@ -122,6 +123,12 @@ void PushClassTable(lua_State* L, const char* cppClass) {
 }
 
 void CreateObject(lua_State* L, ScriptObject* obj, const char* cppClass) {
+  if (ThinkTwins::Of(L)) {  // (made at a think state's wish: the object is the match's, and the caller gets its stand-in)
+    lua_State* M = Sim::From(L)->L();
+    CreateObject(M, obj, cppClass);
+    lua_pop(M, 1);
+    return PushObject(L, obj);
+  }
   lua_newtable(L);
   PushClassTable(L, cppClass);
   lua_setmetatable(L, -2);

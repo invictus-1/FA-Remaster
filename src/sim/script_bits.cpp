@@ -13,6 +13,7 @@
 #include <strings.h>
 
 #include "core/log.h"
+#include "core/workers.h"
 #include "script/script_state.h"
 #include "sim/blueprints.h"
 #include "sim/combat.h"
@@ -141,7 +142,8 @@ int l_TestToggleCaps(lua_State* L) {
   Unit* u = CheckObject<Unit>(L, 1);
   // (SCR_GetEnum 0x4d2550: 0x6c9153)
   const uint32_t v = static_cast<uint32_t>(EnumValue(L, kEnumToggleCaps, luaL_checkstring(L, 2)));
-  lua_pushboolean(L, (BlueprintToggleCaps(*Sim::From(L), *u->blueprint) & v) != 0);
+  // (a player that thinks apart: the caps as they were read at the load, without the match's Lua)
+  lua_pushboolean(L, ((InParallelTask() ? u->blueprint->toggleCaps : BlueprintToggleCaps(*Sim::From(L), *u->blueprint)) & v) != 0);
   return 1;
 }
 

@@ -32,6 +32,7 @@
 #include "sim/sim.h"
 #include "sim/sim_cache.h"
 #include "sim/terrain.h"
+#include "sim/think.h"
 #include "sim/units.h"
 #include "sim/vecmath.h"
 
@@ -218,6 +219,9 @@ float AddThreat(float sum, const ThreatLevels& t, int type) {
 }
 
 }  // namespace
+
+// (BlueprintThreat asks the match's Lua the first time: a player that thinks apart may not)
+void ThinkPrepareThreat(Sim& sim, const BlueprintInfo& bp) { BlueprintThreat(sim, &bp); }
 
 // ---- squads and platoons ---------------------------------------------------------------------------------------
 
@@ -983,6 +987,10 @@ int l_GetPlatoonUnits(lua_State* L) {
   Platoon* p = POpt(L, 1);
   if (!p) {
     lua_newtable(L);
+    return 1;
+  }
+  if (ThinkTwins::Of(L)) {  // (the kept table is the match's own state's)
+    PushUnitTable(L, AllUnits(p));
     return 1;
   }
   if (!p->unitsValid || p->unitsRef == LUA_NOREF) {

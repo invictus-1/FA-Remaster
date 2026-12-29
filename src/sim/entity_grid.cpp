@@ -10,6 +10,8 @@
 #include "core/log.h"
 #include "core/trace.h"
 #include "core/sim_heap.h"
+#include <unordered_set>
+
 #include "core/workers.h"
 #include "sim/collision.h"
 #include "sim/sim.h"
@@ -172,7 +174,26 @@ bool EntityGrid::SameAs(const EntityGrid& o) const {
   return true;
 }
 
+namespace {
+// Which entities a walk of the cells has taken: a mark on the entity, or, where think spaces walk at the same time
+// (sim/think.h), a list of the walk's own.
+struct Marks {
+  const bool own = InParallelTask();
+  std::unordered_set<const Entity*> seen;
+  bool First(Entity* e) {
+    if (own) return seen.insert(e).second;
+    if (e->gridMark) return false;
+    return e->gridMark = true;
+  }
+  void End(const std::vector<Entity*>& out) {
+    if (!own)
+      for (Entity* e : out) e->gridMark = false;
+  }
+};
+}  // namespace
+
 void EntityGrid::Gather(float x0, float z0, float x1, float z1, int mask, std::vector<Entity*>* out) {
+  Marks mark;
   out->clear();
   if (!w_) return;
   // Rect2fToInt16: truncation, the far end rounded up to whole cells, at least one cell
@@ -192,27 +213,22 @@ void EntityGrid::Gather(float x0, float z0, float x1, float z1, int mask, std::v
         if (!(mask & (1 << k))) continue;
         const auto& l = lists_[k][idx];
         for (auto it = l.rbegin(); it != l.rend(); ++it)
-          if (!(*it)->gridMark) {
-            (*it)->gridMark = true;
-            out->push_back(*it);
-          }
+          if (mark.First(*it)) out->push_back(*it);
       }
       // the third list, after the units and the props of the cell, each entry asked for its own kind (0x4fd177)
       if (mask & 12) {
         const auto& l = lists_[2][idx];
         for (auto it = l.rbegin(); it != l.rend(); ++it) {
           if (!(mask & ((*it)->kind == Entity::Kind::Projectile ? 4 : 8))) continue;
-          if (!(*it)->gridMark) {
-            (*it)->gridMark = true;
-            out->push_back(*it);
-          }
+          if (mark.First(*it)) out->push_back(*it);
         }
       }
     }
-  for (Entity* e : *out) e->gridMark = false;
+  mark.End(*out);
 }
 
 void EntityGrid::GatherBox(float x0, float z0, float x1, float z1, int mask, std::vector<Entity*>* out) {
+  Marks mark;
   out->clear();
   if (!w_) return;
   auto span = [](float lo, float hi, int* c0, int* n) {
@@ -231,24 +247,18 @@ void EntityGrid::GatherBox(float x0, float z0, float x1, float z1, int mask, std
         if (!(mask & (1 << k))) continue;
         const auto& l = lists_[k][idx];
         for (auto it = l.rbegin(); it != l.rend(); ++it)
-          if (!(*it)->gridMark) {
-            (*it)->gridMark = true;
-            out->push_back(*it);
-          }
+          if (mark.First(*it)) out->push_back(*it);
       }
       // the third list, after the units and the props of the cell, each entry asked for its own kind (0x4fd177)
       if (mask & 12) {
         const auto& l = lists_[2][idx];
         for (auto it = l.rbegin(); it != l.rend(); ++it) {
           if (!(mask & ((*it)->kind == Entity::Kind::Projectile ? 4 : 8))) continue;
-          if (!(*it)->gridMark) {
-            (*it)->gridMark = true;
-            out->push_back(*it);
-          }
+          if (mark.First(*it)) out->push_back(*it);
         }
       }
     }
-  for (Entity* e : *out) e->gridMark = false;
+  mark.End(*out);
 }
 
 void EntityGrid::GatherBoxNoMarks(float x0, float z0, float x1, float z1, int mask, std::vector<Entity*>* out) const {
@@ -434,6 +444,7 @@ void EntityGrid::GatherLine(float fromX, float fromZ, float toX, float toZ, std:
   if (!(sx == sx) || !(ex == ex) || !(sz == sz) || !(ez == ez)) return;
   const float dx = ex - sx, dz = ez - sz;
   int ix = static_cast<int>(std::floor(sx)), iz = static_cast<int>(std::floor(sz));
+  Marks mark;
   for (int guard = 0; guard < 200000; ++guard) {
     if (static_cast<float>(ix) > ex || static_cast<float>(iz) > ez) break;
     const int cx = ix ^ mx, cz = iz ^ mz;
@@ -442,10 +453,7 @@ void EntityGrid::GatherLine(float fromX, float fromZ, float toX, float toZ, std:
       for (int k : {2, 0}) {  // (0x4fd2c1: the third list first, then the units)
         const auto& l = lists_[k][idx];
         for (auto it = l.rbegin(); it != l.rend(); ++it)
-          if (!(*it)->gridMark) {
-            (*it)->gridMark = true;
-            out->push_back(*it);
-          }
+          if (mark.First(*it)) out->push_back(*it);
       }
     }
     // 0x4fd368: the cell border the line reaches first; on a tie the z step
@@ -453,7 +461,7 @@ void EntityGrid::GatherLine(float fromX, float fromZ, float toX, float toZ, std:
     if (tz > tx) ++ix;
     else ++iz;
   }
-  for (Entity* e : *out) e->gridMark = false;
+  mark.End(*out);
 }
 
 namespace {
