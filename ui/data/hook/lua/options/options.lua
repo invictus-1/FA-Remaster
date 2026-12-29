@@ -269,7 +269,7 @@ local looks = {
     {
         title = "Frame Rate",
         key = 'remaster_frame_rate',
-        tip = "How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing. Uncapped: as fast as the PC can. A number: at most that many frames a second.",
+        tip = "How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing (a 60 Hz screen shows 60 frames a second at most). Uncapped: as fast as the PC can. A number: at most that many frames a second.",
         type = 'toggle',
         default = 'vsync',
         set = Look("remaster_frame_rate"),
@@ -375,7 +375,7 @@ local looks = {
     {
         title = "Render Scale",
         key = 'remaster_upscale',
-        tip = "How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.",
+        tip = "How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Balanced: almost the same picture at a much higher frame rate.",
         type = 'toggle',
         default = 1,
         set = Look("remaster_upscale"),
@@ -976,6 +976,22 @@ local looks = {
         },
     },
     {
+        -- the renderer's World::headLampStrength (Chris, 2026-12-29, on the new head lamps: "can have the new as a default and if someone
+        -- wants brighter its a toggle like unit glow"). A taste setting, in no preset, as the lamps' colour above.
+        title = "Head Lamp Brightness",
+        key = 'remaster_head_lamp_brightness',
+        tip = "How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: off. 200: twice as bright.",
+        type = 'slider',
+        default = 100,
+        set = Hundredths('remaster_head_lamp_brightness', 100),
+        update = Preview('remaster_head_lamp_brightness', 100),
+        custom = {
+            min = 0,
+            max = 200,
+            inc = 10,
+        },
+    },
+    {
         -- ours (Chris 2026-11-13): the renderer's WorldPicture::SetAlliesPauseMarks; on = the original game's way (it
         -- marks every allied army's paused units); set by no preset level. Off by default since Chris's test of
         -- 2026-12-03: "For allie pause marks that should default off with on as an option I shouldn't be able to see
@@ -1396,7 +1412,7 @@ for _, item in looks do
 end
 
 -- A 4K screen (Chris, 2026-12-25: "it legit looks the same but runs far better", on every card): there the Render Scale is
--- Quality and FSR 3 on by default, for a profile that has neither yet (optionslogic.GetCurrent reads `default` once for each
+-- Balanced (Quality until 2026-12-29; Chris: "balanced should be the norm") and FSR 3 on by default, for a profile that has neither yet (optionslogic.GetCurrent reads `default` once for each
 -- key a profile lacks, at the program's start: before any map) and for the Options' Reset. Not with the original's look: both go
 -- off as it is chosen and come back with ours (/lua/options/optionslogic.lua).
 -- A profile that has them already is asked once: /moho64ui/lua/fsrnotice.lua. By the window's pixels, from 7 million on (a window on a 4K desktop, 3840 x 2054, too).
@@ -1408,7 +1424,30 @@ end
 function RemasterLargeScreen()
     return RemasterScreenPixels() >= 7000000
 end
-RemasterLargeScreenValues = { remaster_upscale = 0.67, remaster_temporal_upscale = 1 }
+RemasterLargeScreenValues = { remaster_upscale = 0.59, remaster_temporal_upscale = 1 }
+RemasterLargeScreenBefore = { remaster_upscale = 0.67, remaster_temporal_upscale = 1 }  -- (what a 4K screen had by itself until 2026-12-29)
+-- The same two as the first step where a card is too slow (the main menu's advice and the first match's check), on a screen of
+-- about 1080 lines and more: a GTX 1080 took 21 ms a frame at Low there, and about 11 with Balanced (2026-12-29). The changes, or nil
+-- where they are nothing to offer: the original's look, or a Render Scale or FSR 3 of the player's own.
+RemasterFsrPixels = 1900000  -- (1920 x 1080, in a window on such a desktop too)
+function RemasterScaleStep(current)
+    if RemasterScreenPixels() < RemasterFsrPixels then return nil end
+    if current.remaster_look == 'original' or (current.remaster_preset or 4) == 0 then return nil end
+    if (current.remaster_upscale or 1) ~= 1 or (current.remaster_temporal_upscale or 0) ~= 0 then return nil end
+    local step = {}
+    for key, value in RemasterLargeScreenValues do step[key] = value end
+    return step
+end
+-- The first match's next step down: the Render Scale first, then RemasterLowerStep's. For a player who has turned a smaller Render
+-- Scale down already it is the last, when nothing else is left: on a 4K screen, where it is on unless switched off, and after
+-- the main menu's "Lower the settings" (firstadvice.lua: the advice 3).
+function RemasterNextStep(current)
+    local scale = RemasterScaleStep(current)
+    if scale and not RemasterLargeScreen() and current.remaster_first_start_advice ~= 3 then return scale end
+    local changes, level = RemasterLowerStep(current)
+    if changes then return changes, level end
+    return scale
+end
 for _, item in looks do
     if RemasterLargeScreenValues[item.key] then
         local large, own = RemasterLargeScreenValues[item.key], item.default
@@ -1481,7 +1520,7 @@ local remasterSections = {  -- [texts]
         { 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_effects_light', 'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields',
           'remaster_aeon_build', 'remaster_sera_build', 'remaster_gateway', 'remaster_warpin_colours' } },
     { "Units & Readability", { 'remaster_unit_glow', 'remaster_hidden_outlines', 'remaster_stealth_veil' },
-        { 'remaster_lamp_colour', 'remaster_head_lamp_colour', 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_cloak_look', 'remaster_ghost_look', 'remaster_guide',
+        { 'remaster_lamp_colour', 'remaster_head_lamp_colour', 'remaster_head_lamp_brightness', 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_cloak_look', 'remaster_ghost_look', 'remaster_guide',
           'remaster_wrecks_once_seen', 'remaster_wreck_poses', 'remaster_allies_pause_marks' } },
     { "Picture & Camera", { 'remaster_photo_look', 'remaster_sharpen', 'remaster_lens' } },
 }
@@ -1504,6 +1543,7 @@ local remasterWords = {
     remaster_water_ripples = "wakes rings", remaster_ship_waves = "wake foam", remaster_effects = "explosions smoke fire", remaster_effects_quality = "particles",
     remaster_battle_effects = "explosions dust debris exhaust", remaster_energy_shields = "bubble", remaster_shield_bend = "distortion", remaster_contrail_vapour = "aircraft trail",
     remaster_gateway = "teleport", remaster_unit_glow = "lamps lights", remaster_lamp_colour = "lamps lights team", remaster_head_lamp_colour = "headlights flashlight",
+    remaster_head_lamp_brightness = "headlights flashlight brighter beam",
     remaster_hidden_outlines = "silhouette behind trees", remaster_stealth_veil = "radar shimmer hidden", remaster_cloak_look = "invisible shimmer",
     remaster_ghost_look = "build preview", remaster_guide = "build preview outline", remaster_unit_detail = "metal scratches texture", remaster_photo_look = "color grade vignette grain film",
     remaster_sharpen = "blurry", remaster_lens = "depth of field dof",

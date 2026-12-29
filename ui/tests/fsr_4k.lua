@@ -35,7 +35,7 @@ ForkThread(function()
     if case == 'new' then
         profile({})
         logic.GetCurrent()
-        check("a new profile", two(saved()), large and "0.67 1" or "1.00 0")
+        check("a new profile", two(saved()), large and "0.59 1" or "1.00 0")
         logic.Apply(true)
         check("in force", inForce(), large and "on" or "off")
         check("noted: not asked later", saved().remaster_fsr_told, large and 1 or nil)
@@ -49,7 +49,7 @@ ForkThread(function()
         check("switched off by the player: it stays off, no box", two(saved()) .. " " .. tostring(up()), "1.00 0 false")
         profile({ remaster_whatsnew_seen = 1 })
         logic.GetCurrent()
-        check("What's new's own note is no choice", two(saved()), large and "0.67 1" or "1.00 0")
+        check("What's new's own note is no choice", two(saved()), large and "0.59 1" or "1.00 0")
     elseif case == 'look' then
         profile({})
         logic.GetCurrent()
@@ -60,7 +60,7 @@ ForkThread(function()
             logic.SetCurrent(c)
             return two(saved()) .. " " .. inForce()
         end
-        local on, off = large and "0.67 1 on" or "1.00 0 off", "1.00 0 off"
+        local on, off = large and "0.59 1 on" or "1.00 0 off", "1.00 0 off"
         logic.Apply(true)
         check("a new profile", two(saved()) .. " " .. inForce(), on)
         check("the original's look chosen: both off", look(0), off)
@@ -95,7 +95,7 @@ ForkThread(function()
         rawset(_G, 'moho64ui_WindowPixels', real)
         look(0)
         local c = logic.GetCurrent()
-        c.remaster_upscale, c.remaster_temporal_upscale = 0.67, 1
+        c.remaster_upscale, c.remaster_temporal_upscale = 0.59, 1
         logic.SetCurrent(c)
         c = logic.GetCurrent()
         c.remaster_upscale, c.remaster_temporal_upscale = 1, 0
@@ -118,6 +118,21 @@ ForkThread(function()
         c.remaster_upscale = 0.59
         logic.SetCurrent(c)
         check("a Render Scale of the player's own stays with the original's look", look(0), "0.59 0 off")
+        if large then  -- (a profile of before 2026-12-29: Quality by itself)
+            c = logic.GetCurrent()
+            c.remaster_upscale, c.remaster_temporal_upscale = 0.67, 1
+            c.remaster_fsr_told = 1
+            look(4)
+            logic.SetCurrent(c)
+            look(4)
+            check("such a screen's own then: not in the settings file", string.find((import("/moho64ui/lua/settingsfile.lua").Text(logic.GetCurrent())), "remaster_upscale", 1, true) == nil, true)
+            check("Quality with FSR 3, the original's look chosen: both off", look(0), off)
+            check("and back with ours, as it was", look(4), "0.67 1 on")
+            c = logic.GetCurrent()
+            c.remaster_upscale, c.remaster_temporal_upscale = 0.59, 0
+            logic.SetCurrent(c)
+            look(0)
+        end
         local File = import("/moho64ui/lua/settingsfile.lua")
         check("the player's own goes with the settings file", string.find((File.Text(logic.GetCurrent())), "remaster_upscale = 0.59", 1, true) ~= nil, true)
         look(4)
@@ -163,7 +178,7 @@ ForkThread(function()
             moho64ui_MouseButton("Left", false, x, y)
             WaitSeconds(1)
             check("answered by the mouse", Notice.State.state .. " " .. tostring(up()), (case == 'use' and "used" or "kept") .. " false")
-            check("the options", two(saved()) .. " " .. inForce(), case == 'use' and "0.67 1 on" or "1.00 0 off")
+            check("the options", two(saved()) .. " " .. inForce(), case == 'use' and "0.59 1 on" or "1.00 0 off")
             Notice.State.state = 'off'  -- (as at the next start)
             WaitSeconds(5)
             check("never again", Notice.State.state .. " " .. tostring(up()), "before false")

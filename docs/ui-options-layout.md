@@ -45,7 +45,7 @@ The 42 Video options (type, default; "preset" = one of the 30 keys `remasterPres
 | 4 | Look | remaster_look | toggle | Remastered | yes |
 | 5 | Graphics API | remaster_graphics_api | toggle | Direct3D 12 (not on Windows: Vulkan, the one choice) | no |
 | 5b | Graphics Card | remaster_graphics_card | toggle (Automatic and each card that can be used); the row is there only with more than one such card, or while a card is kept | Automatic | no |
-| 6 | Upscaling (FSR 1) | remaster_upscale | toggle (5) | Off (4K screen, new profile: Quality) | no |
+| 6 | Upscaling (FSR 1) | remaster_upscale | toggle (5) | Off (4K screen, new profile: Balanced) | no |
 | 7 | Temporal Upscaling (FSR 3) | remaster_temporal_upscale | toggle | Off (4K screen, new profile: On) | no |
 | 8 | Atmosphere | remaster_atmosphere | toggle | On | yes |
 | 9 | Cloud Layout | remaster_cloud_layout | toggle | Mixed | yes |
@@ -404,6 +404,11 @@ color is best". White: as the units' files have the lamps (a flashlight's warm w
 colour (the UEF's blue); Team: the army's colour. `World::headLampColour` through `WorldLooks`
 (`LookSettings::headLampColour`). The lamps are the remaster's (the original's units have none), so there is no
 original's way to keep; the row starts at Team on his "is best".
+
+**Head Lamp Brightness** (2026-12-29; `remaster_head_lamp_brightness`, a slider 0 to 200 by tens, 100 at first; console 0..2), right
+under the colour. Chris on the new head lamps: "can have the new as a default and if someone wants brighter its a toggle like unit
+glow". `World::headLampStrength` through `WorldLooks` (`LookSettings::headLampStrength`), 1 as made. Seen at once while dragged, in no
+preset level. 80 rows on the tab now.
 
 Test: `ui/tests/options_tabs.lua` (both at their defaults, switched by the console as the rows' `set` does, and
 back). What the picture then shows is the renderer's own check.

@@ -887,6 +887,10 @@ struct LookSettings {
   // colour: the default here, Chris's "is best"; the renderer's own default is 0). The lamps are the remaster's: the
   // original's units have none. Console remaster_head_lamp_colour white|faction|team (0|1|2).
   int headLampColour = 2;
+  // Head Lamp Brightness (Chris, 2026-12-29: "have the new as a default and if someone wants brighter its a toggle like unit glow";
+  // World::headLampStrength): how bright those lamps are, 1 as made, 0 off, up to 2. In no preset. Console
+  // remaster_head_lamp_brightness 0..2.
+  float headLampStrength = 1.0f;
   // Scorch Glow (the renderer's HotMetal::softScorch, render 5d77cf6; Chris: the remastered look the default, the old one
   // kept): a death's fresh scorch on the ground with hot metal on: soft (true, the default: a deep-red bed with bright
   // cracks) or bright (the earlier orange-hot sheet). Console remaster_scorch soft|bright.

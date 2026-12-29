@@ -110,6 +110,7 @@ class Air {
   bool steady = true;
   bool ringMend = true;  // [airrings] no rings round the point under the eye while the camera zooms (air.cpp, Gather)
   int places = 4;
+  bool waterEnds = true;  // [seafog] no air under the water's surface (view.h, AirAt); false: the bed in the volume's cells past it, as before
   // [sunlight] The light shafts (sunlight.h, World::lightShafts), set by the world before Build: the low band's haze and
   // the haze under the clouds thicken the air, and the band's sunlight near the eye is left to the shafts' pass; `heights`
   // the ground's (Terrain::HeightTexture), `woods` where the woods are (Sunlight::Woods). Off (or none): the gather as

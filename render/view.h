@@ -172,7 +172,7 @@ struct ViewConstants {
   // last fifth), z the haze in it at the ground (share of light lost per world unit), w the haze under the clouds' layer
   // (the same; the rays below breaks in the clouds). shaftGround: x the ground's height unit (Terrain::HeightUnit), y, z the
   // map's width and height, w the water's level (-1e9: none). shaftMore: x the share of the band's haze over open ground (the
-  // woods hold all of it); y, z, w unused. shaftLow: the low haze under broken clouds (its thickness: shaftBand.w): x the
+  // woods hold all of it); y [seafog] the water's level where the light in the air ends (Air::waterEnds; -1e9: nowhere); z, w unused. shaftLow: the low haze under broken clouds (its thickness: shaftBand.w): x the
   // height it thins to 1/e over, y its forward scattering, z how far from the eye the shafts' pass works out its sunlight
   // (finely, through the clouds' shadow at every step; the light in the air leaves it to the pass; 0: the light in the air
   // keeps it: a soft glow), w unused. driftPicture: this frame's picture of the drifting shadows round what the camera
@@ -288,7 +288,7 @@ cbuffer View : register(b0) {
   float4 cloudDrift;      // [sunlight] drifting cloud shadows: x 1 = on (the broken field); y a shadow's strength; z its edge; w the sea's darkening
   float4 shaftBand;       // [sunlight] light shafts: x the low band's top over the ground (0: none); y its reach from the eye; z its haze; w the haze under the clouds
   float4 shaftGround;     // [sunlight] x the ground's height unit; y, z the map's size; w the water's level
-  float4 shaftMore;       // [sunlight] x the share of the band's haze over open ground
+  float4 shaftMore;       // [sunlight] x the share of the band's haze over open ground; y [seafog] the level under which there is no air (-1e9: none)
   float4 shaftLow;        // [sunlight] the low haze: x its height; y its forward scattering; z the shafts' pass's reach for it
   float4 driftPicture;    // [sunlight] the drifting shadows' picture: x, y its middle; z 1 / its width; w 1 = drawn this frame
   float4 beyondSea;       // (sky) the far sea from above: x 1 = on; y the sea's level; z its haze's 1/e distance; w the haze's thinning height
@@ -711,6 +711,11 @@ float4 AirVolumeRead(float2 uv, float layer, float2 cells, float smooth) {
 }
 static const float AIR_EDGE = 0.015;  // [airedge] how far off one plane (a share of the way to the eye) the columns' ground may lie and still be smoothed over
 float4 AirAt(float3 world) {
+  // [seafog] There is no air under the water: what lies in it is seen through the air as far as the surface. The volume's cells past
+  // where a column meets the water hold air again (for what is seen past a ridge), so the bed took fog from under the sea, more or
+  // less of it by which cell the surface lay in: circles round the point under the eye, one to a cell (Chris's film of 2026-12-29).
+  [flatten] if (world.y < shaftMore.y && cameraPosition.y > shaftMore.y)
+    world = lerp(cameraPosition, world, (cameraPosition.y - shaftMore.y) / (cameraPosition.y - world.y));
   float4 clip = mul(viewProj, float4(world, 1));
   float2 uv = clip.w > 1e-4 ? saturate(clip.xy / clip.w * float2(0.5, -0.5) + 0.5) : float2(0.5, 0.5);
   uint cellsX, cellsY, layers;

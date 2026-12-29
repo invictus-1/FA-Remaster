@@ -30,3 +30,63 @@ do
         return gameHost(name, scenario, unpack(arg))
     end
 end
+
+-- Teams in the skirmish setup: on the map, by one button, counted (Chris, 2026-12-29). /moho64ui/lua/skirmishteams.lua has it all; here
+-- is what it needs of this file's locals. The lobby draws its map's places at the end of every change: so does ours, after it. A player who
+-- has never chosen how the start places are given out begins with fixed ones (the game: random), or the map could show nobody; nothing is
+-- noted in the profile for it, a game over the network has the game's own.
+local remasterTeams, RemasterTeams = pcall(import, '/moho64ui/lua/skirmishteams.lua')
+if not remasterTeams then WARN("FA Remastered: teams in the skirmish setup: " .. tostring(RemasterTeams)) end
+if remasterTeams then
+    local Teams = RemasterTeams
+    local lobby = {
+        Settings = function() return gameInfo end,
+        Gui = function() return GUI end,
+        Me = function() return FindSlotForID(localPlayerID) end,
+        Colour = function(index) return gameColors.PlayerColors[index] end,
+        SetTeams = function(teams)
+            for slot, team in teams do
+                local player = gameInfo.PlayerOptions[slot]
+                if player and player.Team ~= team and IsLocallyOwned(slot) then
+                    player.Team = team
+                    lobbyComm:BroadcastData({ Type = 'PlayerOption', Key = 'Team', Value = team, Slot = slot })
+                end
+            end
+            UpdateGame()
+        end,
+        SetRandom = function(on)
+            Prefs.SetToCurrentProfile('Lobby_Team_Spawn', on and 1 or 2)
+            SetGameOption('TeamSpawn', on and 'random' or 'fixed')
+        end,
+        MoveTo = function(slot)
+            local mine = FindSlotForID(localPlayerID)
+            if mine and mine ~= slot then
+                HostTryMovePlayer(hostID, mine, slot)
+            elseif not mine and IsObserver(localPlayerID) then  -- (a map with fewer places made the player an observer)
+                HostConvertObserverToPlayer(hostID, localPlayerName, FindObserverSlotForID(localPlayerID), slot)
+            end
+        end,
+        Close = function(slot)
+            if gameInfo.ClosedSlots[slot] then HostOpenSlot(hostID, slot) else HostCloseSlot(hostID, slot) end
+        end,
+    }
+    -- (an error in ours leaves the game's own lobby as it was)
+    local function Ours(what, does, a, b)
+        local ran, why = pcall(does, a, b)
+        if not ran then WARN("FA Remastered: teams in the skirmish setup: " .. what .. ": " .. tostring(why)) end
+    end
+
+    local gameCreate = CreateUI
+    function CreateUI(...)
+        gameCreate(unpack(arg))
+        if not singlePlayer then return end
+        Ours("made", Teams.Attach, lobby)
+        if Prefs.GetFromCurrentProfile('Lobby_Team_Spawn') == nil then gameInfo.GameOptions.TeamSpawn = 'fixed' end
+    end
+
+    local gamePositions = ShowMapPositions
+    function ShowMapPositions(mapCtrl, scenario, numPlayers)
+        gamePositions(mapCtrl, scenario, numPlayers)
+        if singlePlayer and GUI and GUI.uiCreated then Ours("drawn", Teams.Refresh, lobby, scenario or nil) end
+    end
+end

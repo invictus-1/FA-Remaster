@@ -346,6 +346,7 @@
 //           default) or its faction's own (faction: UEF blue whatever the army's colour; World::lampsTeamColour)
 // --head-lamp-colour file|faction|team  [headcolour] the colour of the units' head lamps (their lights of Kind 'head'):
 //           as their files have them (the default), their faction's, or their army's (World::headLampColour)
+// --head-lamps <0..2>  [headstrength] how bright the units' head lamps are (1 as their files have them; World::headLampStrength)
 // --hull-glow old|<strength>  [hullglow] a unit's own glow as before (old: as strong and as far as its lamps' list says, the
 //           army's colour as it is, all of it in the air, glows lying over each other adding up), or that strength (0.75 unless
 //           given; World::hullGlow, hullReach, hullEvenColours, hullAir, hullShare)
@@ -387,6 +388,8 @@
 //           rain's sparks lighting its cells, the bending at full, units bent too; EnergyShields::Classic1028); default the
 //           clearer look of 2026-11-03 (Chris's big test); --energy-bend b: how much what is behind bends (0.35; 1 as of
 //           2026-10-28; 0 none); --energy-steady on|off: what stands off the ground (units) is never bent (on);
+//           --energy-soft s, --energy-thin u,a,c,s ([softshell] EnergyShields' softEdge and thin; 0 and 1,1,1,1: as before),
+//           --energy-lap 0|1|2: a hit on a Seraphim shield as before, a wave, soft fields ([serahit]),
 //           --energy-light l, --energy-veil v, --energy-lines l, --energy-far f: EnergyShields' light, veil, restLines, farSide
 //           [shellglint] --energy-glint old|wide|<strength> (wide: [wideglint] a soft sheen in place of the disc, the default since 2026-12-26; a number: the disc that strong): the sun's mirror image on the lit shell as before (old: at full, and
 //           while the sun is low), or that strength (0.35 unless given), gone while the sun is low (EnergyShields::sunGlint,
@@ -841,6 +844,7 @@
 //           where things stand changed (World::rayRefit, the default; ray_scene.h's RayScene::refit; the same picture)
 // --stand-rows <0|1>  [standrows] the frame's structures kept in rows (1), or each looked up every frame as before (0; World::standRows)
 // --effects-rows <0|1>  [fxtable] the kept effects gone through by their rows (1), by the map as before (0; Effects::byRows)
+// --no-stream-ice  [streamice] the streams run open while snow lies, as before (StreamWater::ice)
 // --no-shots-ahead  [shotahead] what the units' weapons fire made as it first flies, as before (World::shotsAhead)
 // --effects-threads <n>  [fxthreads] the kept effects moved on n threads (Effects::stepThreads; the same frame): 1 (the
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
@@ -1241,6 +1245,7 @@ struct Options {
   int effectsRows = 1;                  // --effects-rows [fxtable]
   bool standRows = true;                // --stand-rows [standrows]
   bool shotsAhead = true;               // --no-shots-ahead [shotahead]
+  bool streamIce = true;                // --no-stream-ice [streamice]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int bandThreads = 0;                  // --band-threads [bandpool]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
@@ -1425,6 +1430,7 @@ struct Options {
   int energyTest = 0;                   // --energy-test
   int energyShell = 1;                  // --energy-shell plain|lit ([litshell])
   bool lampsTeamColour = true;          // --lamp-colour team|faction ([lampcolour])
+  float headLampStrength = 1;           // --head-lamps <0..2> ([headstrength])
   int headLampColour = 0;               // --head-lamp-colour file|faction|team ([headcolour])
   float hullGlow = 0.75f;               // --hull-glow ([hullglow]; < 0: old)
   float buildingGlow = -1;              // --building-glow ([buildingglow]; -1: its own, -2: old)
@@ -1445,6 +1451,9 @@ struct Options {
   bool energyRainAll = false;           // --energy-rain all ([rainhits])
   float energyBend = -1;                // --energy-bend b ([clearshell]; -1: its own)
   int energySteady = -1;                // --energy-steady on|off ([clearshell]; -1: its own)
+  float energyVeins = -1;               // [softshell] --energy-veins
+  float energySoft = -1, energyThin[4] = {-1, -1, -1, -1};  // [softshell] --energy-soft, --energy-thin
+  int energyLap = -1;  // [serahit] --energy-lap 0|1|2
   float energyLight = -1, energyVeil = -1, energyLines = -1, energyFar = -1;  // --energy-light/-veil/-lines/-far ([clearshell])
   float energyThreads = -1;             // --energy-threads <the brightest a thread may be> ([calmthreads]; -1: its own; 0: as they were)
   float energyGlint = -1;               // --energy-glint ([shellglint]; -1: its own, -2: old)
@@ -1544,6 +1553,7 @@ struct Options {
   float pan[2] = {0, 0};                // --pan
   float airDust = -1, airSun = -1, airLamps = -1;  // --air-dust, --air-sun, --air-lamps (negative: the default)
   bool airRingMend = true;              // --air-rings 1: as before [airrings]
+  bool airWaterEnds = true;             // --air-under-water 1: as before [seafog]
   int airAcross = 0, airDeep = 0;       // --air-cells
   float airKeep = -1;                   // [glitches] --air-keep
   float airLetGo = -1;                  // [glitches] --air-let-go
@@ -1940,6 +1950,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--remastered-tarmacs") o->remasteredTarmacs = true;  // [tarmac]
     else if (a == "--no-read-ahead") o->readAhead = false;  // [hitches]
     else if (a == "--no-shots-ahead") o->shotsAhead = false;  // [shotahead]
+    else if (a == "--no-stream-ice") o->streamIce = false;  // [streamice]
     else if (a == "--guides-in-water") o->guidesInWater = true;  // [waterguide]
     else if (a == "--guides-on-bed") o->guidesOnBed = true;
     else if (a == "--mark-of-game") o->markOfGame = true;  // [offmark]
@@ -2234,6 +2245,10 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--energy-bend") o->energyBend = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-steady") o->energySteady = std::string(v) == "off" ? 0 : 1;
     else if (a == "--energy-light") o->energyLight = std::max(0.0f, static_cast<float>(atof(v)));
+    else if (a == "--energy-soft") o->energySoft = std::max(0.0f, static_cast<float>(atof(v)));  // [softshell]
+    else if (a == "--energy-veins") o->energyVeins = static_cast<float>(atof(v));  // [softshell] (0..1: EnergyShields::keepVeins)
+    else if (a == "--energy-thin") sscanf(v, "%f,%f,%f,%f", &o->energyThin[0], &o->energyThin[1], &o->energyThin[2], &o->energyThin[3]);
+    else if (a == "--energy-lap") o->energyLap = std::clamp(atoi(v), 0, 2);  // [serahit]
     else if (a == "--energy-veil") o->energyVeil = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-lines") o->energyLines = std::max(0.0f, static_cast<float>(atof(v)));
     else if (a == "--energy-far") o->energyFar = std::max(0.0f, static_cast<float>(atof(v)));
@@ -2250,6 +2265,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--scathis-stealth") o->scathisStealth = std::max(0.0f, static_cast<float>(atof(v)));  // [scathisstealth]
     else if (a == "--hover-exhaust") o->hoverExhaust = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [hoverglow]
     else if (a == "--lamp-colour") o->lampsTeamColour = std::string(v) != "faction";  // [lampcolour]
+    else if (a == "--head-lamps") o->headLampStrength = static_cast<float>(std::atof(v));  // [headstrength]
     else if (a == "--head-lamp-colour") o->headLampColour = std::string(v) == "faction" ? 1 : std::string(v) == "team" ? 2 : 0;  // [headcolour]
     else if (a == "--hull-glow") o->hullGlow = std::string(v) == "old" ? -1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [hullglow]
     else if (a == "--lamp-budget") o->lampsNearFirst = std::string(v) != "even";  // [lampbudget]
@@ -2365,6 +2381,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
       if (sscanf(v, "%d,%d", &o->airAcross, &o->airDeep) != 2) return false;
     }
     else if (a == "--air-rings") o->airRingMend = atoi(v) == 0;  // [airrings]
+    else if (a == "--air-under-water") o->airWaterEnds = atoi(v) == 0;  // [seafog]
     else if (a == "--air-let-go") o->airLetGo = static_cast<float>(atof(v));  // [glitches]
     else if (a == "--air-places") o->airPlaces = atoi(v);  // [airsteady]
     else if (a == "--air-keep") o->airKeep = static_cast<float>(atof(v));  // [glitches]
@@ -3560,6 +3577,7 @@ int main(int argc, char** argv) {
   world.unitEmitters = opt.unitEmitters;  // [unitfx]
   world.lampsTeamColour = opt.lampsTeamColour;  // [lampcolour]
   world.headLampColour = opt.headLampColour;  // [headcolour]
+  world.headLampStrength = opt.headLampStrength;  // [headstrength]
   if (opt.hullGlow < 0) {  // [hullglow] (old: all as before)
     world.hullGlow = world.hullReach = world.hullAir = 1;
     world.hullEvenColours = world.hullShare = false;
@@ -3588,6 +3606,11 @@ int main(int argc, char** argv) {
   if (opt.energySteady >= 0) world.energy.steadyUnits = opt.energySteady != 0;
   if (opt.energyLight >= 0) world.energy.light = opt.energyLight;
   if (opt.energyVeil >= 0) world.energy.veil = opt.energyVeil;
+  if (opt.energyVeins >= 0) world.energy.keepVeins = opt.energyVeins;  // [softshell]
+  if (opt.energySoft >= 0) world.energy.softEdge = opt.energySoft;  // [softshell]
+  for (int k = 0; k < 4; ++k)
+    if (opt.energyThin[k] >= 0) world.energy.thin[k] = opt.energyThin[k];
+  if (opt.energyLap >= 0) world.energy.seraphimHit = opt.energyLap;  // [serahit]
   if (opt.energyLines >= 0) world.energy.restLines = opt.energyLines;
   if (opt.energyFar >= 0) world.energy.farSide = opt.energyFar;
   if (opt.energyGlint == -2) world.energy.sunGlint = 1, world.energy.lowSunGlint = true, world.energy.wideGlint = false;  // [shellglint] (old)
@@ -3713,6 +3736,7 @@ int main(int argc, char** argv) {
   if (opt.airSun >= 0) world.air.sunInAir = opt.airSun;
   if (opt.airLamps >= 0) world.air.lampsInAir = opt.airLamps;
   world.air.ringMend = opt.airRingMend;  // [airrings]
+  world.air.waterEnds = opt.airWaterEnds;  // [seafog]
   if (opt.airAcross > 0) world.air.across = opt.airAcross;
   if (opt.airReach >= 0) world.air.farthestPerHeight = opt.airReach;  // [airreach]
   if (opt.airLetGo >= 0) world.air.letGo = opt.airLetGo;  // [glitches]
@@ -3765,6 +3789,7 @@ int main(int argc, char** argv) {
   world.effects.byRows = opt.effectsRows;  // [fxtable]
   world.standRows = opt.standRows;         // [standrows]
   world.shotsAhead = opt.shotsAhead;       // [shotahead]
+  world.streams.ice = opt.streamIce;       // [streamice]
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
   world.ribbons.layThreads = opt.bandThreads;  // [bandpool]
   world.ribbons.layCheck = getenv("MOHO64_DEBUG_BANDCHECK") != nullptr;

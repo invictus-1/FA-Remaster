@@ -148,8 +148,8 @@ tr: Ab dem nächsten Spiel an
 en: Frame Rate
 tr: Bildrate
 
-en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing. Uncapped: as fast as the PC can. A number: at most that many frames a second.
-tr: Wie oft ein neues Bild gezeichnet wird. „Vertikale Synchronisation“: im Takt des Monitors, ohne zerrissene Bilder. „Unbegrenzt“: so schnell, wie der PC kann. Eine Zahl: höchstens so viele Bilder pro Sekunde.
+en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing (a 60 Hz screen shows 60 frames a second at most). Uncapped: as fast as the PC can. A number: at most that many frames a second.
+tr: Wie oft ein neues Bild gezeichnet wird. „Vertikale Synchronisation“: im Takt des Monitors, ohne zerrissene Bilder (ein Monitor mit 60 Hz zeigt höchstens 60 Bilder pro Sekunde). „Unbegrenzt“: so schnell, wie der PC kann. Eine Zahl: höchstens so viele Bilder pro Sekunde.
 
 en: Vertical Sync
 tr: Vertikale Synchronisation
@@ -199,8 +199,8 @@ tr: Vulkan
 en: Render Scale
 tr: Render-Skalierung
 
-en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.
-tr: Wie groß die Welt gezeichnet wird, bevor sie auf Bildschirmgröße hochskaliert wird: Kleiner heißt höhere Bildrate, aber weicheres Bild. Hochskaliert wird mit AMD FSR 1 oder, wenn „Temporales Upscaling (FSR 3)“ an ist, mit FSR 3. Aus: in Bildschirmgröße gezeichnet. Auf einem 4K-Bildschirm startet das Spiel mit „Qualität“: fast dasselbe Bild bei deutlich höherer Bildrate.
+en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Balanced: almost the same picture at a much higher frame rate.
+tr: Wie groß die Welt gezeichnet wird, bevor sie auf Bildschirmgröße hochskaliert wird: Kleiner heißt höhere Bildrate, aber weicheres Bild. Hochskaliert wird mit AMD FSR 1 oder, wenn „Temporales Upscaling (FSR 3)“ an ist, mit FSR 3. Aus: in Bildschirmgröße gezeichnet. Auf einem 4K-Bildschirm startet das Spiel mit „Ausgewogen“: fast dasselbe Bild bei deutlich höherer Bildrate.
 
 en: Ultra Quality
 tr: Ultra-Qualität
@@ -2213,3 +2213,87 @@ tr: seine Skripte sind nicht gestartet; ein Mod oder eine Karte mit einem Fehler
 
 en: files of FA Remastered itself are missing (data/fixes): run its installer again
 tr: Dateien von FA Remastered selbst fehlen (data/fixes): Führen Sie das Installationsprogramm erneut aus
+
+en: Teams
+tr: Teams
+
+en: Two Sides
+tr: Zwei Seiten
+
+en: Two teams of one size, by how the start places lie on this map.
+tr: Zwei gleich große Teams, danach wie die Startplätze auf dieser Karte liegen.
+
+en: Left / Right
+tr: Links / Rechts
+
+en: The left half of the start places against the right half.
+tr: Die linke Hälfte der Startplätze gegen die rechte.
+
+en: Top / Bottom
+tr: Oben / Unten
+
+en: The upper half of the start places against the lower half.
+tr: Die obere Hälfte der Startplätze gegen die untere.
+
+en: Odd / Even
+tr: Ungerade / Gerade
+
+en: Rows 1, 3, 5, 7 against rows 2, 4, 6, 8.
+tr: Zeilen 1, 3, 5, 7 gegen Zeilen 2, 4, 6, 8.
+
+en: Everyone Alone
+tr: Jeder für sich
+
+en: No teams: everyone against everyone.
+tr: Keine Teams: jeder gegen jeden.
+
+en: Start Places: Fixed
+tr: Startplätze: fest
+
+en: Start Places: Random
+tr: Startplätze: zufällig
+
+en: Fixed: everyone starts where the map shows. Random: the places are drawn when the match starts.
+tr: Fest: Jeder startet, wo die Karte es zeigt. Zufällig: Die Plätze werden beim Start der Partie ausgelost.
+
+en: Large Map
+tr: Große Karte
+
+en: The map large, with everyone's name.
+tr: Die Karte groß, mit allen Namen.
+
+en: Back to the skirmish setup.
+tr: Zurück zur Gefechtseinrichtung.
+
+en: The start places are drawn when the match starts. Click a place on the map to fix them.
+tr: Die Startplätze werden beim Start der Partie ausgelost. Ein Klick auf einen Platz der Karte legt sie fest.
+
+en: Click a place on the map for the next team, right click for the one before. You move to an open place.
+tr: Klick auf einen Platz der Karte: nächstes Team, Rechtsklick: voriges. Auf einen offenen Platz ziehen Sie um.
+
+en: Everyone alone: %d
+tr: Jeder für sich: %d
+
+en: Alone: %d
+tr: Allein: %d
+
+en: Team %d: %d
+tr: Team %d: %d
+
+en: A match needs at least two teams
+tr: Eine Partie braucht mindestens zwei Teams
+
+en: Uneven
+tr: Ungleich
+
+en: Lowering the settings keeps the game smooth: Render Scale Balanced goes first (the world is drawn a little smaller and sharpened up to your screen), then Ray Tracing goes off, then the Remastered Preset goes down one level at a time.
+tr: Niedrigere Einstellungen halten das Spiel flüssig: Zuerst geht die „Render-Skalierung“ auf „Ausgewogen“ (die Welt wird etwas kleiner gezeichnet und scharf auf Bildschirmgröße hochgerechnet), dann geht „Raytracing“ aus, dann sinkt die „Remastered-Voreinstellung“ Stufe um Stufe.
+
+en: Render Scale is now Balanced
+tr: die Render-Skalierung steht jetzt auf „Ausgewogen“
+
+en: Head Lamp Brightness
+tr: Scheinwerferhelligkeit
+
+en: How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: off. 200: twice as bright.
+tr: Wie hell die Scheinwerfer der Remastered-Einheiten bei Nacht sind, ihre Lichtkegel und das Licht am Boden. 100: wie vorgesehen. 0: aus. 200: doppelt so hell.

@@ -1,5 +1,6 @@
 #include "stream_water.h"
 #include "clear_stream.h"  // [clearstream]
+#include "stream_ice.h"    // [streamice]
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +29,7 @@ cbuffer StreamConstants : register(b1) {
   float4 cameraBack;        // w: near distance
   float4 mapInfo;           // x, y the map's width and height; z its height unit; w 1 for a white water ribbon
   float4 streamLook;        // x the deepest water, as a share of the half width; y how murky; z its speed, times; w a view for checking
-  float4 seaInfo;           // [stream mouth] x the sea's level (below -1e8: no sea)
+  float4 seaInfo;           // [stream mouth] x the sea's level (below -1e8: no sea); [streamice] y 1: ice on them while snow lies
   // [streamjoin] the ribbons this one runs into or that run into it (two at most), where they lie near it
   float4 joinOwn;           // x how soon its own downstream end closes in, times (1: over the last unit and a half)
   float4 joinInfo[2];       // x how many of the other's cross-sections follow (0: none), y 1 where this ribbon is laid over the
@@ -1361,6 +1362,7 @@ StreamWater::Pipes StreamWater::MakePipes(int withClear, std::string* why) {
   made.v123 = ApplySetonsAstraStream(&source, astraMap) && astraMap && astraSetons && astraSetons->on() &&
                ApplySetonsV123Stream(&source, astraSetons->look.Prefix());
   ApplyClearStream(&source, withClear);  // [clearstream] (nothing when off)
+  ApplyStreamIce(&source);                // [streamice] (over whichever of those are in it)
   gfx::PipelineDesc pd;
   pd.name = "stream water";
   pd.vertexSource = pd.pixelSource = source;
@@ -1431,6 +1433,7 @@ void StreamWater::Draw(const View& view, const Camera& camera, gfx::Texture behi
   c.look[2] = flow;
   c.look[3] = static_cast<float>(this->view);
   c.seaInfo[0] = seaLevel;
+  c.seaInfo[1] = ice ? 1.0f : 0.0f;  // [streamice]
   if (!whiteWater) device_->SetTexture(kStreamBehindSlot, behind);
   device_->SetTexture(kStreamDepthSlot, sceneDepth);
   device_->SetTexture(kStreamHeightsSlot, heights);

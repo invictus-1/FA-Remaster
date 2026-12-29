@@ -802,8 +802,24 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       Quat q;
       if (AttachPoint(frame, e.entity, e.bone, &p, &q)) e.position = p + Rotate(q, e.offset);
     }
-    e.handle = ribbons_->StartTrail(e.blueprint, e.position, e.faction);
+    // [shotstart] (Chris's big test of 2026-12-29: "Rhino has no laser it shoots but nothing is visible") a shot new in this
+    // beat has its trail from the muzzle on, where its first step began (FrameProjectile::previous), and at once to where it
+    // is drawn: one that hits within that beat (a fast shot, 10 units a beat, at a near target) is listed once, standing
+    // where it hit, so its trail had the one point there and showed nothing. By the shot's age, not its number: numbers are
+    // used again. (One the army does not see now keeps its one point: nothing drawn, and no line from a hidden muzzle.)
+    Vec3 from = e.position;
+    bool stepped = false;
+    if (trailStart && !Hidden(frame, e.entity))
+      if (const auto shot = projectileAt_.find(e.entity); shot != projectileAt_.end()) {
+        const FrameProjectile& p = frame.projectiles[shot->second];
+        if (p.hasPrevious && p.id == e.entity && p.age < 0.0999f) {
+          const Vec3 step = V(p.position) - V(p.previous);
+          if (Dot(step, step) < 900) from = V(p.previous) + (e.position - V(p.position)), stepped = true;  // (not one its script set down far off)
+        }
+      }
+    e.handle = ribbons_->StartTrail(e.blueprint, from, e.faction);
     if (!e.handle) return;
+    if (stepped) ribbons_->MoveTrail(e.handle, e.position);
     e.unlisted = !Listed(frame, event.entity);  // [fogbeam] (as a beam's, below)
     e.unlistedUnseen = e.unlisted && !event.seen;
   } else if (f == "CreateBeamEmitter" || f == "CreateBeamEmitterOnEntity" || f == "CreateBeamEntityToEntity" || f == "AttachBeamEntityToEntity") {

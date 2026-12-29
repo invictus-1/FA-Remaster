@@ -247,7 +247,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   the water mirrors land and rocks strongly (on, the default: Chris's "Yes, default on"), or as before (off); the
   Remastered tab's Water, `remaster_land_mirror` (`docs/ui-options-layout.md` 8).
 - The Options' sliders show their effect while they are dragged (ours; Chris's pick of 2026-11-09): Unit Glow at
-  Night, Haze & Mist and Sharpen send their look at every step of a drag (the game's dialog calls an option's
+  Night, Head Lamp Brightness, Haze & Mist and Sharpen send their look at every step of a drag (the game's dialog calls an option's
   `update` there), so with the menu's flight or a game behind the dialog a look is judged at once. When the dialog
   closes each is given the profile's kept value: the new one after OK, the one before after Cancel, also for a
   slider on a tab the player has left (`data/hook/lua/options/options.lua` Preview / RemasterEndPreview, the
@@ -542,7 +542,9 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   no cinematic showing, the graphics card's time per frame of the world's picture is measured (`FrameCostMeter`,
   `moho64ui_MeasureFrameCost` / `moho64ui_FrameCost`: the median of 120 frames after 30 left out, the card's own
   time `WorldPicture::LastStats().gpuMs`, not the frame interval). Above 16.7 ms a dialog (the game's
-  `UIUtil.QuickDialog`) gives the time and asks: "Lower settings" turns Ray Tracing off first, then the Remastered
+  `UIUtil.QuickDialog`) gives the time and asks: "Lower settings" first sets Render Scale Balanced with
+  FSR 3 (`RemasterScaleStep`; Chris, 2026-12-29; on 1080 lines and more; where the player
+  has turned a smaller one down already only when nothing else is left to ask for, `RemasterNextStep`), then turns Ray Tracing off, then takes the Remastered
   Preset one level at a time (`RemasterLowerStep` in the options hook; never to Off, never raising what the
   player set lower), measured again after each step (the looks turned off take effect at once), until the card
   keeps up or Low is reached, then one note says what changed; "Keep" changes nothing. Either way the profile's

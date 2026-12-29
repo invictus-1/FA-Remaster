@@ -622,6 +622,7 @@ void Air::Build(View* view, const Camera& camera, gfx::Texture sunShadows, gfx::
   now_ = 1 - now_;
   ++frame_;
   built_ = true;
+  c.shaftMore[1] = waterEnds ? waterLevel : -1e9f;  // [seafog]
   c.air[0] = 1;
   c.air[1] = closest;
   c.air[2] = k.range[1];
