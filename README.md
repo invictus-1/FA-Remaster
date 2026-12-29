@@ -50,7 +50,7 @@ You need **Supreme Commander: Forged Alliance** (Steam) on your PC, started once
 
 | | |
 |---|---|
-| **Space** | about 17 GB with everything in standard textures @@CHECK: final setup; the full textures' size@@ |
+| **Space** | about 17 GB with everything in standard textures, about 49 GB with FAF's units, the full textures and the Ultra ground @@CHECK: final setup@@ |
 | **Graphics** | Direct3D 12 or Vulkan. The game measures your card and picks the settings |
 | **Your own game** | is only read, never changed. Your saves and settings live in their own folder |
 | **Updates** | the launcher looks for them and asks before it downloads anything |
@@ -69,10 +69,11 @@ Something wrong? **Report a Problem** in the main menu (or Ctrl+F1) puts one zip
 | **Remastered maps** | Seton's Clutch, with new mountains and cliffs, and two bigger versions of it: 20 km and 40 km |
 | **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): from three teams on, each team thinks on a core of its own |
 | **Next** | The original's own maps remastered, then fixes |
-| **Platform** | Windows comes first. **The Linux port plays** and is being made ready for others to try; a Mac version is planned. [Where they stand](docs/details.md#platforms) |
+| **Platform** | Windows comes first. **The Linux port plays** and is being made ready for others to try; a Mac version may follow later. [Where they stand](docs/details.md#platforms) |
 
 The campaign has been finished by test scripts on every difficulty with every faction, but not yet played through by
-hand. So far the game has only been played on one fast PC and, for a short while, on an old Linux laptop. Expect rough edges.
+hand. So far the game has only been played on one fast PC, on an older one (Ryzen 5 3600, GTX 1080) and, for a short while,
+on an old Linux laptop. Expect rough edges.
 
 ## What's new
 

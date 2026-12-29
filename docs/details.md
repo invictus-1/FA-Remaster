@@ -292,7 +292,7 @@ tried there yet: an AMD or Intel graphics card, another system than Zorin, long 
 being made (it will need glibc 2.38: Ubuntu 24.04, Fedora 39, Debian 13 or newer) and has no date yet.
 
 **macOS: support exists in parts.** Nobody working on the project has a Mac yet, so we have not tested it on
-one. Read this as "may work, expect problems". A proper Mac version is planned after the first Windows release.
+one. Read this as "may work, expect problems". A proper Mac version may follow later, once there is a Mac to test it on.
 
 - **A Mac player's report** (December 2026, [pull request #17](https://github.com/invictus-1/FA-Remaster/pull/17),
   by axisrow, who also found and fixed what kept the game from building there): on a 14-inch MacBook Pro with an M5 chip and 24 GB the game
