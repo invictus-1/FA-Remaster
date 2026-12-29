@@ -2,13 +2,21 @@
 -- the five set-ups, a click on a place of the map, moving, closing, random places, the large map, maps of 2 to 8 places; then a
 -- match is started and has the teams that were set.
 --   moho64ui --files plain --stage frontend --no-world --lua ui/tests/skirmish_teams.lua --game-lua ui/tests/skirmish_teams.lua --frames 9000
--- After "--": /teamspic <1 the setup, 2 the large map>: only that, for a --screenshot; /language is the caller's.
+-- After "--": /texts de|cn|tw: with our texts in that language (the plain game installs one language: a PC with the English files has no other);
+-- /teamspic <1 the setup, 2 the large map>: only that, for a --screenshot.
 local failed = GetPreference("moho64ui_test_teams_failed", 0)
 local function check(what, got, want)
     if got == want then LOG("TEST ok   " .. what)
     else failed = failed + 1 LOG("TEST FAIL " .. what .. ": got " .. tostring(got) .. ", want " .. tostring(want)) end
 end
 local ESC = 27
+local lang = GetCommandLineArg("/texts", 1)
+local function Said(text)  -- (the line of the counts in the language of the run)
+    text = string.gsub(text, "Team (%d): (%d)", function(a, b) return string.format(LOC("Team %d: %d"), a, b) end)
+    text = string.gsub(text, "Everyone alone: (%d)", function(a) return string.format(LOC("Everyone alone: %d"), a) end)
+    text = string.gsub(text, "Alone: (%d)", function(a) return string.format(LOC("Alone: %d"), a) end)
+    return (string.gsub(text, "Uneven", function() return LOC("Uneven") end))
+end
 
 -- in the match: who is allied with whom
 if SessionIsActive() then
@@ -42,6 +50,10 @@ ForkThread(function()
     end
     Away()
     check("the main menu is away", Menu.RemasterMenuAway, true)
+    if lang then
+        RemasterTextsForTests(moho64ui_Translation(lang[1]))
+        check("our texts are in the language asked for", LOC("Two Sides") ~= "Two Sides", true)
+    end
     local Teams = import('/moho64ui/lua/skirmishteams.lua')
     local State = Teams.State
 
@@ -100,14 +112,14 @@ ForkThread(function()
         return
     end
 
-    check("counted, and said to be uneven", State.status .. " / " .. tostring(State.uneven), LOC("Team 1: 4  Team 2: 3  Alone: 1  Uneven") .. " / true")
+    check("counted, and said to be uneven", State.status .. " / " .. tostring(State.uneven), Said("Team 1: 4  Team 2: 3  Alone: 1  Uneven") .. " / true")
     check("a mark for every place", table.getsize(State.marks), 8)
     press(panel.buttons.sides)
-    check("Two Sides: four against four, corner against corner, the player's the first", teams() .. " " .. State.status, "12121212 Team 1: 4  Team 2: 4")
+    check("Two Sides: four against four, corner against corner, the player's the first", teams() .. " " .. State.status, Said("12121212 Team 1: 4  Team 2: 4"))
     local before = GetSystemTimeSeconds()
     press(panel.buttons.alone)
     LOG(string.format("TEST note a set-up by its button: %.0f ms with the test's own frames", (GetSystemTimeSeconds() - before) * 1000))
-    check("Everyone Alone", teams() .. " " .. State.status, "00000000 Everyone alone: 8")
+    check("Everyone Alone", teams() .. " " .. State.status, Said("00000000 Everyone alone: 8"))
     press(panel.buttons.odd)
     check("Odd / Even", teams(), "12121212")
     for _, way in { 'x', 'y' } do
@@ -126,7 +138,7 @@ ForkThread(function()
     check("a click on a place: team 1", teams(), "00100000")
     press(State.marks[3])
     check("again: team 2", teams(), "00200000")
-    check("one team alone is no match: said", State.status, "Team 2: 1  Alone: 7  Uneven")
+    check("one team alone is no match: said", State.status, Said("Team 2: 1  Alone: 7  Uneven"))
     press(State.marks[3])
     check("again: none", teams(), "00000000")
     press(State.marks[3], "Right")
@@ -137,7 +149,7 @@ ForkThread(function()
     press(State.marks[3])
     press(State.marks[3])
     check("with a team 4 in use a click goes on to it", teams(), "00440000")
-    check("one team only: said", string.find(State.status, "Uneven", 1, true) ~= nil, true)
+    check("one team only: said", string.find(State.status, LOC("Uneven"), 1, true) ~= nil, true)
     lobby.HostRemoveAI(8)
     WaitFrames(2)
     press(State.marks[8])
