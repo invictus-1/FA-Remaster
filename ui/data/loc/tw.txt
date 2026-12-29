@@ -144,8 +144,8 @@ tr: 從下一局開始開啟
 en: Frame Rate
 tr: 幀率
 
-en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing. Uncapped: as fast as the PC can. A number: at most that many frames a second.
-tr: 繪製新畫面的頻率。垂直同步：與螢幕更新同步，無撕裂。不限制：以電腦所能達到的最快速度。數字：每秒最多繪製該幀數。
+en: How often a new picture is drawn. Vertical Sync: in step with the screen's refresh, no tearing (a 60 Hz screen shows 60 frames a second at most). Uncapped: as fast as the PC can. A number: at most that many frames a second.
+tr: 繪製新畫面的頻率。垂直同步：與螢幕更新同步，無撕裂（60 Hz 的螢幕每秒最多顯示 60 幀）。不限制：以電腦所能達到的最快速度。數字：每秒最多繪製該幀數。
 
 en: Vertical Sync
 tr: 垂直同步
@@ -195,8 +195,8 @@ tr: Vulkan
 en: Render Scale
 tr: 渲染比例
 
-en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Quality: almost the same picture at a much higher frame rate.
-tr: 畫面在放大至螢幕解析度前的渲染比例：比例越低，幀率越高，但畫面越模糊。由 AMD FSR 1 放大，或當「時域超解析度（FSR 3）」開啟時由 FSR 3 放大。關閉：以螢幕原始尺寸繪製。在 4K 螢幕上，遊戲初始即為「畫質」：畫面幾乎相同，幀率高得多。
+en: How large the world is drawn before it is scaled up to the screen: smaller is a higher frame rate for a softer picture. Scaled up by AMD FSR 1, or by FSR 3 when Temporal Upscaling (FSR 3) is on. Off: drawn at the screen's own size. On a 4K screen the game starts with Balanced: almost the same picture at a much higher frame rate.
+tr: 畫面在放大至螢幕解析度前的渲染比例：比例越低，幀率越高，但畫面越模糊。由 AMD FSR 1 放大，或當「時域超解析度（FSR 3）」開啟時由 FSR 3 放大。關閉：以螢幕原始尺寸繪製。在 4K 螢幕上，遊戲初始即為「均衡」：畫面幾乎相同，幀率高得多。
 
 en: Ultra Quality
 tr: 極致畫質
@@ -2209,3 +2209,81 @@ tr: 遊戲腳本未能啟動；可能是某個模組或地圖有錯誤，或遊�
 
 en: files of FA Remastered itself are missing (data/fixes): run its installer again
 tr: FA Remastered 本身的檔案遺失（data/fixes）：請重新執行安裝程式
+
+en: Teams
+tr: 隊伍
+
+en: Two Sides
+tr: 兩方對陣
+
+en: Two teams of one size, by how the start places lie on this map.
+tr: 依此地圖上起始位置的分布，分成人數相同的兩隊。
+
+en: Left / Right
+tr: 左 / 右
+
+en: The left half of the start places against the right half.
+tr: 左半邊的起始位置對陣右半邊。
+
+en: Top / Bottom
+tr: 上 / 下
+
+en: The upper half of the start places against the lower half.
+tr: 上半邊的起始位置對陣下半邊。
+
+en: Odd / Even
+tr: 單 / 雙
+
+en: Rows 1, 3, 5, 7 against rows 2, 4, 6, 8.
+tr: 第 1、3、5、7 列對陣第 2、4、6、8 列。
+
+en: Everyone Alone
+tr: 各自為戰
+
+en: No teams: everyone against everyone.
+tr: 不分隊：所有人互相對戰。
+
+en: Start Places: Fixed
+tr: 起始位置：固定
+
+en: Start Places: Random
+tr: 起始位置：隨機
+
+en: Fixed: everyone starts where the map shows. Random: the places are drawn when the match starts.
+tr: 固定：每個人都從地圖所示的位置開始。隨機：對局開始時抽取位置。
+
+en: Large Map
+tr: 大地圖
+
+en: The map large, with everyone's name.
+tr: 放大顯示地圖，並標出每個人的名稱。
+
+en: Back to the skirmish setup.
+tr: 返回獨立戰役設定。
+
+en: The start places are drawn when the match starts. Click a place on the map to fix them.
+tr: 起始位置在對局開始時抽取。點擊地圖上的位置即可將其固定。
+
+en: Click a place on the map for the next team, right click for the one before. You move to an open place.
+tr: 點擊地圖上的位置切換到下一隊，右鍵點擊回到上一隊。點擊空位則您移動到該處。
+
+en: Everyone alone: %d
+tr: 各自為戰：%d
+
+en: Alone: %d
+tr: 無隊伍：%d
+
+en: Team %d: %d
+tr: 隊伍 %d：%d
+
+en: A match needs at least two teams
+tr: 對局至少需要兩支隊伍
+
+en: Uneven
+tr: 人數不均
+
+en: Lowering the settings keeps the game smooth: Render Scale Balanced goes first (the world is drawn a little smaller and sharpened up to your screen), then Ray Tracing goes off, then the Remastered Preset goes down one level at a time.
+tr: 降低設定可保持遊戲流暢：先將渲染比例設為「均衡」（畫面以略小的尺寸繪製，再銳化放大至螢幕），再關閉光線追蹤，然後逐級降低重製版預設集。
+
+en: Render Scale is now Balanced
+tr: 渲染比例現為「均衡」

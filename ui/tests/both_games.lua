@@ -29,7 +29,9 @@ ForkThread(function()
     WaitSeconds(4)
     check("the turn's game", plain, turn == 2 or turn == 4)
     if turn > 2 then
-        check("the mods chosen in this kind of game stay", chosen(), mine.mod)
+        -- (M28AI has another uid with each version: the program takes the one that is here for it)
+        local is, mod = chosen(), mods.AllMods()[chosen()]
+        check("the mods chosen in this kind of game stay", (is == mine.mod or not plain and mod and mod.name and string.find(mod.name, "M28", 1, true) and true) or is, true)
         check("its key too", bound('Ctrl-Alt-F11'), mine.key)
     else
         check("no mod chosen by the other kind of game", plain and chosen() or "", "")

@@ -74,7 +74,8 @@ function SetSummonVerifyDialogCallback(callback)
 end
 
 -- FSR 3 on a 4K screen (options.lua, RemasterLargeScreen) goes with our looks: both of its options off as the original's look
--- is chosen (noted in the profile, remaster_fsr_told = 2), and on again with ours, on a smaller screen or window too, if nobody
+-- is chosen (noted in the profile, remaster_fsr_told = 2; 4: they stood at Quality, a 4K screen's own until
+-- 2026-12-29), and on again with ours, on a smaller screen or window too, if nobody
 -- changed either of them meanwhile. 3: a settings file has just said both (settingsfile.lua): they stay as it says.
 local function FollowLook(saved, new)
     local O = import("/lua/options/options.lua")
@@ -92,13 +93,17 @@ local function FollowLook(saved, new)
         end
         new.remaster_fsr_told = note
     end
-    local off = { remaster_upscale = 1, remaster_temporal_upscale = 0 }
-    if new.remaster_fsr_told == 3 or (saved.remaster_fsr_told == 2 and not At(new, off)) then
+    local off, before = { remaster_upscale = 1, remaster_temporal_upscale = 0 }, O.RemasterLargeScreenBefore
+    local gone = saved.remaster_fsr_told == 2 or saved.remaster_fsr_told == 4
+    if new.remaster_fsr_told == 3 or (gone and not At(new, off)) then
         new.remaster_fsr_told = 1  -- (chosen: nothing comes back by itself any more)
         return
     end
     if O.RemasterLargeScreen() and is and not was and At(saved, on) and At(new, on) then Put(off, 2)
-    elseif was and not is and new.remaster_fsr_told == 2 and At(new, off) then Put(on, 1) end
+    elseif O.RemasterLargeScreen() and is and not was and At(saved, before) and At(new, before) then Put(off, 4)
+    elseif was and not is and (new.remaster_fsr_told == 2 or new.remaster_fsr_told == 4) and At(new, off) then
+        Put(new.remaster_fsr_told == 4 and before or on, 1)
+    end
 end
 
 local baseSetCurrent = SetCurrent

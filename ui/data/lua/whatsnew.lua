@@ -11,6 +11,8 @@ Entries = {
     { date = "2026-12-29", lines = {
         "You can choose the weather yourself during a game: open the console and type weather rain, or storm, snow, fog or clear. Weather auto brings the match's own back. Only you see it, and nothing in the game changes.",
         "The range circles of moving units, such as fast spy planes, now follow their unit smoothly instead of jumping after it.",
+        "FSR 3 now starts with Render Scale Balanced instead of Quality: a clearly higher frame rate for almost the same picture. If your graphics card is too slow for your settings, this is the first thing the game offers, on 1080p screens too.",
+        "Playing without FAF, the skirmish setup shows the teams on the map. Click a place to change its team, or set all teams with one button. It counts the players in each team and tells you when they are uneven.",
     } },
     { date = "2026-12-28", lines = {
         "When a battle is more than your PC can keep up with, units keep moving smoothly, only slower, instead of stopping and jumping.",
@@ -27,7 +29,7 @@ Entries = {
     { date = "2026-12-26", lines = {
         "The Remastered tab in the Options is shorter: each section shows its most important settings first, and a button beside its name brings the rest.",
         "On a 4K screen, FSR 3 is on by default: almost the same picture at a much higher frame rate. If you already have settings, the main menu asks you once. Options > Remastered > Temporal Upscaling (FSR 3).",
-        "On a screen of about 1440 lines, the main menu offers FSR 3 once if your graphics card is too slow for the settings you have. Nothing changes without your click.",
+        "On a screen of about 1080 lines or more, the main menu offers FSR 3 once if your graphics card is too slow for the settings you have. Nothing changes without your click.",
         "If the graphics card fails for good during a game, the game is saved before the program closes. You find it as \"Rescued Game\" in the Load window.",
         "Your units hidden from radar wear a new veil: on Cybran units, light crawls slowly along violet threads. Options > Remastered > Stealth Veil also has Calm, a faint and steady edge, and Off.",
         "Seen from high up, the clouds drift at a pace you can follow now, about four times faster than before.",
