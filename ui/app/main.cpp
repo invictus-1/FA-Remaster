@@ -2178,7 +2178,7 @@ int main(int argc, char** argv) {
     if (done < 0) {
       ok = false;
       std::string why;
-#ifdef MOHO64UI_WORLD_PICTURE
+#if defined(MOHO64UI_WORLD_PICTURE) && !defined(_WIN32)  // (Windows draws with Direct3D: a missing Vulkan would not be the reason)
       why = render::gfx::NoVulkanReason();  // (issue 15: a card without a driver is named here)
 #endif
       if (!why.empty()) Logf(LogLevel::Error, "moho64ui: %s", why.c_str());
