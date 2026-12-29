@@ -372,7 +372,7 @@ float4 PS(VOut i) : SV_Target {
     float3 ray = world - cameraPosition;
     float bed = groundHeights.SampleLevel(samplerLinearClamp, (world.xz + 0.5) * groundInfo.xy, 0) * groundInfo.z;
     float over = world.y - bed;
-    if (over > 2) discard;
+    if (over > 2 + 0.01 * length(ray)) discard;  // (far off the ground is drawn coarser than its heights)
     if (over > 0.05 + 0.002 * length(ray)) {
       [unroll] for (int k = 0; k < 3; ++k) {
         world += ray * ((bed - world.y) / min(ray.y, -0.05 * length(ray)));
@@ -817,6 +817,7 @@ void Decals::ForgetGame(uint32_t lastOfMap, size_t depositsOfMap) {
   marks_.clear();
   seaMarks_.clear();
   airMarks_.clear();
+  coverMarks_.clear();
   marksBefore_ = {};
   changedMarks_.clear();
   pads_.clear();
