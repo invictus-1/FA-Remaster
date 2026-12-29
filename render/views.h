@@ -73,6 +73,7 @@ struct ViewSide {
   int screenWidth = 1, screenHeight = 1;
   std::vector<World::BarAnchor> barAnchors;
   Decals::MarksBefore marksBefore;  // [markwhole]
+  uint64_t ghostsBefore = 0;  // [ghoststeady]
   bool temporalNow = false, temporalBefore = false, temporalCut = false;
   int fsr3State = 0, temporalFrame = 0;
   Vec3 lastEye{};
