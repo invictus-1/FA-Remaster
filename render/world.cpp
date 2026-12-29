@@ -7708,12 +7708,13 @@ void World::Render() {
                               up.x, up.y, up.z, static_cast<float>(view.width) / static_cast<float>(std::max(view.height, 1)),
                               back.x, back.y, back.z, camera.zNear};
       // (the water's level with a unit of reach for the swell and the surf's run up the sand; what came after the solid
-      // scene from a change of 0.02, a tenth of where the reactive mask begins; the ground and what lies within half a
-      // unit of it: grass, stones)
+      // scene from a change of 0.02, a tenth of where the reactive mask begins; the ground and what lies within a
+      // fifth of a unit of it: grass, stones. It was half a unit: that took the feet and lower legs of units for ground, and
+      // their edges blinked with the jitter)
       if (fsr3Steady)
         in.animated = post.Animated(view, axes, camera.Eye().y, haveMap_ && map.water.present ? map.water.elevation + 1.0f : -1e9f, 0.02f,
                                     haveMap_ ? terrain.HeightTexture() : gfx::Texture{}, static_cast<float>(map.width),
-                                    static_cast<float>(map.height), terrain.HeightUnit(), 0.5f);
+                                    static_cast<float>(map.height), terrain.HeightUnit(), 0.2f);
       in.steady = fsr3Steady;
     }
     in.reactive = post.Reactive([&] { falling.DrawReactive(view); planetAir.DrawReactive(view); cloudZoomDraw.DrawReactive(view, clouds, motion.Texture(), post.Color()); });  // ([rainreactive] [cloudsmear])
