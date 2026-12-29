@@ -19,6 +19,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -3743,6 +3744,49 @@ void CinePhotoCommand(lua_State* L, const std::string& rest) {
   user->photoMode.taking = true;  // (PhotoModeFrame: its frames, then the file and the console's line)
   user->photoMode.takingFor = "remaster_photo";
   PhotoSettings().progress = 0;
+}
+
+// `weather <kind> [strength]` (ours, Chris 2026-12-29: "We should have weather commands so I can force weather"): the
+// kind of weather this player's picture shows until `weather auto` or the match's end, its strength in percent (rain,
+// snow and fog; 100 without a number). Only seen, by this player alone: nothing goes to the simulation, a replay or
+// another player. Alone it says what is set and what there is.
+void WeatherCommand(lua_State* L, const std::string& rest) {
+  UserState* user = UserState::From(L);
+  if (!user->gameInterface) return ConsoleNoSession(L);
+  WorldSource* source = user->config().world;
+  const std::vector<std::string> kinds = source ? source->WeatherKinds() : std::vector<std::string>();
+  if (kinds.empty()) return ConsolePrint(L, "weather: there is no picture of the world");
+  std::string word, number;
+  std::istringstream words(rest);
+  words >> word >> number;
+  for (char& c : word) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  std::string choices;
+  for (const std::string& kind : kinds) choices += kind + ", ";
+  choices += "auto";
+  const int now = source->ForcedWeather();
+  if (word.empty())
+    return ConsolePrint(L, "weather: " + (now >= 0 && now < static_cast<int>(kinds.size()) ? kinds[now] : std::string("auto (the match's own)")) + ". Choices: " + choices +
+                               ". A number after it is its strength in percent: weather rain 50");
+  if (word == "auto" || word == "off" || word == "default") {
+    source->SetForcedWeather(-1, 1);
+    return ConsolePrint(L, "weather: auto (the match's own)");
+  }
+  const auto found = std::find(kinds.begin(), kinds.end(), word);
+  if (found == kinds.end()) return ConsolePrint(L, "weather: there is no \"" + word + "\". Choices: " + choices);
+  int percent = 100;
+  if (!number.empty()) {
+    char* end = nullptr;
+    const double asked = std::strtod(number.c_str(), &end);
+    if (end == number.c_str() || (*end != 0 && *end != '%') || !(asked >= 0 && asked <= 100)) return ConsolePrint(L, "weather: the strength is a number from 0 to 100");
+    percent = static_cast<int>(asked + 0.5);
+  }
+  source->SetForcedWeather(static_cast<int>(found - kinds.begin()), static_cast<float>(percent) / 100);
+  // (the map's own fixed light has no hour, and the original look has none either: the renderer shows no weather there)
+  if (Looks().originalLook)
+    return ConsolePrint(L, "weather: " + word + " is noted, but the Original look shows no weather");
+  if (source->GetPhotoMoment().hour < 0)
+    return ConsolePrint(L, "weather: " + word + " is noted, but this game has the map's own light, which shows no weather. Choose a time of day when you set up the game");
+  ConsolePrint(L, "weather: " + word + (percent == 100 ? std::string() : " at " + std::to_string(percent) + " %") + ", in your picture only. \"weather auto\" brings the match's own back");
 }
 
 // --- the photo mode (ours, not the original's: Chris's approval of 2026-10-18, the visuals session's look 7) ---

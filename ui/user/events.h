@@ -40,6 +40,8 @@ void StopLogKeeper();
 // does; the log keeper's thread, which looks ten times a second, writes into the log
 //   moho64ui: no frame for 5 s, since second 123.4 of the run (the main loop is in: drawing the interface)
 //   moho64ui: still no frame after 10 s (the main loop is in: ...)          (at 10, 20, 40, ... seconds)
+// A match's first frames may wait long for what the graphics driver makes once per PC, which nothing here can see at
+// work: in those (NoteFirstFrames, from the load's end) the dump is written only after a minute, the lines come as ever.
 //   moho64ui: frames again, after 7.2 s without one
 // each to its disk at once. Only lines: nothing is stopped, read or dumped, so a slow moment that passes costs the
 // game nothing. At most 20 such times in a run. MOHO64UI_FREEZE_SECONDS=<s> is the 5 (a test's).
@@ -47,6 +49,7 @@ void StopLogKeeper();
 void NoteFrame();                      // a frame begins (the main loop, a window's or not)
 void NoteFramePart(const char* part);  // what the main loop does from now (a literal, or a text that stays)
 const char* FramePart();
+void NoteFirstFrames();                // a match is loaded: the next frames are its first
 void EndFrames();                      // the main loop is left: nothing is watched from here
 struct FramePartScope {                // a part for the length of a scope; the one before comes back
   explicit FramePartScope(const char* part) : before(FramePart()) { NoteFramePart(part); }

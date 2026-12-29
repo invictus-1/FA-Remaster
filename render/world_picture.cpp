@@ -319,6 +319,14 @@ struct WorldPicture::Impl {
   World::Moment momentFrom, momentTo;
   double momentAt = 0;  // (steady seconds)
   World::Moment MomentShown(bool settled) const;
+  // [forceweather] the weather asked for (SetForcedWeather; -1: none), what is shown of it now (`on` while any of it is),
+  // what was shown when it was asked, and for how many seconds it has been eased since
+  int forcedKind = -1;
+  float forcedStrength = 1, forcedFor = 0;
+  bool forcedOn = false;
+  double forcedAt = -1;  // (steady seconds, its last frame's)
+  World::Moment forcedNow, forcedFrom;
+  void AdvanceForced(bool hold);
   // (photomode) the photo being made (StartPhoto): its plan, camera, moment and lens; the tile drawn now and its frame;
   // what each tile drew; the photo put together on a thread; the window's picture when it began (DrawToWindow)
   struct Photo {
@@ -2256,6 +2264,7 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   if (m.simArmyColors.empty()) m.simArmyColors = m.frames.ArmyColors();
   m.armyColors = m.armyColorsOverride.empty() ? m.simArmyColors : m.armyColorsOverride;
   m.GiveSettings(*m.world);
+  if (m.forcedOn) m.world->TakeMomentOut();  // [forceweather] (after a frame begun and never drawn: the game's own back before they are read)
   // the hour and the weather, by the game's clock
   if (m.dayStart >= 0) {
     const double hours = m.dayLength > 0 ? static_cast<double>(m.dayStart) + tick * 0.1 / static_cast<double>(m.dayLength) * 24.0 : static_cast<double>(m.dayStart);
@@ -2268,6 +2277,10 @@ void WorldPicture::PrepareWorld(const Camera& camera, int width, int height, dou
   }
   // (photomode) the picture's own moment, eased from what was shown when it was asked; settled for a photo
   m.world->moment = m.MomentShown(m.photoFrame);
+  if (m.forcedOn) {  // [forceweather] (under the photo's moment it goes on unseen)
+    m.AdvanceForced(m.photoFrame);
+    if (!m.momentOn) m.world->moment = m.forcedNow;
+  }
   {  // how the blueprints look, once the game has said
     std::vector<BlueprintLook> looks;
     m.frames.TakeLooks(&looks);
@@ -3081,7 +3094,10 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
   World& w = *m.world;
   // the ground is drawn anew when the light has changed: the hour by a quarter, or the weather
   const float hourNow = w.timeOfDay < 0 ? -1 : w.timeOfDay;
-  const float weatherNow = w.timeOfDay < 0 ? 0 : w.cloudCover + w.wet * 2 + w.snowLying * 4 + w.fog * 8;
+  const World::Moment& forced = m.forcedNow;  // [forceweather] (what the picture shows, not the game's own under it)
+  const float weatherNow = w.timeOfDay < 0                                    ? 0
+                           : m.forcedOn && forced.on && !m.momentOn ? forced.clouds + forced.wet * 2 + forced.snowLying * 4 + forced.fog * 8
+                                                                    : w.cloudCover + w.wet * 2 + w.snowLying * 4 + w.fog * 8;
   // [weather] the ground drawn anew before and left on the card: taken once the card is done with it (lost: drawn again)
   if (m.mapWaiting) {
     const int taken = m.device->TakeCapture(&m.capture);
@@ -3523,6 +3539,84 @@ World::Moment WorldPicture::Impl::MomentShown(bool settled) const {
   return m;
 }
 
+// [forceweather] The forced weather moved on to this frame, from what was shown when it was asked to the kind's own, or back
+// to the game's as it is by now. Coming, the clouds gather and then it falls; going, it eases off and then they break up
+// (as WeatherAt's spells go over). `hold`: a photo's frame, all of which show one moment.
+void WorldPicture::Impl::AdvanceForced(bool hold) {
+  const World& w = *world;
+  if (w.timeOfDay < 0 || w.look != Look::Modern) {  // (no weather is shown: begun when there is)
+    forcedNow.on = false;
+    return;
+  }
+  if (!forcedNow.on) {  // (its first frame: from the game's own)
+    forcedNow = {};
+    forcedNow.on = true;
+    forcedNow.clouds = w.cloudCover, forcedNow.rain = w.rain, forcedNow.snow = w.snow, forcedNow.fog = w.fog;
+    forcedNow.wet = w.wet, forcedNow.snowLying = w.snowLying;
+    forcedFrom = forcedNow;
+    forcedFor = 0;
+    forcedAt = -1;
+  }
+  forcedNow.hour = w.timeOfDay;
+  if (hold) return;
+  const double now = SteadySeconds();
+  forcedFor += forcedAt < 0 ? 0.0f : static_cast<float>(std::clamp(now - forcedAt, 0.0, 0.1));  // (after a standstill it goes on where it was)
+  forcedAt = now;
+  World::Moment to;
+  if (forcedKind >= 0) {  // (as SetPhotoMoment has a kind)
+    const WeatherNow kind = WeatherKindOf(forcedKind);
+    to.clouds = kind.clouds;
+    to.rain = kind.rain * forcedStrength;
+    to.snow = kind.snow * forcedStrength;
+    to.fog = kind.fog * forcedStrength;
+    to.wet = std::min(1.0f, to.rain * 2);
+    to.snowLying = std::min(1.0f, to.snow * 1.25f);
+  } else {
+    to.clouds = w.cloudCover, to.rain = w.rain, to.snow = w.snow, to.fog = w.fog, to.wet = w.wet, to.snowLying = w.snowLying;
+  }
+  const World::Moment& from = forcedFrom;
+  auto along = [this](float begins, float ends) {
+    const float t = std::clamp((forcedFor - begins) / (ends - begins), 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+  };
+  auto mix = [](float a, float b, float t) { return a + (b - a) * t; };
+  const bool going = to.rain + to.snow < from.rain + from.snow;
+  const float sky = going ? along(3, 10) : along(0, 6), falls = going ? along(0, 6) : along(4, 10);
+  forcedNow.clouds = mix(from.clouds, to.clouds, sky);
+  forcedNow.rain = mix(from.rain, to.rain, falls);
+  forcedNow.snow = mix(from.snow, to.snow, falls);
+  forcedNow.fog = mix(from.fog, to.fog, along(0, 10));
+  forcedNow.wet = mix(from.wet, to.wet, to.wet > from.wet ? along(5, 17) : along(6, 40));
+  forcedNow.snowLying = mix(from.snowLying, to.snowLying, along(5, 35));
+  // (melting snow leaves the ground wet, as World::AdvanceWeather; the game's own has its wetness in it already)
+  const float stopped = (1 - std::clamp(to.snow * 8, 0.0f, 1.0f)) * (1 - std::clamp(forcedNow.snow / std::max(from.snow, 0.01f), 0.0f, 1.0f));
+  const float melting = std::min(forcedNow.snowLying * 3, 1.0f) * stopped * along(0, 5);
+  forcedNow.wet = std::max(forcedNow.wet, melting * (forcedKind < 0 ? 1 - along(20, 40) : 1.0f));
+  forcedNow.snowComes = forcedKind >= 0 && to.snow > 0;
+  if (forcedKind < 0 && forcedFor >= 40) forcedOn = forcedNow.on = false;  // (wholly the game's own again)
+}
+
+void WorldPicture::SetForcedWeather(int weather, float strength) {
+  Impl& m = *impl_;
+  if (weather < 0 && !m.forcedOn) return;
+  m.forcedKind = weather < 0 ? -1 : std::min(weather, WeatherKindCount() - 1);
+  if (weather >= 0) m.forcedStrength = std::clamp(strength, 0.0f, 1.0f);
+  m.forcedOn = true;
+  m.forcedFrom = m.forcedNow;  // (none shown yet: AdvanceForced takes the game's own)
+  m.forcedFor = 0;
+}
+
+int WorldPicture::ForcedWeather() const { return impl_->forcedKind; }
+
+void WorldPicture::ClearForcedWeather() {
+  Impl& m = *impl_;
+  if (!m.forcedOn) return;
+  m.forcedKind = -1;
+  m.forcedOn = false;
+  m.forcedNow = m.forcedFrom = {};
+  if (m.world && !m.momentOn) m.world->moment.on = false;
+}
+
 void WorldPicture::SetPhotoMoment(float hour, int weather, float strength, float wet) {
   Impl& m = *impl_;
   gfx::CardMemoryWarmUp();  // (photofix2: a photo may follow; its plan asks the card's memory)
@@ -3553,6 +3647,10 @@ void WorldPicture::SetPhotoMoment(float hour, int weather, float strength, float
       from.fog = w->fog;
       from.wet = w->wet;
       from.snowLying = w->snowLying;
+      if (m.forcedOn && m.forcedNow.on) {  // [forceweather] (what is shown, not the game's own under it)
+        const World::Moment& f = m.forcedNow;
+        from.clouds = f.clouds, from.rain = f.rain, from.snow = f.snow, from.fog = f.fog, from.wet = f.wet, from.snowLying = f.snowLying;
+      }
     }
   }
   m.momentFrom = from;
@@ -3583,6 +3681,11 @@ void WorldPicture::GetPhotoMoment(float* hour, int* weather, float* strength) co
   const World* w = m.world.get();
   const bool day = w && w->timeOfDay >= 0;
   *hour = day ? w->timeOfDay : -1;
+  if (day && m.forcedKind >= 0) {  // [forceweather]
+    *weather = m.forcedKind;
+    *strength = m.forcedStrength;
+    return;
+  }
   const float clouds = day ? w->cloudCover : 0.3f, rain = day ? w->rain : 0, snow = day ? w->snow : 0, fog = day ? w->fog : 0;
   float best = 1e30f;
   *weather = 1;

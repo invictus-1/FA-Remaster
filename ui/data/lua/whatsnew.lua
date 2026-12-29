@@ -8,6 +8,9 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-29", lines = {
+        "You can choose the weather yourself during a game: open the console and type weather rain, or storm, snow, fog or clear. Weather auto brings the match's own back. Only you see it, and nothing in the game changes.",
+    } },
     { date = "2026-12-28", lines = {
         "When a battle is more than your PC can keep up with, units keep moving smoothly, only slower, instead of stopping and jumping.",
         "Matches against M28 Adaptive run faster when it plays three or more teams, or everyone plays for themselves. Its players then think at the same time, on several cores of your processor. This works for games you start from now on, on a PC with at least 16 GB of memory (24 GB for maps of 80 km).",

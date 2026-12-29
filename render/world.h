@@ -1553,8 +1553,10 @@ class World {
     float hour = 12;                                   // 0..24
     float clouds = 0.3f, rain = 0, snow = 0, fog = 0;  // as cloudCover, rain, snow, fog
     float wet = 0, snowLying = 0;                      // what the weather has done to surfaces, 0..1
+    bool snowComes = false;                            // [forceweather] snow is about to fall: what it wants made ahead (SnowAhead)
   };
   Moment moment;
+  void TakeMomentOut();  // the game's own hour and weather back, were a frame begun with a moment and never drawn (Render does it at its end)
   // (cinecam) The cinematic camera's lens (cinecam.h): its depth of field, on the finished light before the glow and
   // the tone curve (dof.h), in either look. Off at first.
   Lens lens;
@@ -2210,7 +2212,6 @@ class World {
   // game's own hour and weather, kept aside meanwhile, put back (the end of Render)
   float AdvanceWeather(float time, double clock);
   void PutMomentIn(float time, double clock);
-  void TakeMomentOut();
   struct GameWeather {
     float timeOfDay, cloudCover, rain, snow, fog, wet, snowLying;
     bool weatherAuto;

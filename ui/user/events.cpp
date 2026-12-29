@@ -199,6 +199,9 @@ bool ShaderWork(int* compiled, int* fromCache, int* compiling) {
   return true;
 }
 
+// (a match's first frames still to come, this one among them: NoteFirstFrames; the main loop's thread writes it)
+std::atomic<int> g_firstFrames{0};
+
 // One look of the watch (the keeper's thread only).
 void WatchFrames() {
   static const double limit = FreezeSeconds();
@@ -250,12 +253,16 @@ void WatchFrames() {
     nextSay *= 2;
     // (at twice the watch's time, 10 s; while shaders are being compiled the program works: no dump, and one at a
     // later look that finds nothing compiled since the look before)
-    if (!dumped && work.empty()) dumped = true, DumpFreeze(gap);
+    // (and in a match's first frames not before a minute: the driver may be making what it needs once per PC)
+    if (!dumped && work.empty() && (g_firstFrames.load() == 0 || gap >= limit * 12)) dumped = true, DumpFreeze(gap);
   }
 }
 }  // namespace
 
+void NoteFirstFrames() { g_firstFrames.store(5); }
+
 void NoteFrame() {
+  if (const int left = g_firstFrames.load(); left > 0) g_firstFrames.store(left - 1);
   const long long at = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - g_start).count();
   g_frameAt.store(at > 0 ? at : 1);
   if (g_frameThread.load(std::memory_order_relaxed) == 0) g_frameThread.store(ThisThreadNumber());
