@@ -6099,7 +6099,7 @@ void GameSession::DressGamePicture(Picture& pic) {
                                   : "no machinery, the map's own sculpted land beyond (where it has one)");
   // (the console's `weather` is for the match it was asked in: the next one begins with its own; a jump back in a replay
   // is the same match)
-  if (!rewinding_) pic.picture.SetForcedWeather(-1);
+  if (!rewinding_) pic.picture.ClearForcedWeather();
   // (a planet's own weather, ash or an aurora where the map's overlay has any, comes with the weather that changes by
   // itself: none with a kind that stays, nor in the map's own light. The renderer's and the ui's agreement of 2026-12-07)
   pic.picture.SetPlanetWeather(skyNow_.startHour >= 0 && WeatherByItself(skyNow_.weather));

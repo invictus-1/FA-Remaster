@@ -21,7 +21,7 @@ local function begins(text, with) return string.sub(text, 1, string.len(with)) =
 
 ForkThread(function()
     WaitSeconds(3)
-    local list = "clear, fair, cloudy, overcast, rain, storm, fog, snow, auto"
+    local list = "clear, fair, cloudy, overcast, rain, storm, fog, snow, showers, auto"
     local alone = say("weather")
     check("alone: the match's own is set", begins(alone, "weather: auto (the match's own). Choices: "), true)
     check("alone: the choices", string.find(alone, list, 1, true) ~= nil, true)

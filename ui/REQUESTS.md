@@ -4,7 +4,7 @@ What the interface needs from the other tracks: what, why, the smallest form of 
 track answers under the request.
 
 The closed requests (DONE, ANSWERED, DROPPED) are in `docs/archive/ui-requests-until-2026-12-12.md`, unchanged; a number
-named in the code or the notes that is not below is there. The next free number is 105.
+named in the code or the notes that is not below is there. The next free number is 106.
 
 ## To the engine track
 
@@ -56,9 +56,9 @@ ui decides whether it runs in every game.
 
 ## To the renderer track
 
-### 105. A weather the player asks for, in the picture only (2026-12-29; Chris's wish in the big test)
+### 105. DONE by the renderer 12-29 (render 291dff87, `SetForcedWeather`, `ForcedWeather`, `ClearForcedWeather`): A weather the player asks for, in the picture only (2026-12-29; Chris's wish in the big test)
 
-**OPEN.**
+**DONE.**
 - **What:** `void SetForcedWeather(int weather, float strength = 1)` in `WorldPicture` (a number of `WeatherKinds`; -1: the
   game's own again) and `int ForcedWeather() const` (-1: none). The day goes on by the game's clock; only the clouds, rain,
   snow, fog, the wet and the lying snow are the kind's. Eased in and out over some seconds. The photo mode's moment lies

@@ -329,7 +329,7 @@ const std::vector<const char*>& ConsoleNames() {
         "remaster_atmosphere", "remaster_soft_shadows", "remaster_ray_tracing", "remaster_weather_effects", "remaster_real_ocean",
         "remaster_ground_detail", "remaster_frame_generation", "remaster_water_ripples", "remaster_lens", "remaster_cinecam",
         "weather", "weather_auto", "weather_clear", "weather_fair", "weather_cloudy", "weather_overcast", "weather_rain", "weather_storm",
-        "weather_fog", "weather_snow", "rain", "storm", "snow",
+        "weather_fog", "weather_snow", "weather_showers", "rain", "storm", "snow",
         "remaster_photo", "remaster_battle_effects", "remaster_energy_shields", "remaster_hidden_outlines",
         "remaster_photo_look", "remaster_low_latency", "remaster_photo_mode", "remaster_season", "remaster_color_vision",
         "remaster_palette", "remaster_timeline", "remaster_step", "remaster_follow_cam", "remaster_lamp_colour", "remaster_scorch",
