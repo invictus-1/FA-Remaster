@@ -217,6 +217,14 @@ float SpreadPlace(float k, float o0, float o1, float u) {
   float v = -log(1 - u * (1 - exp(-a))) / a;  // (from its thick end)
   return c > 0 ? v : 1 - v;
 }
+// [misttone] How much of the sunlight at a place in the air goes toward the eye that the shafts' pass does not bring itself. In the
+// band's height that is as the pass reckons it (its scattering and its strength) where the pass fades out with the distance
+// from the eye, so that the two hand the light over alike: by this air's own scattering the morning's mist over the sea went
+// from warm to blue grey within a tenth of the camera's distance (Chris, 2026-12-29: "Clouds change color when I zoom in").
+float SunTowardEye(float c, float over, float away) {
+  float inBand = shaftBand.x > 0 ? 1 - smoothstep(shaftBand.x * 0.7, shaftBand.x, over) : 0;
+  return AirPhase(c, airLight.x) * (1 - inBand) + AirPhase(c, shaftMore.w) * shaftMore.z * (inBand - ShaftShare(over, away));
+}
 // The cell's light and thickness (as Gather's sample) from its stretch above the ground, `t0` to `t1` along `ray`;
 // `meets`: the stretch ends where the column meets the ground; `u`: this frame's place (0..1).
 float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
@@ -248,7 +256,7 @@ float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
   float near = share.x + share.y + share.z, thin = near + share.w * 0.5, dust = share.x * airRange.z / max(c.x, 1e-30);
   float3 falls = ToLinear(sunColor) * (lightMultiplier * modern.x * 3.14159265) * SunInAir(q) * CloudShadow(q) * SmokeShadow(q);
   float cs = dot(sunDirection, ray);
-  float3 sun = falls * (AirPhase(cs, airLight.x) * airLight.z * near * (1 - ShaftShare(over, away)) + AirPhase(cs, shaftLow.y) * airLight.z * share.w * (1 - LowShare(away)));
+  float3 sun = falls * (SunTowardEye(cs, over, away) * airLight.z * near + AirPhase(cs, shaftLow.y) * airLight.z * share.w * (1 - LowShare(away)));
   float3 points;
   float3 beams = LampsInAir(q, ray, points);
   // [airsteady] the sky's light is alike all along the stretch, so it takes the stretch's thickness as it is (`thick`),
@@ -307,7 +315,7 @@ float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
     [branch] if (thick > 0) {
       float3 falls = ToLinear(sunColor) * (lightMultiplier * modern.x * 3.14159265) * SunInAir(p) * CloudShadow(p) * SmokeShadow(p);
       float c = dot(sunDirection, ray);
-      float3 sun = falls * (AirPhase(c, airLight.x) * airLight.z * near * (1 - ShaftShare(over, length(p - cameraPosition))) + AirPhase(c, shaftLow.y) * airLight.z * under * (1 - LowShare(length(p - cameraPosition))));
+      float3 sun = falls * (SunTowardEye(c, over, length(p - cameraPosition)) * airLight.z * near + AirPhase(c, shaftLow.y) * airLight.z * under * (1 - LowShare(length(p - cameraPosition))));
       float3 points;
       float3 beams = LampsInAir(p, ray, points);
       scattered = sun + SkyInAir() * (modern.y * airLight.w) * thick + beams * (thick + dust * max(airRange.w - 1, 0)) +

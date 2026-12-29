@@ -381,6 +381,7 @@ void Sunlight::Begin(View* view, bool drifting, bool shafts, const Camera& placi
   c.shaftGround[2] = mapHeight;
   c.shaftGround[3] = waterLevel;
   c.shaftMore[0] = std::clamp(look.open, 0.0f, 1.0f);
+  c.shaftMore[2] = std::max(look.strength, 0.0f), c.shaftMore[3] = std::clamp(look.forward, -0.95f, 0.95f);  // [misttone]
   c.shaftLow[0] = std::max(look.low, 1.0f);
   c.shaftLow[1] = std::clamp(look.lowForward, -0.95f, 0.95f);
   c.shaftLow[2] = c.shaftBand[3] > 0 ? std::max(look.lowReach, 0.0f) : 0.0f;
