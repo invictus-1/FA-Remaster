@@ -976,6 +976,22 @@ local looks = {
         },
     },
     {
+        -- the renderer's World::headLampStrength (Chris, 2026-12-29, on the new head lamps: "can have the new as a default and if someone
+        -- wants brighter its a toggle like unit glow"). A taste setting, in no preset, as the lamps' colour above.
+        title = "Head Lamp Brightness",
+        key = 'remaster_head_lamp_brightness',
+        tip = "How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: off. 200: twice as bright.",
+        type = 'slider',
+        default = 100,
+        set = Hundredths('remaster_head_lamp_brightness', 100),
+        update = Preview('remaster_head_lamp_brightness', 100),
+        custom = {
+            min = 0,
+            max = 200,
+            inc = 10,
+        },
+    },
+    {
         -- ours (Chris 2026-11-13): the renderer's WorldPicture::SetAlliesPauseMarks; on = the original game's way (it
         -- marks every allied army's paused units); set by no preset level. Off by default since Chris's test of
         -- 2026-12-03: "For allie pause marks that should default off with on as an option I shouldn't be able to see
@@ -1504,7 +1520,7 @@ local remasterSections = {  -- [texts]
         { 'remaster_tracers', 'remaster_contrail_vapour', 'remaster_effects_light', 'remaster_scorch', 'remaster_energy_shields', 'remaster_shield_bend', 'remaster_dense_shields',
           'remaster_aeon_build', 'remaster_sera_build', 'remaster_gateway', 'remaster_warpin_colours' } },
     { "Units & Readability", { 'remaster_unit_glow', 'remaster_hidden_outlines', 'remaster_stealth_veil' },
-        { 'remaster_lamp_colour', 'remaster_head_lamp_colour', 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_cloak_look', 'remaster_ghost_look', 'remaster_guide',
+        { 'remaster_lamp_colour', 'remaster_head_lamp_colour', 'remaster_head_lamp_brightness', 'remaster_unit_detail', 'remaster_fine_metal', 'remaster_cloak_look', 'remaster_ghost_look', 'remaster_guide',
           'remaster_wrecks_once_seen', 'remaster_wreck_poses', 'remaster_allies_pause_marks' } },
     { "Picture & Camera", { 'remaster_photo_look', 'remaster_sharpen', 'remaster_lens' } },
 }
@@ -1527,6 +1543,7 @@ local remasterWords = {
     remaster_water_ripples = "wakes rings", remaster_ship_waves = "wake foam", remaster_effects = "explosions smoke fire", remaster_effects_quality = "particles",
     remaster_battle_effects = "explosions dust debris exhaust", remaster_energy_shields = "bubble", remaster_shield_bend = "distortion", remaster_contrail_vapour = "aircraft trail",
     remaster_gateway = "teleport", remaster_unit_glow = "lamps lights", remaster_lamp_colour = "lamps lights team", remaster_head_lamp_colour = "headlights flashlight",
+    remaster_head_lamp_brightness = "headlights flashlight brighter beam",
     remaster_hidden_outlines = "silhouette behind trees", remaster_stealth_veil = "radar shimmer hidden", remaster_cloak_look = "invisible shimmer",
     remaster_ghost_look = "build preview", remaster_guide = "build preview outline", remaster_unit_detail = "metal scratches texture", remaster_photo_look = "color grade vignette grain film",
     remaster_sharpen = "blurry", remaster_lens = "depth of field dof",

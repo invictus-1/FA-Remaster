@@ -124,8 +124,8 @@ ForkThread(function()
     local lines = nil
     if grid then _, lines = grid:GetScrollValues('Vert') end
     -- (Chris, 2026-12-25: "so that its easier to find things") closed at first: Go to Section, 8 headers and the 23 rows most
-    -- players look for, of the tab's 79; every row is made all the same
-    check("32 rows on the page, of the tab's 79", tostring(lines) .. " " .. table.getn(O.options.remaster.items), "32 79")
+    -- players look for, of the tab's 80; every row is made all the same
+    check("32 rows on the page, of the tab's 80", tostring(lines) .. " " .. table.getn(O.options.remaster.items), "32 80")
     local unmade = {}
     for _, item in O.options.remaster.items do
         if item.type ~= 'header' and not item.control then table.insert(unmade, item.key) end
@@ -214,6 +214,27 @@ ForkThread(function()
     check("the faction's colour", moho64ui_Looks().headLampColour, 1)
     ConExecute("remaster_allies_pause_marks 0")
     ConExecute("remaster_head_lamp_colour team")
+    -- Head Lamp Brightness (2026-12-29): as made at first, by the row, its preview and the console, inside 0..2
+    local rows = O.options.remaster.items
+    local under, bright = "", nil
+    for i, item in rows do if item.key == 'remaster_head_lamp_brightness' then bright, under = item, rows[i - 1].key end end
+    check("Head Lamp Brightness right under the colour: a slider, 100 of 0 to 200 by tens", under .. " " .. bright.type .. " " .. bright.default .. " " ..
+        bright.custom.min .. " " .. bright.custom.max .. " " .. bright.custom.inc, "remaster_head_lamp_colour slider 100 0 200 10")
+    local function strength() return string.format("%.2f", moho64ui_Looks().headLampStrength) end
+    local got = strength()
+    bright.set('remaster_head_lamp_brightness', 0, false)
+    got = got .. " " .. strength()
+    bright.update(nil, 150)
+    got = got .. " " .. strength()
+    O.RemasterEndPreview()
+    got = got .. " " .. strength()
+    ConExecute("remaster_head_lamp_brightness 7")
+    got = got .. " " .. strength()
+    ConExecute("remaster_head_lamp_brightness")
+    got = got .. " " .. strength()
+    bright.set('remaster_head_lamp_brightness', 100, false)
+    check("as made, off by the row, previewed, as kept after it, never over 2, the bare name keeps it, back", got .. " " .. strength(), "1.00 0.00 1.50 1.00 2.00 2.00 1.00")
+    check("no preset level sets it", tostring(O.RemasterPresetValues(4).remaster_head_lamp_brightness) .. " " .. tostring(O.RemasterPresetValues(0).remaster_head_lamp_brightness), "nil nil")
     looks = moho64ui_Looks()
     check("and back", tostring(looks.alliesPauseMarks) .. " " .. tostring(looks.headLampColour), "false 2")
     -- Reload Bars (2026-12-27): on the Interface tab right after the game's last life bar row, On Hover at first; the
@@ -353,7 +374,7 @@ ForkThread(function()
     check("Units & Readability likewise", TopRow(grid) .. " " .. tostring(Line(grid, 'remaster_guide') ~= nil), Line(grid, "Units & Readability") .. " true")
     Choose('remaster_goto_section', 9)
     _, lines = grid:GetDimensions()
-    check("All Sections Open: every row but the two joined ones, from the top", lines .. " " .. TopRow(grid), "77 1")
+    check("All Sections Open: every row but the two joined ones, from the top", lines .. " " .. TopRow(grid), "78 1")
     Choose('remaster_goto_section', 8)
     local _, _, vmin, vmax = grid:GetScrollValues('Vert')
     local picture = Line(grid, "Picture & Camera")

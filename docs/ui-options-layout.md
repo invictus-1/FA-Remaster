@@ -405,6 +405,11 @@ colour (the UEF's blue); Team: the army's colour. `World::headLampColour` throug
 (`LookSettings::headLampColour`). The lamps are the remaster's (the original's units have none), so there is no
 original's way to keep; the row starts at Team on his "is best".
 
+**Head Lamp Brightness** (2026-12-29; `remaster_head_lamp_brightness`, a slider 0 to 200 by tens, 100 at first; console 0..2), right
+under the colour. Chris on the new head lamps: "can have the new as a default and if someone wants brighter its a toggle like unit
+glow". `World::headLampStrength` through `WorldLooks` (`LookSettings::headLampStrength`), 1 as made. Seen at once while dragged, in no
+preset level. 80 rows on the tab now.
+
 Test: `ui/tests/options_tabs.lua` (both at their defaults, switched by the console as the rows' `set` does, and
 back). What the picture then shows is the renderer's own check.
 

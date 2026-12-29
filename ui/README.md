@@ -247,7 +247,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   the water mirrors land and rocks strongly (on, the default: Chris's "Yes, default on"), or as before (off); the
   Remastered tab's Water, `remaster_land_mirror` (`docs/ui-options-layout.md` 8).
 - The Options' sliders show their effect while they are dragged (ours; Chris's pick of 2026-11-09): Unit Glow at
-  Night, Haze & Mist and Sharpen send their look at every step of a drag (the game's dialog calls an option's
+  Night, Head Lamp Brightness, Haze & Mist and Sharpen send their look at every step of a drag (the game's dialog calls an option's
   `update` there), so with the menu's flight or a game behind the dialog a look is judged at once. When the dialog
   closes each is given the profile's kept value: the new one after OK, the one before after Cancel, also for a
   slider on a tab the player has left (`data/hook/lua/options/options.lua` Preview / RemasterEndPreview, the

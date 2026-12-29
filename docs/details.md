@@ -64,7 +64,8 @@ Detail, and the presets) drive the new renderer and mean what they say.
   battle's flashes and fires seen in the sea.
 - **Cloud Layout**, with a "Varied" sky of mixed cloud.
 - **Ground relief by material**: the ground's fine relief follows what it is made of (on by default).
-- **Head Lamp Colour**: the units' lamps in white, in the faction's colour or in the team's.
+- **Head Lamp Colour**: the units' lamps in white, in the faction's colour or in the team's; **Head Lamp Brightness**: from off to
+  twice as bright.
 - **Allies' Pause Marks**: the pause mark on your allies' paused units, as the original shows it, or only on
   your own.
 - **Wrecks Appear Once Seen**: off by default (the original shows every wreck at once); when on, a wreck

@@ -1719,6 +1719,7 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
     const size_t index = lit++;
     if (steadyLamps ? mostLit - static_cast<float>(index) <= 0 : index >= most) break;
     const float byMost = steadyLamps ? std::min(mostLit - static_cast<float>(index), 1.0f) : 1.0f;
+    if (light.head && headLampStrength <= 0) continue;  // [headstrength] (it keeps its place in the count: the unit's others stay as they are)
     Vec3 bonePlace{0, 0, 0};
     Quat boneTurn;
     if (light.bone >= 0) {
@@ -1801,6 +1802,7 @@ void World::AddLamps(const Model* model, Vec3 position, const Quat& orientation,
       const float eyeNow = std::max(0.2126f * mixed.x + 0.7152f * mixed.y + 0.0722f * mixed.z, 1e-3f);
       tint = mixed * std::clamp(std::sqrt(eyeFile / eyeNow), 1.0f, 2.5f);
     }
+    if (light.head) on *= std::min(headLampStrength, 2.0f);  // [headstrength]
     float lampRadius = light.radius * model->scale;
     float lampAir = 1;
     if (light.hull) {  // [hullglow]

@@ -346,6 +346,7 @@
 //           default) or its faction's own (faction: UEF blue whatever the army's colour; World::lampsTeamColour)
 // --head-lamp-colour file|faction|team  [headcolour] the colour of the units' head lamps (their lights of Kind 'head'):
 //           as their files have them (the default), their faction's, or their army's (World::headLampColour)
+// --head-lamps <0..2>  [headstrength] how bright the units' head lamps are (1 as their files have them; World::headLampStrength)
 // --hull-glow old|<strength>  [hullglow] a unit's own glow as before (old: as strong and as far as its lamps' list says, the
 //           army's colour as it is, all of it in the air, glows lying over each other adding up), or that strength (0.75 unless
 //           given; World::hullGlow, hullReach, hullEvenColours, hullAir, hullShare)
@@ -1429,6 +1430,7 @@ struct Options {
   int energyTest = 0;                   // --energy-test
   int energyShell = 1;                  // --energy-shell plain|lit ([litshell])
   bool lampsTeamColour = true;          // --lamp-colour team|faction ([lampcolour])
+  float headLampStrength = 1;           // --head-lamps <0..2> ([headstrength])
   int headLampColour = 0;               // --head-lamp-colour file|faction|team ([headcolour])
   float hullGlow = 0.75f;               // --hull-glow ([hullglow]; < 0: old)
   float buildingGlow = -1;              // --building-glow ([buildingglow]; -1: its own, -2: old)
@@ -2263,6 +2265,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--scathis-stealth") o->scathisStealth = std::max(0.0f, static_cast<float>(atof(v)));  // [scathisstealth]
     else if (a == "--hover-exhaust") o->hoverExhaust = std::string(v) == "old" ? 1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [hoverglow]
     else if (a == "--lamp-colour") o->lampsTeamColour = std::string(v) != "faction";  // [lampcolour]
+    else if (a == "--head-lamps") o->headLampStrength = static_cast<float>(std::atof(v));  // [headstrength]
     else if (a == "--head-lamp-colour") o->headLampColour = std::string(v) == "faction" ? 1 : std::string(v) == "team" ? 2 : 0;  // [headcolour]
     else if (a == "--hull-glow") o->hullGlow = std::string(v) == "old" ? -1.0f : std::max(0.0f, static_cast<float>(atof(v)));  // [hullglow]
     else if (a == "--lamp-budget") o->lampsNearFirst = std::string(v) != "even";  // [lampbudget]
@@ -3574,6 +3577,7 @@ int main(int argc, char** argv) {
   world.unitEmitters = opt.unitEmitters;  // [unitfx]
   world.lampsTeamColour = opt.lampsTeamColour;  // [lampcolour]
   world.headLampColour = opt.headLampColour;  // [headcolour]
+  world.headLampStrength = opt.headLampStrength;  // [headstrength]
   if (opt.hullGlow < 0) {  // [hullglow] (old: all as before)
     world.hullGlow = world.hullReach = world.hullAir = 1;
     world.hullEvenColours = world.hullShare = false;
