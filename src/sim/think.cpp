@@ -393,6 +393,32 @@ int l_Do(lua_State* L) {
   return CallThere(L, 3, lua_gettop(L), tr->main, 2, name);
 }
 
+// __thinkDoThread(object, name, ...): the same as a thread of the object's own (its ForkThread), for a script function that
+// waits: an order is carried out under a pcall, across which nothing can wait
+int l_DoThread(lua_State* L) {
+  ThinkTraffic* const tr = TrafficOf(L);
+  if (!tr) return 0;  // (the match has ended)
+  ScriptObject* o = GetObject(L, 1);
+  if (!o) return 0;  // (gone since the order was given)
+  const char* name = luaL_checkstring(L, 2);
+  lua_State* M = tr->main;
+  lua_checkstack(M, 40);
+  const int top = lua_gettop(M);
+  PushObject(M, o);
+  lua_pushstring(M, "ForkThread");
+  lua_gettable(M, top + 1);
+  lua_pushvalue(M, top + 1);
+  lua_pushstring(M, name);
+  lua_gettable(M, top + 1);
+  lua_remove(M, top + 1);  // ForkThread, self, self[name]
+  if (!lua_isfunction(M, -1)) {
+    lua_settop(M, top);
+    return luaL_error(L, "the unit has no %s", name);
+  }
+  CallThere(L, 3, lua_gettop(L), M, 3, name);
+  return 0;
+}
+
 // __thinkCall(module path ('': the globals), function name, ...): a game function that acts in the match's state
 int l_Call(lua_State* L) {
   ThinkTraffic* const tr = TrafficOf(L);
@@ -707,6 +733,7 @@ std::unique_ptr<ThinkTraffic> ThinkTrafficBegin(lua_State* mainState, const std:
     Set(space->L(), "__thinkIndex", l_MakeIndex);
     Set(space->L(), "__thinkCall", l_Call);
     Set(space->L(), "__thinkDo", l_Do);
+    Set(space->L(), "__thinkDoThread", l_DoThread);
     Set(space->L(), "__thinkPeek", l_Peek);
     Set(space->L(), "__thinkSame", l_Same);
     Set(space->L(), "__thinkScripted", l_Scripted);
