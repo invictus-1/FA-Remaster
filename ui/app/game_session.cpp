@@ -623,7 +623,38 @@ struct GameSession::Picture : WorldSource {
     for (const auto& a : anchors) out->push_back({a.unit, a.x / s.x, a.y / s.y});
   }
 
+  // The range rings of the last scene given, each with its unit (its group, its place in it, the unit), and the scene's
+  // zooms.
+  struct RingOf {
+    size_t group, ring;
+    uint32_t unit;
+  };
+  std::vector<render::WorldPicture::RangeGroup> rangesNow;
+  std::vector<RingOf> rangeUnits;
+  float rangeZoom[2] = {10, 1000};
+  bool ringsFresh = false;  // (the scene given is this frame's own: its rings are where their units are drawn)
+  // A frame that keeps the scene before it (a beat runs on its thread, worldview.cpp): the rings go on with their units,
+  // to where this frame draws them. Asked of the picture's kept beats, never of the simulation. (Until 2026-12-29 they
+  // stood for those frames and then jumped: a spy plane's, Chris's video of the big test.)
+  void MoveRings() {
+    if (ringsFresh || rangeUnits.empty()) {
+      ringsFresh = false;
+      return;
+    }
+    bool moved = false;
+    for (const RingOf& r : rangeUnits) {
+      float at[3], q[4];
+      if (!UnitTransform(r.unit, at, q)) continue;  // (gone from the beats kept: where it was)
+      float* centre = rangesNow[r.group].rings[r.ring].centre;
+      if (at[0] == centre[0] && at[1] == centre[1] && at[2] == centre[2]) continue;
+      for (int i = 0; i < 3; ++i) centre[i] = at[i];
+      moved = true;
+    }
+    if (moved) picture.SetRanges(rangesNow, rangeZoom[0], rangeZoom[1]);
+  }
+
   const uint32_t* Draw(const WorldCamera& c, int width, int height) override {
+    MoveRings();
     render::Camera cam = ToRender(c);
     // (the cinematic camera's view while it shows; Shown is the game's camera once it has eased back)
     shownCine = CineShows() && cineGround;
@@ -723,7 +754,9 @@ struct GameSession::Picture : WorldSource {
       picture.SetOrderLineSettings(s.lineScale, s.curveSmoothness, s.curveSegments, s.markMinPixels, s.markMaxPixels);
     }
     // The range rings in groups: the renderer draws a group as one outline.
-    std::vector<render::WorldPicture::RangeGroup> ranges;
+    // (and kept, with their units: MoveRings)
+    std::vector<render::WorldPicture::RangeGroup>& ranges = rangesNow;
+    ranges.clear(), rangeUnits.clear();
     for (const WorldRangeGroup& g : cineShows ? kNoRanges : scene.ranges) {
       render::WorldPicture::RangeGroup o;
       o.color = g.color, o.glow = g.glow;
@@ -734,11 +767,14 @@ struct GameSession::Picture : WorldSource {
         render::WorldPicture::RangeRing ring;
         for (int i = 0; i < 3; ++i) ring.centre[i] = r.centre[i];
         ring.radius = r.radius, ring.innerRadius = r.innerRadius;
+        if (r.unit != 0xffffffffu) rangeUnits.push_back({ranges.size(), o.rings.size(), r.unit});
         o.rings.push_back(ring);
       }
       ranges.push_back(std::move(o));
     }
+    rangeZoom[0] = scene.zoomNear, rangeZoom[1] = scene.zoomFar;
     picture.SetRanges(ranges, scene.zoomNear, scene.zoomFar);
+    ringsFresh = true;
     // The meshes the game's script has placed in the world, and the marks where orders landed.
     std::vector<render::WorldPicture::WorldMesh> meshes;
     for (const WorldMeshView& m : scene.meshes) {
