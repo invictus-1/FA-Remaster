@@ -6210,7 +6210,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const double born = known == impactBorn_.end() ? clock_ : known->second;
       impactBornNext_[f.id] = born;
       const Vec3 aged{static_cast<float>(clock_ - born), static_cast<float>(std::fmod(born, 100.0)) * -0.01f, 0};
-      if (energyHere && energy.aeonDomes) aeonFlashes_.push_back({f.id, model, at, aged});  // [aeondomes] (laid below, when all bubbles are known)
+      if (energyHere && (energy.aeonDomes || energy.seraphimLap)) aeonFlashes_.push_back({f.id, model, at, aged});  // [aeondomes] [serahit] (laid below, when all bubbles are known)
       else meshes.Add(model, at, aged);
       // [energy shields] a hit: the flash is made at its bubble's centre, its +z toward where it struck (shield.lua)
       if (energyHere)
@@ -6230,8 +6230,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
                       [&](const Vec4& a, const Vec4& b) { return Length(Vec3{a.x, a.y, a.z} - eye) < Length(Vec3{b.x, b.y, b.z} - eye); });
   }
   impactBorn_.swap(impactBornNext_);
-  for (const AeonFlash& f : aeonFlashes_)  // [aeondomes] (an Aeon dome shows a hit by its rings alone)
-    if (aeonRung_.count(f.id) || energy.AeonAt({f.at.m[0][3], f.at.m[1][3], f.at.m[2][3]})) aeonRungNext_.insert(f.id);
+  for (const AeonFlash& f : aeonFlashes_)  // [aeondomes] (an Aeon dome shows a hit by its rings alone, [serahit] a Seraphim one by its veins)
+    if (aeonRung_.count(f.id) || energy.OwnHitAt({f.at.m[0][3], f.at.m[1][3], f.at.m[2][3]})) aeonRungNext_.insert(f.id);
     else meshes.Add(f.model, f.at, f.aged);
   aeonRung_.swap(aeonRungNext_), aeonRungNext_.clear();
   aeonFlashes_.clear();
