@@ -1,6 +1,6 @@
 -- Teams in the skirmish setup without FAF (/moho64ui/lua/skirmishteams.lua; Chris, 2026-12-29), by the mouse as a player does it: the counts,
 -- the five set-ups, a click on a place of the map, moving, closing, random places, the large map, maps of 2 to 8 places; then a
--- match is started and has the teams that were set.
+-- match is started and has the teams that were set, and has them still when started over, and saved and loaded.
 --   moho64ui --files plain --stage frontend --no-world --lua ui/tests/skirmish_teams.lua --game-lua ui/tests/skirmish_teams.lua --frames 9000
 -- After "--": /texts de|cn|tw: with our texts in that language (the plain game installs one language: a PC with the English files has no other);
 -- /teamspic <1 the setup, 2 the large map>: only that, for a --screenshot.
@@ -28,8 +28,28 @@ if SessionIsActive() then
         for i = 1, count do
             for k = i + 1, count do got = got .. (IsAlly(i, k) and "a" or "e") end
         end
-        check("the match has as many players", count, want.count)
-        check("the match has the teams that were set (every pair: allied or enemy)", got, want.pairs)
+        for i = 1, count do
+            got = got .. " " .. (armies.armiesTable[i].nickname or "")
+        end
+        local round = want.round or 1
+        local what = ({ "the match", "started over from the menu", "saved and loaded" })[round]
+        check(what .. ": as many players", count, want.count)
+        check(what .. ": the teams that were set (every pair: allied or enemy)", string.sub(got, 1, string.len(want.pairs)), want.pairs)
+        want.names = want.names or got
+        check(what .. ": the same players in the same order (an army is a place)", got, want.names)
+        want.round = round + 1
+        SetPreference("moho64ui_test_teams", want)
+        SetPreference("moho64ui_test_teams_failed", failed)
+        SavePreferences()
+        if round == 1 then RestartSession() return end
+        if round == 2 then
+            local file, said = GetSpecialFilePath('Tester', 'teams', 'SaveGame'), nil
+            InternalSaveGame(file, 'teams', function(worked) said = worked end)
+            for i = 1, 100 do if said == nil then WaitSeconds(0.1) end end
+            check("saved", said, true)
+            LoadSavedGame(file)
+            return
+        end
         SetPreference("moho64ui_test_teams_failed", 0)
         LOG("TEST done: " .. failed .. " failed")
         ExitApplication()
@@ -87,6 +107,7 @@ ForkThread(function()
     end
     Open('/maps/SCMP_009/SCMP_009_scenario.lua')
     check("a new player's start places are fixed", settings.GameOptions.TeamSpawn, 'fixed')
+    check("and nothing is noted of it: a game over the network keeps the game's own", Prefs.GetFromCurrentProfile('Lobby_Team_Spawn'), nil)
     local me = lobby.FindIDForName('Tester')
     local function Fill(to) for slot = 2, to do if not settings.PlayerOptions[slot] then lobby.HostTryAddPlayer(me, slot, 'AI: Tech', false, 'tech', nil, nil, slot < 6 and 2 or 3) end end end
     Fill(8)
@@ -131,6 +152,21 @@ ForkThread(function()
         end
         check(way == 'x' and "Left / Right" or "Top / Bottom", one .. " " .. two .. " " .. tostring(most <= least), "4 4 true")
     end
+
+    -- an odd number of players, and a place the map lacks
+    lobby.HostRemoveAI(8)
+    WaitFrames(2)
+    press(panel.buttons.sides)
+    check("seven players: four against three, said to be uneven", State.status .. " / " .. tostring(State.uneven), Said("Team 1: 4  Team 2: 3  Uneven") .. " / true")
+    local kept = State.places[7]
+    State.places[7] = nil
+    settings.PlayerOptions[7].Team = 1
+    press(panel.buttons.sides)
+    check("a player without a place on the map keeps the team, and it is said", teams() .. " " .. tostring(State.uneven), "1212120- true")
+    check("its mark stays", State.marks[7] and true or false, true)
+    State.places[7] = kept
+    Fill(8)
+    WaitFrames(2)
 
     -- a place of the map, by the mouse
     press(panel.buttons.alone)
@@ -245,6 +281,35 @@ ForkThread(function()
     WaitFrames(2)
     panel = State.panel
     check("a second visit has it too", table.getsize(State.marks) .. " " .. tostring(IsDestroyed(panel)), "8 false")
+    -- (one team alone: a match of the kind without an end may have it)
+    for i = 1, 8 do settings.PlayerOptions[i].Team = 2 end
+    lobby.SetGameOption('Victory', 'sandbox')
+    WaitFrames(2)
+    check("one team, Sandbox: no warning", State.status, Said("Team 1: 8"))
+    lobby.SetGameOption('Victory', 'demoralization')
+    WaitFrames(2)
+    check("one team, Assassination: a warning", State.status, Said("Team 1: 8") .. "  " .. LOC("A match needs at least two teams"))
+    -- (a map with more places than the setup has rows, made up: no mark there)
+    lobby.HostRemoveAI(8)
+    WaitFrames(2)
+    local row = GUI.slots[8]
+    GUI.slots[8] = nil
+    Teams.Refresh(State.lobby, State.scenario)
+    check("no mark for a place without a row", table.getsize(State.marks) .. " " .. tostring(State.marks[8]), "7 nil")
+    GUI.slots[8] = row
+    Teams.Refresh(State.lobby, State.scenario)
+    -- (the player on a place that the next map lacks looks on only: a click on an open place, and he plays again)
+    press(State.marks[8])
+    check("moved to the last place", settings.PlayerOptions[8] and settings.PlayerOptions[8].Human, true)
+    lobby.SetGameOption('ScenarioFile', '/maps/SCMP_016/SCMP_016_scenario.lua')
+    WaitFrames(2)
+    check("a map of two places: the player looks on only", lobby.IsObserver(me), true)
+    press(State.marks[1])
+    check("a click on an open place: a player again", tostring(lobby.IsObserver(me)) .. " " .. tostring(settings.PlayerOptions[1] and settings.PlayerOptions[1].Human), "false true")
+    lobby.SetGameOption('ScenarioFile', '/maps/SCMP_009/SCMP_009_scenario.lua')
+    WaitFrames(2)
+    Fill(8)
+    WaitFrames(2)
     press(panel.buttons.x)
     press(State.marks[2])  -- (one of them elsewhere: not a set-up of a button)
     local pairs = ""

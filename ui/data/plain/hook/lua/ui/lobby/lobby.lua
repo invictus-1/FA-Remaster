@@ -33,9 +33,12 @@ end
 
 -- Teams in the skirmish setup: on the map, by one button, counted (Chris, 2026-12-29). /moho64ui/lua/skirmishteams.lua has it all; here
 -- is what it needs of this file's locals. The lobby draws its map's places at the end of every change: so does ours, after it. A player who
--- has never chosen how the start places are given out begins with fixed ones (the game: random), or the map could show nobody.
-do
-    local Teams = import('/moho64ui/lua/skirmishteams.lua')
+-- has never chosen how the start places are given out begins with fixed ones (the game: random), or the map could show nobody; nothing is
+-- noted in the profile for it, a game over the network has the game's own.
+local remasterTeams, RemasterTeams = pcall(import, '/moho64ui/lua/skirmishteams.lua')
+if not remasterTeams then WARN("FA Remastered: teams in the skirmish setup: " .. tostring(RemasterTeams)) end
+if remasterTeams then
+    local Teams = RemasterTeams
     local lobby = {
         Settings = function() return gameInfo end,
         Gui = function() return GUI end,
@@ -57,7 +60,11 @@ do
         end,
         MoveTo = function(slot)
             local mine = FindSlotForID(localPlayerID)
-            if mine and mine ~= slot then HostTryMovePlayer(hostID, mine, slot) end
+            if mine and mine ~= slot then
+                HostTryMovePlayer(hostID, mine, slot)
+            elseif not mine and IsObserver(localPlayerID) then  -- (a map with fewer places made the player an observer)
+                HostConvertObserverToPlayer(hostID, localPlayerName, FindObserverSlotForID(localPlayerID), slot)
+            end
         end,
         Close = function(slot)
             if gameInfo.ClosedSlots[slot] then HostOpenSlot(hostID, slot) else HostCloseSlot(hostID, slot) end
@@ -72,18 +79,14 @@ do
     local gameCreate = CreateUI
     function CreateUI(...)
         gameCreate(unpack(arg))
-        if singlePlayer then Ours("made", Teams.Attach, lobby) end
+        if not singlePlayer then return end
+        Ours("made", Teams.Attach, lobby)
+        if Prefs.GetFromCurrentProfile('Lobby_Team_Spawn') == nil then gameInfo.GameOptions.TeamSpawn = 'fixed' end
     end
 
     local gamePositions = ShowMapPositions
     function ShowMapPositions(mapCtrl, scenario, numPlayers)
         gamePositions(mapCtrl, scenario, numPlayers)
         if singlePlayer and GUI and GUI.uiCreated then Ours("drawn", Teams.Refresh, lobby, scenario or nil) end
-    end
-
-    local gameHost = HostGame
-    function HostGame(name, scenario, inSinglePlayer, ...)
-        if inSinglePlayer and Prefs.GetFromCurrentProfile('Lobby_Team_Spawn') == nil then Prefs.SetToCurrentProfile('Lobby_Team_Spawn', 2) end
-        return gameHost(name, scenario, inSinglePlayer, unpack(arg))
     end
 end

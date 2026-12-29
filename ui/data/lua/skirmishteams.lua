@@ -291,7 +291,7 @@ local function Strip(parent, lobby, large)
             for _, one in list do
                 Chip(one[1] == 1 and string.format(LOC("Alone: %d"), one[2]) or string.format(LOC("Team %d: %d"), one[1] - 1, one[2]), kText, kTeams[one[1]])
             end
-            if teams == 1 and all > 1 then Chip(LOC("A match needs at least two teams"), kWarn)
+            if teams == 1 and all > 1 and lobby.Settings().GameOptions.Victory ~= 'sandbox' then Chip(LOC("A match needs at least two teams"), kWarn)
             elseif uneven then Chip(LOC("Uneven"), kWarn) end
         end
         State.status, State.uneven = table.concat(line, "  "), uneven
@@ -317,9 +317,9 @@ end
 
 function CloseLarge()
     local window = State.window
+    import('/lua/ui/uimain.lua').RemasterEscapeDrop(CloseLarge)
     if not window then return end
     State.window = false
-    import('/lua/ui/uimain.lua').RemasterEscapeDrop(CloseLarge)
     if not IsDestroyed(window) then window:Destroy() end
     local gui = window.lobby.Gui()
     if gui and gui.chatEdit and not IsDestroyed(gui.chatEdit) then gui.chatEdit:AcquireFocus() end
@@ -334,6 +334,8 @@ function OpenLarge(lobby)
     LayoutHelpers.FillParent(cover, GetFrame(0))
     cover.Depth:Set(GetFrame(0):GetTopmostDepth() + 1)  -- (once: a rule of the topmost depth would ask itself)
     cover.lobby = lobby
+    cover.Refresh = function() end
+    State.window = cover  -- (from here on a click closes it, whatever goes wrong below)
     cover.HandleEvent = function(self, event)
         if event.Type == 'ButtonPress' then CloseLarge() end
         return true
@@ -363,7 +365,6 @@ function OpenLarge(lobby)
         cover.marks = Marks(cover.view, lobby, 32, true)
         cover.strip.Refresh()
     end
-    State.window = cover
     cover.Refresh()
     if gui.chatEdit then gui.chatEdit:AbandonFocus() end
     import('/lua/ui/uimain.lua').RemasterEscapePush(CloseLarge)
@@ -384,10 +385,14 @@ function Refresh(lobby, scenario)
     State.scenario, State.places, State.marks = scenario, {}, {}
     if scenario and scenario.size and gui.posGroup then
         local MapUtil = import('/lua/ui/maputil.lua')
-        local starts = MapUtil.GetStartPositions(scenario)
-        for slot, army in MapUtil.GetArmies(scenario) or {} do
+        local starts, armies = MapUtil.GetStartPositions(scenario), MapUtil.GetArmies(scenario) or {}
+        for slot, army in armies do
             local at = starts and starts[army]
-            if at then State.places[slot] = { at[1] / scenario.size[1], at[2] / scenario.size[2] } end
+            -- (a map may have more places than this setup has rows: a player moved there would be gone from it)
+            if at and gui.slots[slot] then State.places[slot] = { at[1] / scenario.size[1], at[2] / scenario.size[2] } end
+        end
+        State.marks = Marks(gui.posGroup, lobby, 18)
+        for slot in armies do
             local game = gui.markers[slot]
             if game then  -- (the game's own mark gives way; its light for the row under the mouse stays)
                 game.marker:SetSolidColor('00000000')
@@ -397,7 +402,6 @@ function Refresh(lobby, scenario)
                 game.markerOverlay:DisableHitTest(true)
             end
         end
-        State.marks = Marks(gui.posGroup, lobby, 18)
     end
     FitName(gui.mapName, 208)
     local settings = lobby.Settings()
