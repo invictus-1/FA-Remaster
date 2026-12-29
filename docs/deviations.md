@@ -981,10 +981,6 @@ Found on 26 December while measuring where the time goes, always on:
   different ones. The base then counted that factory, and what it builds, 292 times, which filled its limit of factories (FactoryCapCheck) too, and the questions to the list took a quarter of all script time
   late in a match of eight.
 
-Found by Chris in his big test of 29 December, always on:
-
-- A UEF factory's arms rest while it upgrades itself: the script started their welding beams and sparks for every job, the
-  factory's own upgrade too, so that they welded over an empty deck.
 - The old build drones' beams: a mod's Cybran builder that still uses FAF's old drones (BlackOps' commander) had drones that
   built without a beam, for the script no longer named the bone it starts from.
 
