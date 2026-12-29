@@ -8,7 +8,8 @@
 -- so. Only where observing is allowed (FAF's lobby allows it in every single-player game) and the game goes on; never
 -- in a replay. Off: the original's way.
 -- For the tests: state 'off' (nothing asked yet), 'waiting' (the defeat seen, the view asked for), 'watching' (the
--- view is free), 'kept' (it could not be freed, or the game was over first).
+-- view is free), 'kept' (it could not be freed, or the game was over first), 'commanding' (the player has his army back:
+-- RemasterSpawnedFor). `army`: the player's army, once defeated.
 RemasterWatchAfterDefeat = { state = 'off' }
 
 -- The defeat's Score button stays (found 2026-11-11 by the suite's draw_together, the first full run after this
@@ -18,10 +19,10 @@ RemasterWatchAfterDefeat = { state = 'off' }
 -- who asked for nothing, had lost his way to the score screen (for good when the game ended seconds later). So the
 -- one change WE make is not passed on to that handler; every other change is, as before. (Set up before the view
 -- is asked for: the sync that tells of the change may come in the same half second.)
-local RemasterOwnChange = false   -- our own freeing of the view is asked for and its sync has not come yet
+local RemasterOwnChange = false   -- the focus army of a change of our own (-1: the free view) whose sync has not come yet
 local RemasterTabsWrapped = false
-local function RemasterKeepScoreButton()
-    RemasterOwnChange = true
+local function RemasterKeepScoreButton(to)
+    RemasterOwnChange = to
     if RemasterTabsWrapped then return end
     RemasterTabsWrapped = true
     local tabs = import("/lua/ui/game/tabs.lua")
@@ -31,7 +32,7 @@ local function RemasterKeepScoreButton()
         return
     end
     tabs.FocusArmyChanged = function()
-        if RemasterOwnChange and GetFocusArmy() == -1 then
+        if RemasterOwnChange and GetFocusArmy() == RemasterOwnChange then
             RemasterOwnChange = false
             return
         end
@@ -55,7 +56,8 @@ function DoGameResult(armyIndex, result)
     if not mine or word ~= 'defeat' or RemasterWatchAfterDefeat.state ~= 'off' then return end
     if not RemasterWatchOn() or SessionIsReplay() or not SessionIsObservingAllowed() then return end
     RemasterWatchAfterDefeat.state = 'waiting'
-    RemasterKeepScoreButton()
+    RemasterWatchAfterDefeat.army = armyIndex
+    RemasterKeepScoreButton(-1)
     ForkThread(function()
         local waited = 0
         while waited < 15 and not SessionIsGameOver() and GetFocusArmy() ~= -1 do
@@ -80,4 +82,17 @@ function DoGameResult(armyIndex, result)
             if GetFocusArmy() ~= -1 then RemasterOwnChange = false end  -- (the view was not freed: nothing of ours to keep back)
         end
     end)
+end
+
+-- Units made for the defeated army by the unit spawner (a game with cheats on; the hooks of commandmode.lua and
+-- createunit.lua call this at each) while the view is free: the player gets his army back, as by a click on its name in
+-- the score list, else he could neither select nor order them (Chris's big test, 2026-12-29: "I can't move any units I
+-- spawn after death"). Once a defeat: who then goes back to the free view by himself keeps it.
+function RemasterSpawnedFor(army)
+    if RemasterWatchAfterDefeat.state ~= 'watching' or army ~= RemasterWatchAfterDefeat.army or GetFocusArmy() ~= -1 then return end
+    if ((SessionGetScenarioInfo() or {}).Options or {}).CheatsEnabled ~= 'true' then return end
+    RemasterWatchAfterDefeat.state = 'commanding'
+    RemasterKeepScoreButton(army)
+    ConExecute('SetFocusArmy ' .. (army - 1))
+    LOG("FA Remastered: Watch after Defeat: units spawned for the defeated army, the player commands it again")
 end
