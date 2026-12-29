@@ -1,3 +1,9 @@
+FIRST TEST VERSION: EXPECT BUGS
+===============================
+It is playable, but not finished. It may crash, show visual glitches or run slowly, above all on an older PC.
+If you spot something, please report it: https://github.com/invictus-1/FA-Remaster/issues
+
+
 FA Remastered for Linux
 =======================
 
