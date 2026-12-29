@@ -7153,6 +7153,7 @@ void World::Render() {
       decals.LaySettled(view, camera, post.Depth(), clock_);
       post.BeginColorOnly();
       lights.Bind();
+      decals.marksOverCover = grassNow_;  // [markscover]
       decals.Draw(view, camera, post.Depth(), clock_);
       post.ContinueScene();
       lights.Bind();
@@ -7196,6 +7197,15 @@ void World::Render() {
         post.ContinueScene();
         lights.Bind();
       }
+    }
+    // [markscover] (Chris's big test of 2026-12-29: selected units' brackets jittered in front of and behind them while zooming:
+    // in undergrowth they showed only in bits between the leaves, other bits with every picture)
+    if (decals.AnyOverCover()) {
+      Stage("units' marks over the ground cover");
+      post.BeginColorOnly();
+      decals.DrawOverCover(view, camera, post.Depth(), clock_);
+      post.ContinueScene();
+      lights.Bind();
     }
     // range rings on the land, before anything stands on it (their picture is made from the
     // ground's depth; over the water they are laid after the water)
