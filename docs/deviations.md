@@ -984,6 +984,12 @@ Found on 26 December while measuring where the time goes, always on:
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
 
+Found on 29 December in the log of a trial install without FAF:
+
+- A map's own trees and rocks: the stock loader reads the game's folders and the mods', not the map's (FAF's does). They were
+  only a picture: no reclaim, no falling tree, nothing in a unit's way (Seton's Clutch Remastered: 11,746 of its 11,748). For
+  a map that has blueprints of its own the rules are loaded again with `lua/system/Blueprints.lua`'s hook, which reads them.
+
 ## Where the FAF exe itself departs from the stock game (we follow the FAF exe)
 
 ### A transport's load factor is always 1 (0x6a8b30)
