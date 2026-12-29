@@ -139,6 +139,9 @@ class EnergyShields {
   void SetGround(gfx::Texture heights, float width, float height, float heightUnit) {
     groundHeights_ = heights, groundWidth_ = width, groundHeight_ = height, groundUnit_ = heightUnit;
   }
+  // [deepshell] The water's level (-1e9: none): a shell whose middle lies deeper under it than half its radius (the Bulwark's) is
+  // drawn without `softEdge` and `thin`.
+  float seaLevel = -1e9f;
   // How much of its shield a bubble has left when no unit is found under it (the effects stand: no units in its
   // frame); 0..1.
   float healthUnknown = 1;

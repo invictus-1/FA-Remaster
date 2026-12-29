@@ -7496,6 +7496,7 @@ void World::Render() {
     Stage("energy shields");
     energy.SetGround(haveMap_ ? terrain.HeightTexture() : gfx::Texture{}, static_cast<float>(map.width), static_cast<float>(map.height),
                      terrain.HeightUnit());  // [clearshell] (what stands off it is not bent)
+    energy.seaLevel = haveMap_ && map.water.present ? map.water.elevation : -1e9f;  // [deepshell]
     energy.Draw(view, &post);
     lights.Bind();
   }
