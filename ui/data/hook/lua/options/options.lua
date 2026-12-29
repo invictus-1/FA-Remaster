@@ -1429,7 +1429,7 @@ RemasterLargeScreenBefore = { remaster_upscale = 0.67, remaster_temporal_upscale
 -- The same two as the first step where a card is too slow (the main menu's advice and the first match's check), on a screen of
 -- about 1080 lines and more: a GTX 1080 took 21 ms a frame at Low there, and about 11 with Balanced (2026-12-29). The changes, or nil
 -- where they are nothing to offer: the original's look, or a Render Scale or FSR 3 of the player's own.
-RemasterFsrPixels = 1900000  -- (1920 x 1080, in a window on such a desktop too)
+RemasterFsrPixels = 1800000  -- (1920 x 1080, in a window on such a desktop too: 1920 x 992 on Ubuntu, less with a taller title bar; 1680 x 1050 stays below)
 function RemasterScaleStep(current)
     if RemasterScreenPixels() < RemasterFsrPixels then return nil end
     if current.remaster_look == 'original' or (current.remaster_preset or 4) == 0 then return nil end

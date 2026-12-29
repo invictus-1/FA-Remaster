@@ -29,6 +29,8 @@ struct AirConstants {
   float lastRange[4];  // x last frame's nearest distance; y the height the haze and dust thin above; z 1 / their scale height; w the share of a lamp's glow to all sides the air takes
   float points[4];     // x the other small lights' (flashes, glows) light in the air; y [airrings] 1: Air::ringMend; z [airsteady] 1: each cell from its own start, the sky's light by the cell's thickness (Air::steady); w [nightfog] Air::nightFog
   float ground[4];     // (airfix) x the ground's height unit (0: no heights, nothing left out); y, z the map's width and height; w the water's level (-1e9: none)
+  float outside[4];    // [airland] Air::outsideGrid
+  float outsideUnit[4];  // x Air::outsideUnit (0: none)
 };
 
 const char kShader[] = R"hlsl(
@@ -44,6 +46,8 @@ cbuffer Air : register(b1) {
   float4 lastRange;
   float4 airPoints;
   float4 airGround;
+  float4 airOutside;      // [airland]
+  float4 airOutsideUnit;
 };
 
 // Henyey-Greenstein: how much of the light goes off at an angle whose cosine is `c` (g > 0: forward).
@@ -66,7 +70,14 @@ float CellWidth(float t) { return t * 2 * length(airRight.xyz) / max(airCells.x,
 Texture2D<float> airHeights : register(t7);  // the ground's heights (Terrain::HeightTexture)
 // The ground's height under a place: the map's heights (past its edge mirrored, as the world beyond lays them), or the
 // water's level where that is higher (as sunlight.cpp's ShaftGround).
+// [airland] Past the edges of a map that brings its own land there, that land's: with the map's mirrored in its place the
+// volume ended the air over ground that was not there, and through what it holds past the ground (for what is seen past a
+// ridge) lower land showed bright patches of haze that swelled and sank back with every cell the zoom went through (Chris's
+// film of 2026-12-29: "left side cloud jitter").
+Texture2D<float> airOutsideHeights : register(t8);
 float AirGround(float2 xz) {
+  [branch] if (airOutsideUnit.x > 0 && (any(xz < 0) || any(xz > airGround.yz)))
+    return max(airOutsideHeights.SampleLevel(samplerLinearClamp, ((xz - airOutside.xy) * airOutside.z + 0.5) * airOutside.w, 0) * airOutsideUnit.x, airGround.w);
   float2 m = MirrorUv(xz / airGround.yz) * airGround.yz;
   return max(airHeights.SampleLevel(samplerLinearClamp, (m + 0.5) / (airGround.yz + 1), 0) * airGround.x, airGround.w);
 }
@@ -210,7 +221,7 @@ float SpreadPlace(float k, float o0, float o1, float u) {
 // `meets`: the stretch ends where the column meets the ground; `u`: this frame's place (0..1).
 float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
   float3 p0 = cameraPosition + ray * t0, p1 = cameraPosition + ray * t1;
-  float over0 = max(p0.y - ShaftGround(p0.xz), 0), over1 = meets ? 0 : max(p1.y - ShaftGround(p1.xz), 0);
+  float over0 = max(p0.y - AirGround(p0.xz), 0), over1 = meets ? 0 : max(p1.y - AirGround(p1.xz), 0);
   // the hazes: the air's own (dust and the weather's, thinning above the floor), the mist, the band, the low haze; each
   // how thick at its floor (c), how fast it thins (k), and its height over its floor at either end (o0, o1)
   float mistFloor = -1 / max(mist.z, 1e-6);
@@ -289,7 +300,7 @@ float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
     // thicken the air; the band's sunlight near the eye is the shafts' pass's (ShaftShare), worked out there finely; the
     // haze under the clouds (half as much lost as it scatters: thin, its light mostly forward) shows the clouds' shadow
     // as rays.
-    float over = p.y - ShaftGround(p.xz);
+    float over = p.y - AirGround(p.xz);
     float band = ShaftHaze(p, over), under = LowHaze(over);
     float near = thick + band;
     thick = near + under * 0.5;
@@ -568,6 +579,9 @@ void Air::Build(View* view, const Camera& camera, gfx::Texture sunShadows, gfx::
   k.ground[1] = std::max(mapWidth, 1.0f);
   k.ground[2] = std::max(mapHeight, 1.0f);
   k.ground[3] = waterLevel;
+  const bool past = ground && outside && outsideUnit > 0;  // [airland]
+  std::copy(outsideGrid, outsideGrid + 4, k.outside);
+  k.outsideUnit[0] = past ? outsideUnit : 0.0f;
   k.light[0] = std::clamp(sunForward, -0.95f, 0.95f);
   k.light[1] = std::clamp(lampForward, -0.95f, 0.95f);
   // ([stormcells] in a storm most of the sun's light in the air back: the deck's and the cells' shadows keep it out but where
@@ -601,6 +615,7 @@ void Air::Build(View* view, const Camera& camera, gfx::Texture sunShadows, gfx::
   device_->SetTexture(kShadowMapSlot, sunShadows);
   device_->SetTexture(kLampShadowSlot, lampShadows);
   device_->SetTexture(7, ground ? heights : gfx::Texture{});  // (airfix)
+  device_->SetTexture(8, past ? outside : ground ? heights : gfx::Texture{});  // [airland]
   if (lights) lights->Bind();
   device_->SetStorage(0, gathered);
   device_->Dispatch(static_cast<uint32_t>((width_ + 7) / 8), static_cast<uint32_t>((height_ + 7) / 8), static_cast<uint32_t>(depth_));
@@ -611,6 +626,7 @@ void Air::Build(View* view, const Camera& camera, gfx::Texture sunShadows, gfx::
   device_->SetStorage(0, {});
   device_->SetTexture(0, {});
   device_->SetTexture(7, {});
+  device_->SetTexture(8, {});
   if (withSunlight) device_->SetTexture(5, {}), device_->SetTexture(6, {});
 
   lastViewProj_ = unjittered ? *unjittered : view->constants.viewProj;  // [airjitter]

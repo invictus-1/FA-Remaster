@@ -503,10 +503,11 @@ gfx::Texture Post::Composition(const std::function<void()>& draw) {  // [falltra
   return composition_;
 }
 
-bool Post::BeginKept() {
+bool Post::BeginKept(bool tested) {
   if (!keptOpaque_ || !opaque_) return false;
   gfx::PassDesc pass;
   pass.color = opaque_;
+  if (tested) pass.depth = depth_;
   pass.clearColor = pass.clearDepth = false;
   device_->BeginPass(pass);
   return true;

@@ -65,7 +65,7 @@ class Post {
   // Begins a pass into what KeepOpaque kept, keeping what is there (false: nothing kept): for what darkens
   // the picture where it stands still (the fog of war), drawn there too, so that the reactive mask does not
   // take it for something that moves. ContinueScene afterwards.
-  bool BeginKept();
+  bool BeginKept(bool tested = false);  // (tested: with the scene's depth, for what is a model of its own)
   // The temporal upscaler (fsr3.h): the scene's picture (one sample a pixel) brought up to `screenWidth` x
   // `screenHeight` by FSR 3 from `in` (its colour, depth and size drawn left empty: the scene's own), for this
   // frame's Present to finish: the glow and the tone curve then at the screen's size, FSR 1 not run.

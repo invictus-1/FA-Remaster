@@ -337,6 +337,11 @@ class Decals {
   // [seamarks] The flying units' marks, after what the upscaler takes as the solid scene (Post::KeepOpaque): they move with
   // their units over a ground that does not, which its mask then sees.
   bool AnyInAir() const { return !airMarks_.empty(); }
+  // [markscover] With `marksOverCover` (set before Draw where ground cover is drawn after it) the units' marks on the ground wait
+  // for DrawOverCover, between the ground cover and what stands on the ground: they lie over the plants, not in bits between.
+  bool marksOverCover = false;
+  bool AnyOverCover() const { return !coverMarks_.empty(); }
+  void DrawOverCover(const View& view, const Camera& camera, gfx::Texture sceneDepth, double now);
   // [markwhole] For the temporal upscaler, which brought a new bracket in over some thirty frames: TrackMarks (before the
   // Draw on the ground) compares the units' marks with this view's frame before, by their `name` (AddMark: the unit's and the
   // piece's, not 0) and the unit's `place` and heading; those that have just come, moved or gone are drawn by DrawChanged,
@@ -440,6 +445,8 @@ class Decals {
   bool airOnly_ = false;
   std::vector<Decal> changedMarks_;  // [markwhole]
   bool changedOnly_ = false;
+  std::vector<Decal> coverMarks_;  // [markscover]
+  bool coverOnly_ = false;
 
  public:
   struct MarksBefore {  // [markwhole] a view's units' marks of its frame before (World::SwapView), by name

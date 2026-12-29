@@ -7113,6 +7113,12 @@ void World::Render() {
   Stage("light in the air");
   air.sunlight = view.constants.shaftBand[0] > 0;  // [sunlight] (the light shafts' band and hazes: sunlight.h)
   air.heights = terrain.HeightTexture();
+  air.outside = surround.On() ? surround.Heights() : gfx::Texture{};  // [airland]
+  air.outsideUnit = surround.HeightUnit();
+  if (air.outside) {
+    air.outsideGrid[0] = surround.Origin()[0], air.outsideGrid[1] = surround.Origin()[1];
+    air.outsideGrid[2] = 1 / surround.Step(), air.outsideGrid[3] = 1 / static_cast<float>(surround.Samples());
+  }
   air.woods = sunlight.Woods();
   air.heightUnit = haveMap_ ? terrain.HeightUnit() : 0.0f;  // (airfix: no air under the ground, air.h)
   air.mapWidth = static_cast<float>(map.width);
@@ -7206,6 +7212,7 @@ void World::Render() {
       decals.LaySettled(view, camera, post.Depth(), clock_);
       post.BeginColorOnly();
       lights.Bind();
+      decals.marksOverCover = grassNow_;  // [markscover]
       decals.Draw(view, camera, post.Depth(), clock_);
       post.ContinueScene();
       lights.Bind();
@@ -7249,6 +7256,15 @@ void World::Render() {
         post.ContinueScene();
         lights.Bind();
       }
+    }
+    // [markscover] (Chris's big test of 2026-12-29: selected units' brackets jittered in front of and behind them while zooming:
+    // in undergrowth they showed only in bits between the leaves, other bits with every picture)
+    if (decals.AnyOverCover()) {
+      Stage("units' marks over the ground cover");
+      post.BeginColorOnly();
+      decals.DrawOverCover(view, camera, post.Depth(), clock_);
+      post.ContinueScene();
+      lights.Bind();
     }
     // range rings on the land, before anything stands on it (their picture is made from the
     // ground's depth; over the water they are laid after the water)
@@ -7447,6 +7463,8 @@ void World::Render() {
     }
     if (sunlight.ShaftsNow() && air.Volume()) {  // [sunlight] the light shafts in the low band over the ground (sunlight.h)
       Stage("light shafts");
+      sunlight.outside = air.outside, sunlight.outsideUnit = air.outsideUnit;  // [airland]
+      std::copy(air.outsideGrid, air.outsideGrid + 4, sunlight.outsideGrid);
       sunlight.March(view, camera, post.Depth(), terrain.HeightTexture(), shadows.Map(), air.Volume(), cloudShadowsNow,
                      smokeNow_ ? smokeMap.Map() : gfx::Texture{}, air.DustNow(), groundMiddle_, air.thinsOver, air.sunInAir, air.sunForward);
       Stage("light shafts: laid");
@@ -7496,6 +7514,7 @@ void World::Render() {
     Stage("energy shields");
     energy.SetGround(haveMap_ ? terrain.HeightTexture() : gfx::Texture{}, static_cast<float>(map.width), static_cast<float>(map.height),
                      terrain.HeightUnit());  // [clearshell] (what stands off it is not bent)
+    energy.seaLevel = haveMap_ && map.water.present ? map.water.elevation : -1e9f;  // [deepshell]
     energy.Draw(view, &post);
     lights.Bind();
   }
@@ -7621,7 +7640,34 @@ void World::Render() {
     Stage("ghosts");
     meshes.ghostTurn = 2;
     meshes.Draw(view, environment_, false, true, 2);  // (2: no scenery to test again)
+    // [ghoststeady] (Chris's big test of 2026-12-29: "while holding a building to be built there is very light flickering
+    // like anti aliasing isn't on") The temporal upscaler took the ghosts, drawn after what it keeps as the solid scene, for
+    // something that changes in every frame, and let go of the frames before on them: their edges came raw, jumping with
+    // the jitter. Ghosts that stand as they stood the frame before are drawn over the kept picture too, as the fog of war
+    // is. One that has moved since, or seen by a camera that has: as before, so that it draws no trail (what lies under the
+    // ghosts tells how far each pixel moved). Their order does not count: the interface's may change from frame to frame.
+    if (temporalNow_) {
+      const auto add = [](uint64_t* sum, const void* data, size_t size) {
+        for (size_t i = 0; i < size; ++i) *sum = (*sum ^ static_cast<const unsigned char*>(data)[i]) * 1099511628211ull;
+      };
+      uint64_t now = 1469598103934665603ull;
+      add(&now, &motion.Now(), sizeof(Mat4));
+      for (const Ghost& g : ghosts) {
+        uint64_t one = 1469598103934665603ull;
+        add(&one, g.blueprint.data(), g.blueprint.size());
+        const float at[7] = {g.position.x, g.position.y, g.position.z, g.heading, g.tint.x, g.tint.y, g.tint.z};
+        add(&one, at, sizeof(at));
+        now += one;
+      }
+      if (now == ghostsBefore_ && post.BeginKept(true)) {
+        meshes.Draw(view, environment_, false, true, 2);
+        post.ContinueScene();
+      }
+      ghostsBefore_ = now;
+    }
     meshes.ghostTurn = 0;
+  } else if (temporalNow_) {
+    ghostsBefore_ = 0;
   }
   Stage("rain, snow");
   // (cinecam) what falls is drawn in a box round what the game's camera looks at, as large as that is far off; a

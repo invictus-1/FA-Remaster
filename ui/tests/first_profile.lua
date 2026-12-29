@@ -53,6 +53,9 @@ ForkThread(function()
     local width, height = moho64ui_WindowPixels(0)
     local large = width * height >= 7000000
     local function upscaled() local on = moho64ui_Looks().temporalUpscale return on == true or on == 1 end
+    WaitSeconds(3)
+    local Release = import("/moho64ui/lua/releasenotice.lua")
+    check("the first release's word waits for the dialog", Release.State.state, "off")
     check("behind the dialog FSR 3 is on on a 4K screen alone", upscaled(), large)
     check("behind the dialog the looks are Low's only on such graphics", rays(), kind == "1")
     Click("<LOC PROFILE_0004>Create")
@@ -71,6 +74,10 @@ ForkThread(function()
     check("Low is there the moment the dialog has gone", (Prefs.GetFromCurrentProfile('options') or {}).remaster_preset, kind == "1" and 4 or 1)
     WaitSeconds(3)
     check("the dialog has gone", table.getn(Buttons("<LOC PROFILE_0004>Create")), 0)
+    check("then the first release's word is up", Release.State.state, "asking")
+    Click("<LOC _Ok>")
+    check("a click on its OK closes it", Release.State.state, "told")
+    WaitFrames(5)
     check("the main menu is there", table.getn(Buttons("<LOC _Skirmish>Skirmish")) > 0, true)
     local options = Prefs.GetFromCurrentProfile('options') or {}
     local low = kind ~= "1"

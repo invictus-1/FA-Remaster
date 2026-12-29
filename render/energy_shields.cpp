@@ -21,7 +21,7 @@ namespace {
 
 constexpr int kMostLit = 32;  // bubbles whose light on what is inside them each pixel adds up (the nearest)
 constexpr int kMostHits = 8;  // a bubble's hits at once (the newest)
-constexpr int kFrameFloats = 16 + 4 + kMostLit * 8 + 7 * 4;  // the frame's constants ([shellglint] its row after the ground's; [softshell] the last)
+constexpr int kFrameFloats = 16 + 4 + kMostLit * 8 + 8 * 4;  // the frame's constants ([shellglint] its row after the ground's; [softshell] the last)
 
 // Two passes over each bubble's dome (its own mesh, at the place the frame has it):
 //  InsidePS, over the shell nearest the eye, before anything see-through: the picture behind it (Post::CopyBehind),
@@ -56,6 +56,7 @@ cbuffer Shields : register(b1) {
                                    // the light of the Seraphim's veins stays where its shell is made thinner (0: thinner with it); w: [serahit] a
                                    // hit on a Seraphim shell: 0 rings and ticks, 1 a wave through its own veins, 2 soft fields
   float4 shellThin;                // [softshell] how much of each faction's shell at rest (1: as before)
+  float4 shellSea;                 // [deepshell] x: the water's level (-1e9: none)
 };
 cbuffer Bubble : register(b2) {
   float4 row0, row1, row2;  // the dome's model -> world
@@ -398,6 +399,12 @@ float RainHits(float3 p, float radius, float rain, float shimmer) {
 // catches the light of what burns and shines near it (shaded where the ground or the clouds shade it, and seen through the
 // air as all else); its hex of thin lines in its faction's tint, which glow on their own (more toward its rim, by night
 // more than by day, each cell's a little in its own time), and its cells filled with light as a hit's rings pass over them.
+//
+// [deepshell] (Chris's big test, 2026-12-29, of the Bulwark's: "should be an arc like a big arc") A ball that stands with its middle
+// deep under the water shows above it as a wide low cap only: its arc against the sea is what tells it is there. Its outline
+// and its cover stay as strong as they were before [softshell].
+bool DeepShell() { return shellSea.x > -1e8 && sphere.y < shellSea.x - 0.5 * sphere.w; }
+float Softness() { return DeepShell() ? 0 : shellCover.y; }
 float4 LitShell(VOut i, float3 n, float3 v) {
   float3 N = dot(n, v) >= 0 ? n : -n;  // (the side the eye sees)
   float nDotV = saturate(dot(N, v));
@@ -405,8 +412,9 @@ float4 LitShell(VOut i, float3 n, float3 v) {
   // [softshell] (Chris's big test, 2026-12-29: shields "a tad more transparent", "should blend a bit better", "a bit too hard
   // edged") At its outline a shell was at its densest in the last pixel before nothing: it comes up over the first bit in from
   // there. And what of it is there at rest, less by its faction; what a hit does stays as strong as it was, but for that first bit at the outline.
-  float outline = shellCover.y > 0 && info.y < 0.5 ? smoothstep(0, 0.35 * shellCover.y, nDotV) : 1;
-  float rest = shellThin[info.w > 0.5 ? 0 : clamp(int(-info.w - 0.5), 0, 3)] * outline;
+  float softness = Softness();
+  float outline = softness > 0 && info.y < 0.5 ? smoothstep(0, 0.35 * softness, nDotV) : 1;
+  float rest = (DeepShell() ? 1 : shellThin[info.w > 0.5 ? 0 : clamp(int(-info.w - 0.5), 0, 3)]) * outline;
   // (the Seraphim's flanks hid what is behind them; its veins are what Chris likes in it: the cover goes, their light may stay)
   float veins = info.w < -3.5 ? lerp(rest, outline, shellCover.z) : rest;
   float dark = falling.w > 0 ? falling.w : 1;
@@ -700,7 +708,7 @@ float4 InsidePS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float side = dot(normalize(q.xyz / q.w - sphere.xyz), normalize(cameraPosition - sphere.xyz));
     float far = info.y < 0.5 ? lerp(shellRest.x, 1, smoothstep(-0.25, 0.25, side)) : 1;
     // ([softshell] wider and weaker, a glow and no line)
-    contact = tintHealth.rgb * (exp(-off / ((0.15 + 0.008 * sphere.w) * (1 + 1.5 * shellCover.y))) * shellLook.z * 0.5 * dim * far * saturate(1 - 0.5 * shellCover.y));
+    contact = tintHealth.rgb * (exp(-off / ((0.15 + 0.008 * sphere.w) * (1 + 1.5 * Softness()))) * shellLook.z * 0.5 * dim * far * saturate(1 - 0.5 * Softness()));
   }
   return float4(lerp(seen, dot(seen, luma) * hue, amount) * (1 + 0.3 * amount) + light * (0.01 * night * frameInfo.z) + contact, 1);
 }
@@ -751,7 +759,7 @@ float4 SoftPS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
   if (coverage == 0) discard;
   float4 c = Shell(i);
-  [branch] if (nearest > 0) {
+  [branch] if (nearest > 0 && !DeepShell()) {
     float2 uv = i.position.xy * viewport.zw;
     float4 p = mul(fromScreen, float4(uv.x * 2 - 1, 1 - uv.y * 2, nearest, 1));
     // (how far it lies behind along the eye's way; over the map's ground also how high the shell stands above that: seen from
@@ -1024,6 +1032,7 @@ bool EnergyShields::Lay(const View& view, float* frame) {
   look[21] = std::clamp(softEdge, 0.0f, 2.0f), look[22] = std::clamp(keepVeins, 0.0f, 1.0f);  // [softshell]
   for (int k = 0; k < 4; ++k) look[24 + k] = std::clamp(thin[k], 0.0f, 2.0f);
   look[23] = static_cast<float>(std::clamp(seraphimHit, 0, 2));  // [serahit]
+  look[28] = seaLevel;  // [deepshell] (shellSea)
   return true;
 }
 
