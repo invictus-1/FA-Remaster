@@ -42,6 +42,7 @@ constexpr double kMeasuredSums = 0.002145, kMeasuredMemory = 0.224697;
 // [fsradvice] FSR 3's own passes on the same card, milliseconds a megapixel of the window (12-26, eight runs at 1440p
 // and 4K: 0.108 to 0.126).
 constexpr double kFsr3PerMegapixel = 0.1115;
+constexpr double kSlowPower = 1.2;  // [slowcards] (PresetMs)
 
 const char kShader[] = R"hlsl(
 cbuffer Load : register(b1) {
@@ -104,7 +105,11 @@ double CardSpeed::PresetMs(int preset, double megapixels, double fsr3Megapixels)
     if (kPresets[p].perMegapixel <= 0) return -1;
   if (kPresets[preset].perMegapixel <= 0) return -1;
   // (how many times slower: the two kinds' middle - how much of a picture is either was not measured)
-  const double slower = 0.5 * (sums / kMeasuredSums + memory / kMeasuredMemory);
+  const double middle = 0.5 * (sums / kMeasuredSums + memory / kMeasuredMemory);
+  // [slowcards] (a player's GTX 1080, 2026-12-29: 6.45 times slower by the two sums; the game's picture at Low, 1920x1080, took it 21.1 ms
+  // whole and about 11.4 at a scale of 0.59, 9.2 and 9.5 times what the table says: older cards lose more in a real picture than in two
+  // plain loops. By this power 9.4 times. One card alone: those between it and the measured one were not seen.)
+  const double slower = middle > 1 ? std::pow(middle, kSlowPower) : middle;
   return (kPresets[preset].fixed + kPresets[preset].perMegapixel * std::max(megapixels, 0.1) + kFsr3PerMegapixel * std::max(fsr3Megapixels, 0.0)) * slower;
 }
 
