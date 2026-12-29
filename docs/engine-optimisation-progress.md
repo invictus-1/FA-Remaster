@@ -22,6 +22,9 @@ hunted one by one, only where they risk nothing; the time goes to the large piec
 
 | Who | What | Result |
 |---|---|---|
+| renderer | D3D12 pipelines loaded under one lock per name (12-28) | no difference: viewer within the noise, a map opened again 0.1 s, a fresh program in a window 20 to 21 s both ways (5 pairs). Dropped for good |
+| engine | Computer players that think apart (12-28, quiet, 8 threads, the lobby's option against without) | landed for three teams or more: beats 500 to 6,000 / 6,000 to 14,000: three teams 1.12x / 1.19x, four teams 1.20x / 1.30x, everyone alone 1.46x / not measured; two teams 0.96x, so not used there. Loading takes about 3 s longer, more memory (not under 11.5 GB) |
+| terrain | Remembering path searches that failed (12-28, by the numbers, not built) | after the release: path work is 20 % of the simulation's time (SCMP_005, X1MP_009, 1 thread), the repeats at most 6 / 11 % of it all; it can change which cell a unit walks to |
 | renderer | Visibility buffer (12-24, by the numbers, not built) | dropped before the release: at 4K all models take 1.7 of 17 ms in the test battle; in SETONS_R's densest wood, with the lighter trees (6.9 -> 2.6 million triangles), 4.4 to 7 of 15 to 18 ms (busy PC), at most about 10 % to win for a rewrite of every material's shader |
 | renderer | One shadow ray a lamp instead of four (12-24) | no gain |
 | renderer | Intel's built-in graphics (Vulkan): long passes cut, a new pass between the pieces (12-23) | kept: 200 tanks cost the same with and without the cut, and the lost device is gone |
