@@ -26,13 +26,31 @@ The same units, orders and camera in both. FA Remastered runs with its Ultra pre
 
 > [!WARNING]
 > ## This GitHub page is the only official source
-> **I work solo. There is no official installer or website yet.** If you find FA Remastered anywhere
-> else, it isn't from me, so be careful what you install.
+> **I work solo, and the installer is only here, under [Releases](https://github.com/invictus-1/FA-Remaster/releases).** There is
+> no website. If you find FA Remastered anywhere else, it isn't from me, so be careful what you install.
+
+## Download
+
+You need **Supreme Commander: Forged Alliance** (Steam) on your PC, started once. FAF is optional.
+
+1. Get `FARemasteredSetup.exe` from the [newest release](https://github.com/invictus-1/FA-Remaster/releases/latest) and start it.
+   It isn't signed yet, so Windows may say it doesn't know the program: *More info*, then *Run anyway*.
+2. Pick what you want: factions, maps, texture sizes. The setup downloads only that.
+3. Start it from the desktop icon. **The first start and the first match are slow, once:** the game prepares its
+   pictures on your PC.
+
+| | |
+|---|---|
+| **Space** | about 17 GB with everything in standard textures @@CHECK: final setup; the full textures' size@@ |
+| **Graphics** | Direct3D 12 or Vulkan. The game measures your card and picks the settings |
+| **Your own game** | is only read, never changed. Your saves and settings live in their own folder |
+| **Updates** | the launcher looks for them and asks before it downloads anything |
+
+The download holds none of the original game's files; what the game needs of them it takes from your own copy.
+Something wrong? **Report a Problem** in the main menu (or Ctrl+F1) puts one zip on your desktop, ready for an
+[issue](https://github.com/invictus-1/FA-Remaster/issues).
 
 ## Where it stands
-
-**There is no download yet.** An installer comes with the first release; until then you can
-[build it from source](#build).
 
 | | |
 |---|---|
@@ -40,8 +58,8 @@ The same units, orders and camera in both. FA Remastered runs with its Ultra pre
 | **Same game as the original** | 16 test replays play out identically to their last beat, 22 high-level FAF games over their first 18 minutes |
 | **Remastered units** | **All four factions:** every unit and building you can build in the original game, and their wrecks |
 | **Remastered maps** | Seton's Clutch, with new mountains and cliffs, and two bigger versions of it: 20 km and 40 km |
-| **Coming with the first release** | The remastered models and maps, the installer, our faster version of M28AI |
-| **In work** | More speed, and a long hunt for bugs, with and without FAF |
+| **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): from three teams on, each team thinks on a core of its own |
+| **Next** | The original's own maps remastered, then fixes |
 | **Platform** | Windows comes first. **The Linux port plays** and is being made ready for others to try; a Mac version is planned. [Where they stand](docs/details.md#platforms) |
 
 The campaign has been finished by test scripts on every difficulty with every faction, but not yet played through by
@@ -74,28 +92,24 @@ Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and
 
 ## Speed
 
-The optimisation is still going on. The full numbers, from the original game to ours, come here when it's done.
-So far, on a 16-core PC:
-
-| | Before | Now |
-|---|---|---|
-| A two-hour game with eight M28 AIs, one step of the simulation | 64.9 ms | 50.5 ms |
-| 16,000 units on screen at 1440p | 51 fps | 74 fps |
-| The longest hitch when a new kind of unit first appears | 22 ms | 2 ms |
-
-*Before* is our own engine in early December 2026.
-
-**Against the original**, the same replay of a big game against seven AIs, both as fast as they can go (27 December 2026):
+The same replay of a big game against seven AIs, the original and ours, both as fast as they can go on a 16-core PC
+(@@MEASURE on the release build; these are of 28 December@@):
 
 | Minute of the game | FA Remastered against the original |
 |---|---|
-| 4 to 16 | about 10 % slower |
-| 16 to 20 | about even |
-| 20 to 28 | 1.2 to 1.3 times as fast |
-| 28 to 35 | 1.5 to 1.6 times as fast |
+| 4 to 16 | 1.1 times as fast |
+| 16 to 24 | 1.1 to 1.2 times as fast |
+| 24 to 28 | 1.3 times as fast |
+| 28 to 35 | 1.5 times as fast |
 
-The early minutes only matter when you speed the game up: at normal speed both have plenty to spare there. We know
-where that time goes, and it's the next thing on the list.
+The bigger the battle, the bigger the gap. Against our own engine in early December 2026:
+
+| | Before | Now |
+|---|---|---|
+| A two-hour game with eight M28 AIs, one step of the simulation | 64.9 ms | @@MEASURE@@ ms |
+| 16,000 units on screen at 1440p | 51 fps | @@MEASURE, was 74@@ fps |
+| The longest hitch when a new kind of unit first appears | 22 ms | 2 ms |
+
 Every step: [docs/engine-optimisation-progress.md](docs/engine-optimisation-progress.md).
 
 ## About this project
