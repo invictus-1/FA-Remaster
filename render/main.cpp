@@ -841,6 +841,7 @@
 //           where things stand changed (World::rayRefit, the default; ray_scene.h's RayScene::refit; the same picture)
 // --stand-rows <0|1>  [standrows] the frame's structures kept in rows (1), or each looked up every frame as before (0; World::standRows)
 // --effects-rows <0|1>  [fxtable] the kept effects gone through by their rows (1), by the map as before (0; Effects::byRows)
+// --no-stream-ice  [streamice] the streams run open while snow lies, as before (StreamWater::ice)
 // --no-shots-ahead  [shotahead] what the units' weapons fire made as it first flies, as before (World::shotsAhead)
 // --effects-threads <n>  [fxthreads] the kept effects moved on n threads (Effects::stepThreads; the same frame): 1 (the
 //           default for now) on the frames' thread, as before; 0 the jobs pool's workers and the frames' thread.
@@ -1241,6 +1242,7 @@ struct Options {
   int effectsRows = 1;                  // --effects-rows [fxtable]
   bool standRows = true;                // --stand-rows [standrows]
   bool shotsAhead = true;               // --no-shots-ahead [shotahead]
+  bool streamIce = true;                // --no-stream-ice [streamice]
   int effectsThreads = 1;               // --effects-threads [fxthreads]
   int bandThreads = 0;                  // --band-threads [bandpool]
   int lightTableThreads = 0;            // --light-table-threads [tablethreads]
@@ -1941,6 +1943,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--remastered-tarmacs") o->remasteredTarmacs = true;  // [tarmac]
     else if (a == "--no-read-ahead") o->readAhead = false;  // [hitches]
     else if (a == "--no-shots-ahead") o->shotsAhead = false;  // [shotahead]
+    else if (a == "--no-stream-ice") o->streamIce = false;  // [streamice]
     else if (a == "--guides-in-water") o->guidesInWater = true;  // [waterguide]
     else if (a == "--guides-on-bed") o->guidesOnBed = true;
     else if (a == "--mark-of-game") o->markOfGame = true;  // [offmark]
@@ -3768,6 +3771,7 @@ int main(int argc, char** argv) {
   world.effects.byRows = opt.effectsRows;  // [fxtable]
   world.standRows = opt.standRows;         // [standrows]
   world.shotsAhead = opt.shotsAhead;       // [shotahead]
+  world.streams.ice = opt.streamIce;       // [streamice]
   world.effects.stepThreads = opt.effectsThreads;  // [fxthreads]
   world.ribbons.layThreads = opt.bandThreads;  // [bandpool]
   world.ribbons.layCheck = getenv("MOHO64_DEBUG_BANDCHECK") != nullptr;

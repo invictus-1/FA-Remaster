@@ -114,6 +114,7 @@ class StreamWater {
   float depth = 0.32f;  // the deepest water, in the middle, as a share of the ribbon's half width
   float murk = 6.0f;    // how much each unit of that depth hides and colours of the bed, as that many units of the sea's water
   float flow = 1.0f;    // how fast it runs, times
+  bool ice = true;      // [streamice] ice closes over them while snow lies (stream_ice.h; the viewer's --no-stream-ice: they run open, as before)
   int clear = 15;       // [clearstream] the clearer look, by its pieces (clear_stream.h: 15 all, 0 the streams of before; the viewer's --clear-stream)
   // A view for checking in place of the water (the viewer's --stream-water-view): 1 its depth (white deep), 2 its flow
   // (red its speed, green its white water, blue where it meets something), 0 off.
