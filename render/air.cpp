@@ -368,7 +368,22 @@ float4 GatherSpread(float3 ray, float t0, float t1, bool meets, float u) {
       if (snap) lastT = (floor(lastT * airCells.z) + 0.5) / airCells.z;
       if (all(lastUv >= 0) && all(lastUv <= 1) && lastT <= 1) {
         float4 was = airSource.SampleLevel(samplerLinearClamp, float3(lastUv, lastT), 0);
-        if (all(isfinite(was))) now = lerp(now, was, keeps);
+        [branch] if (all(isfinite(was))) {
+#ifdef SUNLIGHT
+          // [mistring] While the eye moves, the light last frame had for as much haze as the cell holds now, and the haze itself as
+          // this frame has it: it is worked out exactly in every frame (GatherSpread), and last frame's, of a stretch of another
+          // length, was another. The hazes thicken toward the ground, so in the morning's mist over the sea a ring still ran outward
+          // round the point under the eye at every step of the zoom (Chris's film of 2026-12-29).
+          // Not in cells under the ground (theirs is not worked out so), nor in air so thin that the volume's half floats round it:
+          // the share would be off the same way every frame, and the light would grow.
+          [branch] if (airPoints.y > 0.5 && clearTo > t0 && was.a > 1e-5 && any(cameraPosition != lastEye.xyz))
+            now.rgb = lerp(now.rgb, was.rgb * (now.a / was.a), keeps);
+          else
+            now = lerp(now, was, keeps);
+#else
+          now = lerp(now, was, keeps);
+#endif
+        }
       }
     }
   }
