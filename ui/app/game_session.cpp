@@ -4764,6 +4764,7 @@ void GameSession::ServeWindowMap() {
   if (wp.pending != Kind::Menu || !wp.picture.MapReady() || (wp.menuBehindGame && wp.shows == Kind::Game)) return;
   if (wp.menuBehindGame) StartAfresh(wp.picture, true);
   if (!wp.picture.SwapMap()) return;
+  wp.picture.ClearForcedWeather();  // (the console's `weather` was the match's)
   if (wp.letGo) StartAfresh(wp.picture, false), wp.letGo = false;  // (after LetGoOfWorld: the world's switches given again)
   wp.shows = Kind::Menu, wp.shownMap = wp.pendingMap;
   wp.pending = Kind::None;
