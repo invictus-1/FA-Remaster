@@ -371,6 +371,17 @@ ForkThread(function()
     lobby.HostOpenSlot(me, 5)
     press(panel.fill)
     check("back on eight places: filled up", row(), "me easy easy easy easy easy easy easy")
+    -- (a map with twelve places, made up: this setup has eight rows)
+    press(panel.clear)
+    lobby.UpdateAvailableSlots(12)
+    press(panel.fill)
+    local seats = 0
+    for slot, p in settings.PlayerOptions do if p then seats = math.max(seats, slot) end end
+    check("a map of twelve places: nobody beyond the rows", row() .. " " .. seats, "me easy easy easy easy easy easy easy 8")
+    press(panel.clear)
+    check("and Clear Slots takes them all out", row(), "me open open open open open open open")
+    lobby.UpdateAvailableSlots(8)
+    press(panel.fill)
 
     check("a second visit has it too", table.getsize(State.marks) .. " " .. tostring(IsDestroyed(panel)), "8 false")
     -- (one team alone: a match of the kind without an end may have it)

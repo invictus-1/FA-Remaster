@@ -1060,7 +1060,7 @@ class GameSession {
   // The console's `timeofday` (Picture::SetForcedHour): the hour asked for (-1: the match's own), and the way to it, from
   // the hour shown when it was asked, over a second and a half. The match's: DressGamePicture forgets it.
   struct DayAsked {
-    float hour = -1, from = 0, shown = 0, along = 0;
+    float hour = -1, from = 0, shown = 0, along = 0, way = 0;
     double at = -1;  // (its last frame, seconds)
     bool moving = false;
   };

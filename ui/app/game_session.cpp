@@ -481,7 +481,7 @@ struct GameSession::Picture : WorldSource {
     const float now = d.moving ? d.shown : picture.world()->timeOfDay;
     d.hour = hour < 0 ? -1.0f : std::fmod(hour, 24.0f);
     d.from = d.shown = now;
-    d.along = 0, d.at = -1;
+    d.along = d.way = 0, d.at = -1;
     d.moving = now >= 0 && (d.hour >= 0 || session->skyNow_.startHour >= 0);
     if (!d.moving) GiveDay();
   }
@@ -498,6 +498,10 @@ struct GameSession::Picture : WorldSource {
   void MoveDay() {
     if (!session || !session->dayAsked_.moving) return;
     DayAsked& d = session->dayAsked_;
+    if (picture.PhotoAtWork()) {  // (a photo is made of several frames: one hour for them all)
+      d.at = -1;
+      return;
+    }
     const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     d.along += d.at < 0 ? 0.0f : static_cast<float>(std::clamp(now - d.at, 0.0, 0.1)) / 1.5f;
     d.at = now;
@@ -509,7 +513,9 @@ struct GameSession::Picture : WorldSource {
     double to = d.hour;
     if (to < 0)  // (the match's own hour, as WorldPicture::PrepareWorld reckons it)
       to = sky.startHour + (sky.dayLengthSeconds > 0 ? FrameMoment() * 0.1 / static_cast<double>(sky.dayLengthSeconds) * 24.0 : 0.0);
-    const float way = static_cast<float>(std::remainder(to - static_cast<double>(d.from), 24.0));
+    float way = static_cast<float>(std::remainder(to - static_cast<double>(d.from), 24.0));
+    if (d.way * way < 0 && std::abs(way) > 6) way += d.way > 0 ? 24.0f : -24.0f;  // (the match's hour moves on: never the other way round halfway)
+    d.way = way;
     const float t = d.along * d.along * (3 - 2 * d.along);
     d.shown = std::fmod(d.from + way * t + 24.0f, 24.0f);
     picture.SetDayAndWeather(d.shown, 0, WeatherByItself(sky.weather) && sky.startHour >= 0);

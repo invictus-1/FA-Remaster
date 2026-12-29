@@ -81,7 +81,8 @@ if remasterTeams then
         -- (as an entry of a row's own list does it)
         Fill = function(key, name)
             Together(function()
-                for slot = 1, numOpenSlots do
+                -- (a map may have more places than there are rows: a player put there could not be seen, nor taken out)
+                for slot = 1, math.min(numOpenSlots, LobbyComm.maxPlayerSlots) do
                     if not gameInfo.PlayerOptions[slot] and not gameInfo.ClosedSlots[slot] then
                         HostTryAddPlayer(hostID, slot, LOC(name), false, key, false, false, false)
                     end
