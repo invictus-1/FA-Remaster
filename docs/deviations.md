@@ -981,6 +981,11 @@ Found on 26 December while measuring where the time goes, always on:
   different ones. The base then counted that factory, and what it builds, 292 times, which filled its limit of factories (FactoryCapCheck) too, and the questions to the list took a quarter of all script time
   late in a match of eight.
 
+Found by Chris in his big test of 29 December, always on:
+
+- A UEF factory's arms rest while it upgrades itself: the script started their welding beams and sparks for every job, the
+  factory's own upgrade too, so that they welded over an empty deck.
+
 Left as they are, for they change nothing: a naval factory's StopArmsMoving after an upgrade (its last call), a capture
 for a defeated army (it ends there anyway).
 
