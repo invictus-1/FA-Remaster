@@ -954,7 +954,15 @@ bool EnergyShields::Lay(const View& view, float* frame) {
     }
     if (!best) continue;
     int slot = best->hits;
-    if (slot >= kMostHits) {  // (full: in place of the oldest, if this one is newer)
+    // [serahit] (a Seraphim shell under many small shots: the one with the least left to show gives way, so that a large hit's
+    // wave is not cut off by them)
+    if (slot >= kMostHits && seraphimHit > 0 && litShell && !best->hex && best->model->lods[0].faction == 3) {
+      const auto left = [](float age, float size) { return std::min(size, 1.0f) * std::max(1 - age / 1.6f, 0.0f); };
+      slot = 0;
+      for (int k = 1; k < kMostHits; ++k)
+        if (left(best->hit[k][3], best->hitSize[k]) < left(best->hit[slot][3], best->hitSize[slot])) slot = k;
+      if (left(best->hit[slot][3], best->hitSize[slot]) >= left(h.age, h.size)) continue;
+    } else if (slot >= kMostHits) {  // (full: in place of the oldest, if this one is newer)
       slot = 0;
       for (int k = 1; k < kMostHits; ++k)
         if (best->hit[k][3] > best->hit[slot][3]) slot = k;
@@ -1166,9 +1174,9 @@ void EnergyShieldsTestFrame(int count, Vec3 around, double clock, float every, c
     u.layer = 1;
     u.hasShield = true;
     u.shieldRatio = kRatios[(b / 4 + b) % 4];
-    {  // [serahit] (each hit takes a tenth of the shield or a 250th, by turns, and it comes back)
+    {  // [serahit] (each hit takes a tenth of the shield or a 250th, by turns, and it comes back; many a second: a tenth one in twelve)
       const double since = clock - hash(static_cast<uint32_t>(b), 7) * every, n = std::floor(since / every);
-      if (n >= 0 && every < 100) u.shieldRatio *= 1 - (std::fmod(n, 2.0) < 1 ? 0.1f : 0.004f) * static_cast<float>(std::exp(-(since - n * every) / 0.8));
+      if (n >= 0 && every < 100) u.shieldRatio *= 1 - (std::fmod(n, every < 0.15f ? 12.0 : 2.0) < 1 ? 0.1f : 0.004f) * static_cast<float>(std::exp(-(since - n * every) / 0.8));
     }
     frame->units.push_back(u);
     const Vec3 centre = foot + Vec3{0, kind.up, 0};
