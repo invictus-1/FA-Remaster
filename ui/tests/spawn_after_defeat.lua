@@ -1,8 +1,8 @@
 -- Units spawned for the player's own army after his defeat take orders (Chris's big test, 2026-12-29: "I can't move any
 -- units I spawn after death"). Watch after Defeat frees the view over the whole map: no focus army, so nothing could be
 -- selected. In a game with cheats on the spawner's units for the defeated army give the player that army back
--- (ui/data/hook/lua/ui/game/gameresult.lua, RemasterSpawnedFor), once a defeat. With FAF the window places its units
--- through the build mode, without FAF by the console's CreateUnit: the same test runs with either (--files plain).
+-- (ui/data/hook/lua/ui/game/gameresult.lua, RemasterSpawnedFor), once a defeat. FAF's window places its units through the
+-- build mode. (Without FAF the console's CreateUnit makes none for a defeated army, as in the original: not run there.)
 -- Run it as a launched game of three armies, each for itself, cheats on, with --frames 9000.
 local failed = 0
 local function check(what, got, want)
@@ -46,28 +46,23 @@ ForkThread(function()
     waitFor(function() return watching.state == 'watching' end, 40)
     check("after the defeat the view is free over the whole map", watching.state .. " " .. GetFocusArmy(), "watching -1")
     check("the game goes on for the others", SessionIsGameOver(), false)
-    WaitSeconds(15)  -- (FAF destroys the army's units within ten seconds of the defeat, new ones too)
+    WaitSeconds(25)  -- (FAF destroys the army's units 10 seconds after the defeat, new ones too)
 
     -- the spawner's window, first opened now: it makes units for the player's army, not for none
     local createunit = import("/lua/ui/dialogs/createunit.lua")
     local maker = createunit.CreateDialog
     check("the spawner's window has the defeated army chosen", upvalue(maker, 'currentArmy'), own)
 
-    local faf = createunit.SearchInUnit and true or false
     local function spawn(army, at)
         local s = view:Project(at)
-        if faf then
-            commandmode.StartCommandMode("build", {cheat = true, name = "uel0201", army = army, count = 3, vet = 0, yaw = 0, rand = 0})
-            WaitSeconds(0.2)
-            moho64ui_MouseMove(s.x, s.y)
-            WaitSeconds(0.2)
-            moho64ui_MouseButton("Left", true, s.x, s.y)
-            moho64ui_MouseButton("Left", false, s.x, s.y)
-            WaitSeconds(0.5)
-            commandmode.EndCommandMode(true)
-        else
-            getfenv(maker).ConExecuteSave("CreateUnit uel0201 " .. (army - 1) .. " " .. s.x .. " " .. s.y)
-        end
+        commandmode.StartCommandMode("build", {cheat = true, name = "uel0201", army = army, count = 3, vet = 0, yaw = 0, rand = 0})
+        WaitSeconds(0.2)
+        moho64ui_MouseMove(s.x, s.y)
+        WaitSeconds(0.2)
+        moho64ui_MouseButton("Left", true, s.x, s.y)
+        moho64ui_MouseButton("Left", false, s.x, s.y)
+        WaitSeconds(0.5)
+        commandmode.EndCommandMode(true)
         WaitSeconds(1.5)
     end
     local other
@@ -79,7 +74,7 @@ ForkThread(function()
     spawn(own, spot)
     check("units for his own army give the player that army back", watching.state .. " " .. GetFocusArmy(), "commanding " .. own)
     local display = import("/lua/ui/game/tabs.lua").controls.modeDisplay
-    if faf then check("and the defeat's Score button is still up", display and not IsDestroyed(display) and true or false, true) end
+    check("and the defeat's Score button is still up", display and not IsDestroyed(display) and true or false, true)
 
     UISelectionByCategory("LAND", false, false, false, false)
     local tanks = {}
