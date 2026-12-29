@@ -22,7 +22,7 @@ float StreamFrozen(float slope, float around) {
 float4 StreamIceAt(float2 p, float in01, float frozen, float grain) {
   float broad = CloudNoise(float3(p * 0.55, 21.3)), mid = CloudNoise(float3(p * 1.9, 4.7));
   // it closes from the banks; the last of it, in the middle, closes in an uneven line
-  float cover = smoothstep(0, 0.18, frozen * 1.65 - 0.15 - in01 * 0.75 - (broad - 0.5) * 0.7 - (mid - 0.5) * 0.3);
+  float cover = smoothstep(0, 0.18, frozen * 1.65 - 0.15 - in01 * 0.75 - (broad - 0.5) * 0.7 - (mid - 0.5) * 0.3) * saturate(frozen * 8);  // (from nothing on)
   // snow blown over it: thick along the banks, in drifts and bare patches in the middle
   float drift = saturate(1.05 - 0.75 * in01 + (broad - 0.5) * 1.7 + (mid - 0.5) * 0.9);
   // the bare ice: dark water under it, clouded, with cracks (finer than a pixel or two they are left out)
