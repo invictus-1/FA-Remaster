@@ -827,7 +827,7 @@ class Sim {
   int orderVersion = 0;
   static constexpr int kSimOrderVersion = 2;
   bool ParallelOrder() const { return order == SimOrder::kParallel; }
-  // The FAF game version whose rules the session plays by (replay.h kGameVersion3839 / 3840; engine-ref/specs/
+  // The FAF game version whose rules the session plays by (replay.h kGameVersion3839 / 3840 / 3841; engine-ref/specs/
   // faf3840.md), decided by Start(SessionDescription) from the header's version line: a replay plays by its own
   // version's rules, a new game by the one its header was made with (replay.h kNewGameVersion). A version this
   // engine does not know plays by the nearest one it knows. MOHO64_GAME_VERSION=3839 | 3840 | 3841 overrides it.
