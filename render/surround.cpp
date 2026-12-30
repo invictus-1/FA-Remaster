@@ -887,6 +887,7 @@ bool Surround::Open(const MapData& map, const std::string& json, const ReadFn& r
   highest_ = highest;
   mapHighest_ = mapHighest;
   const JsonValue& level = root["water"]["level"];
+  abyss_ = map.water.present ? map.water.elevationAbyss : -1e9f;  // [edgelive]
   sea_ = level.kind == JsonValue::Number ? static_cast<float>(level.number) : map.water.present ? map.water.elevation : -1e9f;
   mapSea_ = map.water.present ? map.water.elevation : sea_;
   {  // the detail look's files, where the json names them: a file that cannot be used is said and left out (its ground
@@ -1205,25 +1206,7 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   now_ = false;
   if (!on || failed_ || heights_.empty()) return;
   device_ = device;
-  if (!tried_) {
-    tried_ = true;
-    const std::string source = std::string(kBedBand) + kViewShaderBlock + kLightingShaderBlock + kShader;
-    gfx::PipelineDesc pd;
-    pd.name = "the map's surround";
-    pd.vertexSource = pd.pixelSource = source;
-    pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}};
-    pd.stride = sizeof(float) * 3;
-    pd.cull = gfx::Cull::None;  // (its skirts and the curtain along the map's edge are seen from either side)
-    pd.colorFormat = kSceneFormat;
-    pd.samples = gSceneSamples;
-    std::string error;
-    pipeline_ = device_->CreatePipeline(pd, &error);
-    if (!pipeline_) {
-      fprintf(stderr, "render: the map's surround cannot be drawn: %s\n", error.c_str());
-      failed_ = true;
-      return;
-    }
-  }
+  if (!BlockOutPipeline()) return;
   if (!made_) {
     // [setonsastra] (passed in: Make may run on the loading thread for a map warming behind)
     Make(astraMap);
@@ -1249,6 +1232,120 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
     ground_ = terrain.GroundColours();
   }
   now_ = !parts_.empty() && vertices_ && indices_ && texture_;
+  // [edgelive] the original look's shader beside it, so that the player's "Look" changed in a match waits for nothing
+  if (now_ && !classicAhead_) {
+    classicAhead_ = true;
+    if (!classic) device_->BeginBackgroundPipelines();
+    ClassicPipeline(detailNow_);
+    if (!classic) device_->EndBackgroundPipelines();
+  }
+}
+
+bool Surround::BlockOutPipeline() {
+  if (tried_) return static_cast<bool>(pipeline_);
+  tried_ = true;
+  const std::string source = std::string(kBedBand) + kViewShaderBlock + kLightingShaderBlock + kShader;
+  gfx::PipelineDesc pd;
+  pd.name = "the map's surround";
+  pd.vertexSource = pd.pixelSource = source;
+  pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}};
+  pd.stride = sizeof(float) * 3;
+  pd.cull = gfx::Cull::None;  // (its skirts and the curtain along the map's edge are seen from either side)
+  pd.colorFormat = kSceneFormat;
+  pd.samples = gSceneSamples;
+  std::string error;
+  pipeline_ = device_->CreatePipeline(pd, &error);
+  if (!pipeline_) {
+    fprintf(stderr, "render: the map's surround cannot be drawn: %s\n", error.c_str());
+    failed_ = true;
+  }
+  return static_cast<bool>(pipeline_);
+}
+
+bool Surround::Ready(gfx::Device* device) {  // [edgelive]
+  if (failed_ || heights_.empty()) return true;
+  device_ = device;
+  if (!made_) {
+    Make(astraMap);
+    made_ = true;
+    return false;
+  }
+  device_->BeginBackgroundPipelines();
+  const bool detail = !masks_.empty() && !blockOut && masksTexture_;
+  gfx::Pipeline wanted[3];
+  if (BlockOutPipeline()) wanted[0] = pipeline_;
+  if (detail) wanted[1] = DetailPipeline(false, lean);
+  if (classic) wanted[2] = ClassicPipeline(detail && wanted[1]);
+  device_->EndBackgroundPipelines();
+  for (gfx::Pipeline p : wanted)
+    if (p && !device_->PipelineReady(p)) return false;
+  return true;
+}
+
+// [edgelive] The original look's shader, from the text of the others: the layers as the map's ground has them in that look
+// (Draw gives them without their third maps), the original's light and shine, and the water's ramp by the depth: 0 at its
+// level, 1 at the map's abyss, which is what the game's own water maps hold (measured on five maps, 2026-12-30: within 0.01).
+gfx::Pipeline Surround::ClassicPipeline(bool detail) {
+  gfx::Pipeline& p = classic_[detail];
+  if (classicTried_[detail]) return p;
+  classicTried_[detail] = true;
+  // (without Astra's ground on SETONS_R, which the map's own ground has in the modern look alone)
+  std::string source = detail ? DetailSource(false, false, nullptr) : std::string(kBedBand) + kViewShaderBlock + kLightingShaderBlock + kShader;
+  int put = 0;
+  auto replace = [&](const std::string& from, const std::string& to) {
+    const size_t at = source.find(from);
+    if (at == std::string::npos || source.find(from, at + 1) != std::string::npos) return;
+    source.replace(at, from.size(), to);
+    ++put;
+  };
+  replace("float SurHeight(float2 xz, float level) {", std::string(R"hlsl(cbuffer SurroundClassic : register(b2) {
+  float4 surSpecular;  // the map's specular colour
+  float4 surWater;     // x 1 / how deep the water is at the ramp's end (0: no water)
+};
+Texture2D surRamp : register(t)hlsl") + std::to_string(kMudSlot) + R"hlsl();
+// The original's light on a ground of that colour, its shine by `gloss` (terrain.cpp, Ground), under water its ramp; `shut`
+// how much of the light its hollows and the woods keep.
+float4 SurClassic(float3 albedo, float3 N, float3 world, float lit, float gloss, float xp, float shut) {
+  float3 toPixel = normalize(world - cameraPosition);
+  float sunDotN = dot(sunDirection, N);
+  float3 diffuse = sunColor * saturate(sunDotN) * lit + sunAmbience;
+  float3 lightPlain = diffuse + pow(saturate(dot(sunDirection - 2 * sunDotN * N, toPixel)), 80) * surSpecular.x * gloss;
+  lightPlain = lightMultiplier * lightPlain + shadowFill * (1 - lightPlain);
+  float3 lightXp = lightMultiplier * diffuse + shadowFill * (1 - diffuse);
+  float3 shineXp = pow(saturate(dot(reflect(toPixel, N), sunDirection)), 80) * gloss * surSpecular.a * surSpecular.rgb;
+  float3 color = lerp(lightPlain * albedo, lightXp * (albedo + shineXp), xp) * shut;
+  float4 ramp = surWater.x > 0 ? surRamp.Sample(samplerLinearClamp, float2(saturate((surLevels.y - world.y) * surWater.x), 0.5)) : 0;
+  float glow = 0.01 + lerp(pow(saturate(dot(sunDirection - 2 * sunDotN * N, toPixel)), 80) * gloss * surSpecular.w, 0, xp);
+  return float4(lerp(color, ramp.rgb, ramp.a), ramp.a > 0.001 ? 0 : saturate(glow));
+}
+
+float SurHeight(float2 xz, float level) {)hlsl");
+  // (both shaders are in either's text, one of them left out by its #ifdef)
+  replace("  float3 color = ModernLight(ToLinear(albedo.rgb), 0, roughness, creases, 0, N, i.world, lit);",
+          "  float4 own4 = SurClassic(albedo.rgb, N, i.world, lit, gloss, surMore.w, lerp(1, creases, 0.6));\n  float3 color = own4.rgb;");
+  replace("  return float4(BeyondMap(color, i.world), 1);", "  return float4(BeyondMap(color, i.world), own4.a);");
+  replace("  float3 lit = ModernLight(ToLinear(c), 0, 0.92, 0.75 + 0.25 * saturate(N.y), 0, N, i.world, i.lit);",
+          "  float4 own4 = SurClassic(c, N, i.world, i.lit, 0, 0, 0.85 + 0.15 * saturate(N.y));\n  float3 lit = own4.rgb;");
+  replace("  return float4(BeyondMap(lit, i.world), 1);", "  return float4(BeyondMap(lit, i.world), own4.a);");
+  // (a layer's normal by its share alone: by the stored mask, half and more wherever a layer shows at all, the wide soft shares
+  // out there laid all the layers' small shapes over one another)
+  replace("    raw[j] = c[j] > 0.002 ? 0.5 + 0.5 * c[j] : 0;", "    raw[j] = c[j];");
+  replace("    raw[rimLayer] = c[rimLayer] > 0.002 ? 0.5 + 0.5 * c[rimLayer] : 0;", "    raw[rimLayer] = c[rimLayer];");
+  const char* name = detail ? "the map's surround, in the map's layers, the original look" : "the map's surround, the original look";
+  std::string error = "its text is not as it was";
+  if (put == 7) {
+    gfx::PipelineDesc pd;
+    pd.name = name;
+    pd.vertexSource = pd.pixelSource = source;
+    pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}};
+    pd.stride = sizeof(float) * 3;
+    pd.cull = gfx::Cull::None;
+    pd.colorFormat = kSceneFormat;
+    pd.samples = gSceneSamples;
+    p = device_->CreatePipeline(pd, &error);
+  }
+  if (!p) fprintf(stderr, "render: %s cannot be drawn: %s\n", name, error.c_str());
+  return p;
 }
 
 // [lean] The detail look's pipeline for what is drawn now (`snow`: the variant that holds the ground's snow), made the first time:
@@ -1519,7 +1616,7 @@ void Surround::Draw(const View& view) {
   bool snowed = false;
   const bool leanNow = lean && HeldOff(view.constants);  // [lean]
   gfx::Pipeline drawWith;
-  if (detailed && view.constants.weather[1] > 0 && terrain_->BindSnow(&snow, kMudSlot, kMudSlot + 1)) {
+  if (detailed && !classic && view.constants.weather[1] > 0 && terrain_->BindSnow(&snow, kMudSlot, kMudSlot + 1)) {
     drawWith = DetailPipeline(true, leanNow);
     snowed = static_cast<bool>(drawWith);
     if (!snowed) {
@@ -1528,8 +1625,8 @@ void Surround::Draw(const View& view) {
     }
   }
   bool rock = false;  // [setonsv123]
-  if (detailed && !snowed) drawWith = DetailPipeline(false, leanNow), detailed = static_cast<bool>(drawWith);
-  const bool thin = detailed && drawWith.id == detail_[snowed][1].id;
+  if (detailed && !snowed) drawWith = classic ? ClassicPipeline(true) : DetailPipeline(false, leanNow), detailed = static_cast<bool>(drawWith);
+  const bool thin = detailed && !classic && drawWith.id == detail_[snowed][1].id;
   if (thin && !leanShown_) printf("render: the land beyond the map's edge is drawn by its lean shader\n");
   leanShown_ = thin;
   if (detailed) {
@@ -1572,6 +1669,8 @@ void Surround::Draw(const View& view) {
     c.pictures2[1] = masks2Texture_ ? 1 / static_cast<float>(masks2Samples_) : 0.0f;
     for (int k = 0; k < 4; ++k) c.kinds2[k] = static_cast<float>(kinds2_[k]);
     std::memcpy(c.albedoTile, tiles.albedoTile, sizeof c.albedoTile);
+    if (classic)
+      for (int k = 0; k < 9; ++k) c.albedoTile[k][1] = 0;  // [edgelive] (as the ground's: no third maps in the original look)
     std::memcpy(c.normalTile, tiles.normalTile, sizeof c.normalTile);
     std::memcpy(c.upperOf, upperOf_, sizeof c.upperOf);
     if (snowed) {  // [snowsur]
@@ -1589,12 +1688,20 @@ void Surround::Draw(const View& view) {
     rock = V123Look(*this) != nullptr;  // [setonsv123] her rock paint (let go of after the drawing)
     if (rock) device_->SetTexture(kAstraRockSlot, astraSetons->rock);
   } else {
-    device_->SetPipeline(pipeline_);
+    const gfx::Pipeline plain = classic ? ClassicPipeline(false) : pipeline_;  // [edgelive]
+    if (!plain) return;
+    device_->SetPipeline(plain);
     device_->SetConstants(0, &view.constants, sizeof view.constants);
     device_->SetConstants(1, &c, 12 * sizeof(float));
     device_->SetTexture(0, texture_);
     device_->SetTexture(1, palette_ ? palette_ : texture_);
     device_->SetTexture(2, ground_ ? ground_ : texture_);
+  }
+  if (classic && terrain_) {  // [edgelive]
+    const Vec4 s = terrain_->Specular();
+    const float more[8] = {s.x, s.y, s.z, s.w, abyss_ > -1e8f && sea_ - abyss_ > 0.01f ? 1 / (sea_ - abyss_) : 0.0f, 0, 0, 0};
+    device_->SetConstants(2, more, sizeof more);
+    device_->SetTexture(kMudSlot, terrain_->WaterRamp());
   }
   device_->SetVertexBuffer(vertices_);
   device_->SetIndexBuffer(indices_);
@@ -1612,6 +1719,7 @@ void Surround::Draw(const View& view) {
     count = p.count;
   }
   if (count) device_->DrawIndexed(count, first);
+  if (classic && terrain_) device_->SetTexture(kMudSlot, {});  // [edgelive]
   if (snowed) {  // [snowsur] (the mud's slots let go of: the water's pass has its own there)
     device_->SetTexture(kMudSlot, {});
     device_->SetTexture(kMudSlot + 1, {});

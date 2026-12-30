@@ -352,11 +352,13 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     water.ocean.outside.scale = 0;
     horizon.land.heights = {}, horizon.land.scale = 0;  // [fogland] (the same)
     surroundTried_ = false;
+    edge_.known = false;  // [edgelive]
     ForgetSurroundScenery();
     // [surahead] the surround read ahead, on a thread of its own beside the rest of the load: the files' reading and
     // unpacking, the join to the map's edge, and the map's upper layer by its layers. It reads the map as loaded and
     // the ground's layers as Load left them, and writes the surround alone, which nothing else touches until it is taken.
-    if (surroundAhead && (mapSurround && !legacyMap) && mapPath.size() > 6 && mapPath.compare(mapPath.size() - 6, 6, ".scmap") == 0)
+    // ([edgelive] with the machinery or the mirrored land chosen too: the player may change it in the match)
+    if (surroundAhead && !legacyMap && mapPath.size() > 6 && mapPath.compare(mapPath.size() - 6, 6, ".scmap") == 0)
       surroundAhead_ = std::async(std::launch::async, [this, path = mapPath] {
         const auto started = std::chrono::steady_clock::now();
         SurroundAhead r;
@@ -2430,38 +2432,24 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.softShadows[3] = 1.6f;
   }
   // the world beyond the map's edge: six tenths of the map's shorter side out, then lost in the distance
-  if (surroundAhead_.valid()) {  // [surahead] (read ahead as the map opened: taken before anything of the frame looks at it)
-    TakeSurroundAhead();
-    surroundTried_ = true;
-  }
+  StepEdge();  // [edgelive] (the surround read ahead as the map opened: taken before anything of the frame looks at it)
   surroundEarly_ = false;
   c.planetWater[3] = planet.glare;  // [planet] (in the map's own light too)
   terrain.beyondReach = 0;
   terrain.beyondCopies = true;
   water.ocean.outside.heights = {};  // [seastrip] (said anew below)
   water.ocean.outside.scale = 0;
-  if (haveMap_ && worldBeyond && look == Look::Modern) {
+  if (haveMap_ && BeyondShown()) {  // [edgelive] (in both looks)
+    const bool modern = look == Look::Modern;
     // (surround) the map's own sculpted surround, with the option: looked for beside the map's file the first time
-    if ((mapSurround && !legacyMap) && !surroundTried_) {
-      surroundTried_ = true;
-      const std::string& path = terrain.mapPath;
-      if (path.size() > 6 && path.compare(path.size() - 6, 6, ".scmap") == 0) {
-        const std::string name = path.substr(0, path.size() - 6) + "_surround.json";
-        if (auto json = vfs_->ReadFile(name)) {
-          const std::string folder = path.substr(0, path.find_last_of('/') + 1);
-          std::string why;
-          if (!surround.Open(map, *json, [&](const std::string& file) { return vfs_->ReadFile(folder + file); }, &why))
-            fprintf(stderr, "render: %s: %s (beyond the edge the map laid out again is drawn)\n", name.c_str(), why.c_str());
-        }
-      }
-    }
+    if (SurroundShown() && !surroundTried_) OpenSurround();
     surround.blockOut = surroundBlockOut;        // (the detail look's switches)
     surround.edgeMirror = surroundEdgeMirror;    // [edgehand]
     surround.grain = surroundGrain;              // [surgrain]
-    water.surf.outsideLap = (mapSurround && !legacyMap) && surround.Usable() && !surroundBlockOut ? surroundShoreLap : 0.0f;  // [surshore] (the detail look's)
+    water.surf.outsideLap = SurroundShown() && surround.Usable() && !surroundBlockOut ? surroundShoreLap : 0.0f;  // [surshore] (the detail look's)
     surround.handOver = surroundHandOver;
     surround.forestFloor = surroundForestFloor;
-    const bool sculpted = (mapSurround && !legacyMap) && surround.Usable();
+    const bool sculpted = SurroundShown() && surround.Usable();
     // (its scenery read the first time it is wanted; where its single trees stand, for the ground's forest)
     if (sculpted && surroundScenery && !surroundSceneryTried_) ReadSurroundScenery();
     if (overlayOutsideWaits_ && OutsideReady()) PlaceOverlayProps();  // [props]
@@ -2492,13 +2480,14 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.beyond[1] = static_cast<float>(map.height);
     c.beyond[2] = 1 / terrain.beyondReach;
     c.beyond[3] = beyondHaze ? 0.78f : -0.78f;  // (negative: no haze but at the far end, lighting.h)
+    if (!modern) c.beyond[3] = std::copysign(std::pow(0.78f, 1 / 2.2f), c.beyond[3]);  // [edgelive] (the original look's colours are the screen's: as dim to the eye)
     // (cinecam) a cinematic camera low over the land sees that world go over into the horizon's own haze, as far land
     // and sea do, not greyed (view.h, BeyondGrey): from up high the grey sets the map apart; from low down it would lie
     // as a grey band under the bright horizon
     if (camera.cinematic) c.skyExtra[3] = 1;
     const bool soft = beyondLand || softEdge;
     if (soft) distantLand.SetView(&c);  // (beyondland) the soft edge (beyond_land.h)
-    if (soft && !beyondLand) c.beyondSea[0] = 0;  // [softedge] (the edge alone: the far sea belongs to the far land)
+    if (soft && (!beyondLand || !modern)) c.beyondSea[0] = 0;  // [softedge] (the edge alone: the far sea belongs to the far land)
     // [edgeband] past a sculpted surround's edge the dimming comes in over a short band (surroundEdgeBand), so that
     // where units cannot go reads from the game's height: over the soft edge's own 60 units nothing told the two apart
     if (soft && sculpted && surroundEdgeBand > 0) c.beyondLand[1] = std::max(surroundEdgeBand, 0.01f);
@@ -2931,7 +2920,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       w.cold = climate == Climate::Cold;
       w.seed = weatherSeed;
       // [snowsur] (beside a sculpted surround the winter sea's floes begin far out: Horizon::iceFrom)
-      horizon.iceFrom = (mapSurround && !legacyMap) && surround.Usable() && !terrain.beyondCopies ? std::max(surroundIceFrom, 0.0f) * terrain.beyondReach : 0.0f;
+      horizon.iceFrom = SurroundShown() && surround.Usable() && !terrain.beyondCopies ? std::max(surroundIceFrom, 0.0f) * terrain.beyondReach : 0.0f;
       horizonNow_ = horizon.Begin(map, terrain.beyondReach, w, time, camera, view.width, view.height);
     }
   }
@@ -3309,7 +3298,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   meshes.addingScenery = false;
   // (the original's frame round the map, also with a world that goes on beyond it: Chris, 2026-10-14,
   // "keep the out of bounds thing but just have the mechanical thing")
-  if (haveMap_ && frame)
+  if (haveMap_ && FrameShown())
     for (const std::string& border : borders) {
       const bool whole = border.size() > 3 && border.compare(border.size() - 3, 3, ".bp") == 0;
       const Model* model = models.Blueprint(whole ? border : border + ".bp");
@@ -3615,6 +3604,52 @@ void World::TakeSurroundAhead() {
   if (r.upper) surround.SetUpper(r.upperOf);
   printf("render: the map's surround: read ahead beside the load in %.0f ms (its upper layer %s); the first frame waited %.1f ms for it\n", r.ms,
          r.upper ? "with it" : "not", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+}
+
+// [edgelive] The map's edge for this frame (world.h). The sculpted land's first use in a running match is made ready a step
+// a frame with the edge drawn as it was; at a map's first frame at once, as ever.
+void World::StepEdge() {
+  if (!haveMap_) return;
+  if (sidePicture && edge_.known) return;  // (a picture for something else between: the game's frame's)
+  const EdgeShown want{true, worldBeyond, frame, mapSurround};
+  const bool first = !edge_.known, land = want.beyond && want.surround && !legacyMap;
+  if (first || !land || (edge_.beyond && edge_.surround) || SurroundReady()) edge_ = want;
+  if (land && surroundAhead_.valid() && edge_.beyond && edge_.surround) {  // (first; or never left)
+    TakeSurroundAhead();
+    surroundTried_ = true;
+  }
+}
+
+bool World::SurroundReady() {
+  if (surroundAhead_.valid()) {
+    if (surroundAhead_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    TakeSurroundAhead();
+    surroundTried_ = true;
+    return false;
+  }
+  if (!surroundTried_) {
+    OpenSurround();
+    return false;
+  }
+  if (!surround.Usable()) return true;  // (the map laid out again)
+  if (surroundScenery && !surroundSceneryTried_) {
+    ReadSurroundScenery();
+    return false;
+  }
+  return surround.Ready(device_);
+}
+
+void World::OpenSurround() {
+  surroundTried_ = true;
+  const std::string& path = terrain.mapPath;
+  if (path.size() <= 6 || path.compare(path.size() - 6, 6, ".scmap") != 0) return;
+  const std::string name = path.substr(0, path.size() - 6) + "_surround.json";
+  if (auto json = vfs_->ReadFile(name)) {
+    const std::string folder = path.substr(0, path.find_last_of('/') + 1);
+    std::string why;
+    if (!surround.Open(map, *json, [&](const std::string& file) { return vfs_->ReadFile(folder + file); }, &why))
+      fprintf(stderr, "render: %s: %s (beyond the edge the map laid out again is drawn)\n", name.c_str(), why.c_str());
+  }
 }
 
 void World::SurroundBeforeHeights(bool edge) {
@@ -4067,7 +4102,7 @@ std::string World::OwnProp(const std::string& blueprint) const {
 
 bool World::LandThere(float x, float z) const {
   const float out = std::max({-x, -z, x - static_cast<float>(map.width), z - static_cast<float>(map.height)});
-  return out <= 0 || ((mapSurround && !legacyMap) && surround.Usable() && out < surround.Reach());
+  return out <= 0 || (SurroundShown() && surround.Usable() && out < surround.Reach());
 }
 
 std::vector<World::MapPropPlace> World::MapPropsIn(float x0, float z0, float x1, float z1) const {
@@ -4097,7 +4132,7 @@ float World::TreeLandHeight(float x, float z) const {  // [treeground]
 float World::LandHeight(float x, float z) const {
   const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
   const float out = std::max({-x, -z, x - w, z - h});
-  if (out > 0 && (mapSurround && !legacyMap) && surround.Usable() && out < surround.Reach()) return surround.HeightAt(x, z);
+  if (out > 0 && SurroundShown() && surround.Usable() && out < surround.Reach()) return surround.HeightAt(x, z);
   return map.Height(Clamp(x, 0, w), Clamp(z, 0, h));
 }
 
@@ -6402,6 +6437,11 @@ void World::PrepareAhead() {
     }
     device_->EndBackgroundPipelines();
   }
+  if (haveMap_ && map.water.present && water.ocean.outside.heights && look == Look::Modern) {  // [edgelive] (the player's "Look" changed in a match)
+    device_->BeginBackgroundPipelines();
+    water.PrepareClassic();
+    device_->EndBackgroundPipelines();
+  }
   if (look != Look::Modern) return;
   // [session] what the sky and the weather make the first frame they are on (a game's sky comes with its time of day, which
   // the map's warm frames may not have had): the clouds' shaders with a nuke's ring, the weather on the horizon, the light
@@ -6989,10 +7029,11 @@ void World::Render() {
   // (beyondland) the land far off (beyond_land.h): made for the map the first time it is wanted, its colours from the
   // map's ground (that dispatches: before the scene's pass)
   CpuTimes::Part("far land, surround and leaves made ready");  // [waitnames]
-  distantLand.Prepare(device_, beyondLand && view.constants.beyond[2] > 0 && !sidePicture, terrain);
+  distantLand.Prepare(device_, beyondLand && look == Look::Modern && view.constants.beyond[2] > 0 && !sidePicture, terrain);
   // (surround) the map's sculpted surround: what is drawn made the first time, with the map's colours (that dispatches)
   surround.lean = terrain.lean;  // [lean]
-  surround.Prepare(device_, (mapSurround && !legacyMap) && !terrain.beyondCopies && view.constants.beyond[2] > 0, terrain, distantLand);
+  surround.classic = look != Look::Modern;  // [edgelive]
+  surround.Prepare(device_, SurroundShown() && !terrain.beyondCopies && view.constants.beyond[2] > 0, terrain, distantLand);
   // [seasons] leaves in the autumn wind (seasons.h), on a map with an autumn look: which of its broadleaf trees shed this
   // frame (those still standing as they were), and the squares of ground round the camera where its cover grows (the
   // cover's density made the first time, as the ground cover makes it: it dispatches)
@@ -7045,7 +7086,7 @@ void World::Render() {
     meshes.underSnow.tune[1] = terrain.snowTune[3];
   }
   {  // [surshadow] (the surround's scenery in the shadow maps, and its ground reading the sun's)
-    const bool cast = shadowed && surroundTreeShadows && look == Look::Modern && surround.On() && surround.Detailed() && !surroundCells_.empty();
+    const bool cast = shadowed && surroundTreeShadows && surround.On() && surround.Detailed() && !surroundCells_.empty();
     meshes.apartShadows = cast;
     surround.castShadows = cast ? 1.0f : 0.0f;
   }
@@ -7727,9 +7768,9 @@ void World::Render() {
   }
   if (haveMap_ && playable[2] > playable[0]) {  // what lies beyond the part of the map that can be played now
     post.BeginColorOnly();
-    sight.DrawBoundary(view, camera, post.Depth(), playable, static_cast<float>(map.width), static_cast<float>(map.height), look == Look::Modern && worldBeyond);
+    sight.DrawBoundary(view, camera, post.Depth(), playable, static_cast<float>(map.width), static_cast<float>(map.height), BeyondShown());
     if (temporalNow_ && post.BeginKept())
-      sight.DrawBoundary(view, camera, post.Depth(), playable, static_cast<float>(map.width), static_cast<float>(map.height), look == Look::Modern && worldBeyond);
+      sight.DrawBoundary(view, camera, post.Depth(), playable, static_cast<float>(map.width), static_cast<float>(map.height), BeyondShown());
   }
   if (outlinesNow_ && outlines.marked) {  // units seen behind what hides them (hidden_outlines.h): what of them is hidden
     Stage("hidden outlines' masks");

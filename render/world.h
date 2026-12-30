@@ -683,6 +683,9 @@ class World {
   // dimmer, and are lost in the distance, so the map lies in a world and not on a tray. Nothing
   // is out there for the game: no unit goes there. `borders` (the original's frame of machinery)
   // are not drawn then. false: the map ends at its edge, with its frame, as the original.
+  // [edgelive] (Chris, 2026-12-30) In the original look too, in the original's light. worldBeyond, frame and mapSurround may
+  // change at any frame: what is drawn follows at once (EdgeShown), but where the map's sculpted land was not drawn yet the
+  // edge drawn so far stays until it is ready (a step of it a frame).
   bool worldBeyond = true;
   // The two looks of the map's edge Chris chose between (2026-10-14): MACHINERY, the original's
   // way: worldBeyond false, frame true (the frame whole, nothing past it). NO MACHINERY: worldBeyond
@@ -1754,7 +1757,7 @@ class World {
   bool overlayOutsideWaits_ = false;
   std::vector<std::string> surroundKinds_;  // (the blueprints of the scenery outside; each piece's, by its place in surroundProps_)
   std::vector<uint32_t> surroundKind_;
-  bool OutsideReady() const { return mapSurround && surround.Usable() && surroundSceneryTried_; }
+  bool OutsideReady() const { return SurroundShown() && surround.Usable() && surroundSceneryTried_; }
   void PlaceOverlayProps();
   void HideMapProps();
   Mat4 OverlayPropWorld(const OverlayProp& prop, const Model& model) const;
@@ -2297,6 +2300,18 @@ class World {
   Horizon horizon;
   BeyondLand distantLand;  // (beyondland) the land far off and the soft edge's look (beyondLand)
   Surround surround;       // (surround) the map's own sculpted land past its edges (mapSurround)
+  // [edgelive] The map's edge as it is drawn: worldBeyond, frame and mapSurround as the frame began took them (before the
+  // first: as they are set).
+  struct EdgeShown {
+    bool known = false, beyond = true, frame = true, surround = true;
+  } edge_;
+  bool BeyondShown() const { return edge_.known ? edge_.beyond : worldBeyond; }
+  bool FrameShown() const { return edge_.known ? edge_.frame : frame; }
+  // (never while the thread reading it ahead owns it)
+  bool SurroundShown() const { return !legacyMap && !surroundAhead_.valid() && (edge_.known ? edge_.surround : mapSurround); }
+  void StepEdge();        // (Begin's, once a frame)
+  bool SurroundReady();   // (one step of making the sculpted land ready to be drawn; true when nothing is left)
+  void OpenSurround();    // (looked for beside the map's file, once)
   bool surroundTried_ = false;  // (looked for, for the map open)
   // [surahead] (surroundAhead) the surround read ahead: begun as the map opens, on a thread of its own, taken the first
   // time the surround is wanted (waited for, where it is not done by then: TakeSurroundAhead). While it runs nothing

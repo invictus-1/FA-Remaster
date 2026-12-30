@@ -270,6 +270,8 @@
 //           --cloud-zoom-look name=value,... tunes it (CloudZoom's numbers, cloud_zoom.h: band, erode, keep, partErode,
 //           partKeep, partFrom, partTo, near, gain, lumps, powder, fine, fineSize, history, letGo, inside, insideFade,
 //           lift, liftMost)
+// --live "frame:what;frame:what;..."  [edgelive] the player's switches changed while the picture runs: `what` one of beyond,
+//           mirror, machinery (the map's edge: World::worldBeyond, frame, mapSurround), remastered, original (the look)
 // --cam-zoom-path "t:zoom;t:zoom;..."  (cloudzoom) the game's camera zoomed along a path by the run's clock (cloud_zoom.h,
 //           ZoomPath): the zoom as the original's (map units across the view's longer side; 5 nearest, "max" farthest),
 //           the lean and the field of view following it as the original's camera does; heading and point as --cam gives
@@ -1137,6 +1139,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>  // [restart]
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1541,6 +1544,11 @@ struct Options {
   int cloudSteady = 3;                   // [cloudsmear] --cloud-steady
   float cloudFarPace = 4;                // [cloudpace] --cloud-far-pace
   std::string zoomPath;                 // --cam-zoom-path
+  struct LiveChange {  // [edgelive] --live
+    int frame = 0;
+    std::string what;
+  };
+  std::vector<LiveChange> live;
   int motionView = 0;                   // --motion-view
   bool plantMotion = true;              // [leftover] --no-plant-motion
   bool groundMatt = false;              // [leftover] --ground-matt
@@ -2676,6 +2684,13 @@ bool ParseOptions(int argc, char** argv, Options* o) {
       o->cloudZoomLook = v;
     } else if (a == "--beyond-land-look") {  // (beyondland)
       o->beyondLandLook = v;
+    } else if (a == "--live") {  // [edgelive]
+      std::stringstream parts(v);
+      for (std::string part; std::getline(parts, part, ';');) {
+        const size_t colon = part.find(':');
+        if (colon == std::string::npos) return false;
+        o->live.push_back({atoi(part.c_str()), part.substr(colon + 1)});
+      }
     } else if (a == "--cam-zoom-path") {  // (cloudzoom)
       o->zoomPath = v;
     } else if (a == "--cine-path") {
@@ -5716,6 +5731,17 @@ int main(int argc, char** argv) {
         eyeOverWater(&camera);  // [shorewall]
       }
     }
+    for (const Options::LiveChange& l : opt.live)  // [edgelive]
+      if (l.frame == frameCount) {
+        printf("live: frame %d: %s\n", frameCount, l.what.c_str());
+        if (l.what == "remastered" || l.what == "original") {
+          world.look = l.what == "original" ? Look::Original : Look::Modern;
+        } else {
+          world.frame = l.what == "machinery";
+          world.worldBeyond = !world.frame;
+          world.mapSurround = l.what == "beyond";
+        }
+      }
     if (!zoomPath.keys.empty() && haveMap)  // (cloudzoom) --cam-zoom-path: the zoom, lean and field of view at this time
       zoomPath.Apply(time, static_cast<float>(map.width), static_cast<float>(map.height),
                      static_cast<float>(device->Width()) / static_cast<float>(std::max(device->Height(), 1)), &camera);
