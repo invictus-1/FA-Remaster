@@ -259,7 +259,8 @@ do
 
     -- The lists with AIs' names as wide as their longest name (Chris, 2026-12-30: names ran out under the scroll bar):
     -- the slots' and "Choose AI for autofilling". A list that is too narrow grows to the right over what lies beside it;
-    -- the closed box, and a list whose names all fit, stay as the game makes them.
+    -- the closed box, and a list whose names all fit, stay as the game makes them. (Only a list with a scroll bar: in a
+    -- short one the game's own click handler takes a click past the box's right end for one beside the list, and closes it.)
     local function Fit(combo)
         local list, drop = combo._list, combo._dropdown
         local count = list:GetItemCount()
@@ -276,7 +277,7 @@ do
         for i = 0, count - 1 do need = math.max(need, list:GetStringAdvance(list:GetItem(i) or "")) end
         local room = (combo._scrollbar and combo._scrollbar.Left() or list.Right()) - list.Left()
         local more = math.ceil(need + import('/lua/maui/layouthelpers.lua').ScaleNumber(8) - room)
-        if more > 0 then
+        if more > 0 and combo._scrollbar then
             extra:Set(math.max(0, math.min(more, GetFrame(0).Right() - combo.Right())))
         end
     end

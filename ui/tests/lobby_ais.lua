@@ -68,6 +68,16 @@ ForkThread(function()
         SetPreference('remaster_m28_offered', nil)
         local both = mods.GetSelectedMods()
         check("a player's original M28AI becomes the variant, once", tostring(both[variant]) .. " " .. tostring(both["fnewm028-v326-55b4-92b6-64398e7ge43f"]), "true nil")
+        local other
+        for uid, mod in mods.AllMods() do
+            if uid ~= variant and not string.find(uid, "^fnewm028%-") and mod.selectable ~= false and not mod.ui_only then other = other or uid end
+        end
+        SetPreference('active_mods', { [other or 'none'] = true })
+        SetPreference('remaster_m28_offered', nil)
+        check("a profile with another mod on has made its choice: M28AI is not switched on", tostring(other ~= nil) .. " " .. tostring(mods.GetSelectedMods()[variant]), "true nil")
+        SetPreference('active_mods', {})
+        SetPreference('remaster_m28_offered', nil)
+        check("one with none is a new one", mods.GetSelectedMods()[variant], true)
         SetPreference('active_mods', nil)
         SetPreference('remaster_m28_offered', nil)
     end
