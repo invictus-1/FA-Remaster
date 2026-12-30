@@ -42,7 +42,7 @@ void PlayButton(Draw& d, D2D1_RECT_F r, const std::wstring& label, bool enabled)
 void PageHome(Draw& d) {
     App& a = *d.app;
     FirstReleaseNote(d, D2D1::RectF(kL, 52, kR, 86), L"First release: expect bugs",
-                     L"It may crash, show glitches or run slowly, above all on an older PC. Please report what you find: Help.");
+                     L"It may crash, show glitches or run slowly, above all on older PCs. You can report bugs on the Help page.");
     d.Text(L"FA Remastered", D2D1::RectF(kL - 2, 100, 640, 158), F_Title, C(kText));
     if (a.scanned) d.Text(a.here.date.empty() ? L"The installed version could not be read (Help > Check the files)" : L"Version of " + LongDate(a.here.date),
                           D2D1::RectF(kL, 160, 540, 184), F_Body, a.here.date.empty() ? C(kWarn) : C(kText, 0.85f));

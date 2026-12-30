@@ -208,9 +208,6 @@ struct TargetRes {
 
 enum class Page { None, Welcome, Checks, Options, Installing, Done, Uninstall, Home, Parts, News, Help };
 
-// Set when the window's uninstall removed an install (main then lets its uninstall.exe go).
-bool g_removed_own = false;
-
 enum Id {
     kIdNone = -1, kIdClose = 1, kIdInstall, kIdWhat, kIdBack, kIdContinue, kIdChooseFaf, kIdGetFaf, kIdRecheck, kIdBrowse,
     kIdDesktop, kIdStartMenu, kIdInstallNow, kIdCancel, kIdStart, kIdDoneClose, kIdRemove, kIdKeep, kIdRemoveSettings,
@@ -292,11 +289,12 @@ struct App {
     // so that none of them still runs (or logs) while the program ends. The list's read stops at a close (AbortNet).
     std::thread scan_thread, faf_thread, list_thread;
     std::shared_ptr<std::atomic<bool>> list_cancel = std::make_shared<std::atomic<bool>>(false);
-    bool running = false, close_after = false;
+    bool running = false, close_after = false, shutdown = false;  // (shutdown: Windows was asked to wait for this run)
     bool have_result = false;
     InstallResult result;
     UninstallResult uresult;
     bool uninstall_done = false;
+    bool in_install = false;  // the uninstaller runs from the folder it removes: its own file stays there
     double speed = 0, speed_t = 0;
     bool speed_dl = false;  // the speed is the downloads' (else the install's)
     uint64_t speed_bytes = 0;
@@ -1403,11 +1401,14 @@ void PageDone(Draw& d) {
             rows.push_back({L"Settings", L"kept, not removed: " + Widen(a.uresult.settings_note), false});
         else
             rows.push_back({L"Settings", a.uresult.settings_removed ? L"removed" : L"kept in " + a.args.settings, !a.uresult.settings_removed});
+        const bool stays = ok && !a.uresult.stays.empty();
+        if (stays) rows.push_back({L"To delete", a.uresult.stays + L" stays: it can't delete itself. You can delete " + (a.uresult.left ? L"that file." : L"the folder."), false});
         FactRows(d, 160, rows, t0);
         if (!ok) {  // (whole sentences: over as many lines as they need)
             const float y = 172 + 30.f * rows.size(), h = d.Height(Widen(a.uresult.error), F_Body, kR - kL);
             d.Text(Widen(a.uresult.error), D2D1::RectF(kL, y, kR, y + h + 4), F_Body, C(kText));
         }
+        if (stays) Button(d, kIdOpenInstall, SecondaryRect(140, 210), L"Open the folder and close", Btn::Secondary);
         Primary(d, kIdUninstallClose, L"Close", Btn::Primary, true, 140);
         return;
     }
@@ -1504,12 +1505,14 @@ void PageUninstall(Draw& d) {
     Mark(d, 760, 300, 150, 0.55f);
     d.Text(L"Remove FA Remastered?", D2D1::RectF(kL, 120, 640, 160), F_Heading, C(kText));
     PathLine(d, L"from ", a.target, L"", D2D1::RectF(kL, 166, 620, 188), F_Path, C(kGrey));
-    d.Text(L"This removes the files this setup installed, its shortcuts and its entry in Windows' Apps list. "
-           L"Files you added to the folder stay, and so does the game.",
+    d.Text(std::wstring(L"This removes the files this setup installed, its shortcuts and its entry in Windows' Apps list. ") +
+           L"Files you added to the folder stay, and so does the game." +
+               (a.in_install && a.tstate.ours ? L" So does " + (a.shot ? L"uninstall.exe" : LeafName(ExePath())) + L": it can't delete itself." : std::wstring()),
            D2D1::RectF(kL, 208, 600, 270), F_Body, C(kGrey));
     // Only a folder with the setup's marker holds an install: anything else is not touched, and Remove stays off.
     bool ours = a.tstate.ours;
-    if (!ours) d.Text(L"No install of FA Remastered was found in this folder: nothing here will be touched.", D2D1::RectF(kL, 276, 640, 296), F_Small, C(kBad));
+    if (!ours) d.Text(a.in_install && a.tstate.empty ? L"FA Remastered is not in this folder any more: you can delete this program."
+                                   : L"No install of FA Remastered was found in this folder: nothing here will be touched.", D2D1::RectF(kL, 276, 640, 296), F_Small, C(kBad));
     CheckBox(d, kIdRemoveSettings, kL, 300, L"Also remove my settings, saved games and replays", a.remove_settings, ours);
     PathLine(d, L"", a.args.settings, L"", D2D1::RectF(kL + 28, 326, 640, 346), F_PathSmall, C(kDim));
     Button(d, kIdKeep, SecondaryRect(150, 120), L"Keep it", Btn::Secondary);
@@ -2006,7 +2009,15 @@ void ActEnded(App& a) {
 void OpenFolder(App& a, const std::wstring& folder) {
     if (!IsDir(folder)) { a.said = Narrow(folder) + " is not there yet: the game makes it when it first needs it."; a.said_bad = false; Go(a, Page::Home); return; }
     // (the closing backslash: a folder, never a program of the same name beside it)
-    ShellExecuteW(a.hwnd, L"open", (folder.back() == L'\\' ? folder : folder + L"\\").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    const std::wstring dir = folder.back() == L'\\' ? folder : folder + L"\\";
+    SHELLEXECUTEINFOW e{};
+    e.cbSize = sizeof e;
+    e.fMask = SEE_MASK_NOASYNC;  // (done when it returns: this program may end right after it)
+    e.hwnd = a.hwnd;
+    e.lpVerb = L"open";
+    e.lpFile = dir.c_str();
+    e.nShow = SW_SHOWNORMAL;
+    ShellExecuteExW(&e);
 }
 
 // A click on one of the launcher's own buttons; false: not one of them.
@@ -2207,6 +2218,8 @@ void Command(App& a, int id) {
         case kIdToOptions: SetTarget(a, a.target); Go(a, Page::Options); break;
         case kIdRemoveSettings: a.remove_settings = !a.remove_settings; break;
         case kIdRemove: if (!a.running) StartWork(a); break;
+        // (after a removal: this program ends as well, or its file could not be deleted)
+        case kIdOpenInstall: OpenFolder(a, a.target); CloseApp(a); break;
         default: break;
     }
 }
@@ -2478,6 +2491,7 @@ struct Window {
                     Log("shut-down: the run was cancelled for it (%s)", downloading ? "a download, its parts kept" : "before the commit");
                     return TRUE;
                 }
+                a.shutdown = true;
                 ShutdownBlockReasonCreate(h, a.args.uninstall ? L"FA Remastered is being removed; it finishes in a moment." : L"FA Remastered is being installed; it finishes in a moment.");
                 return FALSE;
             }
@@ -2602,7 +2616,6 @@ struct Window {
                     std::unique_ptr<UninstallResult> r((UninstallResult*)l);
                     a.uresult = *r;
                     a.uninstall_done = true;
-                    g_removed_own = a.uresult.code == kExitOk && a.uresult.self_delete;
                     Go(a, Page::Done);
                 } else {
                     std::unique_ptr<InstallResult> r((InstallResult*)l);
@@ -2620,6 +2633,9 @@ struct Window {
                     }
                 }
                 ShutdownBlockReasonDestroy(h);
+                // (closed while a removal ran: the window stays where it has something to say, a file the player has to delete or
+                // why not all of it went; not where Windows shuts down)
+                if (w == 1 && !a.shutdown && (a.uresult.code != kExitOk || !a.uresult.stays.empty())) a.close_after = false;
                 if (a.close_after && IsWindow(h)) DestroyWindow(h);
                 return 0;
             }
@@ -3080,13 +3096,16 @@ App ShotApp(const std::string& state) {
         a.page = Page::Done;
         a.uninstall_done = true;
         a.uresult.removed = 8850;
+        a.uresult.stays = L"uninstall.exe";
         a.target = L"C:\\Users\\Player\\AppData\\Local\\Programs\\FA Remastered";
     }
-    if (state == "uninstall_confirm" || state == "uninstall_no_install") {
+    if (state == "uninstall_confirm" || state == "uninstall_no_install" || state == "uninstall_left") {
         a.args.uninstall = true;
         a.page = Page::Uninstall;
         a.tstate.exists = true;
         a.tstate.ours = state == "uninstall_confirm";
+        a.in_install = state != "uninstall_no_install";
+        a.tstate.empty = state == "uninstall_left";
         a.tstate.empty = false;
         if (!a.tstate.ours) a.target = L"C:\\Users\\Player\\Downloads";
     }
@@ -3096,8 +3115,6 @@ App ShotApp(const std::string& state) {
 }  // namespace
 
 // ---- Entry points ------------------------------------------------------------------------------------------------
-
-bool GuiRemovedOwnInstall() { return g_removed_own; }
 
 int RunGui(const GuiArgs& args) {
     Log("timing: gui start %.1f ms after the process started", MsSinceProcessStart());
@@ -3171,6 +3188,7 @@ int RunGui(const GuiArgs& args) {
         a.page = Page::Uninstall;
         a.tstate = LookAtTarget(a.target);
         a.tstate.ours = MayHoldInstall(a.target);
+        a.in_install = Lower(FullPath(Parent(ExePath()))) == Lower(FullPath(a.target));
     } else if (args.launcher) {
         StartLook(a);
         a.page = Page::Home;
@@ -3281,7 +3299,7 @@ int RunShots(const std::wstring& folder, const std::wstring& films) {
                                    "options_no_space", "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_skipped",
                                    "options_list_failed", "options_from_list", "options_download_cancelled", "installing_40",
                                    "installing_downloading", "installing_checking", "done", "done_downloaded", "failed", "failed_part",
-                                   "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
+                                   "uninstall_confirm", "uninstall_no_install", "uninstall_left", "options_textures_standard", "options_textures_full",
                                    "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside",
                                    "installing_add_full", "installing_placing", "done_beside", "uninstall_done",
                                    "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf",
