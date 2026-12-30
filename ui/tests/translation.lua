@@ -162,6 +162,7 @@ ForkThread(function()
     check("the Language row knows the language that runs (" .. tostring(__language) .. ")", shown, 1)
     -- "Exit to Windows" on another system
     do
+        RemasterSystemForTests(true)
         local here = LOC("<LOC _Exit_to_Windows>")
         RemasterSystemForTests(false)
         local other = LOC("<LOC _Exit_to_Windows>")
@@ -169,6 +170,7 @@ ForkThread(function()
         if __language == 'us' then check("in English", other, "Exit to Desktop") end
         RemasterSystemForTests(true)
         check("and the game's own text on Windows", LOC("<LOC _Exit_to_Windows>"), here)
+        RemasterSystemForTests(moho64ui_HasDirect3D12())
     end
     -- LOC with our texts
     local game = LOC("<LOC _Ok>")
