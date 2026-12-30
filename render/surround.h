@@ -77,6 +77,8 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -93,6 +95,9 @@ class Terrain;
 
 class Surround {
  public:
+  ~Surround() {
+    if (making_.valid()) making_.wait();  // [edgelive] (its thread writes what goes before it)
+  }
   bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
   const struct AstraSetons* astraSetons = nullptr;  // [setonsv123] her look and masks (World::astraSetons; on() when read)
   float seam = 16;         // over how many world units outside the edge its heights are taken toward the map's edge
@@ -186,6 +191,13 @@ class Surround {
   // Before the scene's pass, every frame (`on`: the option, with the world beyond the edge, in the modern look, not
   // for a side picture): what is drawn made the first time it is wanted; the map's colours (that dispatches).
   void Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLand& colours);
+  // [edgelive] What is drawn made ready before it is first drawn, for a map's edge changed in a running match: one step a call,
+  // its pipelines on the device's own thread; true when nothing is left to wait for.
+  bool Ready(gfx::Device* device);
+  // [edgelive] The original look: the same ground, laid without the layers' third maps and lit by the original's formula, tinted
+  // by the water's ramp under it as the map's own ground beside it (terrain.cpp): a shader of its own, made from the others'
+  // text, so that theirs stays as it was. World sets it before Prepare and Ready.
+  bool classic = false;
   bool On() const { return now_; }
   // [lean] By the shader without what the settings have off (World gives it as the ground's: Terrain::lean); whether the last
   // drawing was.
@@ -201,7 +213,14 @@ class Surround {
     uint32_t first = 0, count = 0;
   };
   void CarryGround(const MapData& map, float reach);  // [groundcarry] (Open: the map's own ground out over the border)
-  void Make(bool astraSeams = false);  // [setonsastra] (astraSeams: Astra's SETONS_R, its seams joined)
+  // [edgelive] What it is drawn from on the card: its textures and its triangles, each made at once (Make) or prepared on a thread
+  // (Ready: `parts_` and `mips_` are the thread's until TakeMade; it reads the ground as read, so Open and Forget wait for it).
+  struct Prepared {
+    std::unique_ptr<gfx::Device::Prepared> height, masks, masks2, forest, vertices, indices;
+  };
+  void Make(bool astraSeams = false, Prepared* ahead = nullptr);  // [setonsastra] (astraSeams: Astra's SETONS_R, its seams joined)
+  std::future<Prepared> making_;
+  void TakeMade();
   gfx::Device* device_ = nullptr;
   gfx::Pipeline pipeline_;
   gfx::Buffer vertices_, indices_;
@@ -215,6 +234,11 @@ class Surround {
   gfx::Pipeline detail_[2][2];
   bool detailTried_[2][2] = {};
   gfx::Pipeline DetailPipeline(bool snow, bool leanNow);
+  gfx::Pipeline classic_[2];  // [edgelive] the original look's: the block-out, the detail look
+  bool classicTried_[2] = {}, classicAhead_ = false;
+  gfx::Pipeline ClassicPipeline(bool detail);
+  bool BlockOutPipeline();
+  float abyss_ = -1e9f;  // (how deep the map's water is at its deepest colour: MapWater::elevationAbyss)
   bool leanShown_ = false;
   bool detailNow_ = false, upperAsked_ = false;
   std::vector<uint8_t> masks_, forest_;

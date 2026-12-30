@@ -82,6 +82,10 @@ bool IsTeleportEffect(const std::string& path) {
 }
 
 // [restart] (effects.h)
+void Effects::ForgetModels() {  // [unitslive]
+  for (auto& [id, e] : effects_) e.model = nullptr;
+}
+
 void Effects::Clear() {
   pending_.clear();
   held_.clear();  // [heldworld]

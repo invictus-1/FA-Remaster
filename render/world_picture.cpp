@@ -61,7 +61,7 @@ static constexpr float kLightGroupShare = 0.15f;
 // only where its grid of heights reaches.
 static bool SurroundGroundOf(const World& w, float x, float z, float* y) {
   if (x >= 0 && z >= 0 && x <= static_cast<float>(w.map.width) && z <= static_cast<float>(w.map.height)) return false;
-  if (!w.worldBeyond || !w.mapSurround || w.look != Look::Modern || w.surroundAhead_.valid() || !w.surround.Usable()) return false;
+  if (!w.BeyondShown() || !w.SurroundShown() || w.surroundAhead_.valid() || !w.surround.Usable()) return false;
   const float* origin = w.surround.Origin();
   const float reach = static_cast<float>(w.surround.Samples() - 1) * w.surround.Step();
   if (x < origin[0] || z < origin[1] || x > origin[0] + reach || z > origin[1] + reach) return false;

@@ -603,6 +603,7 @@ class MeshRenderer {
     bool cardOn = false;  // [step2b] (cardByNeed's choice and its count of frames toward the other: each view its own)
     int cardTurn = 0;
   };
+  void ForgetLevels() { levelsBefore_.clear(); }  // [unitslive] (the units have other models from here on: those levels were the others')
   void SwapBefore(Before& b) {
     last_.swap(b.last);
     lastRows_.swap(b.rows);

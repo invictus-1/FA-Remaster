@@ -390,6 +390,18 @@ class ModelCache {
   bool readAhead = false;  // [hitches] (set by the world each frame: World::readAhead; each unit model made asks ReadAheadUpgrade)
   // Is there a remastered model or material for this unit (a --preview folder, the lab's LabVisuals mod)?
   bool Remastered(const std::string& blueprintId) const;
+  // [unitslive] The units, their wrecks and their shots as the game's own instead of ours, changed in a running match
+  // (World::originalUnits): a second cache beside this one, for which none of our unit files is there - what it makes is what
+  // this one makes of a start without --remasters - and which answers in its place for units and shots while UnitsPlain().
+  // Scenery and the effects' own meshes are this one's either way. Models are never let go of: the set not shown stays on the
+  // card, its textures as small as Texture Streaming makes them.
+  // AskUnits: these units (their wrecks with them) and shots of the other set, made beside the frames as those made ahead are;
+  // each asked for once. UnitsAsked: how many are still being made. ShowUnits: from here on the other set answers.
+  bool UnitsPlain() const { return plainOn_; }
+  void AskUnits(bool plain, const std::vector<std::string>& unitIds, const std::vector<std::string>& shots);
+  size_t UnitsAsked(bool plain) const;
+  void ShowUnits(bool plain);
+  void TellPlain();  // (the second one's settings as this one's: once this one's are set, on the frames' thread)
   // The model of any blueprint file with a Display.Mesh ("/env/evergreen/props/rocks/rock01_prop.bp"),
   // or of a mesh blueprint file itself ("/meshes/game/map-border_squ_uef_mesh.bp").
   // `faction` ("uef", "aeon", "cybran", "seraphim"): in the remastered look an effect's textures are read
@@ -506,6 +518,13 @@ class ModelCache {
   std::string OriginalTexture(const Model* m, bool normals) const;             // [lines] a game's own model's finest albedo (or normal map) file ("": not one)
 
  private:
+  // [unitslive]
+  std::unique_ptr<ModelCache> plainUnits_;  // (made the first time it is asked for)
+  const ModelCache* looksOf_ = nullptr;     // (in the second one: whose looks from the simulation it reads)
+  bool plainOn_ = false;                    // (the second one answers for units and shots)
+  ModelCache* Shown() const { return plainOn_ ? plainUnits_.get() : nullptr; }  // (asked on the workers too: nothing is changed here)
+  bool AheadOwn();
+  bool There(const std::string& path) const;  // (is that file there - for the second one none of ours for units is)
   struct LodSource {
     float cutoff = 1e9f;
     bool scrolling = false;  // Scrolling
@@ -579,6 +598,7 @@ class ModelCache {
   void Build(Model* m, const std::string& what, const std::string& base, std::vector<LodSource> sources, bool original, bool merged,
              const std::string& faction = std::string(), bool effect = false, const std::string& stem = std::string());
   std::unordered_map<std::string, DisplayEntry> display_;  // by unit id, or by a prop's blueprint path
+  const std::unordered_map<std::string, DisplayEntry>& Looks() const { return looksOf_ ? looksOf_->display_ : display_; }  // [unitslive]
   // [hitches] A unit's model's files (its levels' meshes and textures, the remastered ones too: Prefetch's list); whether
   // that model is made already
   std::vector<std::string> UnitFiles(const std::string& unitId);

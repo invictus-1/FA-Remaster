@@ -1721,10 +1721,35 @@ constexpr float kRippleTilt = 2.0f, kRippleFoamSlope = 0.8f, kRippleWaterline = 
 }  // namespace
 
 // The classic look's water ([edgesea] with the water's own band past the edge built in: EDGE_SEA, KeepVariants).
-gfx::Pipeline Water::PlainPipeline(std::string* error) {
+gfx::Pipeline Water::PlainPipeline(std::string* error, bool outside) {
   std::string source = std::string(ownEdgeBandBuilt_ ? "#define EDGE_SEA 1\n#define BEYOND_BAND (beyondMore.x > 0 ? beyondMore.x : beyondLand.y)\n" : "") + kViewShaderBlock + kLightingShaderBlock + kShader;
+  if (outside) {
+    // [edgelive] how deep the water is past the edge of a map with its own sculpted land: by that land's heights, not by the
+    // map's water map laid out again mirrored; as the game's own water maps have it, 0 at the water's level, 1 at the abyss
+    auto replace = [&](const std::string& from, const std::string& to) {
+      const size_t at = source.find(from);
+      if (at != std::string::npos && source.find(from, at + 1) == std::string::npos) source.replace(at, from.size(), to);
+      else *error = "its text is not as it was";
+    };
+    error->clear();
+    replace("Texture2D waterMap : register(t0);\n",
+            "cbuffer WaterOutside : register(b2) {\n"
+            "  float4 outGrid;    // the sculpted land's heights: xy the first sample's place; z samples a world unit; w 1 / the samples across\n"
+            "  float4 outLevels;  // x a height's 1 in world units; y 1 / how deep the water is at its deepest colour\n"
+            "};\nTexture2D<float> outHeights : register(t6);\nTexture2D waterMap : register(t0);\n");
+    replace("  float depth = water.g;\n",
+            "  float past = OutsideMap(i.world);\n"
+            "  [branch] if (past > 0) {\n"
+            "    float land = outHeights.SampleLevel(samplerLinearClamp, ((xz - outGrid.xy) * outGrid.z + 0.5) * outGrid.w, 0) * outLevels.x;\n"
+            "    float deep = saturate((surfaceColor.w - land) * outLevels.y), own = smoothstep(0, 60, past);\n"
+            "    water.g = lerp(water.g, deep, own);\n"
+            "    water.ra = lerp(water.ra, float2(1, 1 - saturate(deep * 12)), own);\n"
+            "  }\n"
+            "  float depth = water.g;\n");
+    if (!error->empty()) return {};
+  }
   gfx::PipelineDesc pd;
-  pd.name = "water";
+  pd.name = outside ? "water, the land outside" : "water";
   pd.vertexSource = pd.pixelSource = source;
   pd.attrs = {{"POSITION", 0, gfx::AttrType::Float2, 0}};
   pd.stride = 8;
@@ -1947,6 +1972,8 @@ void Water::KeepVariants(bool start) {  // (KeepLooks: once a frame)
     } else {
       fprintf(stderr, "render: the classic water's edge band cannot be changed (%s)\n", why.c_str());
     }
+    drop(classicOutside_);  // [edgelive]
+    classicOutsideTried_ = false;
   }
   drop(modernRipples_);
   ripplesTried_ = false;
@@ -2107,6 +2134,14 @@ bool Water::Load(const MapData* map, std::string* error) {
 
 void Water::Draw(const View& view) { DrawWith(view, nullptr, {}, {}); }
 
+void Water::PrepareClassic() {  // [edgelive]
+  if (classicOutsideTried_ || !pipeline_ || !ocean.outside.heights) return;
+  classicOutsideTried_ = true;
+  std::string why;
+  classicOutside_ = PlainPipeline(&why, true);
+  if (!classicOutside_) fprintf(stderr, "render: the classic water past the map's edge cannot be drawn by the land there (%s)\n", why.c_str());
+}
+
 void Water::AddAfloat(Vec3 position, const Quat& orientation, Vec3 lo, Vec3 hi) {
   if (!map_ || !map_->water.present) return;
   const float level = map_->water.elevation;
@@ -2210,7 +2245,18 @@ void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind
   if (surfing) surf.Constants(c.surfArea, c.surfLook, c.surfLook2, c.surfLook3);
   const gfx::Pipeline oceanic = oceaned ? oceanPipes_[(rippling ? 1 : 0) | (wintry ? 2 : 0) | (surfing ? 4 : 0) | (surfing && wet ? 8 : 0) | (lifted ? 16 : 0)]
                                         : gfx::Pipeline{};
-  device_->SetPipeline(oceanic ? oceanic : surfing ? surfing : winter ? winter : rippling ? modernRipples_ : modern ? modern_ : pipeline_);
+  // [edgelive] the classic look's water by the sculpted land's heights past the map's edge, where such land is drawn
+  if (!modern) PrepareClassic();
+  const bool outside = !modern && classicOutside_ && ocean.outside.heights;
+  device_->SetPipeline(oceanic ? oceanic : surfing ? surfing : winter ? winter : rippling ? modernRipples_ : modern ? modern_ : outside ? classicOutside_ : pipeline_);
+  if (outside) {
+    float more[8] = {};
+    std::copy(ocean.outside.grid, ocean.outside.grid + 4, more);
+    more[4] = ocean.outside.scale;
+    more[5] = w.elevation - w.elevationAbyss > 0.01f ? 1 / (w.elevation - w.elevationAbyss) : 0.0f;
+    device_->SetConstants(2, more, sizeof more);
+    device_->SetTexture(6, ocean.outside.heights);
+  }
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &c, static_cast<uint32_t>(surfing ? sizeof c : rippling ? offsetof(WaterConstants, surfArea) : offsetof(WaterConstants, rippleArea)));
   if (oceanic) {
@@ -2274,6 +2320,7 @@ void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind
   if (rippling) device_->SetTexture(8, {});  // (the field is written again next frame: not left bound)
   if (surfing) device_->SetTexture(kSurfFieldSlot, {});
   if (oceanic) ocean.Unbind();  // [ocean] (its field too)
+  if (outside) device_->SetTexture(6, {});  // [edgelive]
   if (modern && ground_) device_->SetTexture(kWaterGroundSlot, {});  // [floatfoam]
   if (modern) device_->SetTexture(kFxMirrorSlot, {});                // [fxmirror] (drawn into again next frame: not left bound)
 }
