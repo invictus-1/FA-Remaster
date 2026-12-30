@@ -3048,7 +3048,8 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         write(os.path.join(t2, "uninstall.exe"), left)
         run(setups[1], *std, "/dir=" + t2, "/faf=" + faf, "/packs=none", f"/crashat={at}", "/log=" + lg(f"stays_cutrm{at}"))
         c3 = run(setups[1], "/uninstall", *std, "/dir=" + t2, "/log=" + lg(f"stays_cutrm{at}_rm"))[0]
-        if not (c != 0 and c2 == 0 and c3 == 0 and gone_folder(t2) and is_v(t, v1) and clean(t) and verified(t) and gone(t, "your files", ".fa-setup-old.exe")):
+        if not (c != 0 and c2 == 0 and c3 == 0 and gone_folder(t2) and is_v(t, v1) and clean(t) and verified(t) and
+                not any(os.path.exists(os.path.join(t, n)) for n in ("your files", ".fa-setup-old.exe"))):
             bad.append((at, c, c2, c3, os.listdir(t2) if os.path.isdir(t2) else ""))
     check(f"stays: an install over it ended hard after each of its {last} renames: the next one finishes, and a removal takes it all", last > 5 and not bad, str(bad))
     t = os.path.join(inst, "l_stays_aside")
