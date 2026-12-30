@@ -6055,6 +6055,18 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         for (int row = 0; row < 3 && ball < 1; ++row)
           for (int k = 0; k < 3; ++k) at.m[row][k] *= ball;
       }
+      // [motes] a mote's drawn size holds two numbers: its whole part how far it is still faded out, in tenths, its
+      // fraction how large it is (the "age" it is thinned by: gone at 40)
+      if (!model->lods.empty() && model->lods[0].mote) {
+        const float told = std::max(p.sized ? p.size[0] : model->scale, 0.0f), faded = std::floor(told);
+        if (faded >= 10 || !(told > 0)) continue;
+        const float smaller = (told - faded) / told;
+        for (int row = 0; row < 3; ++row)
+          for (int k = 0; k < 3; ++k) at.m[row][k] *= smaller;
+        // (as bright as the game's: its light three times over in the original look, whose picture holds no more than 1 each)
+        for (int k = effectsLook == EffectsLook::Original || look == Look::Original ? 3 : 1; k > 0; --k) meshes.Add(model, at, Vec3{faded * 4, 0, 0}, 1);
+        continue;
+      }
       if (left > 0) meshes.Add(model, at, fire ? Vec3{p.age, 0, 0} : Vec3{1, 1, 1}, left);
       // a remastered missile's engine lights the ground under it (its lights list, as a unit's lamps)
       // ([shotlight] with the shots' lights by their kind it is that light: Effects::LightShots)

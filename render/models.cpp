@@ -222,6 +222,24 @@ void TagTrees(const std::vector<ModelBone>& bones, std::string* bytes, ModelLod*
   }
 }
 
+// [standin] The bones the game's files split a part's over that this model has as one part still (Model::standsFor): only
+// where the model has nothing on the newer bone, so the game's own mesh, and a model made with both, stay as they are.
+void FindStandIn(Model* m) {
+  static const struct {
+    const char *part, *other;
+  } kPairs[] = {{"left_upgrade", "left_upgrade_amplifier"}};  // (the Seraphim commander's arm, FAF 3841)
+  for (const auto& pair : kPairs) {
+    int part = -1, other = -1;
+    for (size_t i = 0; i < m->bones.size() && i < m->boneBoxes.size(); ++i) {
+      const bool holds = m->boneBoxes[i].lo.x <= m->boneBoxes[i].hi.x;
+      if (holds && m->bones[i].name == pair.part) part = static_cast<int>(i);
+      if (!holds && m->bones[i].name == pair.other) other = static_cast<int>(i);
+    }
+    if (part >= 0 && other >= 0 && m->bones[static_cast<size_t>(part)].parent == m->bones[static_cast<size_t>(other)].parent)
+      m->standsFor = part, m->standsWhile = other;
+  }
+}
+
 // `skeleton`: the bones the model's vertices are to follow by index (Model::bones). Where the file
 // lists its own bones in another order, its vertices are renumbered by the bones' names.
 // `trees`: a level of what sways: its trees of a group are told apart first (TagTrees).
@@ -2739,6 +2757,11 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       if (kind == "nukeemp" || kind == "outercloud") lod.nukeShell = {1.0f, -0.008f, 180.0f};
       if (kind == "nukequantum") lod.nukeShell = {0.5f, -0.006f, 150.0f};
       if (kind == "cloud") lod.nukeShell = {1.0f, 0.0f, 180.0f};
+    } else if (kind == "sonancefade") {  // [motes] a mote of light: its texture as it is, added; thinned by its own number
+      lod.blend = lod.glass = lod.mote = true;
+      lod.teamMask = false;
+      lod.nuke = 2;  // (drawn as a shell of cloud that does not slide, whose age thins it)
+      lod.nukeShell = {1.0f, 0.0f, 0.0f};
     } else if (kind == "alphafade") {  // a see-through slab that fades with its age: the UEF's build slices, its teleport box
       lod.blend = lod.glass = lod.fades = true;
       lod.teamMask = false;
@@ -2876,10 +2899,11 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     lod.albedo = lab1("albedo.dds"), lod.normals = lab1("normal.dds"), lod.specular = lab1("spec.dds");
     const gfx::Texture named = texture(s.albedo, s.albedoNamed, textures_->White(), &lod.remasteredEffect, nullptr, !lod.albedo);
     if (!lod.albedo) lod.albedo = named;
-    if (!lod.normals) lod.normals = texture(s.normals, s.normalsNamed, textures_->FlatNormal());
+    if (!lod.normals) lod.normals = lod.mote ? textures_->White() : texture(s.normals, s.normalsNamed, textures_->FlatNormal());
     std::string specularFile;  // (debris: where a unit's paint glows, Model::paintMaterial)
     if (!lod.specular) lod.specular = texture(s.specular, s.specularNamed, gfx::Texture{}, nullptr, &specularFile);  // (none: black, or see plainMaterial below)
     if (!ours) lod.secondary = texture(s.secondary, s.secondaryNamed, textures_->White());
+    if (first) FindStandIn(m);  // [standin]
     lod.labPbr = kind == "labpbr" || kind == "labpbralpha";
     lod.ownScenery = lod.labPbr && !ours && !unit;
     if (ours) {
