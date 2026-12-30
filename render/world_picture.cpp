@@ -1440,7 +1440,7 @@ void WorldPicture::Impl::AskWarm(Load& l) {
   s.otherLook = false;
   if (!l.otherLookDone && l.warmClock == 0 && l.world->look == Look::Original) {  // (the loading thread waits for this: the world is still)
     uint64_t budget = 0, used = 0;
-    s.otherLook = !device->MemoryBudget(&budget, &used) || budget == 0 || used + (uint64_t{4} << 30) < budget / 100 * 85;
+    s.otherLook = !device->MemoryBudget(&budget, &used) || budget == 0 || used + (uint64_t{5} << 28) < budget / 100 * 85;  // (what it makes: 1.0 GB on SETONS_R with every look on, 2026-12-30)
   }
   if (!s.otherLook) l.otherLookDone = true;
   s.camera = l.camera;
@@ -1592,7 +1592,7 @@ void WorldPicture::Impl::WarmFrame(Load& l) {
     l.device->TakeWarmth(&asked, &notMade);
     ++l.warmFrames;
     ++l.roundFrames;  // ([session] a round of its own after the session's models)
-    warmed = (asked == 0 && notMade == 0) || l.roundFrames >= 8;
+    warmed = (asked == 0 && notMade == 0) || l.roundFrames >= (l.setup.otherLook ? 24 : 8);
     if (warmed && l.setup.otherLook) {  // [edgelive] (now in the look it is shown in)
       l.otherLookDone = true;
       l.scenesBuilt = false;

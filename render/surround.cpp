@@ -1247,6 +1247,8 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
     ClassicPipeline(detailNow_);
     if (!classic) device_->EndLaterPipelines();
   }
+  if (now_ && classic)  // (asked for later, and wanted now: a map warmed in the other look first)
+    if (const gfx::Pipeline p = ClassicPipeline(detailNow_); p && !device_->PipelineReady(p)) device_->HurryPipeline(p);
 }
 
 bool Surround::BlockOutPipeline() {
