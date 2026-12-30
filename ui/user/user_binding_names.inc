@@ -506,6 +506,7 @@
 {"user", "UserUnit", "GetEntityId"},
 {"user", "UserUnit", "GetFocus"},
 {"user", "UserUnit", "GetFootPrintSize"},
+{"user", "UserUnit", "GetFractionComplete"},  // (by hand: FAF's program has it, the original's interface does not; FAF 3841's scripts call it)
 {"user", "UserUnit", "GetFuelRatio"},
 {"user", "UserUnit", "GetGuardedEntity"},
 {"user", "UserUnit", "GetHealth"},

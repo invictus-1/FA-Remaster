@@ -10,7 +10,7 @@
 --   OrdersWreck({army, bp, x, z})             a unit of that army killed where it stands; when its wreck lies there:
 --                                             "wreck <id> <x> <z> <mass>"
 --   OrdersTree({x, z, r})                     the tree nearest the place within r: "tree <id> <x> <z> <mass> <energy>"
---   OrdersHalfBuilt({army, x, z, bp})         an engineer of the army begins the structure bp there; once it is about a
+--   OrdersHalfBuilt({army, x, z, bp[, engineer, how much]})         an engineer of the army begins the structure bp there; once it is about a
 --                                             tenth done the engineer is taken away: "halfbuilt <id> <fraction>"
 --   OrdersEntity(id)                          "entity_<id> alive" or "entity_<id> gone"
 --   OrdersFraction(id)                        "fraction_<id> <fraction complete>"
@@ -106,14 +106,14 @@ end
 function OrdersHalfBuilt(a)
     local army, x, z, bp = a[1], a[2], a[3], a[4]
     local ex, ey, ez = ground(x - 8, z)
-    local engineer = CreateUnitHPR('uel0105', army, ex, ey, ez, 0, 0, 0)
+    local engineer = CreateUnitHPR(a[5] or 'uel0105', army, ex, ey, ez, 0, 0, 0)
     local bx, by, bz = ground(x, z)
     IssueBuildMobile({engineer}, {bx, by, bz}, bp, {})
     ForkThread(function()
         for i = 1, 300 do
             WaitTicks(1)
             local s = engineer:GetFocusUnit()
-            if s and not s:BeenDestroyed() and s:GetFractionComplete() >= 0.1 then
+            if s and not s:BeenDestroyed() and s:GetFractionComplete() >= (a[6] or 0.1) then
                 IssueClearCommands({engineer})
                 engineer:Destroy()
                 WaitTicks(2)
