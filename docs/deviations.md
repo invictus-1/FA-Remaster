@@ -729,7 +729,7 @@ their way back to the base ask for a transport for ever, as their way has no eye
 ### 38. Walls and storages outside the unit cap (2026-12-30; a rule of the game, `Options.RemasterFreeCap = "walls_storage"`)
 
 A choice in the skirmish lobby: walls, mass storages and energy storages cost nothing of the army's unit cap. They are built
-and given away at a full cap too, as what costs nothing always is (22). It holds only for a game whose scenario options carry
+at a full cap too, as what costs nothing always is (22), and with this choice given away at one as well. It holds only for a game whose scenario options carry
 the field with that word; without it, or with any other, everything counts as before, so the original's recordings and our
 older games play the same. What a unit costs is settled when it is made. `MOHO64_FREE_CAP=0 / 1` overrides it for a test.
 
