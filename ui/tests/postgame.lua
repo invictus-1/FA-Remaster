@@ -300,7 +300,16 @@ ForkThread(function()
     end
 
     -- the list's graphs: a line for every army through the game, its end value
-    local combo = hotstats.combo_graph
+    -- (its list: FAF kept it in a global of its module until 3840, from 3841 on a local; found on the screen then)
+    local function graphs()
+        local found = rawget(hotstats, 'combo_graph') or nil
+        if found then return found end
+        GetFrame(0):ApplyFunction(function(c)
+            if not found and not IsDestroyed(c) and c._list and c._list.GetItemCount and c._list:GetItemCount() > 5 then found = c end
+        end)
+        return found
+    end
+    local combo = graphs()
     local list = {}
     for i = 1, (combo and combo._list) and combo._list:GetItemCount() or 0 do  -- (FAF's info_dialog, Army Value last)
         list[i] = combo._list:GetItem(i - 1)
@@ -389,7 +398,7 @@ ForkThread(function()
     setExtras(false)
     click(tab.Graph)
     WaitSeconds(3)
-    combo = hotstats.combo_graph
+    combo = graphs()
     local count = (combo and combo._list) and combo._list:GetItemCount() or 0
     check("Off: the list is FAF's (no Army Value)", count, table.getn(list) - 1)
     check("Off: no markers on the graph", hotstats.RemasterMoments.overlay == nil or IsDestroyed(hotstats.RemasterMoments.overlay), true)

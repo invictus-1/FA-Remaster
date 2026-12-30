@@ -15,7 +15,7 @@ local function edge() local w = world() return tostring(w.frame) .. " " .. tostr
 ForkThread(function()
     while GetGameTimeSeconds() < 3 do WaitFrames(5) end
     local options = {}
-    for _, item in import('/lua/options/options.lua').options.video.items do options[item.key] = item end
+    for _, tab in {'video', 'remaster'} do for _, item in import('/lua/options/options.lua').options[tab].items do options[item.key] = item end end
     local function set(key, value) options[key].set(key, value, false) WaitFrames(20) end
     set('remaster_unit_models', 'remastered')
     set('remaster_map_edge', 'lobby')
