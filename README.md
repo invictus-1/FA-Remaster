@@ -82,19 +82,21 @@ on an old Linux laptop. Expect rough edges.
 - **Light:** lamps on units, shots that light the battle at night, ray tracing, FSR 3 upscaling.
 - **Units:** remastered models for all four factions that stay close to the originals, with working treads and turrets,
   lamps and fine detail up close. Aeon and Seraphim buildings take shape in a glow of their own.
-- **Playing:** a replay timeline with bookmarks, a second screen, a follow camera, saved games, bug reports with
-  one key.
+- **Playing:** a replay timeline with bookmarks, a second screen, a follow camera, saved games, a unit cap of up to
+  10,000, the original's best-known cheats, bug reports with one key.
 - **Takumi:** our own [map and unit texture tool](render/maptool/README.md), in a first version.
 
 **It's your choice.** Nearly every new look has its own switch, there are presets, and one option called Look brings
-the original's lighting and water back. None of it changes how the game plays.
+the original's lighting and water back. Most of it switches in the middle of a match, the land beyond the map's edge
+included. None of it changes how the game plays.
 
 <details>
 <summary><b>Where to find the options</b></summary>
 
 - **Options > Remastered:** a preset at the top, then display and performance, sky and light, ground and weather,
   water, effects and battle, units, picture and camera.
-- **In the lobby:** time of day, length of a day, weather, what lies beyond the map's edge, and the simulation's order.
+- **In the lobby:** time of day, length of a day, weather, what lies beyond the map's edge, the simulation's order, the
+  unit cap, and whether walls and storage count toward it.
 - **Remastered maps** stand beside the originals in the map list, so both are there.
 
 Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and-how-to-switch-it).
