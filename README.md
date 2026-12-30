@@ -102,7 +102,7 @@ Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and
 
 ## Speed
 
-The same replay in both: a 35-minute game against seven AIs on Seton's Clutch. How fast each can run it on a 16-core PC,
+The same replay in both: a 35-minute game against seven M28AIs on Seton's Clutch, with FAF's files. How fast each can run it on a 16-core PC,
 where 1x is the game's normal speed. **Ours runs with our Ultra preset, ray tracing and the remastered units.**
 
 | Minute of the game | The original | FA Remastered | |
