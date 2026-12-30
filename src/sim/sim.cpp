@@ -3500,7 +3500,9 @@ std::vector<uint32_t> SimConUnits(Sim& sim, const std::vector<std::string>& args
     for (const auto& a : armies) add(*a);
   } else {
     for (size_t i = 1; i < args.size(); ++i) {
-      const int k = std::atoi(args[i].c_str());
+      char* end = nullptr;
+      const long k = std::strtol(args[i].c_str(), &end, 10);
+      if (end == args[i].c_str() || *end) continue;  // (a word is no army: not army 0, as atoi would have it)
       if (k >= 0 && static_cast<size_t>(k) < armies.size()) add(*armies[static_cast<size_t>(k)]);
     }
   }

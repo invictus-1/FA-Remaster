@@ -698,7 +698,8 @@ template <> struct ScriptTypeOf<Platoon> { static constexpr uint32_t bit = kType
 
 // Health changes (Entity::AdjustHealth 0x679860 / SetHealth 0x679940): clamped to [0, max];
 // OnHealthChanged(new, old) runs when the health crosses a quarter of the maximum.
-void EntityAdjustHealth(lua_State* L, Entity* e, Entity* instigator, float amount);
+// set: this is the original's SetHealth 0x679940 written as a difference (the console's NoDamage holds back AdjustHealth alone).
+void EntityAdjustHealth(lua_State* L, Entity* e, Entity* instigator, float amount, bool set = false);
 // World position of an entity's bone at rest (-1: the entity itself).
 Vec3 EntityBonePosition(const Entity* e, int bone);
 // A unit's bone -1, Unit::GetBoneWorldTransform 0x6aa5c0 with bone -1 (0x6aa637..0x6aa705): half the blueprint's

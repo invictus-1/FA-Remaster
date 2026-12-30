@@ -749,7 +749,7 @@ int l_GetMaxHealth(lua_State* L) {
 }
 int l_SetHealth(lua_State* L) {  // SetHealth(instigator, health) = AdjustHealth by the difference
   Entity* e = E(L);
-  EntityAdjustHealth(L, e, ToObject<Entity>(L, 2), static_cast<float>(luaL_checknumber(L, 3)) - e->health);
+  EntityAdjustHealth(L, e, ToObject<Entity>(L, 2), static_cast<float>(luaL_checknumber(L, 3)) - e->health, true);
   return 0;
 }
 int l_SetMaxHealth(lua_State* L) {  // only the maximum (the original does not clamp the health)
@@ -1401,10 +1401,10 @@ Vec3 EntityBonePosition(const Entity* e, int bone) { return BonePosition(e, bone
 
 // ---- health ----------------------------------------------------------------------------------
 
-void EntityAdjustHealth(lua_State* L, Entity* e, Entity* /*instigator*/, float amount) {
+void EntityAdjustHealth(lua_State* L, Entity* e, Entity* /*instigator*/, float amount, bool set) {
   if (amount == 0.0f) return;
   if (e->dead && amount > 0.0f) return;  // Entity::AdjustHealth 0x6798cf: nothing heals a dead entity (regeneration)
-  if (amount < 0.0f)
+  if (amount < 0.0f && !set)
     if (const Sim* sim = S(L); sim && sim->noDamage) return;  // (the console's NoDamage, 0x6798bd..0x6798cd)
   float h = e->health + amount;
   if (e->maxHealth <= h) h = e->maxHealth;
@@ -1924,7 +1924,7 @@ float CapCostOf(Sim& sim, lua_State* L, const BlueprintInfo& bp) {
 bool RefusedByUnitCap(Sim& sim, lua_State* L, Army* army, const BlueprintInfo& bp) {
   if (!army || army->ignoreUnitCap) return false;
   const float cost = CapCostOf(sim, L, bp);
-  if (cost <= 0 && sim.freeCap && FreeOfCap(sim, bp)) return false;  // (over its limit too: a wall is a wall)
+  if (cost <= 0 && sim.freeCap) return false;  // (over its limit too: a wall is a wall)
   if (ArmyUnitCost(*army) + cost <= army->unitCap) return false;
   // (a repair: what costs nothing is refused to an army over its limit too, 0x7489e0: a Cybran builder then has no build robots,
   // and its script ends before the beams)

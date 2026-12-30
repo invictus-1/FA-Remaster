@@ -4159,7 +4159,7 @@ Unit* TransferUnit(Sim& sim, lua_State* L, Unit* u, Army* army) {
   uint8_t layer = u->layer == "Land" ? kLayerLand : u->layer == "Seabed" ? kLayerSeabed : u->layer == "Sub" ? kLayerSub
                 : u->layer == "Water" ? kLayerWater : u->layer == "Air" ? kLayerAir : 0;
   Unit* n = nullptr;
-  if (!army || army->ignoreUnitCap || ArmyUnitCost(*army) + CapCostOf(sim, L, *u->blueprint) <= army->unitCap)
+  if (const float cost = CapCostOf(sim, L, *u->blueprint); !army || army->ignoreUnitCap || (sim.freeCap && cost <= 0) || ArmyUnitCost(*army) + cost <= army->unitCap)
     n = sim.CreateUnit(L, *u->blueprint, army, u->position, u->orientation, true, nullptr, true, layer);
   if (!n) {
     if (army && !army->ignoreUnitCap && army->brain) sim.CallMethod(L, army->brain, "OnFailedUnitTransfer", 0);
@@ -4173,7 +4173,7 @@ Unit* TransferUnit(Sim& sim, lua_State* L, Unit* u, Army* army) {
   n->poseBaseOri = u->poseBaseOri;
   n->prevPoseBasePos = u->prevPoseBasePos;
   n->prevPoseBaseOri = u->prevPoseBaseOri;
-  if (u->health != n->health) EntityAdjustHealth(L, n, nullptr, u->health - n->health);  // Entity::SetHealth
+  if (u->health != n->health) EntityAdjustHealth(L, n, nullptr, u->health - n->health, true);  // Entity::SetHealth
   if (n->transport) {
     TransportObj& NT = *n->transport;
     for (Unit* x : newStored)

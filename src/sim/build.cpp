@@ -542,6 +542,15 @@ bool UpdateWorkProgress(Sim& sim, lua_State* L, Unit* builder, BuildTask& t) {
     builder->workProgress = p;
     return false;
   }
+  // The console's ai_InstaBuild (a cheat): the whole of what is being built in one step, whatever the economy grants. The
+  // original makes the unit whole at once instead (CreateUnit's flag, 0x5f7c6f / 0x5f89e9 / 0x5fa903); so its script hears
+  // OnStopBeingBuilt before its builder's OnStartBuild, and an upgraded structure of FAF's stays out of every shot's way.
+  if (sim.instaBuild && target->beingBuilt && !target->dead) {
+    Materialize(sim, L, target, 1.0f);
+    t.lastFraction = target->fractionComplete;
+    builder->workProgress = target->fractionComplete;
+    return !builder->unitStates.Has(US("Repairing")) || target->health >= target->maxHealth;
+  }
   const UnitBpData& td = *target->bpData;
   float delta = 0;
   if (rate != 0.0f && td.buildTime > 0.0f && builder->buildRate > 0.0f)
@@ -1322,7 +1331,7 @@ int TickPropReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& c) {
         const float hr = tu->health / tu->maxHealth;
         const float m = hr > f ? f : hr;
         const float h = tu->maxHealth * m;
-        if (h != tu->health) EntityAdjustHealth(L, tu, u, h - tu->health);
+        if (h != tu->health) EntityAdjustHealth(L, tu, u, h - tu->health, true);
       } else {
         // a prop (0x61ff52..0x61ffbe): Prop::Materialize 0x6fa180 by the step, which moves the fraction only
         // (clamped to [0, 1]; the step is negative) and gives back the change; the prop's health stays as it is. FAF's
@@ -1724,7 +1733,7 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       // SurfacingSub) at (293, 622): the original's starts on the Water layer at the surface (y 17.5), ours chose Sub.
       const std::string& bl = u->layer;
       const uint8_t want = bl == "Land" ? 1 : bl == "Seabed" ? 2 : bl == "Sub" ? 4 : bl == "Water" ? 8 : bl == "Air" ? 0x10 : 0;
-      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, t.site, Quat{}, sim.instaBuild, u, true, want);
+      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, t.site, Quat{}, false, u, true, want);
       if (Entity* w = t.rebuildWreck ? sim.FindEntity(t.rebuildWreck) : nullptr)  // the rebuilt wreck goes
         if (!w->destroyQueued) sim.QueueDestroy(w);
       t.rebuildWreck = 0;
@@ -1836,7 +1845,7 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         if (t.ended) SleepAfterEnd(sim, u);
         return wait(10);
       }
-      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, u->position, Quat{}, sim.instaBuild, u, flyer, 0, true);
+      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, u->position, Quat{}, false, u, flyer, 0, true);
       if (!nu || !Alive(nu)) return wait(10);
       nu->fireState = u->fireState;
       SetFocus(sim, L, u, nu, t);
@@ -1848,8 +1857,8 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         return kTaskRunning;
       }
       t.state = 1;
-      // (ours, ai_InstaBuild only: the original goes on and finishes in this pass; FAF's factory script then holds the
-      // finished unit on its pad for good, as its building state begins after its end. A few beats for the script.)
+      // (ai_InstaBuild only: finished in this pass, FAF's factory script would hold the unit on its pad for good, as its
+      // building state begins after its end. A few beats for the script.)
       if (sim.instaBuild) return wait(5);
       [[fallthrough]];
     }
@@ -1923,7 +1932,7 @@ int TickUpgrade(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       u->unitStates.Insert(US("NoCost"));  // (0x5f89c3, before the unit is made; cleared by the task's dtor 0x5f855a)
       // (0x5f8a11: the params of 0x5f54d0 as the factory's, so the new unit is not given the old one's orientation;
       // the layer asked for is the old unit's (+0x120, 0x5f89f1), so +0x25 = 1: its height is kept)
-      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, u->position, Quat{}, sim.instaBuild, u, true, 0, true);
+      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, u->position, Quat{}, false, u, true, 0, true);
       if (!nu || !Alive(nu)) {
         u->unitStates.Erase(US("Upgrading"));
         return kTaskFailed;
@@ -2173,7 +2182,7 @@ int TickReclaim(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         e->fractionComplete = f;
         taken = old - f;
         float h = e->maxHealth * f;
-        if (h != e->health) EntityAdjustHealth(L, e, u, h - e->health);
+        if (h != e->health) EntityAdjustHealth(L, e, u, h - e->health, true);
         u->workProgress = 1.0f - f;
       }
       if (u->army && t.reclaimStep > 0) {
@@ -5192,7 +5201,7 @@ int l_NotifyUpgrade(lua_State* L) {
   // 0x679940 when that differs)
   if (from->maxHealth > 0.0f) {
     const float h = to->maxHealth * (from->health / from->maxHealth);
-    if (h != to->health) EntityAdjustHealth(L, to, nullptr, h - to->health);
+    if (h != to->health) EntityAdjustHealth(L, to, nullptr, h - to->health, true);
   }
   SetGuardedUnit(sim, to, FindUnit(sim, from->guardedId));  // 0x6cd1a8 (unit+0x4e0)
   to->leashPos = from->leashPos;                             // 0x6cd1c0 (unit+0x4e8..+0x4f0)
