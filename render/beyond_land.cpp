@@ -301,6 +301,7 @@ bool BeyondLand::Set(const std::string& list, std::string* why) {
 void BeyondLand::Forget(const MapData& map, const std::string& path) {
   if (making_.valid()) making_.get();  // [edgelive] (its thread reads what is read below; what it made let go of)
   LetGo(&land_), LetGo(&other_);
+  madeTries_ = 0;
   paletteMade_ = false;
   if (device_ && palette_) device_->Destroy(palette_);
   palette_ = {};
@@ -424,20 +425,23 @@ bool BeyondLand::MakePipelines() {
   return true;
 }
 
+void BeyondLand::PalettePass() {
+  if (paletteTried_) return;
+  paletteTried_ = true;
+  gfx::ComputeDesc cd;
+  cd.name = "the land beyond the map: the map's colours";
+  const std::string palette = std::string(kViewShaderBlock) + kPalette;
+  cd.source = palette;
+  std::string error;
+  palettePass_ = device_->CreateCompute(cd, &error);
+  if (!palettePass_) fprintf(stderr, "render: the land beyond the map takes plain colours: %s\n", error.c_str());
+}
+
 gfx::Texture BeyondLand::Palette(gfx::Device* device, Terrain& terrain) {
   if (paletteMade_ || !read_) return palette_;
   paletteMade_ = true;  // (once: it dispatches)
   device_ = device;
-  if (!paletteTried_) {
-    paletteTried_ = true;
-    gfx::ComputeDesc cd;
-    cd.name = "the land beyond the map: the map's colours";
-    const std::string palette = std::string(kViewShaderBlock) + kPalette;
-    cd.source = palette;
-    std::string error;
-    palettePass_ = device_->CreateCompute(cd, &error);
-    if (!palettePass_) fprintf(stderr, "render: the land beyond the map takes plain colours: %s\n", error.c_str());
-  }
+  PalettePass();
   if (!palettePass_) return {};
   const gfx::Texture colours = terrain.GroundColours();
   if (colours) {
@@ -467,8 +471,18 @@ void BeyondLand::PreparePipelines(gfx::Device* device) {
   if (tried_) return;
   device_ = device;
   tried_ = true;
-  madeTries_ = 0;
   failed_ = !MakePipelines();
+  if (!failed_) PalettePass();
+}
+
+bool BeyondLand::PipelinesReady(gfx::Device* device) {
+  device->BeginBackgroundPipelines();
+  PreparePipelines(device);
+  device->EndBackgroundPipelines();
+  bool ready = true;
+  for (gfx::Pipeline p : {pipeline_, palettePass_})
+    if (p && !device->PipelineReady(p)) device->HurryPipeline(p), ready = false;
+  return ready;
 }
 
 void BeyondLand::Prepare(gfx::Device* device, bool on, Terrain& terrain) {
@@ -516,7 +530,7 @@ void BeyondLand::Finish(Land* land) {
   if (land->madeVertices) land->vertices = device_->FinishBuffer(std::move(land->madeVertices));
   if (land->madeIndices) land->indices = device_->FinishBuffer(std::move(land->madeIndices));
   if (land->madeHeights) land->heights = device_->FinishTexture(std::move(land->madeHeights));
-  if (land->vertices && land->indices && land->heights) return;
+  if (land->indexCount == 0 || (land->vertices && land->indices && land->heights)) return;  // (nothing to draw, or all there)
   land->indexCount = 0;
   if (++madeTries_ < 3) land->reach = 0;  // (made again)
 }
