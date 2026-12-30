@@ -88,7 +88,7 @@ Entries = {
     } },
     { date = "2026-12-23", lines = {
         "The open sea looks alive: gusts of wind run over it, smooth streaks lie between them, and light comes through the wave crests. The earlier sea: Options > Remastered > Open Sea, Off.",
-        "An installed FA Remastered now starts from a launcher of its own: Play, updates (it looks for them, and downloads only when you say so), the parts you want, a check that mends damaged files, and a way back to the version before.",
+        "On Windows, an installed FA Remastered now starts from a launcher of its own: Play, updates (it looks for them, and downloads only when you say so), the parts you want, a check that mends damaged files, and a way back to the version before.",
         "On a PC whose picture comes from the processor's own graphics, the very first start now begins at the Low preset, which is about four times as fast there. Options > Remastered has more, if your PC can do it.",
         "An order for a very large group is given at once: the click no longer holds the picture up.",
         "A replay or a saved game whose map or mods are not installed, or only in another version, is no longer started into a different game: a message says which one is missing.",
@@ -98,7 +98,7 @@ Entries = {
         "Fixed: when a mistake in a mod kept a game's screen from starting at all, it stayed empty with no way out. Now the main menu comes back and says so.",
     } },
     { date = "2026-12-22", lines = {
-        "FA Remastered now plays without FAF too: the Steam game alone is enough. The installer asks which you want. M28AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",
+        "FA Remastered now plays without FAF too: the Steam game alone is enough. On Windows, the installer asks which you want. M28AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",
         "Sound that fits the place: shots and explosions echo off the hills around them, long in a valley and short on open land, and what sounds under water is dull. To have it as in the original: Options > Sound > Echo of the Place, Off.",
         "New looks: clouds with real shape and depth, fires and shots that light what stands around them, and light on a shallow sea floor that follows the waves. Each has a row under Options > Remastered.",
         "What the Aeon build now takes shape from bright liquid that climbs its outline and hardens into plates: in blue, or in gold, under Options > Remastered > Aeon Construction.",

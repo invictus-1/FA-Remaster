@@ -59,6 +59,20 @@ for _, key in {'RemasterDayStart', 'RemasterDayLength', 'RemasterWeather', 'Rema
     local default = option and option.values[option.default]
     check("the option " .. key .. " is in the list with a default", default ~= nil, true)
 end
+do  -- the unit cap past the game's own values, and walls and storages outside it (GitHub issue 15; 2026-12-30)
+    local cap, free, keys = options.UnitCap, options.RemasterFreeCap, {}
+    for i, value in cap.values do keys[i] = type(value) == 'table' and value.key or value end
+    local all = table.concat(keys, " ")
+    check("the unit cap's own values stay, ours follow", string.find(all, "1000 .*2000 3000 4000 5000 6000 7000 8000 9000 10000$") ~= nil or
+        string.find(all, "1000 2000 3000 4000 5000 6000 7000 8000 9000 10000$") ~= nil, true)
+    check("each value once", string.find(all, "10000 .*10000") == nil, true)
+    check("the game's own default stays", keys[cap.default], DiskGetFileInfo('/lua/version.lua') and '1000' or '500')
+    check("a high value says that it needs a strong PC", string.find(cap.values[table.getn(cap.values)].help, "10000 units per player may be in play. High values need a strong PC", 1, true) ~= nil, true)
+    check("walls and storage count unless chosen", free.values[free.default].key .. " " .. free.values[2].key, 'count walls_storage')
+    local at = {}
+    for i, option in import('/lua/ui/lobby/lobbyOptions.lua').globalOpts do at[option.key] = i end
+    check("and stand right after the unit cap", at.RemasterFreeCap - at.UnitCap, 1)
+end
 check("Watch after Defeat is on unless chosen (Chris's pick), Off the original's way", options.RemasterWatchAfterDefeat.values[options.RemasterWatchAfterDefeat.default].key .. " " ..
     options.RemasterWatchAfterDefeat.values[2].key, 'on off')
 check("big groups set off together unless the original's way is chosen", options.RemasterPathWork.values[options.RemasterPathWork.default].key .. " " ..
