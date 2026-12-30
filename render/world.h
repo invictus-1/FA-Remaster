@@ -2326,6 +2326,7 @@ class World {
   std::vector<std::string> unitsRayed_;                        // (the kinds whose ray structures are to be made before the change)
   std::vector<FramePropEvent> unitsWrecks_;                    // (a wreck of each kind that lies: its model and its baked pieces read before the change)
   size_t unitsWreck_ = 0;
+  int unitsRaysFew_ = 0;                                       // (frames left with RayScene::makeMs)
   int unitsPads_ = 0;                                          // (frames waited for the pads)
   std::vector<std::string> unitsLater_;                        // (after a change: the kinds that can be built, asked for a few a frame)
   bool tarmacsOff_ = false;                                    // (the remade pads not wanted in a frame drawn: made ready before they are drawn again)

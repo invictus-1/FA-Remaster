@@ -3660,6 +3660,7 @@ void World::TakeSurroundAhead() {
 void World::StepUnits() {
   if (originalUnits == models.UnitsPlain()) {
     unitsAsked_ = false;
+    if (rays.makeMs > 0 && --unitsRaysFew_ <= 0) rays.makeMs = 0;
     if (!unitsLater_.empty() && aheadRoom_ && AheadBegun()) {
       ModelNeeds();
       const size_t from = unitsLater_.size() - std::min<size_t>(unitsLater_.size(), 2);
@@ -3693,7 +3694,7 @@ void World::StepUnits() {
     const auto started = std::chrono::steady_clock::now();
     while (unitsRays_ < unitsRayed_.size()) {
       if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() > 1.5) return;
-      rays.PrepareModel(models.UnitIn(originalUnits, unitsRayed_[unitsRays_++]));
+      rays.PrepareModel(models.UnitIn(originalUnits, unitsRayed_[unitsRays_++]), true);
     }
     while (unitsWreck_ < unitsWrecks_.size()) {
       if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() > 1.5) return;
@@ -3701,9 +3702,10 @@ void World::StepUnits() {
       models.Within(originalUnits, [&] {
         const Model* wreck = PropModel(event.blueprint, event.mesh);
         PileKind(WreckOf(event.blueprint, event.mesh));
-        if (!unitsRayed_.empty() && wreck && wreck->ok) rays.PrepareModel(wreck);
+        if (!unitsRayed_.empty() && wreck && wreck->ok) rays.PrepareModel(wreck, true);
       });
     }
+    if (!unitsRayed_.empty() && !rays.Prepared() && (rayReflections || rayLightShadows) && look == Look::Modern && ++unitsPads_ < 1200) return;
     if (!originalUnits && TarmacsWanted() && !decals.TarmacsReady() && ++unitsPads_ < 1200) return;
   }
   unitsAsked_ = false;
@@ -3712,6 +3714,7 @@ void World::StepUnits() {
   ModelNeeds();
   models.ShowUnits(originalUnits);
   unitsLater_.assign(kindsAhead_.begin(), kindsAhead_.end());
+  if (haveMap_ && !kindsSeen_.empty()) rays.makeMs = 4, unitsRaysFew_ = 120;  // (what was not made before it: laid over the next frames)
   for (auto& [id, r] : remembered_) r.wearKept = false;
   // what was looked up by the units' and shots' names, and what holds a model of theirs
   unitModels_.clear();
