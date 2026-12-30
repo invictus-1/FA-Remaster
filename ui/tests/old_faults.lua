@@ -164,7 +164,18 @@ ForkThread(function()
         local late, ended, back = import('/lua/maui/group.lua').Group(GetFrame(0)), false, nil
         late:DisableHitTest()
         Announce("Without a place", late, nil, function() ended = true end)
-        WaitSeconds(1.5)
+        local seen, good = 0, 0
+        for i = 1, 60 do
+            WaitFrames(1)
+            GetFrame(0):ApplyFunction(function(c)
+                if c.CloseSoundPlayed == nil or not c.time or c.time <= 0 or c.time >= 0.2 then return end
+                seen = seen + 1
+                local known, left, right = pcall(function() return c.Left(), c.Right() end)
+                local middle = GetFrame(0).Width() / 2
+                if known and left <= middle + 1 and right >= middle - 1 then good = good + 1 end
+            end)
+        end
+        check("announced before it has its place: the box comes out of the middle, its place known in every picture", seen > 0 and good == seen, true)
         late.Left:Set(40) late.Top:Set(300) late.Width:Set(20) late.Height:Set(20)
         local waited = 0
         while not ended and waited < 6 do
@@ -174,7 +185,7 @@ ForkThread(function()
             WaitFrames(1)
             waited = waited + 0.016
         end
-        check("announced before it has its place: the box comes and ends", ended, true)
+        check("it ends", ended, true)
         check("and goes back to the place it got", back ~= nil and back < GetFrame(0).Width() / 2 - 100, true)
         late:Destroy()
 
@@ -220,7 +231,7 @@ ForkThread(function()
             ForkThread(function() WaitSeconds(2.5) gone:Destroy() end)
         end), "Nowhere, Gone, After")
         watching = false
-    end, 60)
+    end, 70)
 
     part("score arrow", function()
         local Score = import(UI .. "score.lua")
