@@ -50,7 +50,7 @@ You need **Supreme Commander: Forged Alliance** (Steam) on your PC, started once
 
 | | |
 |---|---|
-| **Space** | about 17 GB with everything in standard textures, about 49 GB with FAF's units, the full textures and the Ultra ground @@CHECK: final setup@@ |
+| **Space** | about 17 GB with everything in standard textures, about 48 GB with FAF's units, the full textures and the Ultra ground; the download is about 9 GB or 28 GB |
 | **Graphics** | Direct3D 12 or Vulkan. The game measures your card and picks the settings |
 | **Your own game** | is only read, never changed. Your saves and settings live in their own folder |
 | **Updates** | the launcher looks for them and asks before it downloads anything |
