@@ -27,11 +27,11 @@ def check(what, got, want):
         print(f"TEST FAIL {what}: got {got!r}, want {want!r}")
 
 
-def refused(path):
+def refused(path, named=()):
     """The check's answer: "ok", or the start of its REFUSED text."""
     try:
-        package.check_profile(path)
-        return "ok"
+        rec = package.check_profile(path, named)
+        return "ok" + (" " + ",".join(rec["changed_since"]) if "changed_since" in rec else "")
     except SystemExit as e:
         return str(e)
 
@@ -79,6 +79,25 @@ def main():
     else:
         check("made from other sources: refused as stale, its files counted", "stale: " in refused(stale) and "source file(s) changed" in refused(stale)
               and not refused(stale).split("stale: ")[1].startswith("0 "), True)
+    # --pgo-changed: only exactly the files that changed, a few at most (git's answers given here, the rest as it is)
+    real = package.git
+    state = {"changed": [], "dirty": ""}
+    package.git = lambda *w: {"diff": "\n".join(state["changed"]), "status": state["dirty"], "cat-file": ""}[w[0]]
+    try:
+        two = ["render/a.cpp", "ui/app/b.cpp"]
+        state["changed"] = two
+        check("named by hand: exactly the changed files pass and are in the record", refused(stale, ["ui\\app\\b.cpp", " render/a.cpp"]), "ok render/a.cpp,ui/app/b.cpp")
+        check("named by hand: not named at all is stale as before", "stale: 2 source file(s)" in refused(stale), True)
+        check("named by hand: one changed file not named: refused", "changed, not named: ui/app/b.cpp" in refused(stale, two[:1]), True)
+        check("named by hand: one named that did not change: refused", "named, not changed: render/c.cpp" in refused(stale, two + ["render/c.cpp"]), True)
+        state["dirty"] = " M render/a.cpp"
+        check("named by hand: an uncommitted change is refused all the same", "uncommitted changes" in refused(stale, two), True)
+        state.update(dirty="", changed=[f"render/{i}.cpp" for i in range(package.PGO_CHANGED_MAX + 1)])
+        check("named by hand: more than a few files: refused", "at most" in refused(stale, state["changed"]), True)
+    finally:
+        package.git = real
+    seen = package.git("ls-files", "--", *package.PGO_SOURCES).split("\n")
+    check("the program's sources: the interface's C++ is among them, the setup program's is not", (any(f.startswith("ui/app/") for f in seen), any(f.startswith("ui/installer/") for f in seen)), (True, False))
     loose = make(folder, "loose.profdata", b"profile", "HEAD")
     check("a commit that is no full hash (HEAD): refused", "no full commit" in refused(loose), True)
     short = make(folder, "short.profdata", b"profile", head[:12])
