@@ -467,6 +467,7 @@ void BeyondLand::PreparePipelines(gfx::Device* device) {
   if (tried_) return;
   device_ = device;
   tried_ = true;
+  madeTries_ = 0;
   failed_ = !MakePipelines();
 }
 
@@ -478,6 +479,10 @@ void BeyondLand::Prepare(gfx::Device* device, bool on, Terrain& terrain) {
   if (failed_) return;
   // (the ground beyond the edge now goes out another distance: the map's sculpted surround on or off, surround.h)
   if (land_.reach != terrain.beyondReach) std::swap(land_, other_);
+  if (land_.reach != terrain.beyondReach && !mayWait) {  // [edgelive] (the player's "Look" changed while it is being made)
+    if (!Ready(device, terrain.beyondReach)) return;
+    if (land_.reach != terrain.beyondReach) std::swap(land_, other_);
+  }
   if (land_.reach != terrain.beyondReach) {
     if (!making_.valid() || makingReach_ != terrain.beyondReach) {
       LetGo(&land_);
@@ -511,7 +516,9 @@ void BeyondLand::Finish(Land* land) {
   if (land->madeVertices) land->vertices = device_->FinishBuffer(std::move(land->madeVertices));
   if (land->madeIndices) land->indices = device_->FinishBuffer(std::move(land->madeIndices));
   if (land->madeHeights) land->heights = device_->FinishTexture(std::move(land->madeHeights));
-  if (!land->vertices || !land->indices || !land->heights) land->indexCount = 0;
+  if (land->vertices && land->indices && land->heights) return;
+  land->indexCount = 0;
+  if (++madeTries_ < 3) land->reach = 0;  // (made again)
 }
 
 void BeyondLand::LetGo(Land* land) {

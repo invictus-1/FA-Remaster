@@ -2134,8 +2134,8 @@ bool Water::Load(const MapData* map, std::string* error) {
 
 void Water::Draw(const View& view) { DrawWith(view, nullptr, {}, {}); }
 
-void Water::PrepareClassic() {  // [edgelive]
-  if (classicOutsideTried_ || !pipeline_ || !ocean.outside.heights) return;
+void Water::PrepareClassic(bool land) {  // [edgelive]
+  if (classicOutsideTried_ || !pipeline_ || !land) return;
   classicOutsideTried_ = true;
   std::string why;
   classicOutside_ = PlainPipeline(&why, true);
@@ -2246,7 +2246,7 @@ void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind
   const gfx::Pipeline oceanic = oceaned ? oceanPipes_[(rippling ? 1 : 0) | (wintry ? 2 : 0) | (surfing ? 4 : 0) | (surfing && wet ? 8 : 0) | (lifted ? 16 : 0)]
                                         : gfx::Pipeline{};
   // [edgelive] the classic look's water by the sculpted land's heights past the map's edge, where such land is drawn
-  if (!modern) PrepareClassic();
+  if (!modern) PrepareClassic(static_cast<bool>(ocean.outside.heights));
   const bool outside = !modern && classicOutside_ && ocean.outside.heights;
   device_->SetPipeline(oceanic ? oceanic : surfing ? surfing : winter ? winter : rippling ? modernRipples_ : modern ? modern_ : outside ? classicOutside_ : pipeline_);
   if (outside) {

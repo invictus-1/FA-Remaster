@@ -2311,6 +2311,9 @@ class World {
   bool SurroundShown() const { return !legacyMap && !surroundAhead_.valid() && (edge_.known ? edge_.surround : mapSurround); }
   void StepEdge();        // (Begin's, once a frame)
   float BeyondReachOf(bool sculpted) const;  // how far out the ground beyond the edge goes, on the sculpted land or the map laid out again
+  void ReadSurroundAhead();  // [surahead] (surroundAhead_ begun, for the map open)
+  bool FrameReady();      // (the machinery's models made beside the frames; true once they are)
+  std::vector<std::string> bordersAsked_;
   bool SurroundReady();   // (one step of making the sculpted land ready to be drawn; true when nothing is left)
   void OpenSurround();    // (looked for beside the map's file, once)
   bool surroundTried_ = false;  // (looked for, for the map open)
@@ -2347,7 +2350,11 @@ class World {
   std::vector<SurroundCell> surroundCells_;
   bool surroundSceneryTried_ = false;
   float surroundTrees_[2] = {0, 0};
-  void ReadSurroundScenery();
+  // (`beside`: in a running match, the edge not changed yet: a step of it, on the threads and a few milliseconds of a
+  // frame; true once all of it stands. Else all of it, at once)
+  bool ReadSurroundScenery(bool beside);
+  struct SceneryRead;  // (what it has got to)
+  std::unique_ptr<SceneryRead> sceneryRead_;
   void ForgetSurroundScenery();
 
   // [seasons] The season the map is drawn in (seasons.h; Chris, 2026-10-18: a player's option): taken in when a map is

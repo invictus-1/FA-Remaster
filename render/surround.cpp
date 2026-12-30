@@ -1,5 +1,7 @@
 #include "surround.h"
 
+#include "hitch_log.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -750,6 +752,8 @@ void Surround::Forget() {
   samples_ = drawn_ = 0;
   reach_ = 0;
   made_ = now_ = false;
+  if (madeTries_ >= 3) failed_ = false;  // [edgelive] (no room for the map's before)
+  madeTries_ = 0;
 }
 
 bool Surround::Open(const MapData& map, const std::string& json, const ReadFn& read, std::string* why) {
@@ -1209,6 +1213,7 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   device_ = device;
   if (!BlockOutPipeline()) return;
   if (making_.valid()) TakeMade();  // [edgelive] (wanted at once after all: waited for)
+  if (failed_) return;
   if (!made_) {
     // [setonsastra] (passed in: Make may run on the loading thread for a map warming behind)
     Make(astraMap);
@@ -1264,7 +1269,7 @@ bool Surround::BlockOutPipeline() {
   return static_cast<bool>(pipeline_);
 }
 
-bool Surround::Ready(gfx::Device* device) {  // [edgelive]
+bool Surround::Ready(gfx::Device* device, bool snowing) {  // [edgelive]
   if (failed_ || heights_.empty()) return true;
   device_ = device;
   if (!made_) {
@@ -1277,11 +1282,16 @@ bool Surround::Ready(gfx::Device* device) {  // [edgelive]
     else if (making_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) TakeMade();
     return false;
   }
-  device_->BeginBackgroundPipelines();
   const bool detail = !masks_.empty() && !blockOut && masksTexture_;
-  gfx::Pipeline wanted[3];
+  gfx::Pipeline wanted[4];
+  auto behind = [&] { device_->BeginBackgroundPipelines(); };  // (said each time: DetailPipeline may end it)
+  behind();
   if (BlockOutPipeline()) wanted[0] = pipeline_;
+  behind();
   if (detail) wanted[1] = DetailPipeline(false, lean);
+  behind();
+  if (detail && snowing && !classic) wanted[3] = DetailPipeline(true, lean);
+  behind();
   if (classic) wanted[2] = ClassicPipeline(detail && wanted[1]);
   device_->EndBackgroundPipelines();
   for (gfx::Pipeline p : wanted)
@@ -1397,6 +1407,7 @@ gfx::Pipeline Surround::DetailPipeline(bool snow, bool leanNow) {
 // round it; then the curtain along the map's four edges.
 void Surround::TakeMade() {  // [edgelive]
   if (!making_.valid()) return;
+  HitchLog::Scope note("the map's surround: handed to the card", "");
   Prepared p = making_.get();
   auto texture = [&](std::unique_ptr<gfx::Device::Prepared>& from, gfx::Texture* to) {
     if (from) *to = device_->FinishTexture(std::move(from));
@@ -1407,7 +1418,15 @@ void Surround::TakeMade() {  // [edgelive]
   texture(p.forest, &forestTexture_);
   if (p.vertices) vertices_ = device_->FinishBuffer(std::move(p.vertices));
   if (p.indices) indices_ = device_->FinishBuffer(std::move(p.indices));
-  made_ = true;
+  made_ = texture_ && vertices_ && indices_;
+  if (made_ || heights_.empty()) return;
+  for (gfx::Texture* t : {&texture_, &masksTexture_, &masks2Texture_, &forestTexture_})
+    if (*t) device_->Destroy(*t), *t = {};
+  for (gfx::Buffer* b : {&vertices_, &indices_})
+    if (*b) device_->Destroy(*b), *b = {};
+  if (++madeTries_ < 3) return;  // (made again, the next time it is asked for)
+  fprintf(stderr, "render: the map's surround: the card has no room for it (the map laid out again stands past the edge)\n");
+  failed_ = true;
 }
 
 void Surround::Make(bool astraSeams, Prepared* ahead) {

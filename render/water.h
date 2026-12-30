@@ -143,7 +143,9 @@ class Water {
   bool Load(const MapData* map, std::string* error);
   // Call after the ground and everything else under the surface has been drawn.
   void Draw(const View& view);
-  void PrepareClassic();  // [edgelive] (the same past the edge of a map with its own sculpted land: its shader made, once)
+  void PrepareClassic(bool land);  // [edgelive] (the same past the edge of a map with its own sculpted land: its shader made, once)
+  // (`land`: such land is there, or is about to be. ClassicReady: a frame that draws with it waits for nothing.)
+  bool ClassicReady() const { return !classicOutside_ || device_->PipelineReady(classicOutside_); }
   // The modern look's water (water.cpp): into a pass that has the scene's colour ONLY, with the
   // picture as it was before the water (`behind`, one sample a pixel) and the scene's depth to read.
   // Without several samples a pixel it draws as Draw does.

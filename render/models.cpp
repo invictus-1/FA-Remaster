@@ -2185,35 +2185,81 @@ bool ModelCache::AheadStep() {
     }
     ++k;
   }
+  if (!kinds_.empty() && KindStep()) return true;  // [edgelive]
   return shotsAhead && !shots_.empty() && ShotStep();  // [shotahead] (after the units' own; those asked for wait while there is no room)
+}
+
+void ModelCache::KindFiles(const std::string& path, std::vector<std::string>* files) {
+  std::vector<LodSource> sources;
+  std::string base = path.substr(path.rfind('/') + 1);
+  const size_t under = base.rfind('_');
+  base = under == std::string::npos ? base.substr(0, base.rfind('.')) : base.substr(0, under);
+  auto listed = display_.find(path);
+  if (listed != display_.end()) {
+    sources = listed->second.lods;
+  } else {
+    float scale = 1;
+    std::string error;
+    if (!ReadSources(DrawnOnly(path), &sources, &scale, &error)) return;  // [mapprops]
+    // (the lab's LabVisuals textures for the finest level, as Build looks for them)
+    for (const char* kind : {"albedo", "normal", "spec", "ao"})
+      files->push_back("/mods/labvisuals/textures/" + base + "/" + base + "_lab_" + kind + ".dds");
+  }
+  AstraMeshes(&sources);  // [setonsv123] (the meshes Build will read)
+  for (const LodSource& s : sources)
+    for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary})
+      if (!f->empty()) files->push_back(*f);
 }
 
 void ModelCache::PrefetchBlueprints(const std::vector<std::string>& blueprintPaths) {
   std::vector<std::string> files;
   for (const std::string& given : blueprintPaths) {
     const std::string path = moho::Vfs::Normalize(given);
-    if (models_.count(path)) continue;
-    std::vector<LodSource> sources;
-    std::string base = path.substr(path.rfind('/') + 1);
-    const size_t under = base.rfind('_');
-    base = under == std::string::npos ? base.substr(0, base.rfind('.')) : base.substr(0, under);
-    auto listed = display_.find(path);
-    if (listed != display_.end()) {
-      sources = listed->second.lods;
-    } else {
-      float scale = 1;
-      std::string error;
-      if (!ReadSources(DrawnOnly(path), &sources, &scale, &error)) continue;  // [mapprops]
-      // (the lab's LabVisuals textures for the finest level, as Build looks for them)
-      for (const char* kind : {"albedo", "normal", "spec", "ao"})
-        files.push_back("/mods/labvisuals/textures/" + base + "/" + base + "_lab_" + kind + ".dds");
-    }
-    AstraMeshes(&sources);  // [setonsv123] (the meshes Build will read)
-    for (const LodSource& s : sources)
-      for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary})
-        if (!f->empty()) files.push_back(*f);
+    if (!models_.count(path)) KindFiles(path, &files);
   }
   textures_->Fetch(files);
+}
+
+void ModelCache::AskKinds(const std::vector<std::string>& blueprintPaths) {
+  for (const std::string& given : blueprintPaths) {
+    const std::string path = moho::Vfs::Normalize(given);
+    if (!models_.count(path)) kinds_.push_back({path, std::string(), {}, {}});
+  }
+}
+
+bool ModelCache::KindStep() {
+  for (size_t k = 0; k < kinds_.size(); ++k) {
+    ShotAhead& s = kinds_[k];
+    const std::string path = s.path;
+    auto drop = [&] { kinds_.erase(kinds_.begin() + static_cast<std::ptrdiff_t>(k)); };
+    if (models_.count(path)) {  // (made for something else meanwhile)
+      drop();
+      return true;
+    }
+    if (!s.asked) {
+      std::vector<std::string> files;
+      KindFiles(path, &files);
+      for (const std::string& f : files) {
+        const std::string n = moho::Vfs::Normalize(f);
+        std::vector<std::string>& to = n.size() > 4 && n.compare(n.size() - 4, 4, ".dds") == 0 ? s.textures : s.others;
+        if (n.empty() || std::find(to.begin(), to.end(), n) != to.end() || !vfs_->Exists(n)) continue;
+        to.push_back(n);
+      }
+      textures_->MakeAhead(s.textures);
+      textures_->FetchLater(s.others);
+      s.asked = true;
+      return true;
+    }
+    bool all = true;
+    for (const std::string& f : s.textures) all = all && !textures_->Ahead(f);
+    for (const std::string& f : s.others) all = all && textures_->Arrived(f) != 0;
+    if (!all) continue;
+    drop();
+    HitchLog::Scope note("model made ahead, a kind of scenery:", path);
+    Blueprint(path);
+    return true;
+  }
+  return false;
 }
 
 // A list of lights (docs/render-unit-lights.md) put on a model. `mesh`: its finest remastered mesh ("": none), for [lightbones].
