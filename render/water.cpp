@@ -2248,6 +2248,7 @@ void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind
   // [edgelive] the classic look's water by the sculpted land's heights past the map's edge, where such land is drawn
   if (!modern) PrepareClassic(static_cast<bool>(ocean.outside.heights));
   const bool outside = !modern && classicOutside_ && ocean.outside.heights;
+  if (outside) HurryClassic();
   device_->SetPipeline(oceanic ? oceanic : surfing ? surfing : winter ? winter : rippling ? modernRipples_ : modern ? modern_ : outside ? classicOutside_ : pipeline_);
   if (outside) {
     float more[8] = {};
