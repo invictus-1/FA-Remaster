@@ -102,21 +102,23 @@ Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and
 
 ## Speed
 
-The same replay in both: a 35-minute game against seven M28AIs on Seton's Clutch, with FAF's files. How fast each can run it on a 16-core PC,
-where 1x is the game's normal speed. **Ours runs with our Ultra preset, ray tracing and the remastered units.**
+The same replay in all three: a 35-minute game against seven M28AIs on Seton's Clutch, with FAF's files. How fast each can run it on a
+16-core PC, where 1x is the game's normal speed:
 
-| Minute of the game | The original | FA Remastered | |
+| Minute of the game | The original | FA Remastered, original look | FA Remastered, Ultra |
 |---|---|---|---|
-| 4 to 8 | 8.5x | 10.1x | 1.2 times as fast |
-| 8 to 16 | 5.9x | 6.9x | 1.2 times as fast |
-| 16 to 24 | 3.5x | 4.5x | 1.3 times as fast |
-| 24 to 28 | 2.2x | 3.2x | 1.4 times as fast |
-| 28 to 32 | 1.7x | 2.8x | 1.6 times as fast |
-| 32 to 35 | 1.5x | 2.6x | 1.7 times as fast |
+| 4 to 8 | 7.8x | **11.0x** (1.4 times as fast) | **8.8x** (1.1 times) |
+| 8 to 16 | 5.5x | **7.5x** (1.4 times) | **5.8x** (1.1 times) |
+| 16 to 24 | 3.0x | **4.9x** (1.6 times) | **3.5x** (1.2 times) |
+| 24 to 32 | 1.8x | **3.4x** (1.9 times) | **2.6x** (1.4 times) |
+| 32 to 35 | 1.3x | **2.9x** (2.2 times) | **2.2x** (1.7 times) |
 
-The remastered units cost little: with the original's models instead, our engine is only about 4 % faster still. It drew about
-115 pictures a second meanwhile (1080p, RTX 4090). And it's 64-bit, so a long, big game no longer runs into the original's
-4 GB memory limit. (The original: 27 December 2026, the middle of three runs; ours: 30 December, the mean of two.)
+*Original look* is our preset *Off* with the game's own models, so it's our engine alone against the original one. *Ultra* is
+everything we have, with ray tracing and the remastered units. Ultra drew about 113 pictures a second meanwhile, the original
+look about 126 (1080p, RTX 4090). And it's 64-bit, so a long, big game no longer runs into the original's 4 GB memory limit.
+
+(Measured on 30 December 2026, one run after the other within the same half hour. On a quieter day the original reached 8.5x in
+minute 4 to 8, and ours on Ultra 10.1x.)
 
 The bigger the battle, the bigger the gap. Against our own engine in early December 2026 (measured on 11 and 12
 December; the release is faster still):
