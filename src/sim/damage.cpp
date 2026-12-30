@@ -324,6 +324,18 @@ void DoDamageArea(Sim& sim, lua_State* L, const DamageSpec& d, float r0, float r
     for (const Absorb& a : shields) DoDamagePoint(sim, L, d, a.sh, a.absorbed, Sub(CommittedPos(a.sh), d.origin));
 }
 
+}  // namespace
+
+void DamageOne(Sim& sim, lua_State* L, Entity* target, float amount, const char* type) {
+  DamageSpec d;
+  d.origin = target->position;
+  d.amount = amount;
+  d.type = type;
+  DoDamagePoint(sim, L, d, target, amount, Vec3{0, 1, 0});
+}
+
+namespace {
+
 // Damage(instigator, origin, target, amount, damageType)
 int l_Damage(lua_State* L) {
   if (lua_gettop(L) != 5) return luaL_error(L, "Damage: expected 5 args, but got %d", lua_gettop(L));

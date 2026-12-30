@@ -1724,7 +1724,7 @@ int TickMobileBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       // SurfacingSub) at (293, 622): the original's starts on the Water layer at the surface (y 17.5), ours chose Sub.
       const std::string& bl = u->layer;
       const uint8_t want = bl == "Land" ? 1 : bl == "Seabed" ? 2 : bl == "Sub" ? 4 : bl == "Water" ? 8 : bl == "Air" ? 0x10 : 0;
-      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, t.site, Quat{}, false, u, true, want);
+      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, t.site, Quat{}, sim.instaBuild, u, true, want);
       if (Entity* w = t.rebuildWreck ? sim.FindEntity(t.rebuildWreck) : nullptr)  // the rebuilt wreck goes
         if (!w->destroyQueued) sim.QueueDestroy(w);
       t.rebuildWreck = 0;
@@ -1836,7 +1836,7 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         if (t.ended) SleepAfterEnd(sim, u);
         return wait(10);
       }
-      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, u->position, Quat{}, false, u, flyer, 0, true);
+      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, u->position, Quat{}, sim.instaBuild, u, flyer, 0, true);
       if (!nu || !Alive(nu)) return wait(10);
       nu->fireState = u->fireState;
       SetFocus(sim, L, u, nu, t);
@@ -1848,6 +1848,9 @@ int TickFactoryBuild(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
         return kTaskRunning;
       }
       t.state = 1;
+      // (ours, ai_InstaBuild only: the original goes on and finishes in this pass; FAF's factory script then holds the
+      // finished unit on its pad for good, as its building state begins after its end. A few beats for the script.)
+      if (sim.instaBuild) return wait(5);
       [[fallthrough]];
     }
     case 1: {
@@ -1920,7 +1923,7 @@ int TickUpgrade(Sim& sim, lua_State* L, Unit* u, BuildTask& t) {
       u->unitStates.Insert(US("NoCost"));  // (0x5f89c3, before the unit is made; cleared by the task's dtor 0x5f855a)
       // (0x5f8a11: the params of 0x5f54d0 as the factory's, so the new unit is not given the old one's orientation;
       // the layer asked for is the old unit's (+0x120, 0x5f89f1), so +0x25 = 1: its height is kept)
-      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, u->position, Quat{}, false, u, true, 0, true);
+      Unit* nu = sim.CreateUnit(L, *t.bp, u->army, u->position, Quat{}, sim.instaBuild, u, true, 0, true);
       if (!nu || !Alive(nu)) {
         u->unitStates.Erase(US("Upgrading"));
         return kTaskFailed;

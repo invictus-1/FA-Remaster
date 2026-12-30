@@ -869,6 +869,12 @@ class Sim {
   // Ours, a rule of a new game (replay.h ScenarioFastPaths; MOHO64_FAST_PATHS=0 / 1 for a test): the armies' path queues do
   // more work a beat (HPathTables::ArmyWork), so a big group sets off together.
   bool fastPaths = false;
+  // Ours, a choice of the lobby (replay.h ScenarioFreeCap; MOHO64_FREE_CAP=0 / 1 for a test): walls and storages count
+  // nothing against the unit cap.
+  bool freeCap = false;
+  // Two of the simulation's console variables, set by the console's NoDamage and ai_InstaBuild (cheats): no entity loses
+  // health (Entity::AdjustHealth 0x6798aa), and what is begun is finished at once (0x5f7c5c, 0x5f89d6, 0x5fa8eb).
+  bool noDamage = false, instaBuild = false;
   bool DefeatedArmyTakesOrders() const { return ordersAfterDefeat && cheats; }
   // Sim::CheatsEnabled 0x747180: every cheat test of the sim goes through it (the stream's CreateUnit, CreateProp,
   // WarpEntity, ExecuteLuaInSim, a DestroySelf order, a debug command that is not safe; OkayToMessWith when the

@@ -107,6 +107,9 @@ const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp);
 // CArmyImpl::GetArmyUnitCostTotal 0x6fdd60: the General.CapCost of the army's units, summed at each call in the order of
 // their ids, without those in the state NoCost (killed, or giving way to their upgrade).
 float ArmyUnitCost(const Army& a);
+// What a unit of this blueprint counts against an army's unit cap: its General.CapCost, or 0 where the lobby's choice takes
+// it out (Sim::freeCap).
+float CapCostOf(Sim& sim, lua_State* L, const BlueprintInfo& bp);
 // Sim::CreateUnit 0x7489e0's first test (0x7489f6..0x748a4c): the army's units and this one's General.CapCost above its
 // unit cap, on an army that does not ignore it: no unit, and the brain's OnUnitCapLimitReached runs.
 bool RefusedByUnitCap(Sim& sim, lua_State* L, Army* army, const BlueprintInfo& bp);
@@ -275,6 +278,7 @@ class Unit : public Entity {
   int weaponThreadPos = -1;  // the thread running now (-1: the stage is not running)
   UnitStateSet unitStates;
   float capCost = 1;  // General.CapCost: what the unit counts against its army's unit cap
+  bool capFree = false;  // it counts nothing against it: the lobby's choice (Sim::freeCap)
   std::string armorType;  // Defense.ArmorType (multipliers: Sim armour types; used by damage, M4)
   std::map<std::string, float> armorOverride;  // Unit:AlterArmor(type, mult)
   Platoon* platoon = nullptr;

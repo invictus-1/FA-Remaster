@@ -85,6 +85,9 @@ void ArmiesSeeingPoints(const Sim& sim, const std::vector<Vec3>& pts, std::vecto
 // Whether the session has fog of war (ScenarioInfo.Options.FogOfWar is not 'none'; false before the intel grids
 // are made). Without it ReconAtPoint's seen bit is set for every army everywhere on the map.
 bool FogOfWarOn(const Sim& sim);
+// The console's SallyShears ("Reveal entire map."): every army's fog of war the other way round. An army of a session
+// begun without fog has no vision grid and stays without (CAiReconDBImpl::ReconGetFogOfWar 0x5c0910 needs one).
+void ToggleFogOfWar(Sim& sim);
 void RegisterIntelBindings(lua_State* L);
 
 }  // namespace moho

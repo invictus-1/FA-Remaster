@@ -62,6 +62,9 @@ bool ScenarioOrdersAfterDefeat(const std::string& scenario);
 // Options.RemasterPathWork = "fast": paths for a big group answered sooner (HPathTables::ArmyWork). A missing field (the
 // original's recordings, our games before the rule) means the original's work per beat.
 bool ScenarioFastPaths(const std::string& scenario);
+// Options.RemasterFreeCap = "walls_storage": walls and the storages for mass and energy count nothing against an army's
+// unit cap (CapCostOf). Ours, a choice of the lobby; a missing field: what their blueprints say, as the original.
+bool ScenarioFreeCap(const std::string& scenario);
 // Options.RemasterThinkApart = "teams": the computer players of a mod with a think.lua think apart, one script state a team,
 // from three teams on and at most four states (sim/think.cpp, ThinkSpacesFor: the word stands for these numbers). A missing field: in the match's own state, as in every game before.
 bool ScenarioThinkApart(const std::string& scenario);
