@@ -26,7 +26,6 @@
 #include <deque>
 #include <vector>
 
-#include "app/exe_icon.h"
 #include "core/log.h"
 #include "script/lua.hpp"
 #include "user/keymap.h"
@@ -402,13 +401,14 @@ void Window::RememberPlace(bool corner, int x, int y, bool maximized) {
   windowed_.x = x, windowed_.y = y;
 }
 
-// (The game's exe is a Windows program file: Windows' own calls read its icon in window.cpp, here app/exe_icon.cpp does.
-// A Mac shows no icon in a window's title; a desktop that takes a program's icon only from its .desktop file shows that
+// (128 x 128 pixels, red, green, blue, alpha: ui/installer/game.ico's picture, written by build_ui.py into the build folder.)
+extern const unsigned char kGameIcon[128 * 128 * 4];
+
+// (A Mac shows no icon in a window's title; a desktop that takes a program's icon only from its .desktop file shows that
 // one: SDL then says so, and the window has none of ours.)
-bool Window::SetIconFromExe(const std::string& path) {
-  IconPicture icon;
-  if (!sdl_ || !ReadExeIcon(path, &icon)) return false;
-  SDL_Surface* s = SDL_CreateSurfaceFrom(icon.width, icon.height, SDL_PIXELFORMAT_RGBA32, icon.rgba.data(), icon.width * 4);
+bool Window::SetOwnIcon() {
+  if (!sdl_) return false;
+  SDL_Surface* s = SDL_CreateSurfaceFrom(128, 128, SDL_PIXELFORMAT_RGBA32, const_cast<unsigned char*>(kGameIcon), 128 * 4);
   const bool set = s && SDL_SetWindowIcon(Sdl(sdl_), s);  // (SDL keeps a copy)
   if (!set) Logf(LogLevel::Info, "moho64ui: window: no icon (SDL: %s)", SDL_GetError());
   if (!noActivate) g_mainIcon = set;

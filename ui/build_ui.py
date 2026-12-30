@@ -44,7 +44,7 @@ with (kept beside the objects, obj/flags.json: see Flags below).
                                           from a shell it runs the same, but what it prints to the console (the
                                           usage, an unknown option, the log's echo) is not seen: read its --log.
 """
-import argparse, concurrent.futures as cf, glob, hashlib, json, os, platform, subprocess, sys, time
+import argparse, concurrent.futures as cf, glob, hashlib, json, os, platform, struct, subprocess, sys, time, zlib
 
 UI = os.path.abspath(os.path.dirname(__file__))
 ROOT = os.path.dirname(UI)
@@ -53,6 +53,37 @@ ROOT_TOOLS = os.path.join(ROOT, "tools")
 
 def zig(*args):
     return [sys.executable, "-m", "ziglang", *args]
+
+
+def icon_pixels(path):
+    """The picture of 256 pixels in an icon of ui/installer (make_icon.py: a PNG, red, green, blue, alpha of 8 bits, not
+    interlaced), at half its size, as bytes. Read here by hand: a build has no more than Python's own library."""
+    b = open(path, "rb").read()
+    entry = next(e for e in struct.iter_unpack("<BBBBHHII", b[6:6 + 16 * struct.unpack_from("<H", b, 4)[0]]) if e[0] == 0)
+    png, packed, at, n = b[entry[7]:entry[7] + entry[6]], b"", 8, 256
+    if struct.unpack_from(">II5B", png, 16) != (n, n, 8, 6, 0, 0, 0):
+        sys.exit(f"build_ui: {path}: its picture of {n} pixels is not one of make_icon.py's")
+    while at < len(png):
+        size, kind = struct.unpack_from(">I4s", png, at)
+        packed += png[at + 8:at + 8 + size] if kind == b"IDAT" else b""
+        at += size + 12
+    raw, rows, above = zlib.decompress(packed), [], bytearray(n * 4)
+    for y in range(n):
+        how, row = raw[y * (n * 4 + 1)], bytearray(raw[y * (n * 4 + 1) + 1:(y + 1) * (n * 4 + 1)])
+        for x in range(n * 4):  # (PNG's five filters: what was taken off a byte put back)
+            left, up, corner = row[x - 4] if x >= 4 else 0, above[x], above[x - 4] if x >= 4 else 0
+            p = left + up - corner
+            near = left if abs(p - left) <= abs(p - up) and abs(p - left) <= abs(p - corner) else up if abs(p - up) <= abs(p - corner) else corner
+            row[x] = (row[x] + (0, left, up, (left + up) // 2, near)[how]) & 255
+        rows.append(row)
+        above = row
+    out = bytearray()
+    for y in range(0, n, 2):
+        for x in range(0, n * 4, 8):  # (four pixels into one, the colours by their cover)
+            four = [rows[y + j][x + i:x + i + 4] for j in (0, 1) for i in (0, 4)]
+            cover = sum(c[3] for c in four)
+            out += bytes([sum(c[k] * c[3] for c in four) // cover if cover else 0 for k in range(3)] + [cover // 4])
+    return out
 
 
 def headers_by_name(root):
@@ -325,6 +356,14 @@ def main():
         with open(stamp, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
     add(stamp, ["-std=c++20"], True)
+    if sdl:  # (the window's icon as SDL takes it: window_sdl.cpp, Window::SetOwnIcon)
+        icon = os.path.join(a.out, "game_icon.cpp")
+        text = ("namespace moho::ui {\nextern const unsigned char kGameIcon[128 * 128 * 4] = {" +
+                ",".join(map(str, icon_pixels(os.path.join(UI, "installer", "game.ico")))) + "};\n}\n")
+        if not a.dry_run and (not os.path.exists(icon) or open(icon, encoding="utf-8").read() != text):
+            with open(icon, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        add(icon, ["-std=c++20"], True)
     # The engine's build stamp (src/core/build_stamp.h: the first line of a default log, core/log.h LogOpenDefault, and
     # a crash's "crash: build" line): this build's commit, "-dirty" with uncommitted changes. Without the build's
     # time, unlike tools/build_zig.py's: the option would then differ at every build and the object be compiled each
@@ -401,6 +440,7 @@ def main():
         link.append("-static")
     if windows:  # (the UTF-8 code page for the program: file names in any language; engine answer to request 57)
         link.append(os.path.join(ROOT, "src", "app", "utf8.rc"))
+        link.append(os.path.join(UI, "app", "icon.rc"))  # (the program's icon)
     # --gui: the GUI subsystem (the PE header's Subsystem field 2 instead of 3), so Windows opens no console for the
     # program. The entry stays mingw's, which calls our main all the same; only the console is not made.
     if a.gui and windows:

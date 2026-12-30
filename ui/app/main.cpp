@@ -216,7 +216,7 @@ std::string shaderCache;
 bool installed = false;
 std::string installProblem;                        // (why this installed copy cannot start; shown in a box)
 std::string installNote;                           // (off Windows: where the game was found and how, for the log)
-std::string installGame;                           // (off Windows: the game's folder found, for the window's icon)
+std::string installGame;                           // (off Windows: the game's folder found)
 bool filesFound = false;                           // (the game's files were found here, by install.cfg or --files, not named by --init)
 std::string plainGame;                             // (without FAF: the game's folder; its mounts are listed from it)
 std::vector<std::string> steamLibraries;           // (without FAF: Steam's libraries)
@@ -2035,12 +2035,6 @@ int main(int argc, char** argv) {
     // on the card (no picture read back and copied again): the renderer track's way, with Chris's
     // go-ahead (2026-10-15). --gdi: the old way (see directWindow).
     ui::WindowHooks hooks;
-    {  // (the window's icon: the game's own, from its exe beside the init file, as an install has them)
-      const size_t slash = o.init.find_last_of("/\\");
-      const std::string folder = slash == std::string::npos ? std::string() : o.init.substr(0, slash + 1);
-      for (const char* exe : {"ForgedAlliance.exe", "SupremeCommander.exe"}) hooks.iconFrom.push_back(folder + exe);
-      if (!installGame.empty()) hooks.iconFrom.push_back(installGame + "/bin/SupremeCommander.exe");  // (FAF has none of its own yet)
-    }
     if (directWindow) {
       hooks.opened = [&](void* handle) {
         session.window = handle;

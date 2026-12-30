@@ -563,7 +563,11 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   (`remaster_look`: Remastered / Original; Chris's rule that every new look is a player's option,
   the original's way included): the renderer's whole look at once (World::look: lighting, sky,
   water, ground shading, unit shaders, glow, the build look), from the next frame; the effects,
-  tracers, day, weather, map edge and rich ground keep their own options. "Graphics API" in that tab
+  tracers, day, weather, map edge and rich ground keep their own options. "Unit Models" under it (`remaster_unit_models`,
+  Chris, 2026-12-30): the original game's units in place of ours (World::originalUnits), also during a match. "Map Edge"
+  (`remaster_map_edge`: As in the Lobby / No Machinery / Mirrored Map / Machinery): what lies round the map, over the
+  lobby's `RemasterMapEdge` (GameSession::EdgeNow), given to the world every frame, so also during a match, in missions,
+  replays and loaded games. No preset sets either; the simulation hears of neither. "Graphics API" in that tab
   (`remaster_graphics_api`, Chris, 2026-10-15): Direct3D 12 by default, or Vulkan
   (WorldPicture::SetVulkan before Open; the game's picture, the menu's and its background), from
   the next map loaded. Direct3D 12 is Windows' alone: elsewhere the option shows Vulkan as its one choice, and a
