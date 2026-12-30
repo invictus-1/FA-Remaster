@@ -160,6 +160,16 @@ ForkThread(function()
         end
     end
     check("the Language row knows the language that runs (" .. tostring(__language) .. ")", shown, 1)
+    -- "Exit to Windows" on another system
+    do
+        local here = LOC("<LOC _Exit_to_Windows>")
+        RemasterSystemForTests(false)
+        local other = LOC("<LOC _Exit_to_Windows>")
+        check("the game's menu names no Windows on another system: " .. other, string.find(other, "Windows", 1, true), nil)
+        if __language == 'us' then check("in English", other, "Exit to Desktop") end
+        RemasterSystemForTests(true)
+        check("and the game's own text on Windows", LOC("<LOC _Exit_to_Windows>"), here)
+    end
     -- LOC with our texts
     local game = LOC("<LOC _Ok>")
     RemasterTextsForTests({ ["Frame Rate"] = "Bildrate", ["%d matches"] = "%d Treffer", ["Hi {g LBrace}"] = "Na {g LBrace}" })

@@ -254,7 +254,7 @@ function Lines(e, now, advice)
         if table.getn(tips) > 0 then text = text .. " " .. string.format(LOC("Gives the most back: %s"), table.concat(tips, ", ")) end
         table.insert(lines, { text = text, over = true })
     elseif budget and needed > budget then
-        table.insert(lines, { text = string.format(LOC("It fits the card, but Windows gives the game only %s of it right now: other programs hold the rest. Close them before a large game."), GB(budget)), over = true })
+        table.insert(lines, { text = string.format(LOC("It fits the card, but the system gives the game only %s of it right now: other programs hold the rest. Close them before a large game."), GB(budget)), over = true })
     end
     return lines, card, needed
 end
