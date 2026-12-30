@@ -152,6 +152,10 @@ class Ribbons {
     std::string rampFile, pictureFile;  // [shotlight] the files drawn (the remastered ones where there are any)
     std::string file;              // [effectspage] the blueprint file it was read from (a faction's own, the remastered or the game's)
     bool hot = false;              // trails: a plain white one that adds its light (see `tracers`)
+    // [gausstip] trails: a tracer's head swells (LayRun). Not where it would be wide for the trail's own length: the game's second
+    // Gauss trail lives 0.39 of a beat, about a unit of a shell's way, and is half a unit wide; swollen, its head was twice as wide
+    // as it is long and its bright middle line stood across the flight (NukemD, issue 15). Such a trail keeps its file's width.
+    bool swells = true;
     bool vapour = false;           // [contrailvapour] trails: a contrail by its file's name (see `contrailVapour`)
     float tried[4] = {0, 0, 0, 0}; // [effectspage] rgb: another colour (0 its own), w: 1 + how strong (0: as ever)
     // [beamlayers] (beams of the remaster's blueprints; the game's have none of them) how bright (what adds its light, in the
