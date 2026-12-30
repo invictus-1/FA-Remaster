@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <memory>
+#include <utility>
 
 #include "terrain.h"  // [shadowtri] (Terrain::LowestIn)
 
@@ -12,13 +15,49 @@ Shadows::Shadows(gfx::Device* device) : device_(device) { SetSize(kShadowMapSize
 void Shadows::SetSize(int size) {
   size = std::clamp(size, 256, 8192);
   if (size == size_ && map_) return;
-  if (map_) device_->Destroy(map_);
-  gfx::TargetDesc td;
-  td.width = td.height = size;
-  td.layers = kMaxCascades;
-  td.format = gfx::Format::D32;
-  map_ = device_->CreateTarget(td);
+  // [shadowagain] A size that was refused (a full card) is asked for again every 2 seconds; until it is had, the next smaller
+  // one that can be made stands in for it, so that a match does not go on without the sun's shadows to its end.
+  const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+  const bool again = size == refused_;
+  if (again && now < askAgain_) return;
+  const auto make = [&](int side) {
+    gfx::TargetDesc td;
+    td.width = td.height = side;
+    td.layers = kMaxCascades;
+    td.format = gfx::Format::D32;
+    if (!again && side == size) return device_->CreateTarget(td);
+    std::unique_ptr<gfx::Device::Prepared> made = device_->PrepareTarget(td);  // (says nothing where it fails: no line every 2 s)
+    return made ? device_->FinishTarget(std::move(made)) : gfx::Texture{};
+  };
+  if (again && map_) {  // (the smaller one stays until the one asked for is there)
+    const gfx::Texture made = make(size);
+    if (!made) {
+      askAgain_ = now + std::chrono::seconds(2);
+      return;
+    }
+    device_->Destroy(map_);
+    map_ = made;
+  } else {
+    if (map_) device_->Destroy(map_);
+    map_ = make(size);
+  }
   size_ = size;
+  if (map_) {
+    if (again) {
+      Forget();  // (a new map: nothing is drawn in it yet)
+      fprintf(stderr, "render: the sun's shadow map: %d x %d made now, after it was refused\n", size, size);
+    }
+    refused_ = 0;
+    return;
+  }
+  refused_ = size;
+  askAgain_ = now + std::chrono::seconds(2);
+  Forget();
+  for (int side = size / 2; side >= 256 && !map_; side /= 2)
+    if ((map_ = make(side))) size_ = side;
+  if (again && !map_) return;  // (said at the first refusal)
+  fprintf(stderr, "render: the sun's shadow map: %d x %d refused (the card is full?), %s; asked for again every 2 s\n", size, size,
+          map_ ? "a smaller one for now" : "none for now");
 }
 
 gfx::PassDesc Shadows::Pass(int i) const {
@@ -235,7 +274,7 @@ void Shadows::Place(const Camera& camera, Vec3 sunDirection, View* view) {
     nearerSlack = slack;
   }
   view->constants.cascadeCount = static_cast<float>(count_);
-  view->constants.shadowsOn = 1;
+  view->constants.shadowsOn = map_ ? 1.0f : 0.0f;  // ([shadowagain] no map: lit, not read from an empty slot)
 }
 
 void Shadows::Drawn(int i) {

@@ -2,6 +2,8 @@
 // sees it, covering a larger piece of ground than the one before at the same resolution. Near the
 // place the camera looks at, shadows are sharp; far away they are coarser.
 #pragma once
+#include <chrono>
+
 #include "gfx.h"
 #include "view.h"
 
@@ -113,6 +115,8 @@ class Shadows {
   gfx::Device* device_;
   gfx::Texture map_;
   int size_ = 0;
+  int refused_ = 0;  // [shadowagain] (a size asked for that could not be made; 0: none)
+  std::chrono::steady_clock::time_point askAgain_;
   int count_ = 3;
   View cascadeViews_[kMaxCascades];
   bool fitted_ = false;  // [cardcost]

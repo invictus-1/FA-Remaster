@@ -2972,7 +2972,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   grass.indirectModels = cardScenery > 0;
   CpuTimes::Part("sun shadows placed");
   if (haveMap_ && shadowsOn) {
-    if (shadows.Size() != shadowSize) shadows.SetSize(shadowSize);
+    if (shadows.Size() != shadowSize || !shadows.Map()) shadows.SetSize(shadowSize);  // ([shadowagain] refused before: again after a pause)
     shadows.ground = &terrain;  // [shadowtri] (the fit's floor: the lowest ground under what may be seen, Terrain::LowestIn)
     shadows.fitCasters = shadowFit;  // [cardcost] (nothing the camera sees lies much below the ground's lowest point)
     shadows.fitFloor = terrain.Lowest() - 32;
@@ -7051,7 +7051,7 @@ void World::Render() {
   }
   // the sun's shadow maps first, then the scene into its own picture, then that onto the window
   Stage("sun shadows");
-  if (shadowed) {
+  if (shadowed && shadows.Map()) {  // ([shadowagain] no map: no pass without a target)
     for (int i = 0; i < shadows.Count(); ++i) {
       if (!shadows.Draws(i)) continue;  // [cardcost] (a far cascade kept from a frame before: shadows.h, keepEvery)
       device_->BeginPass(shadows.Pass(i));
