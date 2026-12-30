@@ -2945,8 +2945,10 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     ClearOldSelf(target);
     if (SelfMoved() && IsFile(Join(target, kOldSelf))) {
         r.stays = kOldSelf;
-        SetFileAttributesW(Join(target, kOldSelf).c_str(), FILE_ATTRIBUTE_NORMAL);  // (to be seen, for it is the player's to delete)
+    } else if (r.stays.empty() && Lower(FullPath(Parent(ExePath()))) == Lower(target) && IsFile(ExePath())) {
+        r.stays = LeafName(ExePath());  // (started from here under another name, or one moved aside by an earlier run)
     }
+    if (!r.stays.empty()) SetFileAttributesW(Join(target, r.stays).c_str(), FILE_ATTRIBUTE_NORMAL);  // (to be seen, for it is the player's to delete)
     if (r.stays.empty()) RemoveDirectoryW(target.c_str());
     else Log("uninstall: %s stays in the folder: a program that runs cannot delete itself", Narrow(r.stays).c_str());
     Log("uninstall: %llu removed, %llu already missing, %llu file(s) not ours left, %llu record entr%s ignored%s", (unsigned long long)r.removed,

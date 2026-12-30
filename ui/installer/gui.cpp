@@ -289,7 +289,7 @@ struct App {
     // so that none of them still runs (or logs) while the program ends. The list's read stops at a close (AbortNet).
     std::thread scan_thread, faf_thread, list_thread;
     std::shared_ptr<std::atomic<bool>> list_cancel = std::make_shared<std::atomic<bool>>(false);
-    bool running = false, close_after = false;
+    bool running = false, close_after = false, shutdown = false;  // (shutdown: Windows was asked to wait for this run)
     bool have_result = false;
     InstallResult result;
     UninstallResult uresult;
@@ -1511,7 +1511,7 @@ void PageUninstall(Draw& d) {
            D2D1::RectF(kL, 208, 600, 270), F_Body, C(kGrey));
     // Only a folder with the setup's marker holds an install: anything else is not touched, and Remove stays off.
     bool ours = a.tstate.ours;
-    if (!ours) d.Text(a.in_install ? L"FA Remastered is not in this folder any more: you can delete this program."
+    if (!ours) d.Text(a.in_install && a.tstate.empty ? L"FA Remastered is not in this folder any more: you can delete this program."
                                    : L"No install of FA Remastered was found in this folder: nothing here will be touched.", D2D1::RectF(kL, 276, 640, 296), F_Small, C(kBad));
     CheckBox(d, kIdRemoveSettings, kL, 300, L"Also remove my settings, saved games and replays", a.remove_settings, ours);
     PathLine(d, L"", a.args.settings, L"", D2D1::RectF(kL + 28, 326, 640, 346), F_PathSmall, C(kDim));
@@ -2491,6 +2491,7 @@ struct Window {
                     Log("shut-down: the run was cancelled for it (%s)", downloading ? "a download, its parts kept" : "before the commit");
                     return TRUE;
                 }
+                a.shutdown = true;
                 ShutdownBlockReasonCreate(h, a.args.uninstall ? L"FA Remastered is being removed; it finishes in a moment." : L"FA Remastered is being installed; it finishes in a moment.");
                 return FALSE;
             }
@@ -2632,8 +2633,9 @@ struct Window {
                     }
                 }
                 ShutdownBlockReasonDestroy(h);
-                // (closed while a removal ran: the window stays where it has a file to name that the player has to delete)
-                if (w == 1 && a.uresult.code == kExitOk && !a.uresult.stays.empty()) a.close_after = false;
+                // (closed while a removal ran: the window stays where it has something to say, a file the player has to delete or
+                // why not all of it went; not where Windows shuts down)
+                if (w == 1 && !a.shutdown && (a.uresult.code != kExitOk || !a.uresult.stays.empty())) a.close_after = false;
                 if (a.close_after && IsWindow(h)) DestroyWindow(h);
                 return 0;
             }
@@ -3097,12 +3099,13 @@ App ShotApp(const std::string& state) {
         a.uresult.stays = L"uninstall.exe";
         a.target = L"C:\\Users\\Player\\AppData\\Local\\Programs\\FA Remastered";
     }
-    if (state == "uninstall_confirm" || state == "uninstall_no_install") {
+    if (state == "uninstall_confirm" || state == "uninstall_no_install" || state == "uninstall_left") {
         a.args.uninstall = true;
         a.page = Page::Uninstall;
         a.tstate.exists = true;
         a.tstate.ours = state == "uninstall_confirm";
-        a.in_install = true;
+        a.in_install = state != "uninstall_no_install";
+        a.tstate.empty = state == "uninstall_left";
         a.tstate.empty = false;
         if (!a.tstate.ours) a.target = L"C:\\Users\\Player\\Downloads";
     }
@@ -3296,7 +3299,7 @@ int RunShots(const std::wstring& folder, const std::wstring& films) {
                                    "options_no_space", "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_skipped",
                                    "options_list_failed", "options_from_list", "options_download_cancelled", "installing_40",
                                    "installing_downloading", "installing_checking", "done", "done_downloaded", "failed", "failed_part",
-                                   "uninstall_confirm", "uninstall_no_install", "options_textures_standard", "options_textures_full",
+                                   "uninstall_confirm", "uninstall_no_install", "uninstall_left", "options_textures_standard", "options_textures_full",
                                    "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside",
                                    "installing_add_full", "installing_placing", "done_beside", "uninstall_done",
                                    "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf",
