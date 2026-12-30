@@ -707,6 +707,7 @@ float World::AeonPoolLeft(Vec3 at, float* off) const {  // [aeonbuild] (Chris, 2
 // forgotten.
 void World::RestartGame() {
   if (!haveMap_) return;
+  edge_.known = false;  // [edgelive] (the new game's edge at its first frame, as a map just opened)
   meshes.Begin();  // [lightcheck] (what it lists points into the beats of the game before)
   // the ground: the heights as the map was opened (the simulation laid some flat under its structures: ChangeGround), drawn
   // so by the next Begin (the height texture is written within a frame); the ray tracing scene's ground made again from them
@@ -2463,7 +2464,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     surround.sightTo = surroundSceneryTo;
     // (sky) with the land far off on, farther: BeyondLand::reach; (surround) as far as the map's surround goes
     terrain.beyondReach = BeyondReachOf(sculpted);
-    if (!modern && beyondLand && !sidePicture) distantLand.Ready(device_, terrain.beyondReach);  // [edgelive] (made for the player's "Look" changed in the match)
+    if (!modern && beyondLand && !sidePicture) {  // [edgelive] (made for the player's "Look" changed in the match)
+      distantLand.Ready(device_, terrain.beyondReach);
+      device_->BeginLaterPipelines();  // (no loading screen waits for it)
+      distantLand.PreparePipelines(device_);
+      device_->EndLaterPipelines();
+    }
     terrain.beyondCopies = !sculpted;
     if (sculpted && surround.Heights()) {  // [seastrip] (the sea's own ground past the edge: Ocean::Outside)
       water.ocean.outside.heights = surround.Heights();
@@ -3287,12 +3293,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const float reach[3] = {surroundSceneryTo, 0.5f * (surroundSceneryFrom + surroundSceneryTo), surroundSceneryFrom};
       for (int k = 0; k < 3; ++k) {
         if (cell.props[k].empty() || (surroundSceneryTo > surroundSceneryFrom && away > reach[k])) continue;
-        if (cell.group[k] == 0xffffffffu) cell.group[k] = meshes.AddGroup();
-        else if (cell.changed[k]) meshes.ClearGroup(cell.group[k]);
-        if (cell.changed[k])
-          for (uint32_t i : cell.props[k])
-            if (!surroundHidden_.count(i)) meshes.AddToGroup(cell.group[k], surroundProps_[i].model, surroundProps_[i].world);
-        cell.changed[k] = false;
+        GroupSurroundLot(&cell, k);
         meshes.ListGroupApart(cell.group[k]);
         surroundPropsListed += static_cast<int>(cell.props[k].size());
       }
@@ -3650,16 +3651,16 @@ float World::BeyondReachOf(bool sculpted) const {
 void World::StepEdge() {
   if (!haveMap_) return;
   HitchLog::Scope note("the map's edge made ready:", "");
-  if (sidePicture && edge_.known) return;  // (a picture for something else between: the game's frame's)
+  if ((sidePicture || extraView) && edge_.known) return;  // (a picture for something else between, or another window's: the game's frame's)
   const EdgeShown want{true, worldBeyond, frame, mapSurround};
   const bool first = !edge_.known, land = want.beyond && want.surround && !legacyMap;
-  distantLand.mayWait = first;
+  distantLand.mayWait = first || sidePicture;
   // (the far land for the edge asked for made beside the frames too: its reach is that edge's)
-  auto farReady = [&] { return !beyondLand || look != Look::Modern || distantLand.Ready(device_, BeyondReachOf(land && surround.Usable())); };
+  auto farReady = [&] { return !beyondLand || look != Look::Modern || (distantLand.PipelinesReady(device_) & distantLand.Ready(device_, BeyondReachOf(land && surround.Usable()))); };
   if (first) edge_ = want;
   else if (want.frame && !edge_.frame && !FrameReady()) return;
   else if (!want.beyond) edge_ = want;
-  else if ((!land || (edge_.beyond && edge_.surround) || SurroundReady()) && farReady()) edge_ = want;
+  else if ((!land || (edge_.beyond && edge_.surround) || SurroundReady()) && farReady() && (!land || SceneryGrouped())) edge_ = want;
   if (land && surroundAhead_.valid() && edge_.beyond && edge_.surround) {  // (first; or never left)
     TakeSurroundAhead();
     surroundTried_ = true;
@@ -3721,9 +3722,33 @@ bool World::SurroundReady() {
     device_->BeginBackgroundPipelines();
     water.PrepareClassic(true);
     device_->EndBackgroundPipelines();
+    if (look != Look::Modern) water.HurryClassic();
   }
   const bool ready = surround.Ready(device_, snowLying > 0 || snow > 0);
   return ready && (look == Look::Modern || water.ClassicReady());
+}
+
+// The squares of the scenery handed to the model renderer, a few a frame, before any of them is drawn (Begin does it for a
+// square's first frame in view: all in view in one frame, where the edge changes).
+bool World::SceneryGrouped() {
+  if (!surroundScenery) return true;
+  const auto started = std::chrono::steady_clock::now();
+  for (SurroundCell& cell : surroundCells_)
+    for (int k = 0; k < 3; ++k) {
+      if (!cell.changed[k] || cell.props[k].empty()) continue;
+      if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() > 1.5) return false;
+      GroupSurroundLot(&cell, k);
+    }
+  return true;
+}
+
+void World::GroupSurroundLot(SurroundCell* cell, int lot) {
+  if (cell->group[lot] == 0xffffffffu) cell->group[lot] = meshes.AddGroup();
+  else if (cell->changed[lot]) meshes.ClearGroup(cell->group[lot]);
+  if (cell->changed[lot])
+    for (uint32_t i : cell->props[lot])
+      if (!surroundHidden_.count(i)) meshes.AddToGroup(cell->group[lot], surroundProps_[i].model, surroundProps_[i].world);
+  cell->changed[lot] = false;
 }
 
 void World::OpenSurround() {
@@ -4200,6 +4225,7 @@ std::vector<World::MapPropPlace> World::MapPropsIn(float x0, float z0, float x1,
     if (at.x >= x0 && at.z >= z0 && at.x <= x1 && at.z <= z1 && props_[i].model && !propsHidden_.count(static_cast<uint32_t>(i))) found.push_back({&map.props[i].blueprint, at.x, at.z});
   }
   if (x0 >= 0 && z0 >= 0 && x1 <= static_cast<float>(map.width) && z1 <= static_cast<float>(map.height)) return found;
+  if (!OutsideReady()) return found;  // [edgelive] (another edge is drawn, or it is being read)
   for (size_t i = 0; i < surroundKind_.size(); ++i) {  // (ours come after them)
     const float x = surroundProps_[i].world.m[0][3], z = surroundProps_[i].world.m[2][3];
     if (x >= x0 && z >= z0 && x <= x1 && z <= z1 && !surroundHidden_.count(static_cast<uint32_t>(i))) found.push_back({&surroundKinds_[surroundKind_[i]], x, z});
@@ -6538,9 +6564,9 @@ void World::PrepareAhead() {
     device_->EndBackgroundPipelines();
   }
   if (haveMap_ && map.water.present && water.ocean.outside.heights && look == Look::Modern) {  // [edgelive] (the player's "Look" changed in a match)
-    device_->BeginBackgroundPipelines();
+    device_->BeginLaterPipelines();  // (no loading screen waits for it)
     water.PrepareClassic(true);
-    device_->EndBackgroundPipelines();
+    device_->EndLaterPipelines();
   }
   if (look != Look::Modern) return;
   // [session] what the sky and the weather make the first frame they are on (a game's sky comes with its time of day, which
@@ -6552,8 +6578,16 @@ void World::PrepareAhead() {
     if (volumetricClouds && deepClouds) clouds.PrepareDeep();  // [deepclouds]
     if (water.bedLight && oceanWaves && map.water.present) water.ocean.bed.Prepare();  // [bedlight]
     // ([edgelive] with the machinery round the map too: the player may choose the land outside in the match)
-    if (horizonWeather && haveMap_) horizon.PrepareAhead();
-    if (beyondLand && haveMap_ && terrain.beyondReach <= 0 && !sidePicture) distantLand.PreparePipelines(device_);
+    if (horizonWeather && haveMap_) {
+      if (terrain.beyondReach <= 0) device_->BeginLaterPipelines();  // (no loading screen waits for it)
+      horizon.PrepareAhead();
+      if (terrain.beyondReach <= 0) device_->EndLaterPipelines();
+    }
+    if (beyondLand && haveMap_ && terrain.beyondReach <= 0 && !sidePicture) {
+      device_->BeginLaterPipelines();
+      distantLand.PreparePipelines(device_);
+      device_->EndLaterPipelines();
+    }
     if (lightShafts && volumetricFog) sunlight.PrepareAhead();
     // [zoomhitch] what a zoom out made the first time it reached a height: the clouds laid over the scene (the eye in them)
     // and the dry ground's matt variants (the mud's: its first patch in view)

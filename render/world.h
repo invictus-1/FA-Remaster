@@ -2309,9 +2309,12 @@ class World {
   bool FrameShown() const { return edge_.known ? edge_.frame : frame; }
   // (never while the thread reading it ahead owns it)
   bool SurroundShown() const { return !legacyMap && !surroundAhead_.valid() && (edge_.known ? edge_.surround : mapSurround); }
+  struct SurroundCell;
   void StepEdge();        // (Begin's, once a frame)
   float BeyondReachOf(bool sculpted) const;  // how far out the ground beyond the edge goes, on the sculpted land or the map laid out again
   void ReadSurroundAhead();  // [surahead] (surroundAhead_ begun, for the map open)
+  bool SceneryGrouped();  // (its scenery's squares listed; true once all are)
+  void GroupSurroundLot(SurroundCell* cell, int lot);
   bool FrameReady();      // (the machinery's models made beside the frames; true once they are)
   std::vector<std::string> bordersAsked_;
   bool SurroundReady();   // (one step of making the sculpted land ready to be drawn; true when nothing is left)

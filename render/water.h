@@ -145,6 +145,9 @@ class Water {
   void Draw(const View& view);
   void PrepareClassic(bool land);  // [edgelive] (the same past the edge of a map with its own sculpted land: its shader made, once)
   // (`land`: such land is there, or is about to be. ClassicReady: a frame that draws with it waits for nothing.)
+  void HurryClassic() {  // (wanted now, should it have been asked for later)
+    if (classicOutside_ && !device_->PipelineReady(classicOutside_)) device_->HurryPipeline(classicOutside_);
+  }
   bool ClassicReady() const { return !classicOutside_ || device_->PipelineReady(classicOutside_); }
   // The modern look's water (water.cpp): into a pass that has the scene's colour ONLY, with the
   // picture as it was before the water (`behind`, one sample a pixel) and the scene's depth to read.

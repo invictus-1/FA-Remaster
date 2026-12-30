@@ -86,6 +86,8 @@ class BeyondLand {
   // [edgelive] For an edge changed in a running match: its pipelines alone, before it is wanted (once); and the land for
   // ground that goes out `reach`, made on a thread: true when it is there (or never will be), and Prepare has nothing left to make.
   void PreparePipelines(gfx::Device* device);
+  bool PipelinesReady(gfx::Device* device);  // [edgelive] (wanted from the next frames on: made beside them)
+  void PalettePass();  // (its shader, once)
   bool Ready(gfx::Device* device, float reach);
   bool mayWait = true;  // (Prepare: the frame may wait for its making, as a map's first does; else it is made beside the frames and drawn once there)
   ~BeyondLand() {

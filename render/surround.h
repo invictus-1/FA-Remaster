@@ -222,7 +222,9 @@ class Surround {
   };
   void Make(bool astraSeams = false, Prepared* ahead = nullptr);  // [setonsastra] (astraSeams: Astra's SETONS_R, its seams joined)
   std::future<Prepared> making_;
-  void TakeMade();
+  std::unique_ptr<Prepared> taken_;  // (being handed to the card: Ready, one of them a frame)
+  bool TakeMade(bool all);  // (true once it is over, made or not)
+  bool Made();              // (all there; else let go of, and tried again a few times)
   gfx::Device* device_ = nullptr;
   gfx::Pipeline pipeline_;
   gfx::Buffer vertices_, indices_;

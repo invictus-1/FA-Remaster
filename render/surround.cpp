@@ -722,6 +722,7 @@ const AstraLook* V123Look(const Surround& s) { return s.astraMap && s.astraSeton
 
 void Surround::Forget() {
   if (making_.valid()) making_.get();  // [edgelive] (what it prepared let go of)
+  taken_.reset();
   if (device_) {
     for (gfx::Buffer* b : {&vertices_, &indices_})
       if (*b) device_->Destroy(*b);
@@ -1212,12 +1213,12 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   if (!on || failed_ || heights_.empty()) return;
   device_ = device;
   if (!BlockOutPipeline()) return;
-  if (making_.valid()) TakeMade();  // [edgelive] (wanted at once after all: waited for)
+  if (making_.valid() || taken_) TakeMade(true);  // [edgelive] (wanted at once after all: waited for)
   if (failed_) return;
   if (!made_) {
     // [setonsastra] (passed in: Make may run on the loading thread for a map warming behind)
     Make(astraMap);
-    made_ = true;
+    if (!Made()) return;
   }
   // (the detail look) with the map's ground's masks, unless the block-out is asked for: its pipeline made the first time
   // (where it cannot be, the block-out is drawn), the map's upper layer by its layers asked once
@@ -1242,9 +1243,9 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   // [edgelive] the original look's shader beside it, so that the player's "Look" changed in a match waits for nothing
   if (now_ && !classicAhead_) {
     classicAhead_ = true;
-    if (!classic) device_->BeginBackgroundPipelines();
+    if (!classic) device_->BeginLaterPipelines();  // (no loading screen waits for it)
     ClassicPipeline(detailNow_);
-    if (!classic) device_->EndBackgroundPipelines();
+    if (!classic) device_->EndLaterPipelines();
   }
 }
 
@@ -1273,13 +1274,14 @@ bool Surround::Ready(gfx::Device* device, bool snowing) {  // [edgelive]
   if (failed_ || heights_.empty()) return true;
   device_ = device;
   if (!made_) {
-    if (!making_.valid())
+    if (taken_) TakeMade(false);
+    else if (!making_.valid())
       making_ = std::async(std::launch::async, [this, seams = astraMap] {
         Prepared p;
         Make(seams, &p);
         return p;
       });
-    else if (making_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) TakeMade();
+    else if (making_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) TakeMade(false);
     return false;
   }
   const bool detail = !masks_.empty() && !blockOut && masksTexture_;
@@ -1294,9 +1296,10 @@ bool Surround::Ready(gfx::Device* device, bool snowing) {  // [edgelive]
   behind();
   if (classic) wanted[2] = ClassicPipeline(detail && wanted[1]);
   device_->EndBackgroundPipelines();
+  bool ready = true;
   for (gfx::Pipeline p : wanted)
-    if (p && !device_->PipelineReady(p)) return false;
-  return true;
+    if (p && !device_->PipelineReady(p)) device_->HurryPipeline(p), ready = false;
+  return ready;
 }
 
 // [edgelive] The original look's shader, from the text of the others: the layers as the map's ground has them in that look
@@ -1405,28 +1408,42 @@ gfx::Pipeline Surround::DetailPipeline(bool snow, bool leanNow) {
 // What is drawn, made for the surround read (Open) the first time it is wanted: its heights as a texture with smaller
 // levels, and its ground in parts of 64 samples, each at one fineness by how far from the map it lies, with a skirt
 // round it; then the curtain along the map's four edges.
-void Surround::TakeMade() {  // [edgelive]
-  if (!making_.valid()) return;
+bool Surround::TakeMade(bool all) {  // [edgelive]
+  if (making_.valid()) taken_ = std::make_unique<Prepared>(making_.get());
+  if (!taken_) return true;
   HitchLog::Scope note("the map's surround: handed to the card", "");
-  Prepared p = making_.get();
-  auto texture = [&](std::unique_ptr<gfx::Device::Prepared>& from, gfx::Texture* to) {
-    if (from) *to = device_->FinishTexture(std::move(from));
-  };
-  texture(p.height, &texture_);
-  texture(p.masks, &masksTexture_);
-  texture(p.masks2, &masks2Texture_);
-  texture(p.forest, &forestTexture_);
-  if (p.vertices) vertices_ = device_->FinishBuffer(std::move(p.vertices));
-  if (p.indices) indices_ = device_->FinishBuffer(std::move(p.indices));
+  Prepared& p = *taken_;
+  const std::pair<std::unique_ptr<gfx::Device::Prepared>*, gfx::Texture*> textures[] = {
+      {&p.height, &texture_}, {&p.masks, &masksTexture_}, {&p.masks2, &masks2Texture_}, {&p.forest, &forestTexture_}};
+  const std::pair<std::unique_ptr<gfx::Device::Prepared>*, gfx::Buffer*> buffers[] = {{&p.vertices, &vertices_}, {&p.indices, &indices_}};
+  for (const auto& [from, to] : textures)
+    if (*from) {
+      *to = device_->FinishTexture(std::move(*from));
+      from->reset();
+      if (!all) return false;
+    }
+  for (const auto& [from, to] : buffers)
+    if (*from) {
+      *to = device_->FinishBuffer(std::move(*from));
+      from->reset();
+      if (!all) return false;
+    }
+  taken_.reset();
+  Made();
+  return true;
+}
+
+bool Surround::Made() {
   made_ = texture_ && vertices_ && indices_;
-  if (made_ || heights_.empty()) return;
+  if (made_ || heights_.empty()) return made_;
   for (gfx::Texture* t : {&texture_, &masksTexture_, &masks2Texture_, &forestTexture_})
     if (*t) device_->Destroy(*t), *t = {};
   for (gfx::Buffer* b : {&vertices_, &indices_})
     if (*b) device_->Destroy(*b), *b = {};
-  if (++madeTries_ < 3) return;  // (made again, the next time it is asked for)
+  if (++madeTries_ < 3) return false;  // (made again, the next time it is asked for)
   fprintf(stderr, "render: the map's surround: the card has no room for it (the map laid out again stands past the edge)\n");
   failed_ = true;
+  return false;
 }
 
 void Surround::Make(bool astraSeams, Prepared* ahead) {
