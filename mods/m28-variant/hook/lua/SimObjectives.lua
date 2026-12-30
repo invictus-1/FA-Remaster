@@ -72,6 +72,14 @@ Reclaim = function(Type, Complete, Title, Description, Target)
     return M28OldReclaim(Type, Complete, Title, Description, Target)
 end
 
+-- FA Remastered variant: ObjectiveAdded in M28Events.lua knows a capture mission by Target.captured == 0. FAF set
+-- that field itself up to version 3840; from 3841 on it counts in a local variable, so it is set here.
+local M28OldCapture = Capture
+Capture = function(Type, Complete, Title, Description, Target)
+    Target.captured = 0
+    return M28OldCapture(Type, Complete, Title, Description, Target)
+end
+
 
 --Destructive hook:
 MakeListFromTarget = function(Target)

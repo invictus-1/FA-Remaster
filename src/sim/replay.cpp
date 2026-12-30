@@ -228,7 +228,7 @@ int HeaderGameVersion(const std::string& versionLine) {
 
 std::string GameVersionLine(int version) { return "Supreme Commander v1.50." + std::to_string(version); }
 
-static bool KnownGameVersion(int n) { return n == kGameVersion3599 || n == kGameVersion3839 || n == kGameVersion3840; }
+static bool KnownGameVersion(int n) { return n == kGameVersion3599 || n == kGameVersion3839 || n == kGameVersion3840 || n == kGameVersion3841; }
 static std::atomic<int> g_newGameVersion{kNewGameVersion};
 
 int NewGameVersion() {

@@ -2455,7 +2455,14 @@ void MeshRenderer::BuildRows(Entry* entry, float* rows) {
   thread_local std::vector<float> rowsHere;  // (each bone's row as written: the buffer itself is slow to read back)
   if (ownFrom < bones.size()) hiddenHere.assign(bones.size(), 0), hiddenAt.resize(bones.size()), rowsHere.resize(bones.size() * 12);
   size_t ia = 0, ib = 0;
+  // [standin] (the row of the bone whose showing also shows another's part, and where that part's row goes when it is hidden)
+  const size_t standsFor = entry->model->standsFor < 0 ? bones.size() : static_cast<size_t>(entry->model->standsFor);
+  const size_t standsWhile = entry->model->standsFor < 0 ? bones.size() : static_cast<size_t>(entry->model->standsWhile);
+  float stands[12];
+  bool standsShown = false;
+  float* standsAt = nullptr;
   const auto keep = [&](size_t i, const float* row) {  // [ownbones]
+    if (i == standsWhile) std::copy(row, row + 12, stands), standsShown = true;  // [standin]
     if (ownFrom < bones.size()) std::copy(row, row + 12, rowsHere.data() + i * 12);
   };
   for (size_t i = 0; i < bones.size(); ++i, out += 12) {
@@ -2471,6 +2478,7 @@ void MeshRenderer::BuildRows(Entry* entry, float* rows) {
       const Vec3 at = Vec3{h->position[0], h->position[1], h->position[2]} * toModel;
       const float gone[12] = {0, 0, 0, at.x, 0, 0, 0, at.y, 0, 0, 0, at.z};
       std::copy(gone, gone + 12, out);
+      if (i == standsFor) standsAt = out;  // [standin]
       if (ownFrom < bones.size()) hiddenHere[i] = 1, hiddenAt[i] = at;  // ([upgradeflicker] for the parts on it)
       continue;
     }
@@ -2510,6 +2518,7 @@ void MeshRenderer::BuildRows(Entry* entry, float* rows) {
     std::copy(row, row + 12, out);
     keep(i, row);
   }
+  if (standsAt && standsShown) std::copy(stands, stands + 12, standsAt);  // [standin] (both rest at one place, on one bone)
   // [machinery] how strongly each bone glows, after the rows (a model whose machinery has glows: kind13)
   if (entry->model->machinery && entry->model->machinery->glows) {
     float* g = rows + static_cast<size_t>(entry->rows) * 4 + bones.size() * 12;
@@ -3273,7 +3282,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool laid = s.prepass && !depthOnly && early;  // (its depth laid in the round before)
     const int wanted = depthOnly ? (lod->leaves ? 7 : 6)
                        : laid ? (lod->leaves ? 9 : 8)
-                       : shadowPass ? 0 : glass ? (!lod->glass ? 12 : lod->unlit == 3 ? 13 : lod->shield && lod->faction == 3 && shieldsAdd ? 14 : lod->impact == 1 || lod->shell ? 5 : lod->nuke == 1 ? (lod->rgbOnly ? 11 : 4) : lod->rgbOnly ? 10 : 3)
+                       : shadowPass ? 0 : glass ? (!lod->glass ? 12 : lod->unlit == 3 ? 13 : lod->mote || (lod->shield && lod->faction == 3 && shieldsAdd) ? 14 : lod->impact == 1 || lod->shell ? 5 : lod->nuke == 1 ? (lod->rgbOnly ? 11 : 4) : lod->rgbOnly ? 10 : 3)
                        : lod->blend ? 2 : lod->leaves ? 1 : 0;
     const bool bends = blasts && lod->sway > 0;  // (what sways, while blasts' waves are under way: the shaders with them)
     const bool reacts = plants && (lod->sway > 0 || (lod->wreck && lod->leaves));  // [plants] (and the game's burnt trees)

@@ -2022,7 +2022,7 @@ bool Sim::Start(const SessionDescription& session) {
   {
     const int asked = HeaderGameVersion(session.header.version);
     const bool plain = PlainGameFiles(*vfs_);  // (3599 is known only with the scripts it belongs to)
-    const auto rules = [&](int n) { return n >= kGameVersion3840 ? kGameVersion3840 : plain && n == kGameVersion3599 ? n : kGameVersion3839; };
+    const auto rules = [&](int n) { return n >= kGameVersion3841 ? kGameVersion3841 : n >= kGameVersion3840 ? kGameVersion3840 : plain && n == kGameVersion3599 ? n : kGameVersion3839; };
     int v = rules(asked);
     if (const char* o = getenv("MOHO64_GAME_VERSION"); o && *o) v = rules(std::atoi(o));
     else if (asked != v)

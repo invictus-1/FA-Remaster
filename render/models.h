@@ -154,6 +154,7 @@ struct ModelLod {
   // where it is hit, its textures sliding over it by its age
   int impact = 0;
   int unlit = 0;
+  bool mote = false;  // [motes] "SonanceFade": a glowing mote whose drawn size also says how far it has faded in (World::DrawProjectiles)
   // A personal shield's shell round a unit (ModelCache::ShieldShell): nothing but round its hits, where its
   // lattice (the albedo) lights up.
   bool shell = false;
@@ -252,6 +253,10 @@ struct Model {
     Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
   };
   std::vector<BoneBox> boneBoxes;
+  // [standin] Two of its bones, or -1: `standsFor` holds a part of this model, `standsWhile` none, and the part is drawn
+  // while either is shown (a game file may split one part into two that this model still has as one: FAF 3841's Seraphim
+  // commander, whose amplifier upgrade shows a bone of its own now). MeshRenderer::BuildRows, Debris.
+  int standsFor = -1, standsWhile = -1;
   // Its triangles at rest, for where a hit lies on it (unit_wear.h; made while ModelCache::hitShapes is set); null: none.
   std::shared_ptr<const HitShape> hitShape;
   // (debris, debris.h) A unit's: a few places its finest level's paint lies on its texture, spread over its surface by
