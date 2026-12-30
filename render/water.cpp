@@ -1741,7 +1741,7 @@ gfx::Pipeline Water::PlainPipeline(std::string* error, bool outside) {
             "  float past = OutsideMap(i.world);\n"
             "  [branch] if (past > 0) {\n"
             "    float land = outHeights.SampleLevel(samplerLinearClamp, ((xz - outGrid.xy) * outGrid.z + 0.5) * outGrid.w, 0) * outLevels.x;\n"
-            "    float deep = saturate((surfaceColor.w - land) * outLevels.y), own = smoothstep(0, 6, past);\n"
+            "    float deep = saturate((surfaceColor.w - land) * outLevels.y), own = smoothstep(0, 60, past);\n"
             "    water.g = lerp(water.g, deep, own);\n"
             "    water.ra = lerp(water.ra, float2(1, 1 - saturate(deep * 12)), own);\n"
             "  }\n"

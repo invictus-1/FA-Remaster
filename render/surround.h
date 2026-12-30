@@ -77,6 +77,8 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -93,6 +95,9 @@ class Terrain;
 
 class Surround {
  public:
+  ~Surround() {
+    if (making_.valid()) making_.wait();  // [edgelive] (its thread writes what goes before it)
+  }
   bool astraMap = false;  // [setonsdefault] Astra's SETONS_R map look in this world (World::Open sets it; cinematic.h)
   const struct AstraSetons* astraSetons = nullptr;  // [setonsv123] her look and masks (World::astraSetons; on() when read)
   float seam = 16;         // over how many world units outside the edge its heights are taken toward the map's edge
@@ -208,7 +213,14 @@ class Surround {
     uint32_t first = 0, count = 0;
   };
   void CarryGround(const MapData& map, float reach);  // [groundcarry] (Open: the map's own ground out over the border)
-  void Make(bool astraSeams = false);  // [setonsastra] (astraSeams: Astra's SETONS_R, its seams joined)
+  // [edgelive] What it is drawn from on the card: its textures and its triangles, each made at once (Make) or prepared on a thread
+  // (Ready: `parts_` and `mips_` are the thread's until TakeMade; it reads the ground as read, so Open and Forget wait for it).
+  struct Prepared {
+    std::unique_ptr<gfx::Device::Prepared> height, masks, masks2, forest, vertices, indices;
+  };
+  void Make(bool astraSeams = false, Prepared* ahead = nullptr);  // [setonsastra] (astraSeams: Astra's SETONS_R, its seams joined)
+  std::future<Prepared> making_;
+  void TakeMade();
   gfx::Device* device_ = nullptr;
   gfx::Pipeline pipeline_;
   gfx::Buffer vertices_, indices_;

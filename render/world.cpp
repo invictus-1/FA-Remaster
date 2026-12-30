@@ -2459,8 +2459,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     surround.sightFrom = surroundSceneryFrom;
     surround.sightTo = surroundSceneryTo;
     // (sky) with the land far off on, farther: BeyondLand::reach; (surround) as far as the map's surround goes
-    terrain.beyondReach = sculpted ? surround.Reach()
-                                   : (beyondLand ? std::clamp(distantLand.reach, 0.6f, 1.0f) : 0.6f) * static_cast<float>(std::min(map.width, map.height));
+    terrain.beyondReach = BeyondReachOf(sculpted);
+    if (!modern && beyondLand && !sidePicture) distantLand.Ready(device_, terrain.beyondReach);  // [edgelive] (made for the player's "Look" changed in the match)
     terrain.beyondCopies = !sculpted;
     if (sculpted && surround.Heights()) {  // [seastrip] (the sea's own ground past the edge: Ocean::Outside)
       water.ocean.outside.heights = surround.Heights();
@@ -3608,12 +3608,20 @@ void World::TakeSurroundAhead() {
 
 // [edgelive] The map's edge for this frame (world.h). The sculpted land's first use in a running match is made ready a step
 // a frame with the edge drawn as it was; at a map's first frame at once, as ever.
+float World::BeyondReachOf(bool sculpted) const {
+  if (sculpted) return surround.Reach();
+  return (beyondLand ? std::clamp(distantLand.reach, 0.6f, 1.0f) : 0.6f) * static_cast<float>(std::min(map.width, map.height));
+}
+
 void World::StepEdge() {
   if (!haveMap_) return;
   if (sidePicture && edge_.known) return;  // (a picture for something else between: the game's frame's)
   const EdgeShown want{true, worldBeyond, frame, mapSurround};
   const bool first = !edge_.known, land = want.beyond && want.surround && !legacyMap;
-  if (first || !land || (edge_.beyond && edge_.surround) || SurroundReady()) edge_ = want;
+  // (the far land for the edge asked for made beside the frames too: its reach is that edge's)
+  auto farReady = [&] { return !beyondLand || look != Look::Modern || distantLand.Ready(device_, BeyondReachOf(land && surround.Usable())); };
+  if (first || !want.beyond) edge_ = want;
+  else if ((!land || (edge_.beyond && edge_.surround) || SurroundReady()) && farReady()) edge_ = want;
   if (land && surroundAhead_.valid() && edge_.beyond && edge_.surround) {  // (first; or never left)
     TakeSurroundAhead();
     surroundTried_ = true;
@@ -6451,7 +6459,9 @@ void World::PrepareAhead() {
     if (volumetricClouds && volumeExplosions) clouds.PrepareRings();
     if (volumetricClouds && deepClouds) clouds.PrepareDeep();  // [deepclouds]
     if (water.bedLight && oceanWaves && map.water.present) water.ocean.bed.Prepare();  // [bedlight]
-    if (horizonWeather && terrain.beyondReach > 0) horizon.PrepareAhead();
+    // ([edgelive] with the machinery round the map too: the player may choose the land outside in the match)
+    if (horizonWeather && haveMap_) horizon.PrepareAhead();
+    if (beyondLand && haveMap_ && terrain.beyondReach <= 0 && !sidePicture) distantLand.PreparePipelines(device_);
     if (lightShafts && volumetricFog) sunlight.PrepareAhead();
     // [zoomhitch] what a zoom out made the first time it reached a height: the clouds laid over the scene (the eye in them)
     // and the dry ground's matt variants (the mud's: its first patch in view)
@@ -6484,7 +6494,7 @@ void World::PrepareAhead() {
     }
     if (map.water.present) wakes.Prepare(lifted);
     if (lifted) hullWash.Prepare();
-    if (lifted && horizonWeather && terrain.beyondReach > 0) horizon.PrepareRide();  // [oceansoft] (asked for further below while the ocean is off)
+    if (lifted && horizonWeather && haveMap_) horizon.PrepareRide();  // [oceansoft] (asked for further below while the ocean is off)
     if (lifted) decals.PrepareRide();  // [seamarks] (wanted with the first click on a ship)
     if (ribbons.remastered) ribbons.tracks.Prepare();  // [beamlayers]
     device_->EndBackgroundPipelines();
@@ -6519,7 +6529,7 @@ void World::PrepareAhead() {
     device_->BeginLaterPipelines();
     if (water.bedLight && look == Look::Modern) water.ocean.bed.Prepare();
     // (whatever oceanLift says now: the game switches it on with the ocean, WorldPicture)
-    if (horizonWeather && terrain.beyondReach > 0 && look == Look::Modern) horizon.PrepareRide();
+    if (horizonWeather && haveMap_ && look == Look::Modern) horizon.PrepareRide();
     device_->EndLaterPipelines();
     device_->EndBackgroundPipelines();
   }

@@ -2310,6 +2310,7 @@ class World {
   // (never while the thread reading it ahead owns it)
   bool SurroundShown() const { return !legacyMap && !surroundAhead_.valid() && (edge_.known ? edge_.surround : mapSurround); }
   void StepEdge();        // (Begin's, once a frame)
+  float BeyondReachOf(bool sculpted) const;  // how far out the ground beyond the edge goes, on the sculpted land or the map laid out again
   bool SurroundReady();   // (one step of making the sculpted land ready to be drawn; true when nothing is left)
   void OpenSurround();    // (looked for beside the map's file, once)
   bool surroundTried_ = false;  // (looked for, for the map open)

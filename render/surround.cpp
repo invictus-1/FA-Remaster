@@ -719,6 +719,7 @@ const AstraLook* V123Look(const Surround& s) { return s.astraMap && s.astraSeton
 }  // namespace
 
 void Surround::Forget() {
+  if (making_.valid()) making_.get();  // [edgelive] (what it prepared let go of)
   if (device_) {
     for (gfx::Buffer* b : {&vertices_, &indices_})
       if (*b) device_->Destroy(*b);
@@ -1207,6 +1208,7 @@ void Surround::Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLan
   if (!on || failed_ || heights_.empty()) return;
   device_ = device;
   if (!BlockOutPipeline()) return;
+  if (making_.valid()) TakeMade();  // [edgelive] (wanted at once after all: waited for)
   if (!made_) {
     // [setonsastra] (passed in: Make may run on the loading thread for a map warming behind)
     Make(astraMap);
@@ -1266,8 +1268,13 @@ bool Surround::Ready(gfx::Device* device) {  // [edgelive]
   if (failed_ || heights_.empty()) return true;
   device_ = device;
   if (!made_) {
-    Make(astraMap);
-    made_ = true;
+    if (!making_.valid())
+      making_ = std::async(std::launch::async, [this, seams = astraMap] {
+        Prepared p;
+        Make(seams, &p);
+        return p;
+      });
+    else if (making_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) TakeMade();
     return false;
   }
   device_->BeginBackgroundPipelines();
@@ -1388,8 +1395,27 @@ gfx::Pipeline Surround::DetailPipeline(bool snow, bool leanNow) {
 // What is drawn, made for the surround read (Open) the first time it is wanted: its heights as a texture with smaller
 // levels, and its ground in parts of 64 samples, each at one fineness by how far from the map it lies, with a skirt
 // round it; then the curtain along the map's four edges.
-void Surround::Make(bool astraSeams) {
+void Surround::TakeMade() {  // [edgelive]
+  if (!making_.valid()) return;
+  Prepared p = making_.get();
+  auto texture = [&](std::unique_ptr<gfx::Device::Prepared>& from, gfx::Texture* to) {
+    if (from) *to = device_->FinishTexture(std::move(from));
+  };
+  texture(p.height, &texture_);
+  texture(p.masks, &masksTexture_);
+  texture(p.masks2, &masks2Texture_);
+  texture(p.forest, &forestTexture_);
+  if (p.vertices) vertices_ = device_->FinishBuffer(std::move(p.vertices));
+  if (p.indices) indices_ = device_->FinishBuffer(std::move(p.indices));
+  made_ = true;
+}
+
+void Surround::Make(bool astraSeams, Prepared* ahead) {
   const auto started = std::chrono::steady_clock::now();
+  auto texture = [&](const gfx::TextureDesc& desc, gfx::Texture* to, std::unique_ptr<gfx::Device::Prepared> Prepared::*later) {
+    if (ahead) ahead->*later = device_->PrepareTexture(desc);
+    else *to = device_->CreateTexture(desc);
+  };
   const int n = samples_;
   {  // the texture: each smaller level the mean of four of the one before
     std::vector<uint16_t> all(heights_);
@@ -1416,7 +1442,7 @@ void Surround::Make(bool astraSeams) {
     td.format = gfx::Format::R16;
     td.data = all.data();
     td.dataSize = all.size() * sizeof(uint16_t);
-    texture_ = device_->CreateTexture(td);
+    texture(td, &texture_, &Prepared::height);
     mips_ = levels;
   }
   // (the detail look) the masks and the forest as textures, with smaller levels
@@ -1428,7 +1454,7 @@ void Surround::Make(bool astraSeams) {
     td.format = gfx::Format::RGBA8;
     td.data = all.data();
     td.dataSize = all.size();
-    masksTexture_ = device_->CreateTexture(td);
+    texture(td, &masksTexture_, &Prepared::masks);
   }
   if (!masks2_.empty()) {
     std::vector<uint8_t> all(masks2_);
@@ -1438,7 +1464,7 @@ void Surround::Make(bool astraSeams) {
     td.format = gfx::Format::RGBA8;
     td.data = all.data();
     td.dataSize = all.size();
-    masks2Texture_ = device_->CreateTexture(td);
+    texture(td, &masks2Texture_, &Prepared::masks2);
   }
   if (!forest_.empty()) {
     std::vector<uint8_t> all(forest_);
@@ -1448,7 +1474,7 @@ void Surround::Make(bool astraSeams) {
     td.format = gfx::Format::R8;
     td.data = all.data();
     td.dataSize = all.size();
-    forestTexture_ = device_->CreateTexture(td);
+    texture(td, &forestTexture_, &Prepared::forest);
   }
 
   const float W = mapSize_[0], H = mapSize_[1];
@@ -1579,13 +1605,15 @@ void Surround::Make(bool astraSeams) {
     vb.stride = sizeof(float) * 3;
     vb.size = static_cast<uint32_t>(points.size() * sizeof(float));
     vb.data = points.data();
-    vertices_ = device_->CreateBuffer(vb);
+    if (ahead) ahead->vertices = device_->PrepareBuffer(vb);
+    else vertices_ = device_->CreateBuffer(vb);
     gfx::BufferDesc ib;
     ib.kind = gfx::BufferKind::Index;
     ib.stride = 4;
     ib.size = static_cast<uint32_t>(list.size() * sizeof(uint32_t));
     ib.data = list.data();
-    indices_ = device_->CreateBuffer(ib);
+    if (ahead) ahead->indices = device_->PrepareBuffer(ib);
+    else indices_ = device_->CreateBuffer(ib);
   }
   printf("render: the map's surround: %zu triangles in %zu parts, %zu points (made in %.0f ms)\n", list.size() / 3, parts_.size(), points.size() / 3,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
