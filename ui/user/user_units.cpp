@@ -1411,6 +1411,13 @@ int l_GetWorkProgress(lua_State* L) {
   lua_pushnumber(L, CheckUnit(L, 1)->view.workProgress);
   return 1;
 }
+// UserUnit:GetFractionComplete(): how much of the unit is built, 1 once it is finished. Not a function of the original's
+// interface (there only the simulation's Entity has it): FAF's program gives it to the interface's units too, and its
+// scripts call it from game version 3841 on wherever a unit with a factory of its own (a Fatboy, a carrier) is selected.
+int l_GetFractionComplete(lua_State* L) {
+  lua_pushnumber(L, CheckUnit(L, 1)->view.fractionComplete);
+  return 1;
+}
 int l_IsDead(lua_State* L) {
   UserUnit* u = ToUnit(L, 1);  // a unit that is gone is dead, and no error
   lua_pushboolean(L, !u || u->gone || u->view.dead);
@@ -7130,6 +7137,7 @@ void RegisterUserUnitBindings(lua_State* L) {
   SetMethod(L, cls, "GetHealth", l_GetHealth);
   SetMethod(L, cls, "GetMaxHealth", l_GetMaxHealth);
   SetMethod(L, cls, "GetWorkProgress", l_GetWorkProgress);
+  SetMethod(L, cls, "GetFractionComplete", l_GetFractionComplete);
   SetMethod(L, cls, "IsDead", l_IsDead);
   SetMethod(L, cls, "IsIdle", l_IsIdle);
   SetMethod(L, cls, "IsInCategory", l_IsInCategory);
