@@ -61,7 +61,7 @@ static constexpr float kLightGroupShare = 0.15f;
 // only where its grid of heights reaches.
 static bool SurroundGroundOf(const World& w, float x, float z, float* y) {
   if (x >= 0 && z >= 0 && x <= static_cast<float>(w.map.width) && z <= static_cast<float>(w.map.height)) return false;
-  if (!w.worldBeyond || !w.mapSurround || w.look != Look::Modern || w.surroundAhead_.valid() || !w.surround.Usable()) return false;
+  if (!w.BeyondShown() || !w.SurroundShown() || w.surroundAhead_.valid() || !w.surround.Usable()) return false;
   const float* origin = w.surround.Origin();
   const float reach = static_cast<float>(w.surround.Samples() - 1) * w.surround.Step();
   if (x < origin[0] || z < origin[1] || x > origin[0] + reach || z > origin[1] + reach) return false;
@@ -460,6 +460,7 @@ struct WorldPicture::Impl {
       Camera camera;
       bool cameraGiven = false;
       int width = 0, height = 0;
+      bool otherLook = false;  // [edgelive] (drawn in the remastered look: a map opened in the original one)
       Bundles bundles{};
       int focusArmy = 0;
       uint64_t allies = 0;
@@ -498,6 +499,10 @@ struct WorldPicture::Impl {
     std::vector<FramePropEvent> beatProps;
     std::vector<Vec3> beatColors;
     int roundFrames = 0;  // (the warm frames of this round: WarmFrame's; at most 8)
+    // [edgelive] A map opened in the original look: warmed in the remastered one first, a round of its own, so that the player's
+    // "Look" changed in the match finds the remaster's ground, sky and water made (2026-12-30: 1.6 s in one picture). Not on a
+    // card short of room, which then makes them when the look is changed, nor where the map is opened again in a game.
+    bool otherLookDone = false;
   };
   std::vector<moho::PropEvent> heldProps;  // [session] (PrepareSession: the simulation's props' events, for the next beat)
   // [deposits] (PrepareSession: the effect events its reading of the first beat took - the deposits' marks among them -, for
@@ -1432,6 +1437,14 @@ void WorldPicture::SetLoadCamera(const Camera& camera) {
 // them to the world shown (with l.warmLock held).
 void WorldPicture::Impl::AskWarm(Load& l) {
   Load::WarmSetup& s = l.setup;
+  const bool begun = s.otherLook;  // (said once: what its first warm frame makes would be counted against its second)
+  s.otherLook = false;
+  if (!l.otherLookDone && l.warmClock == 0 && l.world->look == Look::Original) {  // (the loading thread waits for this: the world is still)
+    uint64_t budget = 0, used = 0;
+    // (what it makes, 1.0 GB on SETONS_R with every look on, 2026-12-30, and the gigabyte World's making ahead of units asks for)
+    s.otherLook = begun || !device->MemoryBudget(&budget, &used) || budget == 0 || used + (uint64_t{9} << 28) < budget / 100 * 85;
+  }
+  if (!s.otherLook) l.otherLookDone = true;
   s.camera = l.camera;
   s.cameraGiven = l.cameraGiven;
   s.width = device->Width();
@@ -1515,6 +1528,8 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
       w.timeOfDay = s.dayStart;
       w.weatherAuto = s.weather;
     }
+    const Look own = w.look;
+    if (s.otherLook) w.look = Look::Modern;  // [edgelive]
     l.device->BeginRecording();
     w.photo = true;
     w.Begin(camera, s.width, s.height, static_cast<float>(l.warmClock), l.warmClock);  // ([devicelost] 0 but for a map opened again in a game)
@@ -1523,6 +1538,7 @@ void WorldPicture::Impl::WarmBehind(Load& l, bool withBeat) {
       w.AddFrame(*l.beat, l.beatColors);
     }
     w.Render();
+    w.look = own;
     w.warmAll = false;
     w.photo = false;
     w.cameraCut = true;  // (its first frame shown keeps nothing of these)
@@ -1578,7 +1594,13 @@ void WorldPicture::Impl::WarmFrame(Load& l) {
     l.device->TakeWarmth(&asked, &notMade);
     ++l.warmFrames;
     ++l.roundFrames;  // ([session] a round of its own after the session's models)
-    warmed = (asked == 0 && notMade == 0) || l.roundFrames >= 8;
+    warmed = (asked == 0 && notMade == 0) || l.roundFrames >= (l.setup.otherLook ? 24 : 8);
+    if (warmed && l.setup.otherLook) {  // [edgelive] (now in the look it is shown in)
+      l.otherLookDone = true;
+      l.scenesBuilt = false;
+      l.roundFrames = 0;
+      warmed = false;
+    }
     device->SetPhotoWindow(warmed ? -1 : 0, warmed ? -1 : 0);  // (its picture let go of after the last)
     depthIsWindow = false;  // (the scene's depth there is the warm frame's: FocusAt reads the world shown's)
     l.warmLongestMs = std::max(l.warmLongestMs, (SteadySeconds() - t0) * 1000.0);

@@ -22,6 +22,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <future>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -81,6 +83,16 @@ class BeyondLand {
   // for a side picture): the land made for the map the first time it is wanted, and its colours from the map's ground
   // (that dispatches, so outside a pass).
   void Prepare(gfx::Device* device, bool on, Terrain& terrain);
+  // [edgelive] For an edge changed in a running match: its pipelines alone, before it is wanted (once); and the land for
+  // ground that goes out `reach`, made on a thread: true when it is there (or never will be), and Prepare has nothing left to make.
+  void PreparePipelines(gfx::Device* device);
+  bool PipelinesReady(gfx::Device* device);  // [edgelive] (wanted from the next frames on: made beside them)
+  void PalettePass();  // (its shader, once)
+  bool Ready(gfx::Device* device, float reach);
+  bool mayWait = true;  // (Prepare: the frame may wait for its making, as a map's first does; else it is made beside the frames and drawn once there)
+  ~BeyondLand() {
+    if (making_.valid()) making_.wait();  // (its thread reads what goes before it)
+  }
   // The map's colours where its ground is low by the water, level, high and steep (4 x 1, as stored), for what else
   // lies beyond the map and is coloured from it (the map's surround, surround.h): made the first time it is asked for
   // once a map is open (it dispatches: between passes); none where it cannot be made.
@@ -88,22 +100,35 @@ class BeyondLand {
   // Into the scene's pass, after what stands on the map and before the clouds and the sky (the small lights bound).
   bool On() const { return now_; }
   void Draw(const View& view);
-  int Triangles() const { return static_cast<int>(indexCount_ / 3); }
+  int Triangles() const { return static_cast<int>(land_.indexCount / 3); }
 
  private:
-  void Make(float reach);
+  // [edgelive] The land as made for one reach: what is drawn now (land_), and the one drawn before it (other_), so that the
+  // edge changed there and back makes nothing again.
+  struct Land {
+    float reach = 0;                         // how far out the ground goes that it was made for (0: none)
+    gfx::Buffer vertices, indices;
+    gfx::Texture heights;
+    uint32_t indexCount = 0;
+    int rings = 0, round = 0;                // the ring's points: out from the map, and round it
+    float inner = 1, outer = 2;              // the innermost and outermost rings' radius
+    float top = 0, start = 0;                // the highest it rises over the sea, where it may begin
+    std::unique_ptr<gfx::Device::Prepared> madeVertices, madeIndices, madeHeights;  // (until Finish)
+  };
+  Land Make(float reach, bool workers) const;  // (on any thread)
+  void Finish(Land* land);                     // (on the frames' thread)
+  void LetGo(Land* land);
+  Land land_, other_;
+  std::future<Land> making_;
+  float makingReach_ = 0;
   bool MakePipelines();
   gfx::Device* device_ = nullptr;
   gfx::Pipeline pipeline_, palettePass_;
-  gfx::Buffer vertices_, indices_;
-  gfx::Texture heights_, palette_;
-  uint32_t indexCount_ = 0;
-  bool made_ = false, tried_ = false, failed_ = false, paletteMade_ = false, paletteTried_ = false, now_ = false;
-  int rings_ = 0, round_ = 0;              // the ring's points: out from the map, and round it
+  gfx::Texture palette_;
+  int madeTries_ = 0;  // [edgelive] (a card with no room for it: asked again, not for ever)
+  bool tried_ = false, failed_ = false, paletteMade_ = false, paletteTried_ = false, now_ = false;
   float middle_[2] = {0, 0};               // the map's middle (world x, z)
-  float inner_ = 1, outer_ = 2;            // the innermost and outermost rings' radius
-  float madeReach_ = 0;                    // how far out the ground went when it was made (made again when that changes)
-  float sea_ = 0, top_ = 0, start_ = 0;    // the sea's level, the highest the land may rise over it, where it may begin
+  float sea_ = 0;                          // the sea's level
   float mapSize_[2] = {1, 1};
   // what is read of the map when it is opened (Forget): whether one is, its seed, its highest ground over the sea, and
   // for 256 directions round its middle how much of its edge that way is land and how high that land stands
