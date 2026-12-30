@@ -208,9 +208,6 @@ struct TargetRes {
 
 enum class Page { None, Welcome, Checks, Options, Installing, Done, Uninstall, Home, Parts, News, Help };
 
-// Set when the window's uninstall removed an install (main then lets its uninstall.exe go).
-bool g_removed_own = false;
-
 enum Id {
     kIdNone = -1, kIdClose = 1, kIdInstall, kIdWhat, kIdBack, kIdContinue, kIdChooseFaf, kIdGetFaf, kIdRecheck, kIdBrowse,
     kIdDesktop, kIdStartMenu, kIdInstallNow, kIdCancel, kIdStart, kIdDoneClose, kIdRemove, kIdKeep, kIdRemoveSettings,
@@ -1403,11 +1400,14 @@ void PageDone(Draw& d) {
             rows.push_back({L"Settings", L"kept, not removed: " + Widen(a.uresult.settings_note), false});
         else
             rows.push_back({L"Settings", a.uresult.settings_removed ? L"removed" : L"kept in " + a.args.settings, !a.uresult.settings_removed});
+        const bool stays = ok && !a.uresult.stays.empty();
+        if (stays) rows.push_back({L"To delete", a.uresult.stays + L" stays: it can't delete itself. You can delete " + (a.uresult.left ? L"that file." : L"the folder."), false});
         FactRows(d, 160, rows, t0);
         if (!ok) {  // (whole sentences: over as many lines as they need)
             const float y = 172 + 30.f * rows.size(), h = d.Height(Widen(a.uresult.error), F_Body, kR - kL);
             d.Text(Widen(a.uresult.error), D2D1::RectF(kL, y, kR, y + h + 4), F_Body, C(kText));
         }
+        if (stays) Button(d, kIdOpenInstall, SecondaryRect(140, 210), L"Open the folder and close", Btn::Secondary);
         Primary(d, kIdUninstallClose, L"Close", Btn::Primary, true, 140);
         return;
     }
@@ -2207,6 +2207,8 @@ void Command(App& a, int id) {
         case kIdToOptions: SetTarget(a, a.target); Go(a, Page::Options); break;
         case kIdRemoveSettings: a.remove_settings = !a.remove_settings; break;
         case kIdRemove: if (!a.running) StartWork(a); break;
+        // (after a removal: this program ends as well, or its file could not be deleted)
+        case kIdOpenInstall: OpenFolder(a, a.target); CloseApp(a); break;
         default: break;
     }
 }
@@ -2602,7 +2604,6 @@ struct Window {
                     std::unique_ptr<UninstallResult> r((UninstallResult*)l);
                     a.uresult = *r;
                     a.uninstall_done = true;
-                    g_removed_own = a.uresult.code == kExitOk && a.uresult.self_delete;
                     Go(a, Page::Done);
                 } else {
                     std::unique_ptr<InstallResult> r((InstallResult*)l);
@@ -3080,6 +3081,7 @@ App ShotApp(const std::string& state) {
         a.page = Page::Done;
         a.uninstall_done = true;
         a.uresult.removed = 8850;
+        a.uresult.stays = L"uninstall.exe";
         a.target = L"C:\\Users\\Player\\AppData\\Local\\Programs\\FA Remastered";
     }
     if (state == "uninstall_confirm" || state == "uninstall_no_install") {
@@ -3096,8 +3098,6 @@ App ShotApp(const std::string& state) {
 }  // namespace
 
 // ---- Entry points ------------------------------------------------------------------------------------------------
-
-bool GuiRemovedOwnInstall() { return g_removed_own; }
 
 int RunGui(const GuiArgs& args) {
     Log("timing: gui start %.1f ms after the process started", MsSinceProcessStart());

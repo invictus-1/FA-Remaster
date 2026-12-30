@@ -267,12 +267,6 @@ int SilentAct(const Args& a) {
     return r.code;
 }
 
-// Whether this program is one of the two an install holds of the setup itself, by its name.
-bool InstallsOwnExe() {
-    const std::wstring n = Lower(LeafName(ExePath()));
-    return n == L"uninstall.exe" || n == Lower(kLauncherName);
-}
-
 int SilentUninstall(const Args& a) {
     UninstallOptions o;
     o.target = FullPath(a.dir.empty() ? Parent(ExePath()) : a.dir);
@@ -282,10 +276,6 @@ int SilentUninstall(const Args& a) {
     o.allow_shortcuts = !a.noshortcuts;
     Progress prog;
     UninstallResult r = RunUninstall(o, prog);
-    // The installed uninstall.exe goes with its install, after this process ends: only when an install was really
-    // removed and this exe is that install's own uninstall.exe (never a setup lying elsewhere).
-    if (r.code == kExitOk && r.self_delete && InstallsOwnExe() && IsInside(ExePath(), o.target))
-        ScheduleSelfDelete(ExePath(), o.target);
     Log("exit %d", r.code);
     return r.code;
 }
@@ -360,10 +350,6 @@ static int Main() {
         g.list = a.list;
         g.offline = a.offline;
         code = RunGui(g);
-        // After the window really removed an install, and this exe is that install's own uninstall.exe: the exe and its
-        // folder go once this process ends. Never after "Keep it", a failed removal, or for a setup lying elsewhere.
-        if (a.uninstall && GuiRemovedOwnInstall() && InstallsOwnExe() && IsInside(ExePath(), g.dir))
-            ScheduleSelfDelete(ExePath(), g.dir);
     }
     if (SUCCEEDED(co)) CoUninitialize();
     // (how much memory the run took at most, and how much processor time: a download must stay light)

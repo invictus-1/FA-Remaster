@@ -59,6 +59,12 @@ def sha(path):
     return h.hexdigest()
 
 
+def only_program(t):
+    """What an uninstaller leaves that ran from the install itself: its own file, and nothing else (it cannot delete itself)."""
+    have = [os.path.relpath(os.path.join(dp, n), t).lower() for dp, dn, fn in os.walk(t) for n in dn + fn]
+    return len(have) == 1 and have[0] in ("uninstall.exe", "fa remastered launcher.exe", ".fa-setup-old.exe")
+
+
 def snapshot(root, skip=()):
     """Every file under root (relative path -> size, sha-256), leaving out the given sub-folders."""
     out = {}
@@ -2674,11 +2680,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     check("launcher: an update of the launcher itself, from the running launcher; the next start leaves nothing of the old one", c == 0 and new and is_v(t, v3) and c2 == 0
           and clean(t) and verified(t), f"exits {c} {c2}, new {new}")
     c = run(os.path.join(t, "uninstall.exe"), *std, "/log=" + lg("uninstall"))[0]
-    for _ in range(40):
-        if not os.path.exists(t):
-            break
-        time.sleep(0.25)
-    check("launcher: the uninstall takes all of it: the launcher, the kept version, the folder", c == 0 and not os.path.exists(t), f"exit {c}")
+    check("launcher: the uninstall takes all of it but itself: the launcher, the kept version, every folder", c == 0 and only_program(t), f"exit {c}")
     srv3.stop()
 
     # An update that brings another launcher, ended hard at each of its last renames: the launcher that is there then (the
@@ -2827,10 +2829,11 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
             c = act(t, f"steprm{to}_{at}", "/update", "/list=" + sv.list, f"/crashat={at}")
             un = os.path.join(t, "uninstall.exe")
             c2 = run(un if os.path.isfile(un) else os.path.join(t, LAUNCHER), "/uninstall", *std, "/log=" + lg(f"steprm{to}_{at}_go"))[0]
-            if not (c != 0 and c2 == 0 and gone_folder(t)):
-                bad_rm.append((at, c, c2, sorted(snapshot(t))[:4] if os.path.exists(t) else ""))
+            again = run(setups[1], *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg(f"steprm{to}_{at}_in"))[0] if only_program(t) else None
+            if not (c != 0 and c2 == 0 and again == 0 and is_v(t, v1) and clean(t) and verified(t) and gone(t, "your files", ".fa-setup-old.exe")):
+                bad_rm.append((at, c, c2, again, sorted(snapshot(t))[:4] if os.path.exists(t) else ""))
         check(f"launcher: an update to version {to} ended hard after each of its {last} renames: the next one puts it right and finishes", last > 9 and not bad, str(bad[:4]))
-        check(f"launcher: and a removal right after each of them takes all of it", last > 9 and not bad_rm, str(bad_rm[:4]))
+        check(f"launcher: and a removal right after each of them takes all of it but itself, and the folder takes a new install", last > 9 and not bad_rm, str(bad_rm[:4]))
     srv3.stop()
 
     # The run ended before it had done anything: its work folder without its marker, its journal empty, cut in its first
@@ -2997,27 +3000,44 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
         fetched = os.path.isdir(os.path.join(t, "packs", "download"))
         exe = next((e for e in (os.path.join(t, "uninstall.exe"), os.path.join(t, LAUNCHER)) if os.path.isfile(e)), None)
         c2 = run(exe, "/uninstall", *std, "/log=" + lg(f"first{at}_rm"))[0] if exe else run(setups[1], "/uninstall", *std, "/dir=" + t, "/log=" + lg(f"first{at}_rm"))[0]
-        if c == 0 or c2 != 0 or not fetched or not gone_folder(t):
+        if c == 0 or c2 != 0 or not fetched or not (only_program(t) if exe else gone_folder(t)):
             bad.append((at, c, c2, fetched, sorted(snapshot(t)) if os.path.exists(t) else ""))
-    check(f"launcher: a first install ended hard after each of its last renames of {last}: a removal takes all of it", last > 5 and not bad, str(bad))
+    check(f"launcher: a first install ended hard after each of its last renames of {last}: a removal takes all of it (but itself)", last > 5 and not bad, str(bad))
 
-    # uninstall.exe held for some seconds after it ran (a virus scanner): it still goes, with the folder.
-    t = fresh("heldself", packs_="none")
-    c = run(os.path.join(t, "uninstall.exe"), *std, "/log=" + lg("heldself"))[0]
-    f = open(os.path.join(t, "uninstall.exe"), "rb")
-    time.sleep(6)
-    f.close()
-    check("launcher: an uninstall.exe held for some seconds after it ran goes once it is let go", c == 0 and gone_folder(t), f"exit {c}")
+    # What a removal by the install's own program leaves (it cannot delete itself): the next install takes the folder, replaces
+    # the file and asks nothing; the launcher as the one that removed; and only a file that is ours is taken for that.
+    for name in ("uninstall.exe", LAUNCHER):
+        k = "stays_" + name[:2].lower()
+        t = fresh(k, packs_="none")
+        c = run(os.path.join(t, name), "/uninstall", *std, "/log=" + lg(k + "_rm"))[0]
+        alone = only_program(t) and os.listdir(t) == [name]
+        said = f"{name} stays in the folder" in log_text(lg(k + "_rm"))
+        with open(os.path.join(t, name), "ab") as f:  # (as if of another version: other bytes; its process has ended, nothing holds it)
+            f.write(b"another version")
+        c2 = run(setups[1], *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg(k + "_in"))[0]
+        good = "0 foreign file(s) replaced" in log_text(lg(k + "_in")) and is_v(t, v1) and clean(t) and verified(t)
+        c3 = run(os.path.join(t, name), "/uninstall", *std, "/log=" + lg(k + "_rm2"))[0]
+        good = good and only_program(t)
+        os.remove(os.path.join(t, name))
+        check(f"stays: {name} leaves itself alone and says so, a new install replaces it, and it can be deleted", c == 0 and alone and said and c2 == 0 and c3 == 0 and good,
+              f"exits {c} {c2} {c3}, alone {alone}, said {said}, good {good}")
+        write(os.path.join(t, name), b"MZ" + bytes(9000))
+        c4 = run(setups[1], *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg(k + "_foreign"))[0]
+        check(f"stays: another program named {name} alone in a folder: refused, untouched", c4 not in (0, None) and os.listdir(t) == [name] and os.path.getsize(os.path.join(t, name)) == 9002, f"exit {c4}")
+    t = fresh("stays_mine", packs_="none")
+    write(os.path.join(t, "my notes.txt"), b"mine")
+    c = run(os.path.join(t, "uninstall.exe"), *std, "/log=" + lg("stays_mine"))[0]
+    c2 = run(setups[1], *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("stays_mine_in"))[0]
+    check("stays: with a file of the player's beside it the folder is refused as before", c == 0 and c2 != 0 and sorted(os.listdir(t)) == ["my notes.txt", "uninstall.exe"], f"exits {c} {c2}")
 
     # The player's files put aside stay after a removal, and a new install goes into that folder.
     t = fresh("yours", packs_="none")
     write(os.path.join(t, "data", "lua", "new.lua"), b"-- the player's\n")
     c = act(t, "yours", "/update", "/list=" + srv.list)
     c1 = run(os.path.join(t, "uninstall.exe"), *std, "/log=" + lg("yours_rm"))[0]
-    time.sleep(3)
     left = sorted(k.replace("\\", "/") for k in snapshot(t)) if os.path.exists(t) else []
     c2 = run(setups[1], *std, "/dir=" + t, "/faf=" + faf, "/packs=none", "/log=" + lg("yours_again"))[0]
-    check("launcher: the player's file put aside stays after a removal; the folder takes a new install", c == 0 and c1 == 0 and left == ["your files/data/lua/new.lua"] and c2 == 0
+    check("launcher: the player's file put aside stays after a removal; the folder takes a new install", c == 0 and c1 == 0 and left == ["uninstall.exe", "your files/data/lua/new.lua"] and c2 == 0
           and is_v(t, v1) and open(os.path.join(t, "your files", "data", "lua", "new.lua"), "rb").read() == b"-- the player's\n", f"exits {c} {c1} {c2}, left {left}")
 
     # A full drive; a cancel, and on from what was fetched.
@@ -3236,6 +3256,10 @@ def main():
             tail = f.read(16)
         check(f"{label}: built without a payload, under 2 MB", tail[:8] != b"FARSETUP" and size < 2 << 20, f"{size} bytes")
         check(f"{label}: GUI subsystem", subsystem == 2, f"subsystem {subsystem}")
+        about = open(exe, "rb").read()
+        stamp = struct.unpack_from("<I", about, struct.unpack_from("<I", about, 0x3C)[0] + 8)[0]
+        check(f"{label}: the header's time is the build's, and the version information is whole", abs(stamp - os.path.getmtime(exe)) < 3600 and
+              all((w + "\0").encode("utf-16le") in about for w in ("1.0.0.0", "InternalName", "FA Remastered: setup, launcher and uninstaller")), time.ctime(stamp))
         check(f"{label}: imports only Windows' own DLLs", all(re.match(r"^(api-ms-win-.*|kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|"
                                                                       r"d2d1|dwrite|windowscodecs|dwmapi|bcrypt|shcore|ucrtbase|msvcrt|ws2_32|ntdll)\.dll$", d) for d in dlls),
               ", ".join(dlls))
@@ -3656,31 +3680,20 @@ def main():
     shutil.copytree(settings, settings2)
     un2 = os.path.join(t2, "uninstall.exe")
     c, _ = run(un2, "/silent", "/noregistry", "/noshortcuts", "/settings=" + settings2, "/removesettings", "/log=" + os.path.join(logs, "uninstall_two.log"))
-    gone = False
-    for _ in range(320):  # (80 s: a virus scanner may hold the exe for some seconds after it ran)
-        if not os.path.exists(un2):
-            gone = True
-            break
-        time.sleep(0.25)
     check("uninstall.exe: exit 0, /removesettings removes the (test) settings folder", c == 0 and not os.path.exists(settings2), f"exit {c}")
-    check("uninstall.exe: deletes itself after it exits (hidden cmd, within 28 s)", gone)
+    check("uninstall.exe: starts no other program to delete it: its file stays, and no command line is in it", os.path.isfile(un2) and
+          not any(w.encode(e) in open(un2, "rb").read() for w in ("cmd.exe", "ping ", "powershell") for e in ("utf-16le", "ascii")))
     check("uninstall.exe: the foreign keep.txt and the player's file kept aside stay, everything of ours is gone",
-          os.path.exists(t2) and sorted(os.listdir(t2)) == ["keep.txt", "your files"], ", ".join(os.listdir(t2)) if os.path.exists(t2) else "folder gone")
-    # The self-delete with a folder name full of what cmd would read as syntax.
+          os.path.exists(t2) and sorted(os.listdir(t2)) == ["keep.txt", "uninstall.exe", "your files"], ", ".join(os.listdir(t2)) if os.path.exists(t2) else "folder gone")
+    # A folder name full of what a command line would read as syntax.
     odd = os.path.join(inst, "odd 100% & ^x !y (z) %PATH%")
     c, _ = run(setup, *std, "/dir=" + odd, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(logs, "odd.log"))
     around = snapshot(W, skip=("logs", os.path.relpath(odd, W)))
     c2, _ = run(os.path.join(odd, "uninstall.exe"), "/silent", "/noregistry", "/noshortcuts", "/settings=" + settings, "/log=" + os.path.join(logs, "odd_uninstall.log"))
-    gone = False
-    for _ in range(320):  # (80 s: a virus scanner may hold the exe for some seconds after it ran)
-        if not os.path.exists(odd):
-            gone = True
-            break
-        time.sleep(0.25)
-    check("uninstall.exe: in a folder named with % & ^ ! ( ) and spaces, it removes itself and the emptied folder", c == 0 and c2 == 0 and gone,
-          f"install exit {c}, uninstall exit {c2}; folder {'gone' if gone else 'still there: ' + ', '.join(os.listdir(odd))}")
+    check("uninstall.exe: in a folder named with % & ^ ! ( ) and spaces, it removes all but itself", c == 0 and c2 == 0 and only_program(odd),
+          f"install exit {c}, uninstall exit {c2}; {', '.join(os.listdir(odd))}")
     after_odd = snapshot(W, skip=("logs", os.path.relpath(odd, W)))
-    check("uninstall.exe: the hidden command touched nothing else (the whole work area outside that folder: names, sizes, sha256)",
+    check("uninstall.exe: the removal touched nothing else (the whole work area outside that folder: names, sizes, sha256)",
           around == after_odd, f"{len(set(around) ^ set(after_odd))} paths differ")
     c, _ = run(setup, "/uninstall", *std, "/dir=" + os.path.join(W, "fake"), "/log=" + os.path.join(logs, "uninstall_none.log"))
     check("uninstall: a folder without an install is refused (exit 8), nothing removed", c == 8 and os.path.isfile(os.path.join(faf, "fa_path.lua")), f"exit {c}")

@@ -287,7 +287,7 @@ struct UninstallResult {
     uint64_t ignored = 0;                          // record entries ignored: unsafe, outside the folder, or not our shortcuts
     bool settings_removed = false;
     std::string settings_note;                     // why the settings folder was kept although its removal was asked
-    bool self_delete = false;                      // the running exe is in the folder: deleted after exit
+    std::wstring stays;                            // this program's own file in the folder (its name): a program that runs cannot delete itself
 };
 
 UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog);
@@ -304,10 +304,6 @@ std::string SettingsRemovable(const std::wstring& settings, const std::wstring& 
 // Whether a path inside the install folder really lies inside it once links and junctions on its way are followed
 // (the deepest existing folder of the path is resolved by Windows and compared).
 bool ReallyInside(const std::wstring& path, const std::wstring& target);
-
-// After an uninstall from the installed uninstall.exe: a hidden command deletes the exe and the folder once this
-// process has exited (a running exe cannot delete itself).
-void ScheduleSelfDelete(const std::wstring& exe, const std::wstring& folder);
 
 // The registry entry and shortcuts (per user). Only the install paths call these, and only when asked.
 bool WriteUninstallEntry(const std::wstring& target, const std::string& date, uint64_t bytes);
