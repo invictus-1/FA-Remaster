@@ -469,6 +469,21 @@ void Tarmacs::Ahead() {
   }
 }
 
+bool Tarmacs::AheadDone() {
+  if (!readAhead) return true;
+  device_->BeginBackgroundPipelines();
+  Ahead();
+  if (snowShelter) SnowPipeline();
+  device_->EndBackgroundPipelines();
+  bool ready = true;
+  for (gfx::Pipeline p : {pipeline_, cover_, snowPipeline_})
+    if (p && !device_->PipelineReady(p)) device_->HurryPipeline(p), ready = false;
+  if (!ready) return false;
+  for (const Material& m : materials_)
+    if (!m.failed && !m.aheadTier.empty() && m.aheadTier == TierOf(m) && m.tier != m.aheadTier) return false;
+  return true;
+}
+
 // The pads' shader source ([padsnow] `snow`: with the snow ground's, Tarmacs::snowShelter).
 // (the ground's tracks and puddles as lighting.h has them for the ground: SURFACE_TRACKS, SURFACE_DEEP_TRACKS with the
 // shader's own deepTrack, deepSlope, deepWater; no puddles of the weather's own patches, the pad's gather by its relief;

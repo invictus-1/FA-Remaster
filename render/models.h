@@ -356,6 +356,10 @@ class ModelCache {
   void PrefetchNew(std::vector<std::string> unitIds);
   // The same for blueprint files (a map's props: "/env/evergreen/props/rocks/rock01_prop.bp").
   void PrefetchBlueprints(const std::vector<std::string>& blueprintPaths);
+  // [edgelive] The same kinds made beside a running match (AheadStep: their files read and unpacked on the threads, then a
+  // model or two a frame): the scenery of land the player chooses in the match. KindsAsked: how many are still to come.
+  void AskKinds(const std::vector<std::string>& blueprintPaths);
+  size_t KindsAsked() const { return kinds_.size(); }
   // [hitches] The next tier made ahead: a unit kind that has just appeared (`unitId`) whose blueprint names what it
   // upgrades to (General.UpgradesTo: a T1 factory's T2) has that model made before the upgrade asks for it, without a
   // frame waiting for it: the blueprint and then the model's files read on the textures' own thread (FetchLater), its
@@ -406,6 +410,8 @@ class ModelCache {
   void AskUnits(bool plain, const std::vector<std::string>& unitIds, const std::vector<std::string>& shots);
   size_t UnitsAsked(bool plain) const;
   void ShowUnits(bool plain);
+  const Model* UnitIn(bool plain, const std::string& unitId);  // (that set's, whichever is shown)
+  void Within(bool plain, const std::function<void()>& ask);   // (what it asks answered as if that set were shown)
   void TellPlain();  // (the second one's settings as this one's: once this one's are set, on the frames' thread)
   // The model of any blueprint file with a Display.Mesh ("/env/evergreen/props/rocks/rock01_prop.bp"),
   // or of a mesh blueprint file itself ("/meshes/game/map-border_squ_uef_mesh.bp").
@@ -634,6 +640,9 @@ class ModelCache {
   std::unordered_set<std::string> shotsAsked_;
   void AskShot(const std::string& blueprint, const std::string& unit);
   bool ShotStep();  // (at most one asked for or made; true when a model was made)
+  std::vector<ShotAhead> kinds_;  // [edgelive] (AskKinds)
+  bool KindStep();                // (as ShotStep)
+  void KindFiles(const std::string& path, std::vector<std::string>* files);  // (the files a blueprint's model is made of)
   void FilesOf(const std::string& base, const std::string& stem, std::vector<LodSource> sources, bool merged, std::vector<std::string>* files) const;
   void FinishAhead(size_t k);  // [spikes] (ahead_[k] done with: erased, what was made for it let go of)
   // [spikes] (FromDisplay) the levels and scale a model from a blueprint file was made from, by its path
@@ -669,6 +678,7 @@ class ModelCache {
   bool ReadLights(Model* m, const std::string& text, const std::string& file, const std::string& mesh, std::vector<std::string>* bones);
   static bool SameSources(const std::vector<LodSource>& a, const std::vector<LodSource>& b);
   std::vector<Ahead> ahead_;
+  std::unordered_set<std::string> asked_;  // [unitslive] (AskUnits' kinds and shots, the last time)
   std::vector<std::string> aheadSeen_;  // (the kinds asked about, each once)
   bool makingAhead_ = false;
   gfx::Device* device_;

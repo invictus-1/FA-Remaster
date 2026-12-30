@@ -86,7 +86,10 @@ class BeyondLand {
   // [edgelive] For an edge changed in a running match: its pipelines alone, before it is wanted (once); and the land for
   // ground that goes out `reach`, made on a thread: true when it is there (or never will be), and Prepare has nothing left to make.
   void PreparePipelines(gfx::Device* device);
+  bool PipelinesReady(gfx::Device* device);  // [edgelive] (wanted from the next frames on: made beside them)
+  void PalettePass();  // (its shader, once)
   bool Ready(gfx::Device* device, float reach);
+  bool mayWait = true;  // (Prepare: the frame may wait for its making, as a map's first does; else it is made beside the frames and drawn once there)
   ~BeyondLand() {
     if (making_.valid()) making_.wait();  // (its thread reads what goes before it)
   }
@@ -122,6 +125,7 @@ class BeyondLand {
   gfx::Device* device_ = nullptr;
   gfx::Pipeline pipeline_, palettePass_;
   gfx::Texture palette_;
+  int madeTries_ = 0;  // [edgelive] (a card with no room for it: asked again, not for ever)
   bool tried_ = false, failed_ = false, paletteMade_ = false, paletteTried_ = false, now_ = false;
   float middle_[2] = {0, 0};               // the map's middle (world x, z)
   float sea_ = 0;                          // the sea's level

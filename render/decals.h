@@ -246,6 +246,8 @@ class Decals {
   // [tarmac] The pads drawn in their materials now (with remasteredTarmacs), each with its fade by its time alone: for
   // the ground cover cleared under them (Tarmacs::ClearCover).
   void TarmacPads(double now, std::vector<Tarmacs::Pad>* out);
+  // [unitslive] What the remastered pads of this map are drawn with made ready while the game's are still drawn (Tarmacs::AheadDone)
+  bool TarmacsReady();
   int tarmacsDrawn = 0;  // [tarmac] (in the last Draw)
   Decals(gfx::Device* device, const moho::Vfs* vfs, TextureCache* textures) : tarmacs(device, textures), device_(device), vfs_(vfs), textures_(textures) {}
   bool Init(std::string* error);

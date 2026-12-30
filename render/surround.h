@@ -193,7 +193,9 @@ class Surround {
   void Prepare(gfx::Device* device, bool on, Terrain& terrain, BeyondLand& colours);
   // [edgelive] What is drawn made ready before it is first drawn, for a map's edge changed in a running match: one step a call,
   // its pipelines on the device's own thread; true when nothing is left to wait for.
-  bool Ready(gfx::Device* device);
+  // (`snowing`: its look under snow made ready too. A card with no room for it: tried three times, then given up, and
+  // Usable says no: the map laid out again stands past the edge.)
+  bool Ready(gfx::Device* device, bool snowing);
   // [edgelive] The original look: the same ground, laid without the layers' third maps and lit by the original's formula, tinted
   // by the water's ramp under it as the map's own ground beside it (terrain.cpp): a shader of its own, made from the others'
   // text, so that theirs stays as it was. World sets it before Prepare and Ready.
@@ -220,7 +222,9 @@ class Surround {
   };
   void Make(bool astraSeams = false, Prepared* ahead = nullptr);  // [setonsastra] (astraSeams: Astra's SETONS_R, its seams joined)
   std::future<Prepared> making_;
-  void TakeMade();
+  std::unique_ptr<Prepared> taken_;  // (being handed to the card: Ready, one of them a frame)
+  bool TakeMade(bool all);  // (true once it is over, made or not)
+  bool Made();              // (all there; else let go of, and tried again a few times)
   gfx::Device* device_ = nullptr;
   gfx::Pipeline pipeline_;
   gfx::Buffer vertices_, indices_;
@@ -264,6 +268,7 @@ class Surround {
   float origin_[2] = {0, 0}, step_ = 1, unit_ = 1.0f / 128, reach_ = 0;
   float mapSize_[2] = {1, 1}, sea_ = -1e9f, mapSea_ = -1e9f, mapHighest_ = 0, highest_ = 0;
   bool made_ = false, tried_ = false, failed_ = false, now_ = false;
+  int madeTries_ = 0;  // [edgelive]
 };
 
 }  // namespace render

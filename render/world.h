@@ -692,6 +692,9 @@ class World {
   // [edgelive] (Chris, 2026-12-30) In the original look too, in the original's light. worldBeyond, frame and mapSurround may
   // change at any frame: what is drawn follows at once (EdgeShown), but where the map's sculpted land was not drawn yet the
   // edge drawn so far stays until it is ready (a step of it a frame).
+  bool EdgeChanging() const {  // [edgelive] (the edge asked for by the three below - land beyond, frame, sculpted land - is not all shown yet)
+    return haveMap_ && edge_.known && (edge_.beyond != worldBeyond || edge_.frame != frame || edge_.surround != mapSurround);
+  }
   bool worldBeyond = true;
   // The two looks of the map's edge Chris chose between (2026-10-14): MACHINERY, the original's
   // way: worldBeyond false, frame true (the frame whole, nothing past it). NO MACHINERY: worldBeyond
@@ -2315,13 +2318,29 @@ class World {
   bool FrameShown() const { return edge_.known ? edge_.frame : frame; }
   // (never while the thread reading it ahead owns it)
   bool SurroundShown() const { return !legacyMap && !surroundAhead_.valid() && (edge_.known ? edge_.surround : mapSurround); }
+  struct SurroundCell;
   void StepEdge();        // (Begin's, once a frame)
   void StepUnits();       // [unitslive] (the same: originalUnits)
   std::unordered_set<std::string> kindsSeen_, shotsSeen_;  // [unitslive] (of this game: the kinds of unit, the shots' blueprints)
   std::unordered_set<std::string> kindsAhead_;             // (all it asked to have made ahead: asked of the other set too, once that is shown)
   bool unitsAsked_ = false, unitsAskedPlain_ = false;
+  size_t unitsAskedOf_ = 0, unitsLeft_ = 0, unitsRays_ = 0;    // (how many kinds and shots were asked for; still to come when last looked; their ray structures made)
+  int unitsStill_ = 0;                                         // (frames in which none came)
+  std::vector<std::string> unitsRayed_;                        // (the kinds whose ray structures are to be made before the change)
+  std::vector<FramePropEvent> unitsWrecks_;                    // (a wreck of each kind that lies: its model and its baked pieces read before the change)
+  size_t unitsWreck_ = 0;
+  int unitsRaysFew_ = 0;                                       // (frames left with RayScene::makeMs)
+  int unitsPads_ = 0;                                          // (frames waited for the pads)
+  std::vector<std::string> unitsLater_;                        // (after a change: the kinds that can be built, asked for a few a frame)
+  bool tarmacsOff_ = false;                                    // (the remade pads not wanted in a frame drawn: made ready before they are drawn again)
+  bool TarmacsWanted() const { return remasteredTarmacs && look == Look::Modern && effectsLook == EffectsLook::Remastered && haveMap_; }
   static std::string WreckOf(const std::string& blueprint, const std::string& mesh);  // [unitslive]
   float BeyondReachOf(bool sculpted) const;  // how far out the ground beyond the edge goes, on the sculpted land or the map laid out again
+  void ReadSurroundAhead();  // [surahead] (surroundAhead_ begun, for the map open)
+  bool SceneryGrouped();  // (its scenery's squares listed; true once all are)
+  void GroupSurroundLot(SurroundCell* cell, int lot);
+  bool FrameReady();      // (the machinery's models made beside the frames; true once they are)
+  std::vector<std::string> bordersAsked_;
   bool SurroundReady();   // (one step of making the sculpted land ready to be drawn; true when nothing is left)
   void OpenSurround();    // (looked for beside the map's file, once)
   bool surroundTried_ = false;  // (looked for, for the map open)
@@ -2358,7 +2377,11 @@ class World {
   std::vector<SurroundCell> surroundCells_;
   bool surroundSceneryTried_ = false;
   float surroundTrees_[2] = {0, 0};
-  void ReadSurroundScenery();
+  // (`beside`: in a running match, the edge not changed yet: a step of it, on the threads and a few milliseconds of a
+  // frame; true once all of it stands. Else all of it, at once)
+  bool ReadSurroundScenery(bool beside);
+  struct SceneryRead;  // (what it has got to)
+  std::unique_ptr<SceneryRead> sceneryRead_;
   void ForgetSurroundScenery();
 
   // [seasons] The season the map is drawn in (seasons.h; Chris, 2026-10-18: a player's option): taken in when a map is
