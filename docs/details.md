@@ -104,8 +104,9 @@ of their own. The UEF
 and Cybran also have remade shots and hits, the Aeon and Seraphim remade effects and a build-up look of their own.
 Fine points are still being worked on.
 
-The models, the remade effects and the remade maps are not in this repository. They come with the first release. An
-early look: [pictures](pictures.md).
+The models, the remade effects and the remade maps are not in this repository. They come with the
+[release](https://github.com/invictus-1/FA-Remaster/releases): the setup downloads the parts you pick. Pictures:
+[pictures.md](pictures.md).
 
 ## Simulation (`src/`)
 
