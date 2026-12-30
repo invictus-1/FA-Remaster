@@ -79,6 +79,18 @@ Detail, and the presets) drive the new renderer and mean what they say.
   the pose its unit died in).
 - Off by default: **Season**, autumn on maps that have one.
 
+**Added for the first release:**
+
+- **Changed in the middle of a match:** Look, Map Edge and nearly every other option take effect at once, without a new
+  game. FSR 3 and the graphics API still wait for the next one.
+- **Map Edge** is in the Options menu too, in the Remastered tab: *As in the Lobby* (default) keeps what the match was set
+  up with, the others change it for you alone, also in missions and replays.
+- In the lobby, a **unit cap** of 2,000 to 10,000 beside the game's own values. High values need a strong PC.
+- In the lobby, **Walls and Storage in the Unit Cap**: they count, **as in the original** (default), or they are free and
+  can be built at a full cap.
+- **Cheats**, in a game with cheats switched on, typed into the console as in the original: among them `SallyShears` (the
+  whole map in sight), `ai_InstaBuild` (built at once), `NoDamage`, `KillAll` and `DestroyAll`.
+
 **At night** the battle lights itself: shots in flight and weapons' beams light the ground and the
 units around them (they do by day too, where it shows less), and hot tracers stand out against the
 dark. Remastered units carry lamps (headlights, floodlights, beacons, windows) that come on from dusk
