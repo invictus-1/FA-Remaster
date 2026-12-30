@@ -793,7 +793,7 @@ void World::RestartGame() {
   originalShotModels_.clear();
   originalEntityModels_.clear();
   structureKind_.clear();
-  kindsSeen_.clear(), shotsSeen_.clear(), kindsAhead_.clear();  // [unitslive]
+  kindsSeen_.clear(), shotsSeen_.clear(), kindsAhead_.clear(), unitsLater_.clear(), unitsWrecks_.clear();  // [unitslive]
   unitsAsked_ = false;
   shipKinds_.clear();  // [shipmotion]
   shipsNow_.clear();
@@ -965,6 +965,7 @@ void World::Keep(Kept* out, uint32_t tick) const {
 void World::Give(const Kept& kept) {
   if (!haveMap_ || !kept.valid) return;
   if (!kept.looks.empty()) SetLooks(kept.looks);
+  if (kindsSeen_.empty()) StepUnits();  // [unitslive] (its wrecks laid once, as the units chosen)
   // the ground as the game left it (drawn so by the next Begin, as RestartGame's; the ray tracing scene's ground from it)
   if (kept.heights.size() == map.heights.size() && kept.heights != map.heights) {
     const size_t row = static_cast<size_t>(map.width) + 1;
@@ -3018,8 +3019,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // reach and shade; the ground's tracks; its tier
   // ([unitslive] wanted again in a running match: the game's pads drawn until all of theirs is made)
   const bool pads = TarmacsWanted() && !models.UnitsPlain();
-  if (!pads) tarmacsOff_ = haveMap_ && readAhead && !sidePicture;
-  else if (tarmacsOff_ && (sidePicture || decals.TarmacsReady())) tarmacsOff_ = false;
+  if (!sidePicture) {
+    if (!pads) tarmacsOff_ = haveMap_ && readAhead;
+    else if (tarmacsOff_ && decals.TarmacsReady()) tarmacsOff_ = false;
+  }
   decals.remasteredTarmacs = pads && !tarmacsOff_;
   decals.tarmacs.parallax = terrain.parallax;
   decals.tarmacs.parallaxReach = terrain.parallaxReach;
@@ -3657,6 +3660,12 @@ void World::TakeSurroundAhead() {
 void World::StepUnits() {
   if (originalUnits == models.UnitsPlain()) {
     unitsAsked_ = false;
+    if (!unitsLater_.empty() && aheadRoom_ && AheadBegun()) {
+      ModelNeeds();
+      const size_t from = unitsLater_.size() - std::min<size_t>(unitsLater_.size(), 2);
+      models.MakeAhead({unitsLater_.begin() + static_cast<std::ptrdiff_t>(from), unitsLater_.end()});
+      unitsLater_.resize(from);
+    }
     return;
   }
   if (haveMap_ && readAhead && !kindsSeen_.empty()) {
@@ -3665,9 +3674,13 @@ void World::StepUnits() {
     if (!unitsAsked_ || unitsAskedPlain_ != originalUnits || (of != unitsAskedOf_ && models.UnitsAsked(originalUnits) == 0)) {
       unitsAsked_ = true, unitsAskedPlain_ = originalUnits, unitsAskedOf_ = of;
       unitsLeft_ = 0, unitsStill_ = 0, unitsRays_ = 0, unitsRayed_.clear();
-      std::unordered_set<std::string> kinds = kindsSeen_;
+      unitsWreck_ = 0, unitsWrecks_.clear(), unitsPads_ = 0;
+      std::unordered_set<std::string> kinds = kindsSeen_, lying;
       for (const auto& [id, event] : propsKept_)  // (what lies as a wreck without having been seen alive)
-        if (const std::string unit = WreckOf(event.blueprint, event.mesh); !unit.empty()) kinds.insert(unit);
+        if (const std::string unit = WreckOf(event.blueprint, event.mesh); !unit.empty()) {
+          kinds.insert(unit);
+          if (event.kind != FramePropEvent::Destroy && lying.insert(unit + "|" + event.mesh).second) unitsWrecks_.push_back(event);
+        }
       ModelNeeds();
       models.AskUnits(originalUnits, {kinds.begin(), kinds.end()}, {shotsSeen_.begin(), shotsSeen_.end()});
       if ((rayReflections || rayLightShadows) && look == Look::Modern && RaysReady()) unitsRayed_.assign(kinds.begin(), kinds.end());
@@ -3682,13 +3695,24 @@ void World::StepUnits() {
       if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() > 1.5) return;
       rays.PrepareModel(models.UnitIn(originalUnits, unitsRayed_[unitsRays_++]));
     }
-    if (!originalUnits && TarmacsWanted() && !decals.TarmacsReady()) return;
+    while (unitsWreck_ < unitsWrecks_.size()) {
+      if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() > 1.5) return;
+      const FramePropEvent& event = unitsWrecks_[unitsWreck_++];
+      models.Within(originalUnits, [&] {
+        const Model* wreck = PropModel(event.blueprint, event.mesh);
+        PileKind(WreckOf(event.blueprint, event.mesh));
+        if (!unitsRayed_.empty() && wreck && wreck->ok) rays.PrepareModel(wreck);
+      });
+    }
+    if (!originalUnits && TarmacsWanted() && !decals.TarmacsReady() && ++unitsPads_ < 1200) return;
   }
   unitsAsked_ = false;
   unitsRayed_.clear();
+  unitsWrecks_.clear();
   ModelNeeds();
   models.ShowUnits(originalUnits);
-  if (!kindsAhead_.empty() && aheadRoom_ && AheadBegun()) models.MakeAhead({kindsAhead_.begin(), kindsAhead_.end()});
+  unitsLater_.assign(kindsAhead_.begin(), kindsAhead_.end());
+  for (auto& [id, r] : remembered_) r.wearKept = false;
   // what was looked up by the units' and shots' names, and what holds a model of theirs
   unitModels_.clear();
   unitKinds_.clear();

@@ -411,6 +411,7 @@ class ModelCache {
   size_t UnitsAsked(bool plain) const;
   void ShowUnits(bool plain);
   const Model* UnitIn(bool plain, const std::string& unitId);  // (that set's, whichever is shown)
+  void Within(bool plain, const std::function<void()>& ask);   // (what it asks answered as if that set were shown)
   void TellPlain();  // (the second one's settings as this one's: once this one's are set, on the frames' thread)
   // The model of any blueprint file with a Display.Mesh ("/env/evergreen/props/rocks/rock01_prop.bp"),
   // or of a mesh blueprint file itself ("/meshes/game/map-border_squ_uef_mesh.bp").
@@ -677,6 +678,7 @@ class ModelCache {
   bool ReadLights(Model* m, const std::string& text, const std::string& file, const std::string& mesh, std::vector<std::string>* bones);
   static bool SameSources(const std::vector<LodSource>& a, const std::vector<LodSource>& b);
   std::vector<Ahead> ahead_;
+  std::unordered_set<std::string> asked_;  // [unitslive] (AskUnits' kinds and shots, the last time)
   std::vector<std::string> aheadSeen_;  // (the kinds asked about, each once)
   bool makingAhead_ = false;
   gfx::Device* device_;

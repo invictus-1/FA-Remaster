@@ -708,21 +708,35 @@ void ModelCache::AskUnits(bool plain, const std::vector<std::string>& unitIds, c
   to.MakeAhead(unitIds);
   if (shotsAhead)
     for (const std::string& s : shots) to.AskShot(s, std::string());
+  // (waited for: these alone, and before what else that set still has to make, the kinds that can be built)
+  to.asked_.clear();
+  for (const std::string& id : unitIds) to.asked_.insert(Lower(id));
+  for (const std::string& s : shots) to.asked_.insert(moho::Vfs::Normalize(s));
+  std::stable_partition(to.ahead_.begin(), to.ahead_.end(), [&](const Ahead& a) { return to.asked_.count(a.to) > 0; });
   plainOn_ = was;
 }
 
 size_t ModelCache::UnitsAsked(bool plain) const {
   const ModelCache* of = plain ? plainUnits_.get() : this;
-  return of ? of->ahead_.size() + (shotsAhead ? of->shots_.size() : 0) : 0;
+  if (!of) return 0;
+  size_t left = 0;
+  for (const Ahead& a : of->ahead_) left += of->asked_.count(a.to);
+  if (shotsAhead)
+    for (const ShotAhead& s : of->shots_) left += of->asked_.count(s.path);
+  return left;
 }
 
 const Model* ModelCache::UnitIn(bool plain, const std::string& unitId) {
-  if (plain && !plainUnits_) return nullptr;
-  const bool was = plainOn_;
-  plainOn_ = false;
-  const Model* m = (plain ? *plainUnits_ : *this).Unit(unitId);
-  plainOn_ = was;
+  const Model* m = nullptr;
+  Within(plain, [&] { m = Unit(unitId); });
   return m;
+}
+void ModelCache::Within(bool plain, const std::function<void()>& ask) {
+  if (plain && !plainUnits_) return;
+  const bool was = plainOn_;
+  plainOn_ = plain;
+  ask();
+  plainOn_ = was;
 }
 void ModelCache::ShowUnits(bool plain) {
   if (plain) AskUnits(true, {}, {});  // (it is there)
@@ -737,8 +751,8 @@ const Model* ModelCache::Unit(const std::string& blueprintId, bool original) {
   if (ModelCache* shown = original ? nullptr : Shown()) {  // [unitslive]
     const Model* m = shown->Unit(blueprintId);
     if (m && m->ok) return m;
-    const auto own = models_.find("display:" + Lower(blueprintId));  // (it could not be made: ours, where that stands, not nothing)
-    return own != models_.end() && own->second->ok ? own->second.get() : m;
+    const Model* own = UnitIn(false, blueprintId);  // (it could not be made: ours, not nothing)
+    return own && own->ok ? own : m;
   }
   std::string id = Lower(blueprintId);
   const size_t before = models_.size();  // [hitches] (a model made now: what its kind upgrades to read ahead)

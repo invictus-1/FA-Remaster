@@ -2324,6 +2324,10 @@ class World {
   size_t unitsAskedOf_ = 0, unitsLeft_ = 0, unitsRays_ = 0;    // (how many kinds and shots were asked for; still to come when last looked; their ray structures made)
   int unitsStill_ = 0;                                         // (frames in which none came)
   std::vector<std::string> unitsRayed_;                        // (the kinds whose ray structures are to be made before the change)
+  std::vector<FramePropEvent> unitsWrecks_;                    // (a wreck of each kind that lies: its model and its baked pieces read before the change)
+  size_t unitsWreck_ = 0;
+  int unitsPads_ = 0;                                          // (frames waited for the pads)
+  std::vector<std::string> unitsLater_;                        // (after a change: the kinds that can be built, asked for a few a frame)
   bool tarmacsOff_ = false;                                    // (the remade pads not wanted in a frame drawn: made ready before they are drawn again)
   bool TarmacsWanted() const { return remasteredTarmacs && look == Look::Modern && effectsLook == EffectsLook::Remastered && haveMap_; }
   static std::string WreckOf(const std::string& blueprint, const std::string& mesh);  // [unitslive]

@@ -475,8 +475,10 @@ bool Tarmacs::AheadDone() {
   Ahead();
   if (snowShelter) SnowPipeline();
   device_->EndBackgroundPipelines();
+  bool ready = true;
   for (gfx::Pipeline p : {pipeline_, cover_, snowPipeline_})
-    if (p && !device_->PipelineReady(p)) return false;
+    if (p && !device_->PipelineReady(p)) device_->HurryPipeline(p), ready = false;
+  if (!ready) return false;
   for (const Material& m : materials_)
     if (!m.failed && !m.aheadTier.empty() && m.aheadTier == TierOf(m) && m.tier != m.aheadTier) return false;
   return true;
