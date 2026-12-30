@@ -8,6 +8,11 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-30", lines = {
+        "New: switch between the remastered units and the original game's whenever you like, during a match too. Options > Remastered > Unit Models.",
+        "New: choose what lies round the map at any time: our own land, the map mirrored, or the original's machinery. Options > Remastered > Map Edge. As in the Lobby leaves it as the match was set up.",
+        "With FAF, new players find M28AI ready to play against: its computer players stand first in the list. You can switch it off under Mods.",
+    } },
     { date = "2026-12-29", lines = {
         "You can choose the weather yourself during a game: open the console and type weather rain, or storm, snow, fog or clear. Weather auto brings the match's own back. Only you see it, and nothing in the game changes.",
         "You can choose the time of day during a game too: open the console and type timeofday dusk, or dawn, day, night, or an hour such as 18.5. Timeofday auto brings the match's own back. It works together with the weather, and only you see it.",

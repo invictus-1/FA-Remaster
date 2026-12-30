@@ -255,20 +255,6 @@ void KeepOnScreen(int* x, int* y, int w, int h) {
   *x = std::max(static_cast<int>(work.left), std::min(*x, static_cast<int>(work.right) - w));
   *y = std::max(static_cast<int>(work.top), std::min(*y, static_cast<int>(work.bottom) - h));
 }
-// (EnumResourceNamesW's callback: the first icon group's name, a number or a text.)
-struct IconName {
-  bool found = false, number = false;
-  WORD id = 0;
-  std::wstring text;
-};
-BOOL CALLBACK FirstIcon(HMODULE, LPCWSTR, LPWSTR name, LONG_PTR to) {
-  IconName* out = reinterpret_cast<IconName*>(to);
-  out->found = true;
-  out->number = IS_INTRESOURCE(name);
-  if (out->number) out->id = static_cast<WORD>(reinterpret_cast<ULONG_PTR>(name));
-  else out->text = name;
-  return FALSE;  // (the first is the program's own icon, the one the system shows for the file)
-}
 }  // namespace
 
 void Window::NoteWindowed() {
@@ -293,23 +279,12 @@ void Window::RememberPlace(bool corner, int x, int y, bool maximized) {
   windowed_.x = x, windowed_.y = y;
 }
 
-bool Window::SetIconFromExe(const std::string& path) {
+bool Window::SetOwnIcon() {
   if (!hwnd_) return false;
-  wchar_t wpath[1024];
-  if (!MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath, 1024)) return false;
-  // (as data only: nothing of the file runs)
-  HMODULE file = LoadLibraryExW(wpath, nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
-  if (!file) return false;
-  IconName name;
-  EnumResourceNamesW(file, MAKEINTRESOURCEW(14) /* RT_GROUP_ICON */, FirstIcon, reinterpret_cast<LONG_PTR>(&name));
-  HICON made[2] = {nullptr, nullptr};
-  if (name.found) {
-    const LPCWSTR which = name.number ? MAKEINTRESOURCEW(name.id) : name.text.c_str();
-    // (the sizes the system shows them at on this screen: the group's nearest picture is taken, a copy of ours)
-    made[0] = static_cast<HICON>(LoadImageW(file, which, IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
-    made[1] = static_cast<HICON>(LoadImageW(file, which, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
-  }
-  FreeLibrary(file);
+  // (the sizes the system shows them at on this screen: the group's nearest picture is taken, a copy of ours)
+  const HMODULE self = GetModuleHandleW(nullptr);
+  HICON made[2] = {static_cast<HICON>(LoadImageW(self, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0)),
+                   static_cast<HICON>(LoadImageW(self, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0))};
   if (!made[0] && !made[1]) return false;
   HWND hwnd = static_cast<HWND>(hwnd_);
   if (made[0]) SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(made[0]));
@@ -695,7 +670,7 @@ void Window::LockMouse(bool lock) { lockMouse = lock; }
 void Window::SetMode(bool full, int, int, const Screen*) { fullScreen = full; }
 void Window::NoteWindowed() {}
 void Window::RememberPlace(bool, int, int, bool) {}
-bool Window::SetIconFromExe(const std::string&) { return false; }
+bool Window::SetOwnIcon() { return false; }
 void Window::ClientSize(int* width, int* height) const { *width = *height = 0; }
 void Window::Middle(int* x, int* y) const { *x = *y = 0; }
 bool Window::Pump() { return false; }

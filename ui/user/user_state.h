@@ -1085,6 +1085,13 @@ struct LookSettings {
   // renderer's original look of lighting, sky, water, ground shading, unit shaders, glow and the
   // build look all together (World::look, the viewer's key L), at once; the other looks stay apart.
   bool originalLook = false;
+  // "Unit Models" (Chris, 2026-12-30): the original game's units in place of our remastered ones (World::originalUnits),
+  // also during a match; the picture alone. Console remaster_unit_models remastered | original.
+  bool originalUnits = false;
+  // "Map Edge" (Chris, the same day: "it would just hide our outside map"): what lies round the map, over the lobby's
+  // choice (GameSession::Sky::edge, the same words) and also during a match. Empty: as the lobby, the mission or the
+  // record has it. Console remaster_map_edge lobby | beyond | mirror | frame.
+  std::string mapEdge;
   // The strategic icons (the game's "Scale strategic icons", ui_StrategicIconScale 1 / 1.5 / 2, and
   // "Always Show Strategic Icons", ui_AlwaysRenderStrategicIcons; the renderer's StrategicIcons
   // playerScale and always), and the modern look's glow (Bloom Render, ren_bloom, and Bloom

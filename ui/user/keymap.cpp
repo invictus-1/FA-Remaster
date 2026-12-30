@@ -324,7 +324,7 @@ const std::vector<const char*>& ConsoleNames() {
 #include "user/console_names.inc"
         // ours (the Video options', the statistics overlay's, the cinematic camera's, the photo's, the photo mode's,
         // the command palette's, the replay timeline's and the follow camera's)
-        "remaster_effects", "remaster_effects_quality", "remaster_frame_rate", "remaster_graphics_api", "remaster_graphics_card", "remaster_look",
+        "remaster_effects", "remaster_effects_quality", "remaster_frame_rate", "remaster_graphics_api", "remaster_graphics_card", "remaster_look", "remaster_unit_models", "remaster_map_edge",
         "remaster_rich_ground", "remaster_snow_tracks", "remaster_stats", "remaster_temporal_upscale", "remaster_tracers", "remaster_upscale",
         "remaster_atmosphere", "remaster_soft_shadows", "remaster_ray_tracing", "remaster_weather_effects", "remaster_real_ocean",
         "remaster_ground_detail", "remaster_frame_generation", "remaster_water_ripples", "remaster_lens", "remaster_cinecam",
@@ -422,6 +422,12 @@ int l_LooksForTests(lua_State* L) {
                            looks.battleEffects, looks.energyShields, looks.hiddenOutlines, looks.lampsTeamColour,
                            looks.softScorch, looks.oceanGlitter, looks.shoreSoak, looks.remasteredGate, looks.ghostLook,
                            looks.guideOverGrass, looks.cloakLook, looks.stealthLook, looks.seaSparkle, looks.unitDetail, looks.cloudLayout != 0, looks.stormCells, looks.starryNight, looks.warpInColours, looks.waterFxMirror, looks.fineMetal};
+  lua_pushstring(L, "originalUnits");
+  lua_pushboolean(L, looks.originalUnits);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "mapEdge");
+  lua_pushstring(L, looks.mapEdge.c_str());
+  lua_rawset(L, -3);
   lua_pushstring(L, "wrecksOnceSeen");
   lua_pushboolean(L, looks.wrecksOnceSeen);
   lua_rawset(L, -3);
@@ -1743,6 +1749,15 @@ void RunConsoleCommand(lua_State* L, const std::string& text) {
     }
     if (key == "REMASTER_LOOK") {  // remastered | original
       if (!value.empty()) looks.originalLook = Upper(value) == "ORIGINAL";
+      return;
+    }
+    if (key == "REMASTER_UNIT_MODELS") {  // remastered | original
+      if (!value.empty()) looks.originalUnits = Upper(value) == "ORIGINAL";
+      return;
+    }
+    if (key == "REMASTER_MAP_EDGE") {  // lobby | beyond | mirror | frame (the lobby's Map Edge, RemasterMapEdge)
+      const std::string v = Upper(value);
+      if (!value.empty()) looks.mapEdge = v == "BEYOND" ? "beyond" : v == "MIRROR" ? "mirror" : v == "FRAME" ? "frame" : "";
       return;
     }
     if (key == "REN_MIPSKIPLEVELS") {  // the game's Texture Detail

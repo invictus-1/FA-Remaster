@@ -79,9 +79,9 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   // false: not known, the system's own place for a new window), and whether maximized. Kept on a screen when it is
   // used (a screen may be gone since).
   void RememberPlace(bool corner, int x, int y, bool maximized);
-  // The window's icon (title bar, taskbar, the system's list of windows) from a program file's own first icon (the
-  // game's exe in the player's install: nothing of the game is in ours). False when there is none to take. Ours.
-  bool SetIconFromExe(const std::string& path);
+  // The window's icon (title bar, taskbar, the system's list of windows): the program's own (ui/installer/game.ico, linked
+  // in by build_ui.py; Chris, 2026-12-30, in place of the original game's). False when the system does not take it.
+  bool SetOwnIcon();
   // The window's middle on the desktop (in the units of Screen's places): which screen it is on.
   void Middle(int* x, int* y) const;
   // How many times a second the main screen shows a new picture (its refresh rate); 60 when it
@@ -134,7 +134,7 @@ class Window {  // (the host's window: one, or with the second head two, docs/ui
   bool holding_ = false;
   int holdX_ = 0, holdY_ = 0;      // where the pointer is held, in the window
   Place windowed_;                 // the window as a framed window (Windowed)
-  void* icons_[2] = {nullptr, nullptr};  // the icon's two sizes (SetIconFromExe); ours to destroy
+  void* icons_[2] = {nullptr, nullptr};  // the icon's two sizes (SetOwnIcon); ours to destroy
   // (The SDL build's: its window, and the renderer and texture Present shows the pixels with.)
   void* sdl_ = nullptr;
   void* renderer_ = nullptr;
@@ -221,9 +221,6 @@ struct WindowHooks {
   std::function<bool()> secondDrawn;
   std::function<bool(const std::string& path)> secondCapture;
   std::function<void()> secondClosing;
-  // Program files whose own icon the window takes, the first that has one (the game's exe in the player's install:
-  // Window::SetIconFromExe). Ours (Chris 2026-11-13). Empty: the system's plain icon.
-  std::vector<std::string> iconFrom;
   // Hears, once the window is open (whichever way it is shown), a function that sets the window's title, an empty
   // text for the window's own title again; and an empty function before the window goes. For what the host must say
   // while no frame can be drawn (GameSession::windowTitle: the graphics device lost and the picture being made anew,
