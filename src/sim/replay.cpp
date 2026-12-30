@@ -158,6 +158,23 @@ bool ScenarioOrdersAfterDefeat(const std::string& scenario) {
   return on;
 }
 
+bool ScenarioFreeCap(const std::string& scenario) {
+  lua_State* L = lua_open();
+  if (!L) return false;
+  bool on = false;
+  if (PushSerializedLua(L, scenario) && lua_istable(L, -1)) {
+    lua_pushstring(L, "Options");
+    lua_rawget(L, -2);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, "RemasterFreeCap");
+      lua_rawget(L, -2);
+      on = lua_type(L, -1) == LUA_TSTRING && !std::strcmp(lua_tostring(L, -1), "walls_storage");
+    }
+  }
+  lua_close(L);
+  return on;
+}
+
 // (The field's value names the rule's numbers, hpath.h kArmyWork / kAllWork: other numbers need another word, or the
 // replays made with "fast" play differently.)
 bool ScenarioFastPaths(const std::string& scenario) {

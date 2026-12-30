@@ -1482,6 +1482,18 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
         if (std::sscanf(text, "%*s %d %n", &army, &at) >= 1 && at > 0)
           writer.DebugCommand(text + at, 0, 0, 0, army == -1 ? -1 : army - 1, {});
       }
+      else if (!std::strcmp(what, "debugsel")) {  // "<tick> debugsel <army, 1-based> <blueprint> <text>": with those units selected
+        int army = 0, at = 0;
+        char bp[64] = "";
+        if (std::sscanf(text, "%*s %d %63s %n", &army, bp, &at) >= 2 && at > 0) {
+          std::vector<uint32_t> units;
+          for (const Unit* u : sim.units())
+            if (u->army && u->army->index == army && !u->dead && !u->destroyQueued && u->blueprint && !strcasecmp(bp, u->blueprint->id.c_str()))
+              units.push_back(u->id);
+          std::sort(units.begin(), units.end());
+          writer.DebugCommand(text + at, 0, 0, 0, army - 1, units);
+        }
+      }
       else if (!std::strcmp(what, "warp")) {  // "<tick> warp <unit id> <x> <y> <z>": Alt-T's WarpEntity for one unit
         unsigned long id = 0;
         if (std::sscanf(text, "%*s %lu %f %f %f", &id, &x, &y, &z) == 4) {

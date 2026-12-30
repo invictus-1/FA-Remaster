@@ -2000,6 +2000,9 @@ bool Sim::Start(const SessionDescription& session) {
     if (const char* o = getenv("MOHO64_THINK_APART"); o && *o) thinkApart = want && *o != '0';
     fastPaths = ScenarioFastPaths(session.header.scenario);
     if (const char* o = getenv("MOHO64_FAST_PATHS"); o && *o) fastPaths = *o != '0';
+    freeCap = ScenarioFreeCap(session.header.scenario);
+    if (const char* o = getenv("MOHO64_FREE_CAP"); o && *o) freeCap = *o != '0';
+    if (freeCap) Logf(LogLevel::Info, "moho64: walls and storages do not count toward the unit cap (the lobby's choice)");
     if (fastPaths) Logf(LogLevel::Info, "moho64: big groups get their paths sooner (the game's rule)");
     if (ordersAfterDefeat) Logf(LogLevel::Info, "moho64: a defeated army's units take orders while cheats are on (the game option)");
     Logf(LogLevel::Info, "moho64: the beat's order: %s", want ? "parallel (docs/parallel-mode.md)" : "the original's");
@@ -3423,7 +3426,8 @@ void Sim::Print(const std::string& line) {
 namespace {
 
 // The sim's console commands (the table 0x10a63dc of CSimConCommand, ctor 0x734630: name, help, `safe` flag at
-// desc+8, handler vt+0). Only those the interface's keys send are built.
+// desc+8, handler vt+0). Built: the one the interface's keys send, and those a player types to try things out; the
+// developers' own (paths, influence maps, statistics, test variables) are not.
 struct SimConCommand {
   const char* name;
   bool safe;  // false: it needs CheatsEnabled
@@ -3450,8 +3454,102 @@ void SimConBlingBling(Sim& sim, lua_State*, const std::vector<std::string>&, Vec
   for (int i = 0; i < 2; ++i) e.stored[i] += static_cast<float>(e.maxStorage[i]);
 }
 
+// "ZeroExtraStorage" 0x64bca0: BlingBling's storage taken away again (the army's own storage set to 0).
+void SimConZeroExtraStorage(Sim& sim, lua_State*, const std::vector<std::string>&, Vec3, Army* army,
+                            const std::vector<Unit*>&) {
+  if (!army) {
+    sim.Print("No focus army.");
+    return;
+  }
+  ArmyEconomy& e = army->econ;
+  e.ChangeStorage(-1, e.brainStorage);
+  for (int i = 0; i < 2; ++i) e.brainStorage[i] = 0;
+  e.ChangeStorage(1, e.brainStorage);
+}
+
+// "SallyShears" 0x64bb80 ("Reveal entire map."): each army's recon gets the opposite of its fog of war, so a second
+// one brings the fog back.
+void SimConSallyShears(Sim& sim, lua_State*, const std::vector<std::string>&, Vec3, Army*, const std::vector<Unit*>&) {
+  ToggleFogOfWar(sim);
+}
+
+// A bool of the simulation's console variables ("NoDamage" 0x10b43f8, "ai_InstaBuild" 0x10b0c74): the word after it, or
+// without one the other way round. INFERRED (the original's class for them was not read): the words it takes.
+void SetSimConBool(Sim& sim, const std::vector<std::string>& args, bool* v) {
+  if (args.size() < 2) *v = !*v;
+  else *v = !(args[1] == "0" || !strcasecmp(args[1].c_str(), "false") || !strcasecmp(args[1].c_str(), "off"));
+  sim.Print(args[0] + (*v ? " is on" : " is off"));
+}
+void SimConNoDamage(Sim& sim, lua_State*, const std::vector<std::string>& args, Vec3, Army*, const std::vector<Unit*>&) {
+  SetSimConBool(sim, args, &sim.noDamage);
+}
+void SimConInstaBuild(Sim& sim, lua_State*, const std::vector<std::string>& args, Vec3, Army*, const std::vector<Unit*>&) {
+  SetSimConBool(sim, args, &sim.instaBuild);
+}
+
+// "KillAll" 0x6b6b40 and "DestroyAll" 0x6b6dc0: every unit, or those of the armies named by index (from 0). KillAll
+// gathers them first and then kills each (Kill(nil, "", 0), 0x6b6d2b..0x6b6d4a); DestroyAll queues Entity::Destroy
+// 0x679af0 for each. Copied before the first dies here too: a death's script may make or take units.
+std::vector<uint32_t> SimConUnits(Sim& sim, const std::vector<std::string>& args) {
+  std::vector<uint32_t> out;
+  auto add = [&](const Army& a) {
+    for (const Unit* u : a.units) out.push_back(u->id);
+  };
+  const auto& armies = sim.armies();
+  if (args.size() < 2) {
+    for (const auto& a : armies) add(*a);
+  } else {
+    for (size_t i = 1; i < args.size(); ++i) {
+      char* end = nullptr;
+      const long k = std::strtol(args[i].c_str(), &end, 10);
+      if (end == args[i].c_str() || *end) continue;  // (a word is no army: not army 0, as atoi would have it)
+      if (k >= 0 && static_cast<size_t>(k) < armies.size()) add(*armies[static_cast<size_t>(k)]);
+    }
+  }
+  return out;
+}
+void SimConKillAll(Sim& sim, lua_State* L, const std::vector<std::string>& args, Vec3, Army*, const std::vector<Unit*>&) {
+  for (uint32_t id : SimConUnits(sim, args)) {
+    Entity* e = sim.FindEntityById(id);
+    if (e && e->kind == Entity::Kind::Unit && !e->dead && !e->destroyQueued) KillUnit(sim, L, static_cast<Unit*>(e), nullptr, "", 0);
+  }
+}
+void SimConDestroyAll(Sim& sim, lua_State*, const std::vector<std::string>& args, Vec3, Army*, const std::vector<Unit*>&) {
+  for (uint32_t id : SimConUnits(sim, args)) {
+    Entity* e = sim.FindEntityById(id);
+    if (e && !e->destroyQueued) sim.QueueDestroy(e);
+  }
+}
+
+// "DamageUnit <amount>" 0x64bd20 ("Damage the selected unit (negative values heal)"): each selected unit takes that
+// much of the type "Debug", from nobody (SIM_Damage 0x737e60, one target).
+void SimConDamageUnit(Sim& sim, lua_State* L, const std::vector<std::string>& args, Vec3, Army*,
+                      const std::vector<Unit*>& units) {
+  if (args.size() < 2) {
+    sim.Print("Syntax: DamageUnit <amount>");
+    return;
+  }
+  const float amount = static_cast<float>(std::atof(args[1].c_str()));
+  if (!std::isfinite(amount)) return;
+  std::vector<uint32_t> ids;
+  for (const Unit* u : units) ids.push_back(u->id);
+  for (uint32_t id : ids) {
+    Entity* e = sim.FindEntityById(id);
+    if (!e || e->kind != Entity::Kind::Unit || e->dead || e->destroyQueued) continue;
+    if (amount < 0) EntityAdjustHealth(L, e, nullptr, -amount);
+    else DamageOne(sim, L, e, amount, "Debug");
+  }
+}
+
 const SimConCommand kSimConCommands[] = {
     {"BlingBling", false, SimConBlingBling},
+    {"ZeroExtraStorage", false, SimConZeroExtraStorage},
+    {"SallyShears", false, SimConSallyShears},
+    {"NoDamage", false, SimConNoDamage},
+    {"ai_InstaBuild", false, SimConInstaBuild},
+    {"KillAll", false, SimConKillAll},
+    {"DestroyAll", false, SimConDestroyAll},
+    {"DamageUnit", false, SimConDamageUnit},
 };
 
 // One command off the front of `text` (moho::CON_ParseCommand 0x41bff0): words split at spaces and tabs, a

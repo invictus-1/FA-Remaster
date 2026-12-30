@@ -107,6 +107,9 @@ const UnitBpData& GetUnitBpData(lua_State* L, const BlueprintInfo& bp);
 // CArmyImpl::GetArmyUnitCostTotal 0x6fdd60: the General.CapCost of the army's units, summed at each call in the order of
 // their ids, without those in the state NoCost (killed, or giving way to their upgrade).
 float ArmyUnitCost(const Army& a);
+// What a unit of this blueprint counts against an army's unit cap: its General.CapCost, or 0 where the lobby's choice takes
+// it out (Sim::freeCap).
+float CapCostOf(Sim& sim, lua_State* L, const BlueprintInfo& bp);
 // Sim::CreateUnit 0x7489e0's first test (0x7489f6..0x748a4c): the army's units and this one's General.CapCost above its
 // unit cap, on an army that does not ignore it: no unit, and the brain's OnUnitCapLimitReached runs.
 bool RefusedByUnitCap(Sim& sim, lua_State* L, Army* army, const BlueprintInfo& bp);
@@ -275,6 +278,7 @@ class Unit : public Entity {
   int weaponThreadPos = -1;  // the thread running now (-1: the stage is not running)
   UnitStateSet unitStates;
   float capCost = 1;  // General.CapCost: what the unit counts against its army's unit cap
+  bool capFree = false;  // it counts nothing against it: the lobby's choice (Sim::freeCap)
   std::string armorType;  // Defense.ArmorType (multipliers: Sim armour types; used by damage, M4)
   std::map<std::string, float> armorOverride;  // Unit:AlterArmor(type, mult)
   Platoon* platoon = nullptr;
@@ -694,7 +698,8 @@ template <> struct ScriptTypeOf<Platoon> { static constexpr uint32_t bit = kType
 
 // Health changes (Entity::AdjustHealth 0x679860 / SetHealth 0x679940): clamped to [0, max];
 // OnHealthChanged(new, old) runs when the health crosses a quarter of the maximum.
-void EntityAdjustHealth(lua_State* L, Entity* e, Entity* instigator, float amount);
+// set: this is the original's SetHealth 0x679940 written as a difference (the console's NoDamage holds back AdjustHealth alone).
+void EntityAdjustHealth(lua_State* L, Entity* e, Entity* instigator, float amount, bool set = false);
 // World position of an entity's bone at rest (-1: the entity itself).
 Vec3 EntityBonePosition(const Entity* e, int bone);
 // A unit's bone -1, Unit::GetBoneWorldTransform 0x6aa5c0 with bone -1 (0x6aa637..0x6aa705): half the blueprint's
