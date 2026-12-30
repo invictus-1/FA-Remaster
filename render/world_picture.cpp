@@ -611,6 +611,7 @@ struct WorldPicture::Impl {
   static void WarmBehind(Load& l, bool withBeat = false);  // [warmtarget] (the loading thread: the warm frames asked for, recorded)
   static void Abandon(Load& l);           // [warmtarget] (a load not wanted: its loading thread records no more)
   float loadBudgetMs = 2;                 // (WorldPicture::SetLoadBudget)
+  bool loadWaits = false;                 // (the same: the budget's rest waited through for the next ask)
   ~Impl() {
     if (photo.worker.joinable()) photo.worker.join();
     // [bgload] what is opening, finished (its asks done here) and let go of, with every world going, before the device goes
@@ -910,7 +911,7 @@ bool WorldPicture::LetGoOfWorld() {
   return true;
 }
 
-void WorldPicture::SetLoadBudget(float ms) { impl_->loadBudgetMs = std::max(ms, 0.0f); }
+void WorldPicture::SetLoadBudget(float ms, bool wait) { impl_->loadBudgetMs = std::max(ms, 0.0f), impl_->loadWaits = wait; }
 
 WorldPicture::LoadNumbers WorldPicture::LastLoadNumbers() const { return impl_->loadNumbers; }
 
@@ -1732,7 +1733,8 @@ void WorldPicture::Impl::ServiceLoads(double budgetMs) {
   double left = budgetMs;
   auto share = [&] { return unbounded ? -1.0 : std::max(left, 0.0); };
   if (load) {
-    left -= load->device->Service(share());
+    // (waited for only while nothing else wants the budget's rest: a world going has its turn below)
+    left -= load->device->Service(share(), loadWaits && !load->ready && cancelled.empty() && going.empty());
     // open: drawn once or twice unseen (warm frames, one a frame at most), once the pipelines it has asked for are made
     // ([warmtarget] each recorded on the loading thread first: asked for here, made here once recorded)
     if (load->openDone.load(std::memory_order_acquire) && load->ok && !load->warmed && !unbounded && !photo.on) {
