@@ -51,7 +51,7 @@ You need **Supreme Commander: Forged Alliance** (Steam) on your PC, started once
 | | |
 |---|---|
 | **Space** | about 17 GB with everything in standard textures, about 48 GB with FAF's units, the full textures and the Ultra ground; the download is about 9 GB or 28 GB |
-| **Graphics** | Direct3D 12 or Vulkan. The game measures your card and picks the settings |
+| **Graphics** | Direct3D 12 or Vulkan. The game measures your card and picks the settings. 8 GB of graphics memory or more is best; with 4 GB, big battles can get slow |
 | **Your own game** | is only read, never changed. Your saves and settings live in their own folder |
 | **Updates** | the launcher looks for them and asks before it downloads anything |
 
@@ -102,15 +102,21 @@ Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and
 
 ## Speed
 
-The same replay of a big game against seven AIs, the original and ours, both as fast as they can go on a 16-core PC
-(ours: the release build, 30 December; the original: 27 December):
+The same replay in both: a 35-minute game against seven AIs on Seton's Clutch. How fast each can run it on a 16-core PC,
+where 1x is the game's normal speed. **Ours runs with our Ultra preset, ray tracing and the remastered units.**
 
-| Minute of the game | FA Remastered against the original |
-|---|---|
-| 4 to 16 | 1.1 to 1.2 times as fast |
-| 16 to 24 | 1.2 to 1.3 times as fast |
-| 24 to 28 | 1.4 times as fast |
-| 28 to 35 | 1.6 to 1.7 times as fast |
+| Minute of the game | The original | FA Remastered | |
+|---|---|---|---|
+| 4 to 8 | 8.5x | 10.1x | 1.2 times as fast |
+| 8 to 16 | 5.9x | 6.9x | 1.2 times as fast |
+| 16 to 24 | 3.5x | 4.5x | 1.3 times as fast |
+| 24 to 28 | 2.2x | 3.2x | 1.4 times as fast |
+| 28 to 32 | 1.7x | 2.8x | 1.6 times as fast |
+| 32 to 35 | 1.5x | 2.6x | 1.7 times as fast |
+
+The remastered units cost little: with the original's models instead, our engine is only about 4 % faster still. It drew about
+115 pictures a second meanwhile (1080p, RTX 4090). And it's 64-bit, so a long, big game no longer runs into the original's
+4 GB memory limit. (The original: 27 December 2026, the middle of three runs; ours: 30 December, the mean of two.)
 
 The bigger the battle, the bigger the gap. Against our own engine in early December 2026 (measured on 11 and 12
 December; the release is faster still):
