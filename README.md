@@ -103,21 +103,22 @@ Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and
 ## Speed
 
 The same replay of a big game against seven AIs, the original and ours, both as fast as they can go on a 16-core PC
-(@@MEASURE on the release build; these are of 28 December@@):
+(ours: the release build, 30 December; the original: 27 December):
 
 | Minute of the game | FA Remastered against the original |
 |---|---|
-| 4 to 16 | 1.1 times as fast |
-| 16 to 24 | 1.1 to 1.2 times as fast |
-| 24 to 28 | 1.3 times as fast |
-| 28 to 35 | 1.5 times as fast |
+| 4 to 16 | 1.1 to 1.2 times as fast |
+| 16 to 24 | 1.2 to 1.3 times as fast |
+| 24 to 28 | 1.4 times as fast |
+| 28 to 35 | 1.6 to 1.7 times as fast |
 
-The bigger the battle, the bigger the gap. Against our own engine in early December 2026:
+The bigger the battle, the bigger the gap. Against our own engine in early December 2026 (measured on 11 and 12
+December; the release is faster still):
 
 | | Before | Now |
 |---|---|---|
-| A two-hour game with eight M28 AIs, one step of the simulation | 64.9 ms | @@MEASURE@@ ms |
-| 16,000 units on screen at 1440p | 51 fps | @@MEASURE, was 74@@ fps |
+| A two-hour game with eight M28 AIs, one step of the simulation | 64.9 ms | 50.5 ms |
+| A battle of 16,000 units at 1440p, about 12,000 of them in the picture | 51 fps | 74 fps |
 | The longest hitch when a new kind of unit first appears | 22 ms | 2 ms |
 
 Every step: [docs/engine-optimisation-progress.md](docs/engine-optimisation-progress.md).
