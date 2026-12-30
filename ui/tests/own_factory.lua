@@ -49,7 +49,7 @@ ForkThread(function()
         local now = GetSelectedUnits()
         check(what .. ": selected", now and table.getn(now), table.getn(units))
         local buttons = button()
-        if before3841 then LOG("TEST note: " .. what .. ": factory buttons " .. buttons) else check(what .. ": the factory's button", buttons, 1) end
+        if before3841 then LOG("TEST note: " .. what .. ": factory buttons " .. buttons) else check(what .. ": the factory's button", buttons, units[1]:GetCreator() and 1 or 0) end  -- (a mod's CZAR may have no factory)
         -- (once more by hand: an error of the engine's own call is only a line of the log)
         if now then
             local orders, toggles, build = GetUnitCommandData(now)
