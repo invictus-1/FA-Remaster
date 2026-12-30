@@ -2318,6 +2318,7 @@ class World {
   void StepEdge();        // (Begin's, once a frame)
   void StepUnits();       // [unitslive] (the same: originalUnits)
   std::unordered_set<std::string> kindsSeen_, shotsSeen_;  // [unitslive] (of this game: the kinds of unit, the shots' blueprints)
+  std::unordered_set<std::string> kindsAhead_;             // (all it asked to have made ahead: asked of the other set too, once that is shown)
   bool unitsAsked_ = false, unitsAskedPlain_ = false;
   static std::string WreckOf(const std::string& blueprint, const std::string& mesh);  // [unitslive]
   float BeyondReachOf(bool sculpted) const;  // how far out the ground beyond the edge goes, on the sculpted land or the map laid out again

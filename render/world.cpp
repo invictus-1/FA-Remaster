@@ -789,7 +789,7 @@ void World::RestartGame() {
   originalShotModels_.clear();
   originalEntityModels_.clear();
   structureKind_.clear();
-  kindsSeen_.clear(), shotsSeen_.clear();  // [unitslive]
+  kindsSeen_.clear(), shotsSeen_.clear(), kindsAhead_.clear();  // [unitslive]
   unitsAsked_ = false;
   shipKinds_.clear();  // [shipmotion]
   shipsNow_.clear();
@@ -1107,6 +1107,7 @@ void World::MakeSessionModels(const std::vector<std::string>& unitIds, const std
   for (const std::string& id : unitIds) {
     if (stop && stop->load(std::memory_order_acquire)) return;
     const Model* m = models.Unit(id);
+    kindsSeen_.insert(id);  // [unitslive]
     if (rayed) rays.PrepareModel(m);
   }
   for (const auto& p : props) {
@@ -1119,6 +1120,7 @@ void World::MakeSessionModels(const std::vector<std::string>& unitIds, const std
 // [spikes] (readAhead) the kinds an army may build, made ahead (ModelCache::MakeAhead)
 void World::MakeAhead(const std::vector<std::string>& unitIds) {
   if (!readAhead || !haveMap_ || sidePicture || unitIds.empty()) return;
+  kindsAhead_.insert(unitIds.begin(), unitIds.end());  // [unitslive]
   if (!aheadRoom_) return;  // (no room on the card: made at its first use, as before)
   if (effectsAhead_ && aheadFrames_ < kAheadAfterFrames) {  // (the game's first frames: asked for after them, AheadBegun)
     aheadKinds_.insert(aheadKinds_.end(), unitIds.begin(), unitIds.end());
@@ -3632,6 +3634,7 @@ void World::StepUnits() {
   unitsAsked_ = false;
   ModelNeeds();
   models.ShowUnits(originalUnits);
+  if (!kindsAhead_.empty() && aheadRoom_ && AheadBegun()) models.MakeAhead({kindsAhead_.begin(), kindsAhead_.end()});
   // what was looked up by the units' and shots' names, and what holds a model of theirs
   unitModels_.clear();
   unitKinds_.clear();
@@ -3639,6 +3642,7 @@ void World::StepUnits() {
   shotsByUnit_.clear();
   effects.ForgetShotKinds();
   effects.ForgetModels();
+  meshes.ForgetLevels();
   debrisWarm_ = false;
   // the wrecks that lie: each laid again as the simulation last had it, what the picture has worked out of it kept
   std::vector<FramePropEvent> again;
