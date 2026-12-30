@@ -2599,7 +2599,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
                 std::wstring was = ShortcutTarget(s);
                 if (!IsInside(FullPath(was), target)) Log("shortcut %s taken over: it started %s", Narrow(s).c_str(), Narrow(was).c_str());
             }
-            if (!MakeShortcut(s, exe, target)) { Log("shortcut not made: %s", Narrow(s).c_str()); continue; }
+            if (!MakeShortcut(s, exe, target, starter, Lower(s) == alone ? 1 : 0)) { Log("shortcut not made: %s", Narrow(s).c_str()); continue; }
             res.shortcuts.push_back(s);
             if (std::none_of(recorded.begin(), recorded.end(), [&](const std::wstring& r) { return Lower(r) == Lower(s); })) recorded.push_back(s);
             WriteSmallFile(Join(target, L"setup.json"), SetupRecord(says, FullPath(opt.faf), own, recorded, registry));
@@ -3002,13 +3002,13 @@ std::wstring ShortcutTarget(const std::wstring& lnk) {
     return out;
 }
 
-bool MakeShortcut(const std::wstring& lnk, const std::wstring& exe, const std::wstring& workdir) {
+bool MakeShortcut(const std::wstring& lnk, const std::wstring& exe, const std::wstring& workdir, const std::wstring& icon, int which) {
     IShellLinkW* sl = nullptr;
     HRESULT hr = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&sl));
     if (FAILED(hr)) { Log("shortcut: the shell link object could not be made (0x%08lx)", (unsigned long)hr); return false; }
     sl->SetPath(exe.c_str());
     sl->SetWorkingDirectory(workdir.c_str());
-    sl->SetIconLocation(exe.c_str(), 0);
+    sl->SetIconLocation(icon.c_str(), which);
     sl->SetDescription(L"FA Remastered");
     IPersistFile* pf = nullptr;
     hr = sl->QueryInterface(IID_PPV_ARGS(&pf));

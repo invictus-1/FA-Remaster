@@ -151,6 +151,8 @@ struct Res {
     }
 };
 
+const float kMarkSmall = 18;  // the mark in the title strip, in the window's units
+
 // What one render target owns (recreated when the target is).
 struct TargetRes {
     ID2D1SolidColorBrush* brush = nullptr;
@@ -159,7 +161,33 @@ struct TargetRes {
     ID2D1LinearGradientBrush* sheen = nullptr;
     ID2D1LinearGradientBrush* shade = nullptr;  // (over the photo: dark on the left, where the words stand)
     ID2D1Bitmap* photo = nullptr;
+    ID2D1Bitmap* mark[2] = {};  // the program's own icon: for the title strip, and large
     ID2D1Layer* layer[3] = {};
+    // One picture of the program's first icon, `px` wide, as this target's bitmap (null when it cannot be had: the
+    // mark is then drawn, see Mark).
+    static ID2D1Bitmap* IconPicture(ID2D1RenderTarget* rt, int px) {
+        HICON icon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, px, px, 0);
+        if (!icon) return nullptr;
+        ID2D1Bitmap* out = nullptr;
+        ICONINFO ii{};
+        if (GetIconInfo(icon, &ii)) {
+            BITMAPINFO bi{};
+            bi.bmiHeader = {sizeof(BITMAPINFOHEADER), px, -px, 1, 32, BI_RGB};
+            std::vector<uint8_t> bits((size_t)px * px * 4);
+            HDC dc = GetDC(nullptr);
+            if (ii.hbmColor && GetDIBits(dc, ii.hbmColor, 0, (UINT)px, bits.data(), &bi, DIB_RGB_COLORS) == px) {
+                for (size_t i = 0; i < bits.size(); i += 4)  // (Direct2D wants the colours times their cover)
+                    for (int c = 0; c < 3; ++c) bits[i + c] = (uint8_t)((bits[i + c] * bits[i + 3] + 127) / 255);
+                rt->CreateBitmap(D2D1::SizeU((UINT32)px, (UINT32)px), bits.data(), (UINT32)px * 4,
+                                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &out);
+            }
+            ReleaseDC(nullptr, dc);
+            if (ii.hbmColor) DeleteObject(ii.hbmColor);
+            if (ii.hbmMask) DeleteObject(ii.hbmMask);
+        }
+        DestroyIcon(icon);
+        return out;
+    }
     bool Make(ID2D1RenderTarget* rt, IWICBitmapSource* picture = nullptr) {
         if (picture && SUCCEEDED(rt->CreateBitmapFromWicBitmap(picture, nullptr, &photo))) {
             D2D1_GRADIENT_STOP g[3] = {{0.f, C(kBg, 0.90f)}, {0.55f, C(kBg, 0.55f)}, {1.f, C(kBg, 0.12f)}};
@@ -171,6 +199,15 @@ struct TargetRes {
             }
         }
         rt->CreateSolidColorBrush(C(kText), &brush);
+        // (the icon's own picture nearest above the size it is drawn at: make_icon.py's sizes)
+        float dx = 96, dy = 96;
+        rt->GetDpi(&dx, &dy);
+        const float want = kMarkSmall * dx / 96;
+        const int have[] = {20, 24, 32, 40, 48, 64};
+        int px = have[5];
+        for (int h : have) if ((float)h >= want) { px = h; break; }
+        mark[0] = IconPicture(rt, px);
+        mark[1] = IconPicture(rt, 256);
         auto radial = [&](uint32_t rgb, float a, ID2D1RadialGradientBrush** out) {
             D2D1_GRADIENT_STOP s[3] = {{0.f, C(rgb, a)}, {0.45f, C(rgb, a * 0.35f)}, {1.f, C(rgb, 0)}};
             ID2D1GradientStopCollection* sc = nullptr;
@@ -199,6 +236,7 @@ struct TargetRes {
         if (sheen) sheen->Release();
         if (shade) shade->Release();
         if (photo) photo->Release();
+        for (auto& m : mark) if (m) m->Release();
         for (auto& l : layer) if (l) l->Release();
         *this = TargetRes{};
     }
@@ -650,10 +688,14 @@ void CheckBox(Draw& d, int id, float x, float y, const std::wstring& label, bool
     d.Text(label, D2D1::RectF(x + 28, y - 1, x + 30 + w + 4, y + 22), F_Body, enabled ? Mix(C(kGrey), C(kText), 0.75f + 0.25f * an.hover) : C(kDim));
 }
 
-// The setup's mark: a ring with a rising chevron, the same shape as the generated icon.
+// The setup's mark: the program's own icon; without it a ring with a rising chevron.
 // A dimmed mark is drawn in opaque colours mixed toward the background: the chevron's two strokes overlap at the
 // tip, and translucent strokes would show the overlap as a darker seam.
 void Mark(Draw& d, float cx, float cy, float s, float alpha = 1) {
+    if (ID2D1Bitmap* own = d.tr->mark[s > kMarkSmall ? 1 : 0]) {
+        d.rt->DrawBitmap(own, D2D1::RectF(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2), alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        return;
+    }
     d.Ring(cx, cy, s * 0.42f, Mix(C(kBg), C(kAccent), alpha), s * 0.09f);
     D2D1_POINT_2F p[3] = {{cx - s * 0.20f, cy + s * 0.10f}, {cx, cy - s * 0.11f}, {cx + s * 0.20f, cy + s * 0.10f}};
     d.Partial(p, 3, 1, Mix(C(kBg), C(kText), alpha), s * 0.09f);
@@ -719,7 +761,7 @@ void Background(Draw& d) {
 
 void TitleStrip(Draw& d) {
     App& a = *d.app;
-    Mark(d, 26, 21, 18);
+    Mark(d, 26, 21, kMarkSmall);
     d.Text(a.args.uninstall ? L"FA Remastered - Uninstall" : a.args.launcher ? L"FA Remastered" : L"FA Remastered Setup", D2D1::RectF(44, 12, 400, 32), F_Strip, C(kGrey));
     D2D1_RECT_F r = D2D1::RectF(kW - 48, 0, kW, 40);
     Anim& an = d.A(kIdClose);

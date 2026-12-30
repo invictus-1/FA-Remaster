@@ -370,6 +370,21 @@ def safety_tests(W, setup, faf, logs, inst, rb):
         tL2 = os.path.join(inst, "links2")
         r1 = subprocess.run([setup, "/silent", "/noregistry", "/dir=" + tL2, "/faf=" + faf, "/packs=none", "/log=" + os.path.join(logs, "safe_links2_install.log")], env=env, timeout=300)
         made = os.path.isfile(os.path.join(lnk_start, "FA Remastered.lnk"))
+        # What each entry starts and whose icon it shows: the launcher its own (0), the game the second one in the
+        # launcher's program (1), which must be there and another picture.
+        ask = ("$w=New-Object -ComObject WScript.Shell; foreach($n in 'FA Remastered','FA Remastered (without the launcher)'){"
+               "$s=$w.CreateShortcut((Join-Path $env:FAR_LNK ($n+'.lnk'))); (Split-Path -Leaf $s.TargetPath)+'|'+$s.IconLocation}")
+        said = subprocess.run(["powershell", "-NoProfile", "-Command", ask], env=dict(env, FAR_LNK=lnk_start), capture_output=True,
+                              text=True, timeout=120).stdout.split("\n")
+        said = [x.strip().lower() for x in said if x.strip()]
+        starter = os.path.join(tL2, "FA Remastered Launcher.exe").lower()
+        check("icons: the Start menu's two entries show the launcher's icon and the game's, both out of the launcher's program",
+              said == [f"fa remastered launcher.exe|{starter},0", f"fa remastered.exe|{starter},1"], str(said))
+        shell = ctypes.WinDLL("shell32")
+        shell.ExtractIconExW.argtypes = [ctypes.c_wchar_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+        shell.ExtractIconExW.restype = ctypes.c_uint
+        count = shell.ExtractIconExW(os.path.join(tL2, "FA Remastered Launcher.exe"), -1, None, None, 0)
+        check("icons: the launcher's program holds exactly two icons", count == 2, str(count))
         r2 = subprocess.run([setup, "/uninstall", "/silent", "/noregistry", "/dir=" + tL2, "/log=" + os.path.join(logs, "safe_links2_uninstall.log")], env=env, timeout=300)
         check("safety 2: the setup's own Start menu shortcut (IShellLink, in the test's folder) is made, and removed by uninstall",
               r1.returncode == 0 and made and r2.returncode == 0 and not os.path.exists(os.path.join(lnk_start, "FA Remastered.lnk")),

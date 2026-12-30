@@ -307,7 +307,9 @@ bool ReallyInside(const std::wstring& path, const std::wstring& target);
 
 // The registry entry and shortcuts (per user). Only the install paths call these, and only when asked.
 bool WriteUninstallEntry(const std::wstring& target, const std::string& date, uint64_t bytes);
-bool MakeShortcut(const std::wstring& lnk, const std::wstring& exe, const std::wstring& workdir);
+// `icon`, `which`: the program whose icon the shortcut shows, and which of them (0: the launcher's, 1: the game's; both
+// lie in the launcher's program, build_setup.py).
+bool MakeShortcut(const std::wstring& lnk, const std::wstring& exe, const std::wstring& workdir, const std::wstring& icon, int which);
 // What a shortcut starts (empty when it cannot be read).
 std::wstring ShortcutTarget(const std::wstring& lnk);
 // The folder the Apps list entry names now (empty: none).

@@ -9,8 +9,8 @@ Both also write <folder>/FARemasteredSetup-test.exe: the same program compiled w
 _TEST_PAUSE variables), without payload, for test_setup.py only. The release exe has none of them. Never ship it.
 
 The program: C++20, Win32 + Direct2D + DirectWrite + WIC + COM shell interfaces, the repository's zlib (inflate only),
-statically linked, GUI subsystem, a manifest asking for no administrator rights and per-monitor DPI awareness, and an
-icon drawn by make_icon.py.
+statically linked, GUI subsystem, a manifest asking for no administrator rights and per-monitor DPI awareness, and two
+icons, launcher.ico and game.ico (make_icon.py).
 
 --payload <stage>: the staged program folder (FA Remastered.exe, data/, ..., manifest.json). Its manifest.json is checked
 against the folder first (every file named is there with its size and SHA-256, and the folder holds nothing else), then
@@ -90,10 +90,12 @@ def compile_all(out, jobs, debug, test_hooks=False):
 
 
 def make_rc(objdir):
-    ico = os.path.join(objdir, "setup.ico")
-    maker = os.path.join(HERE, "make_icon.py")
-    if not os.path.exists(ico) or os.path.getmtime(ico) < os.path.getmtime(maker):
-        subprocess.run([sys.executable, "-X", "utf8", maker, ico], check=True)
+    for name in ("launcher.ico", "game.ico"):  # (made by make_icon.py)
+        ico = open(os.path.join(HERE, name), "rb").read()
+        copy = os.path.join(objdir, name)
+        if not os.path.exists(copy) or open(copy, "rb").read() != ico:
+            with open(copy, "wb") as f:
+                f.write(ico)
     version = VERSION.replace(".", ",")
     # zig's resource compiler takes paths relative to the .rc file (an absolute one is a BadPathName): the manifest
     # is copied beside it.
@@ -103,8 +105,9 @@ def make_rc(objdir):
         with open(man_copy, "wb") as f:
             f.write(man)
     rc = os.path.join(objdir, "setup.rc")
-    text = f"""// Written by build_setup.py: the icon, the manifest and the version information.
-1 ICON "setup.ico"
+    text = f"""// Written by build_setup.py: the icons (the program's own; the game's, which its shortcut shows), the manifest and the version information.
+1 ICON "launcher.ico"
+2 ICON "game.ico"
 1 24 "setup.manifest"
 1 VERSIONINFO
 FILEVERSION {version}
