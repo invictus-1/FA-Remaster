@@ -1086,9 +1086,9 @@ void Particles::SetParam(uint32_t emitter, const std::string& name, float value)
   else if (n == "EMITIFVISIBLE") e->emitIfVisible = value > 0;
 }
 
-void Particles::SetCurve(uint32_t emitter, const std::string& name, float height, float size) {
-  Emitter* e = Find(emitter);
-  if (!e) return;
+namespace {
+// The curve of a blueprint a script names ("VELOCITY_CURVE"); null: none of that name.
+EmitterCurve EmitterBlueprint::* CurveNamed(const std::string& name) {
   std::string n = name;
   for (char& c : n) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
   if (n.size() > 6 && n.compare(n.size() - 6, 6, "_CURVE") == 0) n.resize(n.size() - 6);
@@ -1104,19 +1104,38 @@ void Particles::SetCurve(uint32_t emitter, const std::string& name, float height
                  {"ROTATION", &EmitterBlueprint::initialRotation}, {"ROTATION_RATE", &EmitterBlueprint::rotationRate},
                  {"FRAMERATE", &EmitterBlueprint::frameRate}, {"TEXTURESELECTION", &EmitterBlueprint::textureSelection},
                  {"RAMPSELECTION", &EmitterBlueprint::rampSelection}};
-  for (const auto& known : kCurves) {
-    if (n != known.name) continue;
-    EmitterCurve set;
-    set.xRange = (e->blueprint->*known.curve).xRange;
-    set.keys.push_back({0, height, size});
-    for (auto& have : e->curves)
-      if (have.first == known.curve) {
-        have.second = set;
-        return;
-      }
-    e->curves.emplace_back(known.curve, set);
-    return;
-  }
+  for (const auto& known : kCurves)
+    if (n == known.name) return known.curve;
+  return nullptr;
+}
+}  // namespace
+
+void Particles::SetCurve(uint32_t emitter, const std::string& name, float height, float size) {
+  Emitter* e = Find(emitter);
+  const auto named = e ? CurveNamed(name) : nullptr;
+  if (!named) return;
+  EmitterCurve set;
+  set.xRange = (e->blueprint->*named).xRange;
+  set.keys.push_back({0, height, size});
+  for (auto& have : e->curves)
+    if (have.first == named) {
+      have.second = set;
+      return;
+    }
+  e->curves.emplace_back(named, set);
+}
+
+void Particles::ResizeCurve(uint32_t emitter, const std::string& name, float ticks) {
+  Emitter* e = Find(emitter);
+  const auto named = e ? CurveNamed(name) : nullptr;
+  if (!named || !(ticks > 0) || !std::isfinite(ticks)) return;
+  EmitterCurve* set = nullptr;
+  for (auto& have : e->curves)
+    if (have.first == named) set = &have.second;
+  if (!set) set = &e->curves.emplace_back(named, e->blueprint->*named).second;
+  const float by = set->xRange > 0 ? ticks / set->xRange : 1.0f;
+  for (Vec3& key : set->keys) key.x *= by;
+  set->xRange = ticks;
 }
 
 void Particles::Move(uint32_t emitter, Vec3 position, const Quat& orientation) {

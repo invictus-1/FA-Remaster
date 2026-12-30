@@ -1356,8 +1356,8 @@ tr: Übersteigt den Speicher der Grafikkarte um %s.
 en: Gives the most back: %s
 tr: Spart am meisten: %s
 
-en: It fits the card, but Windows gives the game only %s of it right now: other programs hold the rest. Close them before a large game.
-tr: Es passt auf die Grafikkarte, aber Windows gibt dem Spiel gerade nur %s davon: Den Rest belegen andere Programme. Schließen Sie diese vor einem großen Spiel.
+en: It fits the card, but the system gives the game only %s of it right now: other programs hold the rest. Close them before a large game.
+tr: Es passt auf die Grafikkarte, aber das System gibt dem Spiel gerade nur %s davon: Den Rest belegen andere Programme. Schließen Sie diese vor einem großen Spiel.
 
 en: Recommended for this card: %s.
 tr: Für diese Grafikkarte empfohlen: %s.
@@ -2333,3 +2333,24 @@ tr: Wie in der Lobby
 
 en: What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes.
 tr: Was um die Karte herum liegt, wo keine Einheit hinkann. „Wie in der Lobby“ behält, womit die Partie eingerichtet wurde. Lässt sich auch während einer Partie ändern, ebenso in Missionen und Wiederholungen. Nur das Bild ändert sich.
+
+en: %s units per player may be in play. High values need a strong PC
+tr: %s Einheiten pro Spieler sind erlaubt. Hohe Werte brauchen einen starken PC
+
+en: Walls and Storage in the Unit Cap
+tr: Mauern und Speicher in der Einheitenkapazität
+
+en: Whether walls and mass and energy storage count toward the unit cap
+tr: Ob Mauern sowie Masse- und Energiespeicher zur Einheitenkapazität zählen
+
+en: Count
+tr: Zählen mit
+
+en: As in the original game: every wall and storage counts toward the unit cap
+tr: Wie im Originalspiel: Jede Mauer und jeder Speicher zählt zur Einheitenkapazität
+
+en: Do Not Count
+tr: Zählen nicht
+
+en: Walls and mass and energy storage are free: you can build them even when the unit cap is reached
+tr: Mauern sowie Masse- und Energiespeicher sind frei: Sie lassen sich auch dann bauen, wenn die Einheitenkapazität erreicht ist

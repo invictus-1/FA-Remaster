@@ -1,7 +1,7 @@
 -- The plain game's lobby (no FAF) with our game options, as a player uses it: Game Options opens, two of our options and
 -- the map are changed, OK keeps all three, a second visit shows them, and the game started has them.
 --   moho64ui --files plain --stage frontend --no-world --lua ui/tests/plain_lobby.lua --session-out game.lua --frames 900
--- The table the launch wrote is asked by the caller (RemasterWeather = storm, RemasterDayLength = 60, the map).
+-- The table the launch wrote is asked by the caller (RemasterWeather = storm, RemasterDayLength = 60, UnitCap = 10000, RemasterFreeCap = walls_storage, the map).
 local failed = 0
 local function check(what, got, want)
     if got == want then LOG("TEST ok   " .. what)
@@ -73,6 +73,8 @@ ForkThread(function()
                     ours = ours + 1
                     has(option.pref)
                     for _, value in option.values do has('lob_' .. option.key .. '_' .. value.key) end
+                elseif option.key == 'UnitCap' then  -- (the game's own, with our high values)
+                    for _, value in option.values do has('lob_UnitCap_' .. value.key) end
                 end
             end
             check("each of our game options and values has its help text", tostring(ours > 5) .. lacking, "true")
@@ -87,6 +89,11 @@ ForkThread(function()
         length:OnClick(length.keyMap['60'], '')
         local weather = Row(list, 'storm', 'fog')
         weather:OnClick(weather.keyMap['storm'], '')
+        local cap = Row(list, '10000', '250')
+        cap:OnClick(cap.keyMap['10000'], '')
+        local walls = Row(list, 'walls_storage', 'count')
+        check("Walls and Storage in the Unit Cap is there, counting unless chosen", walls and walls:GetItem(), walls and walls.keyMap['count'])
+        walls:OnClick(walls.keyMap['walls_storage'], '')
         local victory = Row(list, 'sandbox', 'demoralization')  -- (alone in the lobby: only a sandbox game may start)
         victory:OnClick(victory.keyMap['sandbox'], '')
         local maps
@@ -109,6 +116,8 @@ ForkThread(function()
         list = List()
         weather = Row(list, 'storm', 'fog')
         check("a second visit shows the storm", weather:GetItem(), weather.keyMap['storm'])
+        cap = Row(list, '10000', '250')
+        check("and the unit cap of 10000", cap:GetItem(), cap.keyMap['10000'])
         Button("<LOC _Cancel>"):OnClick()
         WaitSeconds(0.3)
         Button("<LOC lobui_0212>Launch"):OnClick()

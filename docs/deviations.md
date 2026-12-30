@@ -438,6 +438,8 @@ Found by the interface track's walks through every Forged Alliance operation (re
 - **Why it is safe:** each part stands in only for the very function it was written for: `Remastered.CodeOf`
   (script/fastlib.cpp) gives a sum of a function's code, and another version of the game's script, or a mod's own,
   gives another sum and runs as it is. A mod that hooks the same functions comes after ours and wraps it.
+  FAF 3841's `OnMotionHorzEventChange` is known by its own sum: it also notes the new state (`HorzMotionState`), and so
+  does ours then.
   The unit's position is still asked for by `GetPosition`: a unit has one position table, and scripts that keep it
   count on each such call bringing it up to date (FAF's commander on its way home, a bomber's later bombs).
 - **What it takes for granted:** the effect groups handed over (a blueprint's, or a list of the unit's own script) and

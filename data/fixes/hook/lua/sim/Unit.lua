@@ -109,7 +109,10 @@ do
         end
     end
 
-    if CodeOf and CodeOf(Unit.OnMotionHorzEventChange) == '098493a515dcc7c4' then
+    local HorzCode = CodeOf and CodeOf(Unit.OnMotionHorzEventChange)
+    -- (FAF 3841's: the same, but it notes the new state first, for the sound after a change of layer)
+    local NotesState = HorzCode == '1726bbe5f9a7df3f'
+    if HorzCode == '098493a515dcc7c4' or NotesState then
         local FAFHorz = Unit.OnMotionHorzEventChange
 
         -- a weapon's function for this event -> true when it does nothing unless the unit starts or stops: the empty one
@@ -151,6 +154,9 @@ do
             end
             if not quiet then
                 return FAFHorz(self, new, old)
+            end
+            if NotesState then
+                self.HorzMotionState = new
             end
             if new == 'Stopping' then
                 if not self:PlayUnitSound('StopMove' .. self.Layer) then

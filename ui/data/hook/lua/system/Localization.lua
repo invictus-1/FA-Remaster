@@ -8,7 +8,17 @@ if rawget(_G, 'moho64ui_Translation') then
     local gameLOC = LOC
     local gameLoadLanguage = loadLanguage
 
+    -- "Exit to Windows" where the program does not run on Windows: the game's text at its own key, for its menus and the
+    -- score's button alike. The languages that do not name Windows (French, Simplified Chinese) keep theirs.
+    local desktop = {
+        us = "Exit to Desktop", de = "Zum Desktop", es = "Salir al escritorio", it = "Torna al desktop",
+        pl = "Wyjdź do pulpitu", cz = "Návrat na plochu", ru = "Выйти на рабочий стол", tw = "返回桌面",
+    }
+    local windows = not rawget(_G, 'moho64ui_HasDirect3D12') or moho64ui_HasDirect3D12()
+
     local function LoadTexts()
+        local own = not windows and desktop[string.lower(__language or 'us')]
+        if own and loc_table then loc_table._Exit_to_Windows = own end
         texts = nil
         if __language then  -- (English has no file: the program is told the language, for the font of Chinese letters)
             texts = moho64ui_Translation(__language)
@@ -33,6 +43,12 @@ if rawget(_G, 'moho64ui_Translation') then
     -- through the game's LOC: a file's name or a cause may hold a { or a <LOC of its own.
     function RemasterOwnText(str)
         return texts and texts[str] or str
+    end
+
+    -- (for the tests: as on another system; the game's text comes back with loadLanguage)
+    function RemasterSystemForTests(isWindows)
+        windows = isWindows
+        loadLanguage(__language)
     end
 
     -- (for the tests: other texts than the file's; nil: the file's again)

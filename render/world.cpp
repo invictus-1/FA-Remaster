@@ -1,5 +1,6 @@
 #include "held_off.h"  // [lean]
 #include "world.h"
+#include "hitch_log.h"
 
 #include "cinematic.h"  // [setons77]
 #include "setons_astra_misc.h"  // [setonsastra]
@@ -47,6 +48,25 @@ bool BuildGlowSlab(const std::string& blueprint) {
   return false;
 }
 }  // namespace
+
+// How far the reading of the surround's scenery has come (ReadSurroundScenery).
+struct World::SceneryRead {
+  std::string name, why;
+  std::vector<MapProp> list;
+  bool found = false, read = false, asked = false;
+  std::future<void> reading;  // (the file read and unpacked beside the frames)
+  size_t at = 0;              // (of the list: laid so far)
+  std::unordered_map<std::string, const Model*> kindModels;
+  std::unordered_map<uint64_t, uint32_t> cellOf;  // (a square's number among surroundCells_, by its column and row)
+  std::unordered_map<std::string, uint32_t> kindNumbers;  // [props]
+  int inside = 0, unread = 0, trees = 0, steps = 0;
+  std::vector<int> treesIn;  // [surshadow] (checks: the trees in each square, MOHO64_DEBUG_SURROUND_TREES)
+  float farthestTree = 0;
+  double ms = 0, most = 0;  // (of the frames' own time)
+  ~SceneryRead() {
+    if (reading.valid()) reading.wait();
+  }
+};
 
 World::World(gfx::Device* device, const moho::Vfs* vfs)
     : textures(device, vfs),
@@ -358,24 +378,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     // unpacking, the join to the map's edge, and the map's upper layer by its layers. It reads the map as loaded and
     // the ground's layers as Load left them, and writes the surround alone, which nothing else touches until it is taken.
     // ([edgelive] with the machinery or the mirrored land chosen too: the player may change it in the match)
-    if (surroundAhead && !legacyMap && mapPath.size() > 6 && mapPath.compare(mapPath.size() - 6, 6, ".scmap") == 0)
-      surroundAhead_ = std::async(std::launch::async, [this, path = mapPath] {
-        const auto started = std::chrono::steady_clock::now();
-        SurroundAhead r;
-        const std::string name = path.substr(0, path.size() - 6) + "_surround.json";
-        if (auto json = vfs_->ReadFile(name)) {
-          r.found = true;
-          const std::string folder = path.substr(0, path.find_last_of('/') + 1);
-          std::string why;
-          if (!surround.Open(map, *json, [&](const std::string& file) { return vfs_->ReadFile(folder + file); }, &why)) {
-            fprintf(stderr, "render: %s: %s (beyond the edge the map laid out again is drawn)\n", name.c_str(), why.c_str());
-          } else if (surround.HasMasks() && !map.albedo[9].texture.empty()) {
-            if (const auto upper = vfs_->ReadFile(moho::Vfs::Normalize(map.albedo[9].texture))) r.upper = terrain.UpperByLayer(r.upperOf, &*upper);
-          }
-        }
-        r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-        return r;
-      });
+    ReadSurroundAhead();
     step("ground");
     if (!water.Load(&map, &why)) {
       *error = "water: " + why;
@@ -2457,7 +2460,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     surround.forestFloor = surroundForestFloor;
     const bool sculpted = SurroundShown() && surround.Usable();
     // (its scenery read the first time it is wanted; where its single trees stand, for the ground's forest)
-    if (sculpted && surroundScenery && !surroundSceneryTried_) ReadSurroundScenery();
+    if (sculpted && surroundScenery && !surroundSceneryTried_) ReadSurroundScenery(false);
     if (overlayOutsideWaits_ && OutsideReady()) PlaceOverlayProps();  // [props]
     const bool sceneryNow = sculpted && surroundScenery && !surroundCells_.empty();
     surround.treesFrom = sceneryNow ? surroundTrees_[0] : 0.0f;
@@ -3485,43 +3488,70 @@ void World::ListProp(PlacedProp* prop, uint32_t key, bool made) {
 // the map's props; on the surround's ground as it is drawn (the file has the heights of the surround as it came: within
 // the strip joined to the map's edge the ground was moved, Surround::JoinMoved); nothing inside the map (a piece the
 // file has there is left out: the map's own props stand there). Listed by squares, each with its box.
-void World::ReadSurroundScenery() {
-  surroundSceneryTried_ = true;
-  const std::string& path = terrain.mapPath;
-  if (surround.Decor().empty() || path.find('/') == std::string::npos) return;
+bool World::ReadSurroundScenery(bool beside) {
   const auto started = std::chrono::steady_clock::now();
-  const std::string name = path.substr(0, path.find_last_of('/') + 1) + surround.Decor();
-  std::vector<MapProp> list;
-  std::string why;
-  const auto file = vfs_->ReadFile(name);
-  if (!file || !LoadDecor(*file, &list, &why)) {
-    fprintf(stderr, "render: the surround's scenery %s: %s (none is drawn)\n", name.c_str(), file ? why.c_str() : "no such file");
-    surround.LetGoAsCame();
-    return;
+  auto spent = [&] { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(); };
+  if (!sceneryRead_) {
+    const std::string& path = terrain.mapPath;
+    if (surround.Decor().empty() || path.find('/') == std::string::npos) {
+      surroundSceneryTried_ = true;
+      return true;
+    }
+    sceneryRead_ = std::make_unique<SceneryRead>();
+    SceneryRead* r = sceneryRead_.get();
+    r->name = path.substr(0, path.find_last_of('/') + 1) + surround.Decor();
+    r->reading = std::async(beside ? std::launch::async : std::launch::deferred, [this, r] {
+      const auto file = vfs_->ReadFile(r->name);
+      r->found = static_cast<bool>(file);
+      r->read = file && LoadDecor(*file, &r->list, &r->why);
+    });
   }
+  SceneryRead& r = *sceneryRead_;
+  if (r.reading.valid()) {
+    if (beside && r.reading.wait_for(std::chrono::seconds(0)) == std::future_status::timeout) return false;
+    r.reading.get();
+    if (!r.read) {
+      fprintf(stderr, "render: the surround's scenery %s: %s (none is drawn)\n", r.name.c_str(), r.found ? r.why.c_str() : "no such file");
+      surround.LetGoAsCame();
+      surroundSceneryTried_ = true;
+      sceneryRead_.reset();
+      return true;
+    }
+  }
+  const std::vector<MapProp>& list = r.list;
   const SeasonLook& seasonal = terrain.SeasonOf();
-  {  // (their models' files read on the worker threads first, all together)
+  if (!r.asked) {  // (their models' files read on the worker threads first, all together)
+    r.asked = true;
     std::vector<std::string> kinds;
     std::unordered_set<std::string> seen;
     for (const MapProp& p : list) {
       const std::string* crest = mapLook.Crest(p.blueprint, p.position.x, p.position.z);  // [m1crest] (none: null)
       if (seen.insert(crest ? *crest : p.blueprint).second) kinds.push_back(crest ? *crest : seasonal.Prop(p.blueprint));
     }
-    models.PrefetchBlueprints(kinds);
+    if (beside) models.AskKinds(kinds);  // (made a few a frame, their files read beside the frames)
+    else models.PrefetchBlueprints(kinds);
+    r.ms += spent(), r.most = std::max(r.most, spent());
+    if (beside) return false;
   }
+  if (beside && models.KindsAsked()) return false;
   const float w = static_cast<float>(map.width), h = static_cast<float>(map.height);
-  std::unordered_map<std::string, const Model*> kindModels;
-  std::unordered_map<uint64_t, uint32_t> cellOf;  // (a square's number among surroundCells_, by its column and row)
-  std::unordered_map<std::string, uint32_t> kindNumbers;  // [props]
   auto kindNumber = [&](const std::string& blueprint) {
-    const auto [it, fresh] = kindNumbers.emplace(blueprint, static_cast<uint32_t>(surroundKinds_.size()));
+    const auto [it, fresh] = r.kindNumbers.emplace(blueprint, static_cast<uint32_t>(surroundKinds_.size()));
     if (fresh) surroundKinds_.push_back(blueprint);
     return it->second;
   };
-  int inside = 0, unread = 0, trees = 0;
-  std::vector<int> treesIn;  // [surshadow] (checks: the trees in each square, MOHO64_DEBUG_SURROUND_TREES)
-  float farthestTree = 0;
-  for (const MapProp& p : list) {
+  auto& kindModels = r.kindModels;
+  auto& cellOf = r.cellOf;
+  auto& treesIn = r.treesIn;
+  int &inside = r.inside, &unread = r.unread, &trees = r.trees;
+  float& farthestTree = r.farthestTree;
+  ++r.steps;
+  for (; r.at < list.size(); ++r.at) {
+    if (beside && r.at % 64 == 0 && spent() > 1.5) {  // (the rest with the next frames: nothing of it is drawn before the edge changes)
+      r.ms += spent(), r.most = std::max(r.most, spent());
+      return false;
+    }
+    const MapProp& p = list[r.at];
     if (p.position.x >= 0 && p.position.x <= w && p.position.z >= 0 && p.position.z <= h) {
       ++inside;
       continue;
@@ -3570,11 +3600,15 @@ void World::ReadSurroundScenery() {
   surroundTrees_[0] = 0.36f * farthestTree;
   surroundTrees_[1] = farthestTree;
   surround.TreesGiven(&surroundTrees_[0], &surroundTrees_[1]);  // (the json's own "decor_trees", where it says)
+  r.ms += spent(), r.most = std::max(r.most, spent());
   printf("render: the surround's scenery: %zu pieces of %zu kinds in %zu squares from %s, %d of them trees out to %.0f world units past the edge"
-         "%s (read and placed in %.0f ms)\n",
-         surroundProps_.size(), kindModels.size(), surroundCells_.size(), name.c_str(), trees, farthestTree,
+         "%s (read and placed in %.0f ms of the frames' time, %.1f ms the most in one of %d)\n",
+         surroundProps_.size(), kindModels.size(), surroundCells_.size(), r.name.c_str(), trees, farthestTree,
          inside || unread ? (", " + std::to_string(inside) + " inside the map and " + std::to_string(unread) + " whose model cannot be read left out").c_str() : "",
-         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+         r.ms, r.most, r.steps);
+  surroundSceneryTried_ = true;
+  sceneryRead_.reset();
+  return true;
 }
 
 void World::ListSurroundProp(uint32_t slot, std::unordered_map<uint64_t, uint32_t>* cellOf) {
@@ -3676,17 +3710,55 @@ float World::BeyondReachOf(bool sculpted) const {
 
 void World::StepEdge() {
   if (!haveMap_) return;
+  HitchLog::Scope note("the map's edge made ready:", "");
   if (sidePicture && edge_.known) return;  // (a picture for something else between: the game's frame's)
   const EdgeShown want{true, worldBeyond, frame, mapSurround};
   const bool first = !edge_.known, land = want.beyond && want.surround && !legacyMap;
+  distantLand.mayWait = first;
   // (the far land for the edge asked for made beside the frames too: its reach is that edge's)
   auto farReady = [&] { return !beyondLand || look != Look::Modern || distantLand.Ready(device_, BeyondReachOf(land && surround.Usable())); };
-  if (first || !want.beyond) edge_ = want;
+  if (first) edge_ = want;
+  else if (want.frame && !edge_.frame && !FrameReady()) return;
+  else if (!want.beyond) edge_ = want;
   else if ((!land || (edge_.beyond && edge_.surround) || SurroundReady()) && farReady()) edge_ = want;
   if (land && surroundAhead_.valid() && edge_.beyond && edge_.surround) {  // (first; or never left)
     TakeSurroundAhead();
     surroundTried_ = true;
   }
+}
+
+// [surahead] (world.h)
+void World::ReadSurroundAhead() {
+  const std::string& mapPath = terrain.mapPath;
+  if (!surroundAhead || legacyMap || mapPath.size() <= 6 || mapPath.compare(mapPath.size() - 6, 6, ".scmap") != 0) return;
+  surroundAhead_ = std::async(std::launch::async, [this, path = terrain.mapPath] {
+    const auto started = std::chrono::steady_clock::now();
+    SurroundAhead r;
+    const std::string name = path.substr(0, path.size() - 6) + "_surround.json";
+    if (auto json = vfs_->ReadFile(name)) {
+      r.found = true;
+      const std::string folder = path.substr(0, path.find_last_of('/') + 1);
+      std::string why;
+      if (!surround.Open(map, *json, [&](const std::string& file) { return vfs_->ReadFile(folder + file); }, &why)) {
+        fprintf(stderr, "render: %s: %s (beyond the edge the map laid out again is drawn)\n", name.c_str(), why.c_str());
+      } else if (surround.HasMasks() && !map.albedo[9].texture.empty()) {
+        if (const auto upper = vfs_->ReadFile(moho::Vfs::Normalize(map.albedo[9].texture))) r.upper = terrain.UpperByLayer(r.upperOf, &*upper);
+      }
+    }
+    r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    return r;
+  });
+}
+
+bool World::FrameReady() {
+  if (!readAhead) return true;
+  if (bordersAsked_ != borders) {
+    bordersAsked_ = borders;
+    std::vector<std::string> kinds;
+    for (const std::string& b : borders) kinds.push_back(b.size() > 3 && b.compare(b.size() - 3, 3, ".bp") == 0 ? b : b + ".bp");  // (as Begin draws them)
+    models.AskKinds(kinds);
+  }
+  return models.KindsAsked() == 0;
 }
 
 bool World::SurroundReady() {
@@ -3697,15 +3769,22 @@ bool World::SurroundReady() {
     return false;
   }
   if (!surroundTried_) {
-    OpenSurround();
+    ReadSurroundAhead();
+    if (!surroundAhead_.valid()) OpenSurround();
     return false;
   }
   if (!surround.Usable()) return true;  // (the map laid out again)
   if (surroundScenery && !surroundSceneryTried_) {
-    ReadSurroundScenery();
+    ReadSurroundScenery(readAhead);
     return false;
   }
-  return surround.Ready(device_);
+  if (map.water.present) {  // (the original look's water by that land)
+    device_->BeginBackgroundPipelines();
+    water.PrepareClassic(true);
+    device_->EndBackgroundPipelines();
+  }
+  const bool ready = surround.Ready(device_, snowLying > 0 || snow > 0);
+  return ready && (look == Look::Modern || water.ClassicReady());
 }
 
 void World::OpenSurround() {
@@ -3739,6 +3818,7 @@ void World::ForgetSurroundScenery() {
   surroundKinds_.clear();
   surroundKind_.clear();
   surroundSceneryTried_ = false;
+  sceneryRead_.reset();
   surroundTrees_[0] = surroundTrees_[1] = 0;
 }
 
@@ -6162,6 +6242,18 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         for (int row = 0; row < 3 && ball < 1; ++row)
           for (int k = 0; k < 3; ++k) at.m[row][k] *= ball;
       }
+      // [motes] a mote's drawn size holds two numbers: its whole part how far it is still faded out, in tenths, its
+      // fraction how large it is (the "age" it is thinned by: gone at 40)
+      if (!model->lods.empty() && model->lods[0].mote) {
+        const float told = std::max(p.sized ? p.size[0] : model->scale, 0.0f), faded = std::floor(told);
+        if (faded >= 10 || !(told > 0)) continue;
+        const float smaller = (told - faded) / told;
+        for (int row = 0; row < 3; ++row)
+          for (int k = 0; k < 3; ++k) at.m[row][k] *= smaller;
+        // (as bright as the game's: its light three times over in the original look, whose picture holds no more than 1 each)
+        for (int k = effectsLook == EffectsLook::Original || look == Look::Original ? 3 : 1; k > 0; --k) meshes.Add(model, at, Vec3{faded * 4, 0, 0}, 1);
+        continue;
+      }
       if (left > 0) meshes.Add(model, at, fire ? Vec3{p.age, 0, 0} : Vec3{1, 1, 1}, left);
       // a remastered missile's engine lights the ground under it (its lights list, as a unit's lamps)
       // ([shotlight] with the shots' lights by their kind it is that light: Effects::LightShots)
@@ -6512,7 +6604,7 @@ void World::PrepareAhead() {
   }
   if (haveMap_ && map.water.present && water.ocean.outside.heights && look == Look::Modern) {  // [edgelive] (the player's "Look" changed in a match)
     device_->BeginBackgroundPipelines();
-    water.PrepareClassic();
+    water.PrepareClassic(true);
     device_->EndBackgroundPipelines();
   }
   if (look != Look::Modern) return;
