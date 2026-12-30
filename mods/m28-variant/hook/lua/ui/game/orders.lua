@@ -212,10 +212,15 @@ function CreateAltOrders(availableOrders, availableToggles, units)
             -- finally, make sure our units are all of the same type
             local bp = exFacs[1]:GetUnitId()
             if table.getn(EntityCategoryFilterDown(categories[bp], exFacs)) == table.getn(exFacs) then
+                -- FA Remastered variant: only a factory that is finished can be given orders (as FAF since 3841)
                 for _, exFac in exFacs do
-                    table.insert(assistingUnitList['ExFac'], exFac:GetCreator())
+                    if exFac:GetFractionComplete() >= 1 then
+                        table.insert(assistingUnitList['ExFac'], exFac:GetCreator())
+                    end
                 end
-                table.insert(availableOrders, 'ExFac')
+                if not table.empty(assistingUnitList['ExFac']) then
+                    table.insert(availableOrders, 'ExFac')
+                end
             end
         end
     end

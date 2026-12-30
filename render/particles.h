@@ -184,6 +184,9 @@ class Particles {
   // with the random spread `size`, for all of the emitter's time, as the original does it (a new
   // curve with that one key: docs/engine-answers.md).
   void SetCurve(uint32_t emitter, const std::string& name, float height, float size);
+  // A script's ResizeEmitterCurve(name, ticks): that curve of this emitter alone runs over so many ticks, its keys moved
+  // along with its range.
+  void ResizeCurve(uint32_t emitter, const std::string& name, float ticks);
   // The emitter throws out no more; what it threw lives out its time.
   void Stop(uint32_t emitter);
   bool Running(uint32_t emitter) const;

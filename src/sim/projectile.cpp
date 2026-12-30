@@ -652,6 +652,25 @@ void CheckCollision(Sim& sim, Projectile* p, Vec3 p0, Vec3 p1) {
       record(td, th, 1, 0);
       terrainRecorded = true;
     }
+    // FAF 3841 (hook 0x69d5b9 -> .exxt+0x4b3c, where the segment met no ground; in place of 3840's test in MotionTick): a
+    // step that ends outside the map meets the ground as it is at the map's edge there (Elevation 0x44fb90, clamped), when
+    // it ends below it: at the fraction (y0 - h) / (y0 - y1) of the step, or at its start when it began no higher. Taken
+    // when nothing was hit yet, or only later on the way (0x128fbc9..0x128fbde).
+    if (!terrain && m && sim.Rules3841() &&
+        !(p1.x >= 0.0f && p1.z >= 0.0f && p1.x <= static_cast<float>(m->width()) && p1.z <= static_cast<float>(m->height()))) {
+      const float h = m->TerrainHeight(p1.x, p1.z);
+      if (h > p1.y) {
+        const float f = p0.y > h ? (p0.y - h) / (p0.y - p1.y) : 0.0f;
+        if (p->hitFraction < 0 || p->hitFraction > f) {
+          p->hitFraction = f;
+          p->hitPos = {(p1.x - p0.x) * f + p0.x, h, (p1.z - p0.z) * f + p0.z};
+          p->impactType = 1;
+          p->hitEntity = 0;
+          td = f * len;
+          terrainRecorded = true;
+        }
+      }
+    }
     if (crossing && (!terrainRecorded || td > waterT)) {
       if (crossing == 1) {
         SetLayer(sim, p, "Water");
@@ -889,8 +908,9 @@ void MotionTick(Sim& sim, Projectile* p) {
   // FAF 3840 (hook 0x69bdda -> .exxt+0x4b3c, before the hit test; changelog: particles landing outside of the map
   // impact at height 0): a shell whose place (the committed transform's y, entity+0xb0) is below 0 impacts as one
   // with a hit does, with whatever hit it holds (none: the type it was made with, "Air", and no entity). Only off the
-  // map can it get there (the terrain sweep stops it on the map); in 3839 it falls on until its lifetime ends.
-  if (p->hitFraction >= 0 || (sim.Rules3840() && p->position.y < 0.0f)) {
+  // map can it get there (the terrain sweep stops it on the map); in 3839 it falls on until its lifetime ends. 3841 took
+  // the hook out again: there the step itself meets the ground outside (CheckCollision).
+  if (p->hitFraction >= 0 || (sim.Rules3840() && !sim.Rules3841() && p->position.y < 0.0f)) {
     // no movement this tick, so the entity is not on the moved list and its previous coords stay those of
     // the hit tick's AdvanceCoords: OnImpact's GetVelocity is the last step to the hit point (projectile.md 3.1,
     // 3.5 GetVelocity). (Was prevPos = position: speed 0, and the Salvation's fragment math divided by it.)
