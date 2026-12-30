@@ -13,18 +13,27 @@ do
 
     -- What the announcement flies out of and back into: at the goal's place, and where it last was once the goal is gone
     -- (the original read a control that was not there any more, in every frame); the middle above when there is none.
+    -- An objective's icon that comes during a film scene gets its place only after the scene: the middle above until then,
+    -- asked again in every frame (group.loose).
     local function Goal(goal)
         local frame = GetFrame(0)
         local group = Group(frame)
         group:DisableHitTest()
         local last = {Left = frame.Left() + frame.Width() / 2, Top = frame.Top() + 60, Width = 0, Height = 0}
-        for name in {Left = 1, Top = 1, Width = 1, Height = 1} do
-            local side = name
-            group[side]:Set(function()
-                if goal and not IsDestroyed(goal) then last[side] = goal[side]() end
-                return last[side]
-            end)
+        group.Place = function()
+            group.loose = false
+            for name in {Left = 1, Top = 1, Width = 1, Height = 1} do
+                local side = name
+                group[side]:Set(function()
+                    if goal and not IsDestroyed(goal) then
+                        local placed, now = pcall(goal[side])
+                        if placed then last[side] = now else group.loose = true end
+                    end
+                    return last[side]
+                end)
+            end
         end
+        group.Place()
         return group
     end
 
@@ -47,6 +56,7 @@ do
         if not box then return end
         local gameFrame = box.OnFrame
         box.OnFrame = function(self, delta)
+            if goal.loose and not IsDestroyed(goal) then goal.Place() end
             gameFrame(self, delta)
             if bg == self and self.time >= 3.5 then self.CloseSoundPlayed = true end
         end
