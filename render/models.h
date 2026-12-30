@@ -410,6 +410,7 @@ class ModelCache {
   void AskUnits(bool plain, const std::vector<std::string>& unitIds, const std::vector<std::string>& shots);
   size_t UnitsAsked(bool plain) const;
   void ShowUnits(bool plain);
+  const Model* UnitIn(bool plain, const std::string& unitId);  // (that set's, whichever is shown)
   void TellPlain();  // (the second one's settings as this one's: once this one's are set, on the frames' thread)
   // The model of any blueprint file with a Display.Mesh ("/env/evergreen/props/rocks/rock01_prop.bp"),
   // or of a mesh blueprint file itself ("/meshes/game/map-border_squ_uef_mesh.bp").

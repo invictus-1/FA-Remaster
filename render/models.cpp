@@ -681,7 +681,10 @@ void ModelCache::SetLook(const BlueprintLook& look) {
 
 // [unitslive] (models.h)
 bool ModelCache::There(const std::string& path) const {
-  if (looksOf_ && (path.compare(0, 9, "/preview/") == 0 || path.compare(0, 17, "/mods/labvisuals/") == 0)) return false;
+  if (looksOf_) {
+    const std::string n = moho::Vfs::Normalize(path);
+    if (n.compare(0, 9, "/preview/") == 0 || n.compare(0, 17, "/mods/labvisuals/") == 0) return false;
+  }
   return vfs_->Exists(path);
 }
 
@@ -713,6 +716,14 @@ size_t ModelCache::UnitsAsked(bool plain) const {
   return of ? of->ahead_.size() + (shotsAhead ? of->shots_.size() : 0) : 0;
 }
 
+const Model* ModelCache::UnitIn(bool plain, const std::string& unitId) {
+  if (plain && !plainUnits_) return nullptr;
+  const bool was = plainOn_;
+  plainOn_ = false;
+  const Model* m = (plain ? *plainUnits_ : *this).Unit(unitId);
+  plainOn_ = was;
+  return m;
+}
 void ModelCache::ShowUnits(bool plain) {
   if (plain) AskUnits(true, {}, {});  // (it is there)
   plainOn_ = plain;
@@ -723,8 +734,12 @@ void ModelCache::ShowUnits(bool plain) {
 static bool OfUnits(const std::string& path) { return path.find("/units/") != std::string::npos || path.find("/projectiles/") != std::string::npos; }
 
 const Model* ModelCache::Unit(const std::string& blueprintId, bool original) {
-  if (!original)
-    if (ModelCache* shown = Shown()) return shown->Unit(blueprintId);  // [unitslive]
+  if (ModelCache* shown = original ? nullptr : Shown()) {  // [unitslive]
+    const Model* m = shown->Unit(blueprintId);
+    if (m && m->ok) return m;
+    const auto own = models_.find("display:" + Lower(blueprintId));  // (it could not be made: ours, where that stands, not nothing)
+    return own != models_.end() && own->second->ok ? own->second.get() : m;
+  }
   std::string id = Lower(blueprintId);
   const size_t before = models_.size();  // [hitches] (a model made now: what its kind upgrades to read ahead)
   const Model* m = nullptr;
@@ -1316,7 +1331,7 @@ std::string ModelCache::DrawnOnly(const std::string& normalized) const {  // [ma
 
 const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool original, const std::string& faction, bool effect) {
   std::string path = moho::Vfs::Normalize(blueprintPath);
-  if (plainOn_ && !original && !effect && OfUnits(path)) return Shown()->Blueprint(path, false, faction);  // [unitslive]
+  if (plainOn_ && !original && OfUnits(path)) return Shown()->Blueprint(path, false, faction, effect);  // [unitslive]
   // "/units/uel0201/uel0201_unit.bp": the files beside it are named after the blueprint file
   const size_t slash = path.rfind('/');
   const std::string dir = path.substr(0, slash + 1);

@@ -3010,7 +3010,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   terrain.parallax = groundParallax && look == Look::Modern;  // [parallax]
   // [tarmac] remastered tarmacs: the modern look with the remastered effects; their relief close by with the ground's, its
   // reach and shade; the ground's tracks; its tier
-  decals.remasteredTarmacs = remasteredTarmacs && !models.UnitsPlain() && look == Look::Modern && effectsLook == EffectsLook::Remastered && haveMap_;
+  // ([unitslive] wanted again in a running match: the game's pads drawn until all of theirs is made)
+  const bool pads = TarmacsWanted() && !models.UnitsPlain();
+  if (!pads) tarmacsOff_ = haveMap_ && readAhead && !sidePicture;
+  else if (tarmacsOff_ && (sidePicture || decals.TarmacsReady())) tarmacsOff_ = false;
+  decals.remasteredTarmacs = pads && !tarmacsOff_;
   decals.tarmacs.parallax = terrain.parallax;
   decals.tarmacs.parallaxReach = terrain.parallaxReach;
   decals.tarmacs.parallaxShadows = terrain.parallaxShadows;
@@ -3655,17 +3659,32 @@ void World::StepUnits() {
     return;
   }
   if (haveMap_ && readAhead && !kindsSeen_.empty()) {
-    if (!unitsAsked_ || unitsAskedPlain_ != originalUnits) {
-      unitsAsked_ = true, unitsAskedPlain_ = originalUnits;
+    // (asked again for what was first seen while the others were being made)
+    const size_t of = kindsSeen_.size() + shotsSeen_.size();
+    if (!unitsAsked_ || unitsAskedPlain_ != originalUnits || (of != unitsAskedOf_ && models.UnitsAsked(originalUnits) == 0)) {
+      unitsAsked_ = true, unitsAskedPlain_ = originalUnits, unitsAskedOf_ = of;
+      unitsLeft_ = 0, unitsStill_ = 0, unitsRays_ = 0, unitsRayed_.clear();
       std::unordered_set<std::string> kinds = kindsSeen_;
       for (const auto& [id, event] : propsKept_)  // (what lies as a wreck without having been seen alive)
         if (const std::string unit = WreckOf(event.blueprint, event.mesh); !unit.empty()) kinds.insert(unit);
       ModelNeeds();
       models.AskUnits(originalUnits, {kinds.begin(), kinds.end()}, {shotsSeen_.begin(), shotsSeen_.end()});
+      if ((rayReflections || rayLightShadows) && look == Look::Modern && RaysReady()) unitsRayed_.assign(kinds.begin(), kinds.end());
     }
-    if (models.UnitsAsked(originalUnits) > 0) return;
+    if (const size_t left = models.UnitsAsked(originalUnits)) {
+      unitsStill_ = left == unitsLeft_ ? unitsStill_ + 1 : 0;
+      unitsLeft_ = left;
+      if (unitsStill_ < 1200) return;  // (a file that never comes keeps nobody waiting: what is missing is made as it is first drawn)
+    }
+    const auto started = std::chrono::steady_clock::now();
+    while (unitsRays_ < unitsRayed_.size()) {
+      if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() > 1.5) return;
+      rays.PrepareModel(models.UnitIn(originalUnits, unitsRayed_[unitsRays_++]));
+    }
+    if (!originalUnits && TarmacsWanted() && !decals.TarmacsReady()) return;
   }
   unitsAsked_ = false;
+  unitsRayed_.clear();
   ModelNeeds();
   models.ShowUnits(originalUnits);
   if (!kindsAhead_.empty() && aheadRoom_ && AheadBegun()) models.MakeAhead({kindsAhead_.begin(), kindsAhead_.end()});
@@ -3677,6 +3696,9 @@ void World::StepUnits() {
   effects.ForgetShotKinds();
   effects.ForgetModels();
   meshes.ForgetLevels();
+  entityModels_.clear();
+  entityMeshes_.clear();
+  wear.ForgetBoxes();
   debrisWarm_ = false;
   // the wrecks that lie: each laid again as the simulation last had it, what the picture has worked out of it kept
   std::vector<FramePropEvent> again;

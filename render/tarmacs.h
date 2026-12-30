@@ -97,6 +97,8 @@ class Tarmacs {
   bool readAhead = false;
   void Want(int material);
   void Ahead();
+  // [unitslive] The pads wanted (Want) made in a running match before any of them is drawn: a step of it; true once all is there.
+  bool AheadDone();
   // [snowhitch] The pads' snow pipeline made now (World::PrepareSnow: while the game's weather can snow), not at the first pad
   // drawn under lying snow (zooming in to a base after the snow began: 1.5 s on a new build). Where the map has remade pads.
   void PrepareSnow() {

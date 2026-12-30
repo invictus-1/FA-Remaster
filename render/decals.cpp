@@ -979,6 +979,14 @@ bool Decals::TarmacPad(const Decal& d, double now, const View* view, Tarmacs::Pa
   return true;
 }
 
+bool Decals::TarmacsReady() {
+  bool any = false;
+  for (const Decal& d : decals_)
+    if (d.tarmac >= 0)
+      if (const int m = TarmacMaterial(d); m >= 0) tarmacs.Want(m), any = true;
+  return !any || tarmacs.AheadDone();
+}
+
 void Decals::TarmacPads(double now, std::vector<Tarmacs::Pad>* out) {
   out->clear();
   if (!remasteredTarmacs) return;

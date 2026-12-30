@@ -235,6 +235,10 @@ class UnitWear {
   // [restart] (World::RestartGame, the interface's request 45 R1) A new game on the same map: every unit, shot, hit told and
   // puff let go of, and the beat watched (its entities' numbers and its blueprints' places in the frames are used again; its
   // beats begin again near 0). The ground's kinds stay (they are the map's); the counts begin again.
+  // [unitslive] (the units are drawn with other models from here on: each one's box taken anew from what it is drawn with)
+  void ForgetBoxes() {
+    for (auto& [id, u] : units_) u.box = false;
+  }
   void Forget() {
     units_.clear();
     ready_.clear();
