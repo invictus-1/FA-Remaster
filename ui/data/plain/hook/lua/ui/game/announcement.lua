@@ -12,19 +12,26 @@ do
     local least = 1.5
 
     -- What the announcement flies out of and back into: at the goal's place, and where it last was once the goal is gone
-    -- (the original read a control that was not there any more, in every frame); the middle above when there is none.
+    -- (the original read a control that was not there any more, in every frame); the middle above when there is none, or
+    -- while it has no place yet (an objective is announced as it is made, before it gets its place in the row).
     local function Goal(goal)
         local frame = GetFrame(0)
         local group = Group(frame)
         group:DisableHitTest()
         local last = {Left = frame.Left() + frame.Width() / 2, Top = frame.Top() + 60, Width = 0, Height = 0}
-        for name in {Left = 1, Top = 1, Width = 1, Height = 1} do
-            local side = name
-            group[side]:Set(function()
-                if goal and not IsDestroyed(goal) then last[side] = goal[side]() end
-                return last[side]
-            end)
+        local function Look()
+            if not goal or IsDestroyed(goal) then return last end
+            local placed, left, top, width, height = pcall(function() return goal.Left(), goal.Top(), goal.Width(), goal.Height() end)
+            if placed then last, group.placed = {Left = left, Top = top, Width = width, Height = height}, true end
+            return last
         end
+        group.Follow = function()
+            for name in {Left = 1, Top = 1, Width = 1, Height = 1} do
+                local side = name
+                group[side]:Set(function() return Look()[side] end)
+            end
+        end
+        group.Follow()
         return group
     end
 
@@ -47,6 +54,7 @@ do
         if not box then return end
         local gameFrame = box.OnFrame
         box.OnFrame = function(self, delta)
+            if one.goal and not goal.placed and not IsDestroyed(goal) then goal.Follow() end  -- (it may have its place by now)
             gameFrame(self, delta)
             if bg == self and self.time >= 3.5 then self.CloseSoundPlayed = true end
         end

@@ -159,6 +159,25 @@ ForkThread(function()
         WaitSeconds(11)
         check("three at once: each had its turn", table.concat({tostring(done[1]), tostring(done[2]), tostring(done[3]), tostring(done[4])}, " "), "1 2 3 nil")
 
+        -- an objective is announced as it is made, before it has its place in the row: the box starts from the middle above
+        -- (the values it asked for could not be worked out), and goes back into the objective when that has its place by then
+        local late, ended, back = import('/lua/maui/group.lua').Group(GetFrame(0)), false, nil
+        late:DisableHitTest()
+        Announce("Without a place", late, nil, function() ended = true end)
+        WaitSeconds(1.5)
+        late.Left:Set(40) late.Top:Set(300) late.Width:Set(20) late.Height:Set(20)
+        local waited = 0
+        while not ended and waited < 6 do
+            GetFrame(0):ApplyFunction(function(c)
+                if c.CloseSoundPlayed ~= nil and c.time and c.time > 3.5 then back = c.Left() end
+            end)
+            WaitFrames(1)
+            waited = waited + 0.016
+        end
+        check("announced before it has its place: the box comes and ends", ended, true)
+        check("and goes back to the place it got", back ~= nil and back < GetFrame(0).Width() / 2 - 100, true)
+        late:Destroy()
+
         -- what is said, in its order: the texts of the boxes as they come (the largest text of each)
         local Tabs, said, last = import(UI .. "tabs.lua"), {}, nil
         local watching = true
