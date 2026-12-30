@@ -19,9 +19,20 @@ import argparse, gzip, os, re, shutil, struct, subprocess, sys, tarfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path[:0] = [os.path.join(ROOT, "ui", "tools"), os.path.join(ROOT, "ui", "installer")]
-import make_icon  # noqa: E402
+sys.path[:0] = [os.path.join(ROOT, "ui", "tools")]
 import package as p  # noqa: E402
+
+
+def icon_picture(ico, size):
+    """The PNG of `size` pixels inside an .ico of ui/installer (make_icon.py stores every size as one)."""
+    with open(ico, "rb") as f:
+        b = f.read()
+    for i in range(struct.unpack_from("<H", b, 4)[0]):
+        width, length, at = b[6 + 16 * i] or 256, *struct.unpack_from("<II", b, 6 + 16 * i + 8)
+        if width == size and b[at:at + 8] == b"\x89PNG\r\n\x1a\n":
+            return b[at:at + length]
+    p.fail(f"{ico} holds no PNG of {size} pixels")
+
 
 CONFIG = """# FA Remastered: which game files are played (./install.sh writes this file; it can be edited by hand).
 #   files = faf | plain   with FAF, or the plain game without it; no line: with FAF where it is there
@@ -120,7 +131,7 @@ def main():
     p.copy_file(os.path.join(ROOT, "render", "third_party", "dxc", "LICENSE-LLVM.txt"), os.path.join(stage, "dxcompiler-LICENSE.txt"))
     p.copy_file(os.path.join(ROOT, "LICENSE"), os.path.join(stage, "LICENSE.txt"))
     with open(os.path.join(stage, "fa-remastered.png"), "wb") as f:
-        f.write(make_icon.draw(256))
+        f.write(icon_picture(os.path.join(ROOT, "ui", "installer", "game.ico"), 256))
 
     for src, at in ((os.path.join(ROOT, "ui", "data"), "data"), (os.path.join(ROOT, "data", "fixes"), "data/fixes"),
                     (os.path.join(ROOT, "data", "ai"), "data/ai")):

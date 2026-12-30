@@ -380,11 +380,10 @@ def safety_tests(W, setup, faf, logs, inst, rb):
         starter = os.path.join(tL2, "FA Remastered Launcher.exe").lower()
         check("icons: the Start menu's two entries show the launcher's icon and the game's, both out of the launcher's program",
               said == [f"fa remastered launcher.exe|{starter},0", f"fa remastered.exe|{starter},1"], str(said))
-        shell = ctypes.WinDLL("shell32")
-        shell.ExtractIconExW.argtypes = [ctypes.c_wchar_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
-        shell.ExtractIconExW.restype = ctypes.c_uint
-        count = shell.ExtractIconExW(os.path.join(tL2, "FA Remastered Launcher.exe"), -1, None, None, 0)
-        check("icons: the launcher's program holds exactly two icons", count == 2, str(count))
+        want = [ico_pictures(os.path.join(HERE, n)) for n in ("launcher.ico", "game.ico")]
+        got = icon_groups(os.path.join(tL2, "FA Remastered Launcher.exe"))
+        check("icons: the launcher's program holds launcher.ico and game.ico, in this order and nothing else",
+              got == want and want[0] != want[1], f"{len(got)} icons, equal {[g == w for g, w in zip(got, want)]}")
         r2 = subprocess.run([setup, "/uninstall", "/silent", "/noregistry", "/dir=" + tL2, "/log=" + os.path.join(logs, "safe_links2_uninstall.log")], env=env, timeout=300)
         check("safety 2: the setup's own Start menu shortcut (IShellLink, in the test's folder) is made, and removed by uninstall",
               r1.returncode == 0 and made and r2.returncode == 0 and not os.path.exists(os.path.join(lnk_start, "FA Remastered.lnk")),
@@ -409,6 +408,38 @@ def safety_tests(W, setup, faf, logs, inst, rb):
             check(f"safety 3: /removesettings refuses {what} holding files (exit 0, the summary says why)",
                   c0 == 0 and c1 == 0 and not gone and os.path.isfile(os.path.join(folder, "Game.prefs")) and kept is not None,
                   f"exits {c0} {c1}; {kept.group(1).strip() if kept else 'no KEPT line'}")
+
+
+def ico_pictures(path):
+    """Every picture of an .ico file, as it lies there."""
+    b = open(path, "rb").read()
+    return [b[at:at + n] for n, at in (struct.unpack_from("<II", b, 6 + 16 * i + 8) for i in range(struct.unpack_from("<H", b, 4)[0]))]
+
+
+def icon_groups(exe):
+    """The icons of a program in Windows' order, each as its pictures' bytes."""
+    k = ctypes.WinDLL("kernel32")
+    ptr, each = ctypes.c_void_p, ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    k.LoadLibraryExW.argtypes, k.LoadLibraryExW.restype = [ctypes.c_wchar_p, ptr, ctypes.c_uint], ptr
+    for f, args in ((k.FindResourceW, [ptr] * 3), (k.LoadResource, [ptr] * 2), (k.LockResource, [ptr])):
+        f.argtypes, f.restype = args, ptr
+    k.SizeofResource.argtypes, k.SizeofResource.restype = [ptr, ptr], ctypes.c_uint
+    k.EnumResourceNamesW.argtypes, k.FreeLibrary.argtypes = [ptr, ptr, each, ptr], [ptr]
+    h = k.LoadLibraryExW(exe, None, 2)  # (as data: nothing of it runs)
+    if not h:
+        return []
+
+    def bytes_of(name, kind):
+        r = k.FindResourceW(h, name, kind)
+        return ctypes.string_at(k.LockResource(k.LoadResource(h, r)), k.SizeofResource(h, r))
+    names = []
+    k.EnumResourceNamesW(h, 14, each(lambda module, kind, name, extra: names.append(name) or 1), None)
+    out = []
+    for n in names:
+        g = bytes_of(n, 14)
+        out.append([bytes_of(struct.unpack_from("<H", g, 6 + 14 * i + 12)[0], 3) for i in range(struct.unpack_from("<H", g, 4)[0])])
+    k.FreeLibrary(h)
+    return out
 
 
 DUMMY_DLL_C = r"""
