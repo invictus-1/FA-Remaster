@@ -4699,6 +4699,14 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
   render::WorldPicture& p = wp.picture;
   // What the map's opening takes from the picture (as Open did): the texture detail, the season, ray tracing's shaders.
   std::function<void(render::World&)> before;
+  // The world of the game before (started over, a saved game loaded in it, or left for this one): nobody sees it any more,
+  // the loading screen is drawn over black. Let go of before the next one opens, not at its swap: two worlds of a large map
+  // do not fit a card of 4 GB. (End waited for its last beat and gave up a photo; a jump back keeps its world: RestartMap.)
+  if (game && wp.shows == Kind::Left && p.LetGoOfWorld()) {
+    Logf(LogLevel::Info, "moho64ui: session: the world of the game before (%s) let go of before the next map opens", wp.shownMap.c_str());
+    wp.shows = Kind::None, wp.shownMap.clear(), wp.shownWith = WindowPicture::OpenedWith{};
+    wp.shownSky = WindowPicture::OpenSky{}, wp.letGo = true;
+  }
   if (game) {
     // The player's looks and the game's sky, so that the map opens for them: the world's own switches on the loading
     // thread before it opens (BeginMap's `before`; the renderer: "use `before` for anything read at open, such as the
