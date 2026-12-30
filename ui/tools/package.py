@@ -250,7 +250,7 @@ def readme_text(commit, date, made, stamp):
         "-------------",
         "Supreme Commander: Forged Alliance installed on this PC (on Steam). You choose how to play:",
         "  With FAF (Forged Alliance Forever, faforever.com): FAF installed too, and any game or replay opened in",
-        "  it once, so that it has fetched its game files. M28AI, our Remastered AI and FAF's mods need FAF.",
+        "  it once, so that it has fetched its game files. M28AI and FAF's mods need FAF.",
         "  Without FAF: the original game and its own AIs, nothing else to install.",
         "Replays and saved games open only the way they were played. To change the choice, run the installer again;",
         "it is kept in the file install.cfg beside the program, in the line files = faf or files = plain.",

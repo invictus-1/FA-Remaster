@@ -98,7 +98,7 @@ Entries = {
         "Fixed: when a mistake in a mod kept a game's screen from starting at all, it stayed empty with no way out. Now the main menu comes back and says so.",
     } },
     { date = "2026-12-22", lines = {
-        "FA Remastered now plays without FAF too: the Steam game alone is enough. The installer asks which you want. M28AI, the Remastered AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",
+        "FA Remastered now plays without FAF too: the Steam game alone is enough. The installer asks which you want. M28AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",
         "Sound that fits the place: shots and explosions echo off the hills around them, long in a valley and short on open land, and what sounds under water is dull. To have it as in the original: Options > Sound > Echo of the Place, Off.",
         "New looks: clouds with real shape and depth, fires and shots that light what stands around them, and light on a shallow sea floor that follows the waves. Each has a row under Options > Remastered.",
         "What the Aeon build now takes shape from bright liquid that climbs its outline and hardens into plates: in blue, or in gold, under Options > Remastered > Aeon Construction.",

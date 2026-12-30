@@ -173,7 +173,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   `files = plain` (`app/install_config.h`, one reader for the program and the installer; `--files faf|plain` goes before
   it and works without install.cfg). Without FAF the plain Steam game's folder is found (`app/find_game.h`), the files
   are mounted by a list the program makes (`data/plain/init.lua`), and `data/plain` gives our scripts what they miss
-  there (its README.md). M28AI and our Remastered AI need FAF. Replays and saved games of the other kind are refused
+  there (its README.md). M28AI needs FAF (our own AI too, which only the command line's word /ownAi offers for now). Replays and saved games of the other kind are refused
   with whose they are (`GameSession`'s OtherFiles, `data/lua/otherfiles.lua`); mods, keys and the lobby's options are
   kept apart (`tests/plain_names.py`, `plain_windows.lua`, `plain_lobby.lua`, `other_files.lua`).
 - The launcher (ours; Chris, 2026-12-17 and 2026-12-22): `installer/launcher.h`. The setup without its payload, installed
