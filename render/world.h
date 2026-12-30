@@ -692,6 +692,9 @@ class World {
   // [edgelive] (Chris, 2026-12-30) In the original look too, in the original's light. worldBeyond, frame and mapSurround may
   // change at any frame: what is drawn follows at once (EdgeShown), but where the map's sculpted land was not drawn yet the
   // edge drawn so far stays until it is ready (a step of it a frame).
+  bool EdgeChanging() const {  // [edgelive] (the edge asked for by the three below - land beyond, frame, sculpted land - is not all shown yet)
+    return haveMap_ && edge_.known && (edge_.beyond != worldBeyond || edge_.frame != frame || edge_.surround != mapSurround);
+  }
   bool worldBeyond = true;
   // The two looks of the map's edge Chris chose between (2026-10-14): MACHINERY, the original's
   // way: worldBeyond false, frame true (the frame whole, nothing past it). NO MACHINERY: worldBeyond
