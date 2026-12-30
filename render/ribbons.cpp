@@ -312,9 +312,6 @@ const Ribbons::Kind* Ribbons::ReadKind(const std::string& path, const std::strin
     }
     kind->halfWidth = Number(v["Size"], 0.1f);
     kind->life = std::max(0.05f, Number(v["TrailLength"], 1) * kTick);
-    // [gausstip] (ribbons.h) the swollen head's whole width against how long the trail is behind a shell of the usual 25 units a
-    // second: up to a fifth it reads as a bead at the tip (the game's other tracers: 1 to 17 hundredths, but the Phalanx's 60)
-    kind->swells = 2 * 4.3f * kind->halfWidth <= 0.2f * 25 * kTick * Number(v["TrailLength"], 1);
     kind->repeatRate = Number(v["TextureRepeatRate"], 1);
   } else {
     kind->texture = textures_->Get(EffectFile(*vfs_, v["TextureName"].StringOr(std::string()), remastered), textures_->White());
@@ -720,7 +717,7 @@ int Ribbons::LayRun(const View& view, size_t from, size_t to, std::vector<std::v
         }
         if (!Hot(k)) return k.halfWidth;
         const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length(p - view.eye) * pixelScale;  // (photofix)
-        if (!k.swells) return std::max(k.halfWidth, 0.6f * pixel);  // [gausstip]
+        if (!Swells(k)) return std::max(k.halfWidth, 0.6f * pixel);  // [gausstip]
         // (and a head: over the first twentieth of its length it swells to a bright bead at the shell)
         const float t = std::clamp(age, 0.0f, 1.0f);
         return std::max(k.halfWidth, 0.6f * pixel) * (1.7f - 1.2f * t + 2.6f * std::exp(-t * 45.0f));

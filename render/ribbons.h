@@ -152,10 +152,6 @@ class Ribbons {
     std::string rampFile, pictureFile;  // [shotlight] the files drawn (the remastered ones where there are any)
     std::string file;              // [effectspage] the blueprint file it was read from (a faction's own, the remastered or the game's)
     bool hot = false;              // trails: a plain white one that adds its light (see `tracers`)
-    // [gausstip] trails: a tracer's head swells (LayRun). Not where it would be wide for the trail's own length: the game's second
-    // Gauss trail lives 0.39 of a beat, about a unit of a shell's way, and is half a unit wide; swollen, its head was twice as wide
-    // as it is long and its bright middle line stood across the flight (NukemD, issue 15). Such a trail keeps its file's width.
-    bool swells = true;
     bool vapour = false;           // [contrailvapour] trails: a contrail by its file's name (see `contrailVapour`)
     float tried[4] = {0, 0, 0, 0}; // [effectspage] rgb: another colour (0 its own), w: 1 + how strong (0: as ever)
     // [beamlayers] (beams of the remaster's blueprints; the game's have none of them) how bright (what adds its light, in the
@@ -171,6 +167,12 @@ class Ribbons {
   void ReadBand(const BpValue& v, Kind* kind) const;  // (a beam's own fields, over what the kind has)
   void Push(const Kind* kind, Vec3 start, Vec3 end);   // (this frame's: the band and those laid over it)
   bool Vapour(const Kind& k) const { return contrailVapour && k.trail && k.vapour; }  // [contrailvapour]
+  // [gausstip] A tracer's head swells to 4.3 times its width (LayRun). Not where it would then be wide for the trail's own length:
+  // the game's second Gauss trail (gauss_cannon_polytrail_02) is about a unit long and half a unit wide; swollen, its head was
+  // wider than it is long and its bright middle line stood across the flight (NukemD, issue 15). Such a trail keeps its file's
+  // width. The swollen head's whole width against the way of a shell of the usual 25 units a second in the trail's life: up to a
+  // fifth it reads as a bead at the tip (the game's others in use: 1 to 13 hundredths; that Gauss trail: 1.7).
+  static bool Swells(const Kind& k) { return 2 * 4.3f * k.halfWidth <= 0.2f * 25 * k.life; }
   bool Hot(const Kind& k) const { return tracers && k.hot && (tracersEnergy || !k.energy); }  // [tracerkinds]
   struct Vertex {
     float position[3];
