@@ -116,7 +116,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight, and all of them", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text .. ", " .. items[1].custom.states[9].text, "9 Water, All Sections Open")
-    check("80 rows: Go to Section, 8 headers, 71 options", table.getn(items), 80)
+    check("82 rows: Go to Section, 8 headers, 73 options", table.getn(items), 82)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -490,6 +490,7 @@ do
     local off, high, ultra = O.RemasterPresetValues(0), O.RemasterPresetValues(3), O.RemasterPresetValues(4)
     check("Off: the original look, the remastered effects off", off.remaster_look .. " " .. off.remaster_effects, "original 0")
     check("High: Atmosphere and Weather Effects on, Ray Tracing not yet", high.remaster_atmosphere .. " " .. high.remaster_weather_effects .. " " .. high.remaster_ray_tracing, "1 1 0")
+    check("no preset names Unit Models or Map Edge", off.remaster_unit_models or off.remaster_map_edge or high.remaster_unit_models or high.remaster_map_edge or ultra.remaster_unit_models or ultra.remaster_map_edge, nil)
     check("Ultra: Ray Tracing where the card can", ultra.remaster_ray_tracing, moho64ui_RayTracingSupported() == false and 0 or 1)
     check("Water Ripples come on with Weather Effects: Medium off, High and Ultra on",
         O.RemasterPresetValues(2).remaster_water_ripples .. " " .. high.remaster_water_ripples .. " " .. ultra.remaster_water_ripples, "0 1 1")
@@ -552,6 +553,18 @@ video.remaster_look.set('remaster_look', 'original', false)
 check("Look Original gives the renderer's original look", moho64ui_Looks().originalLook, true)
 video.remaster_look.set('remaster_look', 'remastered', false)
 check("and back", moho64ui_Looks().originalLook, false)
+-- Unit Models and Map Edge (2026-12-30): ours and the lobby's unless chosen, each with its console word, and no preset sets them
+check("Unit Models: Remastered unless chosen, Map Edge: as the lobby has it", video.remaster_unit_models.default .. " " .. video.remaster_map_edge.default, "remastered lobby")
+video.remaster_unit_models.set('remaster_unit_models', 'original', false)
+check("Unit Models Original", tostring(moho64ui_Looks().originalUnits) .. " " .. tostring(moho64ui_Looks().originalLook), "true false")
+video.remaster_unit_models.set('remaster_unit_models', 'remastered', false)
+check("and back", moho64ui_Looks().originalUnits, false)
+for _, state in video.remaster_map_edge.custom.states do
+    video.remaster_map_edge.set('remaster_map_edge', state.key, false)
+    check("Map Edge " .. state.text, moho64ui_Looks().mapEdge, state.key == 'lobby' and "" or state.key)
+end
+ConExecute("remaster_map_edge no_such_edge")
+check("a word it does not know: the lobby's", moho64ui_Looks().mapEdge, "")
 -- The graphics API: Direct3D 12 unless chosen (Chris's choice), or Vulkan; without Direct3D 12 (not Windows) always
 -- Vulkan. (Which of the two this system must be: ui/tests/graphics_api.lua, told by its case.)
 local d3d12 = moho64ui_HasDirect3D12()

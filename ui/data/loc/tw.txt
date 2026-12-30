@@ -2317,3 +2317,15 @@ tr: 清空位置
 
 en: All computer players out. You stay, and closed places stay closed.
 tr: 移除所有電腦玩家。您會留下，已關閉的位置仍保持關閉。
+
+en: Unit Models
+tr: 單位模型
+
+en: The remastered units, or the original game's. You can change it during a match too. Only the picture changes.
+tr: 使用重製版的單位，或原版遊戲的單位。對局中也可以更改。只改變畫面。
+
+en: As in the Lobby
+tr: 與大廳設定相同
+
+en: What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes.
+tr: 地圖周圍、單位無法到達之處的樣子。「與大廳設定相同」會保留對局設定時的選擇。對局中也可以更改，任務和重播中同樣可以。只改變畫面。

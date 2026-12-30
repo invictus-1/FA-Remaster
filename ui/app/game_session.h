@@ -210,6 +210,8 @@ class GameSession {
     // map. ("surround", that land's own choice for a day, is read as "beyond".)
     std::string edge = "beyond";
   };
+  // The map's edge of the match shown now: the player's own choice (LookSettings::mapEdge), else the lobby's.
+  const std::string& EdgeNow() const;
   Sky sky;
   // What plays the world's sounds (the host's sound system); nullptr: the simulation is not asked
   // for them. Set before a game is launched.

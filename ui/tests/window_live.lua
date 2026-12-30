@@ -50,7 +50,7 @@ ForkThread(function()
     if p.system == 'wayland' and not p.icon then
         LOG("TEST note: no icon: this desktop takes none from a program (Wayland's xdg_toplevel_icon_v1)")
     else
-        check("with the game's own icon", p.icon, true)
+        check("with FA Remastered's own icon", p.icon, true)
     end
     if case == 'again' then
         check("the next start: the window where and as large as the last one stood", place(p), want(p, "200,160 1280x800"))

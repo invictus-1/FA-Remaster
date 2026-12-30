@@ -1,0 +1,2 @@
+// The program's icon, resource 1 (Window::SetOwnIcon, and the one Windows shows for the file): the setup's and shortcuts' own picture of the game.
+1 ICON "../installer/game.ico"

@@ -2321,3 +2321,15 @@ tr: Plätze leeren
 
 en: All computer players out. You stay, and closed places stay closed.
 tr: Alle Computergegner heraus. Sie bleiben, und geschlossene Plätze bleiben zu.
+
+en: Unit Models
+tr: Einheitenmodelle
+
+en: The remastered units, or the original game's. You can change it during a match too. Only the picture changes.
+tr: Die Remastered-Einheiten oder die des Originalspiels. Lässt sich auch während einer Partie ändern. Nur das Bild ändert sich.
+
+en: As in the Lobby
+tr: Wie in der Lobby
+
+en: What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes.
+tr: Was um die Karte herum liegt, wo keine Einheit hinkann. „Wie in der Lobby“ behält, womit die Partie eingerichtet wurde. Lässt sich auch während einer Partie ändern, ebenso in Missionen und Wiederholungen. Nur das Bild ändert sich.
