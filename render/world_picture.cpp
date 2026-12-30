@@ -1437,10 +1437,12 @@ void WorldPicture::SetLoadCamera(const Camera& camera) {
 // them to the world shown (with l.warmLock held).
 void WorldPicture::Impl::AskWarm(Load& l) {
   Load::WarmSetup& s = l.setup;
+  const bool begun = s.otherLook;  // (said once: what its first warm frame makes would be counted against its second)
   s.otherLook = false;
   if (!l.otherLookDone && l.warmClock == 0 && l.world->look == Look::Original) {  // (the loading thread waits for this: the world is still)
     uint64_t budget = 0, used = 0;
-    s.otherLook = !device->MemoryBudget(&budget, &used) || budget == 0 || used + (uint64_t{5} << 28) < budget / 100 * 85;  // (what it makes: 1.0 GB on SETONS_R with every look on, 2026-12-30)
+    // (what it makes, 1.0 GB on SETONS_R with every look on, 2026-12-30, and the gigabyte World's making ahead of units asks for)
+    s.otherLook = begun || !device->MemoryBudget(&budget, &used) || budget == 0 || used + (uint64_t{9} << 28) < budget / 100 * 85;
   }
   if (!s.otherLook) l.otherLookDone = true;
   s.camera = l.camera;
