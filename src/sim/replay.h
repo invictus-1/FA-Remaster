@@ -71,16 +71,17 @@ bool ScenarioThinkApart(const std::string& scenario);
 
 // The FAF game version a session plays by (engine-ref/specs/faf3840.md): the number at the end of the header's
 // version line, "Supreme Commander v1.50.3839" -> 3839 (VCR_CreateReplay 0x876190 writes the exe's own, 0x87612c;
-// FAF 3840's exe is the same build with 0xf00 there). This engine knows the rules of two: 3839 (everything was read
+// FAF 3840's exe is the same build with 0xf00 there). This engine knows the rules of three: 3839 (everything was read
 // from it) and 3840 (a hotfix of the exe only: repairs of shields, aircraft leaving a platform, shells under the map,
-// the replay client's command sources). Sim::gameVersion keeps the one a session plays by.
-constexpr int kGameVersion3839 = 3839, kGameVersion3840 = 3840;
+// the replay client's command sources). Of 3841 (FAF, 2026-11-13) it knows the one rule of the simulation its exe changed:
+// a shell outside the map meets the ground there (combat's CheckCollision). Sim::gameVersion keeps the one a session plays by.
+constexpr int kGameVersion3839 = 3839, kGameVersion3840 = 3840, kGameVersion3841 = 3841;
 // The stock game's own number (its last patch, Steam's files): a game made here without FAF (PlainGameFiles) says so in
 // its header. It plays by 3839's rules: that exe is this one with FAF's repairs, and 3840's belong to FAF's scripts.
 constexpr int kGameVersion3599 = 3599;
 // The version a NEW game is made with, written into its header (SessionFromGameConfig / SessionFromSinglePlayerInfo)
 // so that its replay plays by the same rules. The single switch for new games: 3840 (Chris, 2026-11-04: its changes
-// are all repairs). MOHO64_GAME_VERSION=3839 | 3840 overrides it (and, in Sim::Start, the version of any session, a
+// are all repairs). MOHO64_GAME_VERSION=3839 | 3840 | 3841 overrides it (and, in Sim::Start, the version of any session, a
 // replay's too: for tests).
 constexpr int kNewGameVersion = kGameVersion3840;
 // The number at the end of a header's version line; 0 when it has none.
