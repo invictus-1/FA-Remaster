@@ -294,6 +294,7 @@ struct App {
     InstallResult result;
     UninstallResult uresult;
     bool uninstall_done = false;
+    bool in_install = false;  // the uninstaller runs from the folder it removes: its own file stays there
     double speed = 0, speed_t = 0;
     bool speed_dl = false;  // the speed is the downloads' (else the install's)
     uint64_t speed_bytes = 0;
@@ -1504,12 +1505,14 @@ void PageUninstall(Draw& d) {
     Mark(d, 760, 300, 150, 0.55f);
     d.Text(L"Remove FA Remastered?", D2D1::RectF(kL, 120, 640, 160), F_Heading, C(kText));
     PathLine(d, L"from ", a.target, L"", D2D1::RectF(kL, 166, 620, 188), F_Path, C(kGrey));
-    d.Text(L"This removes the files this setup installed, its shortcuts and its entry in Windows' Apps list. "
-           L"Files you added to the folder stay, and so does the game.",
+    d.Text(std::wstring(L"This removes the files this setup installed, its shortcuts and its entry in Windows' Apps list. ") +
+           L"Files you added to the folder stay, and so does the game." +
+               (a.in_install && a.tstate.ours ? L" So does " + (a.shot ? L"uninstall.exe" : LeafName(ExePath())) + L": it can't delete itself." : std::wstring()),
            D2D1::RectF(kL, 208, 600, 270), F_Body, C(kGrey));
     // Only a folder with the setup's marker holds an install: anything else is not touched, and Remove stays off.
     bool ours = a.tstate.ours;
-    if (!ours) d.Text(L"No install of FA Remastered was found in this folder: nothing here will be touched.", D2D1::RectF(kL, 276, 640, 296), F_Small, C(kBad));
+    if (!ours) d.Text(a.in_install ? L"FA Remastered is not in this folder any more: you can delete this program."
+                                   : L"No install of FA Remastered was found in this folder: nothing here will be touched.", D2D1::RectF(kL, 276, 640, 296), F_Small, C(kBad));
     CheckBox(d, kIdRemoveSettings, kL, 300, L"Also remove my settings, saved games and replays", a.remove_settings, ours);
     PathLine(d, L"", a.args.settings, L"", D2D1::RectF(kL + 28, 326, 640, 346), F_PathSmall, C(kDim));
     Button(d, kIdKeep, SecondaryRect(150, 120), L"Keep it", Btn::Secondary);
@@ -2006,7 +2009,15 @@ void ActEnded(App& a) {
 void OpenFolder(App& a, const std::wstring& folder) {
     if (!IsDir(folder)) { a.said = Narrow(folder) + " is not there yet: the game makes it when it first needs it."; a.said_bad = false; Go(a, Page::Home); return; }
     // (the closing backslash: a folder, never a program of the same name beside it)
-    ShellExecuteW(a.hwnd, L"open", (folder.back() == L'\\' ? folder : folder + L"\\").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    const std::wstring dir = folder.back() == L'\\' ? folder : folder + L"\\";
+    SHELLEXECUTEINFOW e{};
+    e.cbSize = sizeof e;
+    e.fMask = SEE_MASK_NOASYNC;  // (done when it returns: this program may end right after it)
+    e.hwnd = a.hwnd;
+    e.lpVerb = L"open";
+    e.lpFile = dir.c_str();
+    e.nShow = SW_SHOWNORMAL;
+    ShellExecuteExW(&e);
 }
 
 // A click on one of the launcher's own buttons; false: not one of them.
@@ -2621,6 +2632,8 @@ struct Window {
                     }
                 }
                 ShutdownBlockReasonDestroy(h);
+                // (closed while a removal ran: the window stays where it has a file to name that the player has to delete)
+                if (w == 1 && a.uresult.code == kExitOk && !a.uresult.stays.empty()) a.close_after = false;
                 if (a.close_after && IsWindow(h)) DestroyWindow(h);
                 return 0;
             }
@@ -3089,6 +3102,7 @@ App ShotApp(const std::string& state) {
         a.page = Page::Uninstall;
         a.tstate.exists = true;
         a.tstate.ours = state == "uninstall_confirm";
+        a.in_install = true;
         a.tstate.empty = false;
         if (!a.tstate.ours) a.target = L"C:\\Users\\Player\\Downloads";
     }
@@ -3171,6 +3185,7 @@ int RunGui(const GuiArgs& args) {
         a.page = Page::Uninstall;
         a.tstate = LookAtTarget(a.target);
         a.tstate.ours = MayHoldInstall(a.target);
+        a.in_install = Lower(FullPath(Parent(ExePath()))) == Lower(FullPath(a.target));
     } else if (args.launcher) {
         StartLook(a);
         a.page = Page::Home;

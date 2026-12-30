@@ -287,8 +287,10 @@ static int Main() {
     const std::string missing = LoadSystemDlls();
     const double t_main = MsSinceProcessStart();
     Args a = Parse();
-    // The installed uninstall.exe is the setup without its payload: by its name it starts as the uninstaller.
-    bool as_uninstaller = Lower(LeafName(ExePath())) == L"uninstall.exe";
+    // The installed uninstall.exe is the setup without its payload: by its name it starts as the uninstaller. So does the one a
+    // removal had to move aside and left behind (install.cpp kOldSelf): it holds nothing to install.
+    const std::wstring own_name = Lower(LeafName(ExePath()));
+    bool as_uninstaller = own_name == L"uninstall.exe" || own_name == L".fa-setup-old.exe";
     if (as_uninstaller) a.uninstall = true;
     // (and the launcher by its own; told to uninstall or to install, it is the setup it is a copy of)
     if (Lower(LeafName(ExePath())) == Lower(kLauncherName) && !a.uninstall && !a.silent && a.shot.empty()) a.launcher = true;
