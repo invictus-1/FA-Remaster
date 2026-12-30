@@ -82,7 +82,7 @@ def main():
     # --pgo-changed: only exactly the files that changed, a few at most (git's answers given here, the rest as it is)
     real = package.git
     state = {"changed": [], "dirty": ""}
-    package.git = lambda *w: {"diff": "\n".join(state["changed"]), "status": state["dirty"], "cat-file": ""}[w[0]]
+    package.git = lambda *w: {"diff": "\0".join(state["changed"]), "status": state["dirty"], "cat-file": ""}[w[0]]
     try:
         two = ["render/a.cpp", "ui/app/b.cpp"]
         state["changed"] = two

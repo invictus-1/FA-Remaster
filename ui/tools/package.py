@@ -12,7 +12,8 @@ do). Seven subcommands (publish and fetch at the end):
         install.cfg as the installer would (a test stage); without it the installer writes that file.
         The release program is profile-guided (Chris, 2026-12-17; docs/ui-pgo.md): --profile names the profile made
         for THIS source tree by ui/tools/pgo_record.py (its record <file>.json beside it), and --build adds --pgo-use;
-        a profile that is missing, empty or made from other sources REFUSES the stage. --plain is the one-switch
+        a profile that is missing, empty or made from other sources REFUSES the stage (but for a small mend whose
+        files are all named: --pgo-changed <file,...>, docs/ui-pgo.md rule 2). --plain is the one-switch
         fallback: the plain build (--build makes it --lto), said in the manifest. With --exe and --profile the program's
         stamp must name that profile (its file and key, a --lto build, this commit); with --plain it must name none.
 
@@ -372,7 +373,7 @@ def check_profile(path, named=()):
     made_from = rec.get("commit", "")
     try:
         git("cat-file", "-e", made_from + "^{commit}")
-        changed = git("diff", "--name-only", made_from, "HEAD", "--", *PGO_SOURCES).split()
+        changed = [n for n in git("diff", "--name-only", "--no-renames", "-z", made_from, "HEAD", "--", *PGO_SOURCES).split("\0") if n]  # (a renamed file: both names)
     except (OSError, subprocess.CalledProcessError):
         fail(f"the profile was made from commit {made_from!r}, which this checkout does not have: record it again")
     # (untracked files too: the build compiles a new source file that git does not know yet)
