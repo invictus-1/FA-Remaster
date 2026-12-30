@@ -206,9 +206,8 @@ of threads are checked after every change. Numbers: [docs/benchmarks.md](benchma
 
 ### Our own AI
 
-A new AI written for this engine (in Lua, with a few native helpers), offered in the lobby as
-**Remastered AI** at four levels, with a small settings dialog (personality, aggression, economy,
-teacher mode). It reads the map into zones and chokepoints, rates every unit from its blueprint (mods
+A new AI written for this engine (in Lua, with a few native helpers). It isn't ready yet, so the lobby doesn't offer
+it in 1.0; use M28AI for now. It has four levels and settings for personality, aggression, economy and a teacher mode. It reads the map into zones and chokepoints, rates every unit from its blueprint (mods
 included), estimates battles, scouts, expands, reclaims, and plays with fair vision; cheating is only
 a named option. In test games on Seton's Clutch (16 a set, each compared with the same game before a change) it now wins
 24 of 32 against FAF's two AIs. M28 still wins all 16 against it: its navy is too small and its commander

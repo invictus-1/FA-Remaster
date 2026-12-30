@@ -148,7 +148,7 @@ short video helps a lot.
 ## Build
 
 You need your own copy of Forged Alliance, on Steam for example. FAF is your choice (since 22 December 2026): with
-it you also get M28AI, our Remastered AI and FAF's mods; without it, the original game and its own AIs.
+it you also get M28AI and FAF's mods; without it, the original game and its own AIs.
 
 You need [Python 3](https://www.python.org/downloads/) and [Git](https://git-scm.com/downloads). The compiler
 is Zig 0.16.0, which comes as a Python package; no Visual Studio and no Windows SDK. In a terminal:
