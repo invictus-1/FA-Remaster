@@ -789,6 +789,8 @@ void World::RestartGame() {
   originalShotModels_.clear();
   originalEntityModels_.clear();
   structureKind_.clear();
+  kindsSeen_.clear(), shotsSeen_.clear();  // [unitslive]
+  unitsAsked_ = false;
   shipKinds_.clear();  // [shipmotion]
   shipsNow_.clear();
   shotsKicked_.clear();
@@ -1101,6 +1103,7 @@ void World::MakeSessionModels(const std::vector<std::string>& unitIds, const std
                               const std::atomic<bool>* stop) {
   const bool rayed = (rayReflections || rayLightShadows) && RaysReady();  // (their ray-traced structures too, where rays are used)
   ModelNeeds();
+  if (kindsSeen_.empty() && originalUnits != models.UnitsPlain()) StepUnits();  // [unitslive] (before a game's first units)
   for (const std::string& id : unitIds) {
     if (stop && stop->load(std::memory_order_acquire)) return;
     const Model* m = models.Unit(id);
@@ -2432,6 +2435,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.softShadows[3] = 1.6f;
   }
   // the world beyond the map's edge: six tenths of the map's shorter side out, then lost in the distance
+  if (!extraView && !sidePicture) StepUnits();  // [unitslive]
   StepEdge();  // [edgelive] (the surround read ahead as the map opened: taken before anything of the frame looks at it)
   surroundEarly_ = false;
   c.planetWater[3] = planet.glare;  // [planet] (in the map's own light too)
@@ -3001,7 +3005,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   terrain.parallax = groundParallax && look == Look::Modern;  // [parallax]
   // [tarmac] remastered tarmacs: the modern look with the remastered effects; their relief close by with the ground's, its
   // reach and shade; the ground's tracks; its tier
-  decals.remasteredTarmacs = remasteredTarmacs && look == Look::Modern && effectsLook == EffectsLook::Remastered && haveMap_;
+  decals.remasteredTarmacs = remasteredTarmacs && !models.UnitsPlain() && look == Look::Modern && effectsLook == EffectsLook::Remastered && haveMap_;
   decals.tarmacs.parallax = terrain.parallax;
   decals.tarmacs.parallaxReach = terrain.parallaxReach;
   decals.tarmacs.parallaxShadows = terrain.parallaxShadows;
@@ -3608,6 +3612,59 @@ void World::TakeSurroundAhead() {
 
 // [edgelive] The map's edge for this frame (world.h). The sculpted land's first use in a running match is made ready a step
 // a frame with the edge drawn as it was; at a map's first frame at once, as ever.
+// [unitslive] (world.h, originalUnits)
+void World::StepUnits() {
+  if (originalUnits == models.UnitsPlain()) {
+    unitsAsked_ = false;
+    return;
+  }
+  if (haveMap_ && readAhead && !kindsSeen_.empty()) {
+    if (!unitsAsked_ || unitsAskedPlain_ != originalUnits) {
+      unitsAsked_ = true, unitsAskedPlain_ = originalUnits;
+      std::unordered_set<std::string> kinds = kindsSeen_;
+      for (const auto& [id, event] : propsKept_)  // (what lies as a wreck without having been seen alive)
+        if (const std::string unit = WreckOf(event.blueprint, event.mesh); !unit.empty()) kinds.insert(unit);
+      ModelNeeds();
+      models.AskUnits(originalUnits, {kinds.begin(), kinds.end()}, {shotsSeen_.begin(), shotsSeen_.end()});
+    }
+    if (models.UnitsAsked(originalUnits) > 0) return;
+  }
+  unitsAsked_ = false;
+  ModelNeeds();
+  models.ShowUnits(originalUnits);
+  // what was looked up by the units' and shots' names, and what holds a model of theirs
+  unitModels_.clear();
+  unitKinds_.clear();
+  shotModels_.clear();
+  shotsByUnit_.clear();
+  effects.ForgetShotKinds();
+  effects.ForgetModels();
+  debrisWarm_ = false;
+  // the wrecks that lie: each laid again as the simulation last had it, what the picture has worked out of it kept
+  std::vector<FramePropEvent> again;
+  for (const auto& [key, event] : propsKept_)
+    if ((key >> 32) == 0 && event.mapIndex < 0 && event.kind != FramePropEvent::Destroy && madeProps_.count(event.id) && !WreckOf(event.blueprint, event.mesh).empty())
+      again.push_back(event);
+  std::sort(again.begin(), again.end(), [](const FramePropEvent& a, const FramePropEvent& b) { return a.tick != b.tick ? a.tick < b.tick : a.id < b.id; });
+  propReveal_ = true;
+  for (FramePropEvent& event : again) {
+    event.kind = FramePropEvent::Change;  // (no new death: nothing burnt, nothing asked of whether it was seen)
+    ApplyPropEvent(event);
+  }
+  propReveal_ = false;
+  printf("render: the units are the %s from here on (%zu kinds seen, %zu wrecks laid again)\n", originalUnits ? "game's own" : "remastered ones", kindsSeen_.size(), again.size());
+}
+
+// (the unit a prop is the wreck of, by its blueprint and the mesh a script set: PropModel's own rule; "" none)
+std::string World::WreckOf(const std::string& blueprint, const std::string& mesh) {
+  std::string of = blueprint, low = mesh;
+  for (std::string* s : {&of, &low})
+    for (char& c : *s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  const size_t slash = low.rfind('/'), end = low.rfind("_mesh_wreck");
+  if (of.find("defaultwreckage") == std::string::npos || slash == std::string::npos || end == std::string::npos || end <= slash) return std::string();
+  return low.substr(slash + 1, end - slash - 1);
+}
+
 float World::BeyondReachOf(bool sculpted) const {
   if (sculpted) return surround.Reach();
   return (beyondLand ? std::clamp(distantLand.reach, 0.6f, 1.0f) : 0.6f) * static_cast<float>(std::min(map.width, map.height));
@@ -4975,6 +5032,7 @@ void World::SmoothProps(double clock) {
 void World::ModelNeeds() {
   if (unitScars) models.hitShapes = true;  // (models loaded from now on keep their triangles for where hits lie)
   if (unitGrime || unitDamage) models.wearArt = true;  // [grime] (and their wear art: unit_grime.h)
+  models.TellPlain();  // [unitslive]
 }
 
 void World::WatchWear(const Frame& frame) {
@@ -5277,6 +5335,7 @@ void World::ReadFreshKinds(const Frame& frame) {
     if (!id.empty() && std::find(fresh.begin(), fresh.end(), id) == fresh.end()) fresh.push_back(id);
   }
   ModelNeeds();
+  for (const std::string& id : fresh) kindsSeen_.insert(id);  // [unitslive]
   if (!fresh.empty()) models.Prefetch(fresh);
   if (readAhead)  // [hitches] (what each new kind upgrades to, made ahead: ModelCache::ReadAheadUpgrade)
     for (const std::string& id : fresh) models.ReadAheadUpgrade(id);
@@ -6006,6 +6065,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       // (an effect entity - the UEF's build cube, a nuke's fireball - may take the visuals track's
       // textures of any path; a weapon's shot under /projectiles/ only its /effects/ ones)
       const bool effect = moho::Vfs::Normalize(blueprint).compare(0, 9, "/effects/") == 0;
+      if (!blueprint.empty() && !effect) shotsSeen_.insert(blueprint);  // [unitslive]
       return blueprint.empty() ? nullptr : models.Blueprint(blueprint, original, std::string(), effect);
     });
     // [byunit] the shell of the unit that fired it, where the visuals track made one (the Pillar's larger Gauss shell)
@@ -6395,6 +6455,7 @@ void World::PrepareAhead() {
   decals.tarmacs.readAhead = readAhead;
   models.readAhead = readAhead && haveMap_ && !sidePicture;
   models.shotsAhead = shotsAhead && models.readAhead && aheadRoom_ && effectsLook != EffectsLook::Original;  // [shotahead]
+  models.TellPlain();  // [unitslive]
   if (textures.streaming && !sidePicture) {  // [texstream] (textures.h; short of room by the same measure as what is made ahead)
     if (streamRoomFrames_++ % 30 == 0) {
       uint64_t budget = 0, used = 0;

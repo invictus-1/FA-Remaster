@@ -67,6 +67,7 @@ std::vector<std::vector<Vec3>> ChunkPoints(const std::string& file, const std::v
 }  // namespace
 
 BakedDebris::Set* BakedDebris::SetOf(const std::string& unitId) {
+  if (models && models->UnitsPlain()) return nullptr;  // [unitslive] (the parts of our models)
   const std::string id = Lower(unitId);
   auto it = sets_.find(id);
   if (it != sets_.end()) return it->second.get();

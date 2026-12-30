@@ -255,6 +255,12 @@ class World {
   // has made some, effect_files.h): a player's choice, remastered at first (Chris, 2026-10-15).
   enum class EffectsLook { Original, Remastered };
   EffectsLook effectsLook = EffectsLook::Remastered;
+  // [unitslive] (Chris, 2026-12-30: "the switch from remake vs original") The units, their wrecks, their lamps, their shots and the
+  // pads under buildings as the game's own, in either look: what is drawn without --remasters. May change in a running match: the
+  // other set of what the match has shown is made beside the frames, the set shown stays until all of it is there, then
+  // everything changes in one frame (StepUnits). Before a map's first units: at once. The picture alone; the simulation knows nothing of it.
+  bool originalUnits = false;
+  bool UnitsChanging() const { return originalUnits != models.UnitsPlain(); }  // (asked for, and not shown yet)
   // The effects quality setting: the share of their particles effects throw out (1 all, 0.5 for a
   // slower card; what an emitter's blueprint marks KeepAtLowQuality is thrown out in full).
   float effectsQuality = 1;
@@ -2310,6 +2316,10 @@ class World {
   // (never while the thread reading it ahead owns it)
   bool SurroundShown() const { return !legacyMap && !surroundAhead_.valid() && (edge_.known ? edge_.surround : mapSurround); }
   void StepEdge();        // (Begin's, once a frame)
+  void StepUnits();       // [unitslive] (the same: originalUnits)
+  std::unordered_set<std::string> kindsSeen_, shotsSeen_;  // [unitslive] (of this game: the kinds of unit, the shots' blueprints)
+  bool unitsAsked_ = false, unitsAskedPlain_ = false;
+  static std::string WreckOf(const std::string& blueprint, const std::string& mesh);  // [unitslive]
   float BeyondReachOf(bool sculpted) const;  // how far out the ground beyond the edge goes, on the sculpted land or the map laid out again
   bool SurroundReady();   // (one step of making the sculpted land ready to be drawn; true when nothing is left)
   void OpenSurround();    // (looked for beside the map's file, once)
