@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <memory>
+#include <utility>
 
 #include "terrain.h"  // [shadowtri] (Terrain::LowestIn)
 
@@ -23,7 +25,9 @@ void Shadows::SetSize(int size) {
     td.width = td.height = side;
     td.layers = kMaxCascades;
     td.format = gfx::Format::D32;
-    return device_->CreateTarget(td);
+    if (!again && side == size) return device_->CreateTarget(td);
+    std::unique_ptr<gfx::Device::Prepared> made = device_->PrepareTarget(td);  // (says nothing where it fails: no line every 2 s)
+    return made ? device_->FinishTarget(std::move(made)) : gfx::Texture{};
   };
   if (again && map_) {  // (the smaller one stays until the one asked for is there)
     const gfx::Texture made = make(size);
@@ -270,7 +274,7 @@ void Shadows::Place(const Camera& camera, Vec3 sunDirection, View* view) {
     nearerSlack = slack;
   }
   view->constants.cascadeCount = static_cast<float>(count_);
-  view->constants.shadowsOn = 1;
+  view->constants.shadowsOn = map_ ? 1.0f : 0.0f;  // ([shadowagain] no map: lit, not read from an empty slot)
 }
 
 void Shadows::Drawn(int i) {
