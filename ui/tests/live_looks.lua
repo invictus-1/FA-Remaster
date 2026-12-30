@@ -17,6 +17,13 @@ ForkThread(function()
     local options = {}
     for _, tab in {'video', 'remaster'} do for _, item in import('/lua/options/options.lua').options[tab].items do options[item.key] = item end end
     local function set(key, value) options[key].set(key, value, false) WaitFrames(20) end
+    -- (what was asked for shows once it is made beside the frames)
+    local function shown(sign)
+        local begun = moho64ui_WallSeconds()
+        while world()[sign] and moho64ui_WallSeconds() - begun < 20 do WaitFrames(1) end
+        check("and it is shown", tostring(world()[sign]), "false")
+        LOG(string.format("TEST note: shown after %.2f s", moho64ui_WallSeconds() - begun))
+    end
     set('remaster_unit_models', 'remastered')
     set('remaster_map_edge', 'lobby')
     local begun = edge()
@@ -29,14 +36,12 @@ ForkThread(function()
         for _, to in { 'frame', 'beyond', 'mirror', 'frame', 'mirror', 'beyond', 'lobby' } do
             set('remaster_map_edge', to)
             check("Look " .. look .. ", Map Edge " .. to, edge(), shows[to] or begun)
+            shown('edgeChanging')
         end
         for _, to in { 'original', 'remastered', 'original', 'remastered' } do
             set('remaster_unit_models', to)
             check("Look " .. look .. ", Unit Models " .. to, tostring(world().originalUnits), tostring(to == 'original'))
-            local begun = moho64ui_WallSeconds()
-            while world().unitsChanging and moho64ui_WallSeconds() - begun < 20 do WaitFrames(1) end
-            check("and it is shown", tostring(world().unitsChanging), "false")
-            LOG(string.format("TEST note: shown after %.2f s", moho64ui_WallSeconds() - begun))
+            shown('unitsChanging')
         end
     end
     set('remaster_look', 'remastered')

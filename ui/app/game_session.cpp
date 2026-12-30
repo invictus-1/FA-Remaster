@@ -6093,6 +6093,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("originalLook", w->look == render::Look::Original);
     boolean("originalUnits", w->originalUnits);
     boolean("unitsChanging", w->UnitsChanging());  // (asked for, the other units not shown yet)
+    boolean("edgeChanging", w->EdgeChanging());    // (the same of the map's edge)
     boolean("legacyCampaign", w->legacyCampaign);  // (the Legacy Campaign Look as this world was opened with it; a recovery keeps it)
     boolean("legacyMap", w->legacyMap);  // (and whether it applied: a campaign map in its own look)
     boolean("tracers", w->ribbons.tracers);

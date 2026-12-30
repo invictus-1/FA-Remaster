@@ -35,6 +35,12 @@ ForkThread(function()
         local ok, why = pcall(fn)
         check(what, ok or why, true)
     end
+    -- the order panel's button of their factory: none on an unfinished one (FAF 3841 on; before it one that does nothing)
+    local function button()
+        local n = 0
+        GetFrame(0):ApplyFunction(function(c) if not IsDestroyed(c) and c._order == 'ExFac' and not c:IsHidden() then n = n + 1 end end)
+        return n
+    end
     local function select(what, units, before3841)
         SelectUnits(nil)
         WaitSeconds(0.2)
@@ -42,6 +48,8 @@ ForkThread(function()
         WaitSeconds(0.4)
         local now = GetSelectedUnits()
         check(what .. ": selected", now and table.getn(now), table.getn(units))
+        local buttons = button()
+        if before3841 then LOG("TEST note: " .. what .. ": factory buttons " .. buttons) else check(what .. ": the factory's button", buttons, 1) end
         -- (once more by hand: an error of the engine's own call is only a line of the log)
         if now then
             local orders, toggles, build = GetUnitCommandData(now)

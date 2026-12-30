@@ -12,8 +12,11 @@ local leave = {primary_adapter = true, lock_fullscreen_cursor_to_window = true, 
     remaster_frame_rate = true, vsync = true}
 local now = moho64ui_WallSeconds
 -- the frames of the next `seconds` (longer while long ones still come, eight seconds at most): the longest, when it came, how many over 50 ms, what they took beyond 50 ms together, how many in all
-local function Frames(seconds, from)
+-- (`world`: until what was asked of the world shows too, a minute at most, and `seconds` after that; when it showed: the last answer)
+local function Pending() local w = (moho64ui_DeviceState() or {}).world or {} return w.unitsChanging or w.edgeChanging end
+local function Frames(seconds, from, world)
     local start, last = from or now(), from or now()
+    local shown = start
     local longest, at, over, lost, n, late = 0, 0, 0, 0, 0, start
     repeat
         WaitFrames(1)
@@ -23,8 +26,9 @@ local function Frames(seconds, from)
         if ms > longest then longest, at = ms, t - start end
         if ms > 50 then over, lost, late = over + 1, lost + ms - 50, t end
         last = t
-    until last - start >= seconds and (last - late > 0.7 or last - start > 8)
-    return longest, at, over, lost, n
+        if world and shown - start < 60 and Pending() then shown = t end
+    until last - shown >= seconds and (last - late > 0.7 or last - shown > 8)
+    return longest, at, over, lost, n, shown - start
 end
 ForkThread(function()
     WaitSeconds(3)
@@ -69,9 +73,9 @@ ForkThread(function()
                 end
             end
             local set = (now() - from) * 1000
-            local longest, at, over, lost = Frames(seconds, from)
-            LOG(string.format("SMOOTH %d %s %s -> %s: longest %.0f ms after %.2f s, %d frames over 50 ms, %.0f ms lost, set itself %.0f ms",
-                pass, item.key, tostring(was), tostring(value), longest, at, over, lost, set))
+            local longest, at, over, lost, _, shown = Frames(seconds, from, true)
+            LOG(string.format("SMOOTH %d %s %s -> %s: longest %.0f ms after %.2f s, %d frames over 50 ms, %.0f ms lost, set itself %.0f ms, shown after %.2f s",
+                pass, item.key, tostring(was), tostring(value), longest, at, over, lost, set, shown))
             if longest > worst then worst = longest end
             was = value
         end
