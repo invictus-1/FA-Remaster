@@ -359,7 +359,7 @@ local looks = {
         -- RemasterMapEdge and its words, which stands until the player chooses here; no preset sets it)
         title = "Map Edge",
         key = 'remaster_map_edge',
-        tip = "What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes.",
+        tip = "What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes. If the graphics card is short of memory, No Machinery shows the mirrored map.",
         type = 'toggle',
         default = 'lobby',
         set = Look("remaster_map_edge"),

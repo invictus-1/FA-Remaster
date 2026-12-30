@@ -2327,8 +2327,8 @@ tr: 使用重製版的單位，或原版遊戲的單位。對局中也可以更�
 en: As in the Lobby
 tr: 與大廳設定相同
 
-en: What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes.
-tr: 地圖周圍、單位無法到達之處的樣子。「與大廳設定相同」會保留對局設定時的選擇。對局中也可以更改，任務和重播中同樣可以。只改變畫面。
+en: What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes. If the graphics card is short of memory, No Machinery shows the mirrored map.
+tr: 地圖周圍、單位無法到達之處的樣子。「與大廳設定相同」會保留對局設定時的選擇。對局中也可以更改，任務和重播中同樣可以。只改變畫面。如果顯示卡的可用記憶體不足，「無機械邊框」會顯示鏡像地圖。
 
 en: %s units per player may be in play. High values need a strong PC
 tr: 每位玩家最多可擁有 %s 個部隊。數值較高時需要效能強勁的電腦
