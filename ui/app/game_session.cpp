@@ -4835,7 +4835,8 @@ void GameSession::ServeWindowMap() {
   // (what a map opening behind may take of this thread in a frame: 12 ms while it is a game's, the loading screen alone
   // over it, else the 2 it starts with. At 60 frames a second 2 ms made a load of SETONS_R wait 22 s where 4.5 s do at
   // 160. Given every frame, so that each way out of a load - shown, cancelled, failed - is back at 2 by the next one.)
-  wp.picture.SetLoadBudget(wp.pending == Kind::Game && wp.shows != Kind::Game ? 12.0f : 2.0f);
+  const bool loadingScreen = wp.pending == Kind::Game && wp.shows != Kind::Game;
+  wp.picture.SetLoadBudget(loadingScreen ? 12.0f : 2.0f, loadingScreen);
   if (wp.pending == Kind::None) return;
   ++wp.pendingFrames;
   std::string error;

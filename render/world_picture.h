@@ -249,7 +249,9 @@ class WorldPicture {
   bool LetGoOfWorld();
   // At most this long of each frame (milliseconds, after its EndFrame) goes to what a map opening behind, or a world
   // being let go of, asks of the frames' thread (2 at first; at least one ask a frame is always done).
-  void SetLoadBudget(float ms);
+  // `wait`: the budget's rest is waited through for what the map opening asks next (a loading screen's, where nothing
+  // else is to be shown soon); no longer than the budget, and not while a world is being let go of.
+  void SetLoadBudget(float ms, bool wait = false);
   // What the last map opened behind took: seconds from BeginMap until it was open (Open on its thread) and until it was
   // ready (MapReady first true, as seen by a frame's service), the asks done on the frames' thread and their time (the
   // longest share of one frame, all together), its warm frames and the longest of them.
