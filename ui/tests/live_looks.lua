@@ -33,6 +33,10 @@ ForkThread(function()
         for _, to in { 'original', 'remastered', 'original', 'remastered' } do
             set('remaster_unit_models', to)
             check("Look " .. look .. ", Unit Models " .. to, tostring(world().originalUnits), tostring(to == 'original'))
+            local begun = moho64ui_WallSeconds()
+            while world().unitsChanging and moho64ui_WallSeconds() - begun < 20 do WaitFrames(1) end
+            check("and it is shown", tostring(world().unitsChanging), "false")
+            LOG(string.format("TEST note: shown after %.2f s", moho64ui_WallSeconds() - begun))
         end
     end
     set('remaster_look', 'remastered')

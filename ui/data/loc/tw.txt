@@ -2321,8 +2321,8 @@ tr: 移除所有電腦玩家。您會留下，已關閉的位置仍保持關閉�
 en: Unit Models
 tr: 單位模型
 
-en: The remastered units, or the original game's. You can change it during a match too. Only the picture changes.
-tr: 使用重製版的單位，或原版遊戲的單位。對局中也可以更改。只改變畫面。
+en: The units and buildings as remastered, or as in the original game. During a match the change shows after a moment, on all of them at once. Shot trails, hits, explosions, shields and build effects follow Remastered Effects instead.
+tr: 單位和建築使用重製版外觀，或原版遊戲的外觀。對局中更改後稍等片刻，全部單位會同時變化。彈道尾跡、命中、爆炸、護盾和建造特效則取決於「重製版特效」。
 
 en: As in the Lobby
 tr: 與大廳設定相同

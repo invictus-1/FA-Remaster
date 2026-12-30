@@ -343,7 +343,7 @@ local looks = {
         -- (Chris, 2026-12-30: our unit designs or the original's, switched during a match as Look is; no preset sets it)
         title = "Unit Models",
         key = 'remaster_unit_models',
-        tip = "The remastered units, or the original game's. You can change it during a match too. Only the picture changes.",
+        tip = "The units and buildings as remastered, or as in the original game. During a match the change shows after a moment, on all of them at once. Shot trails, hits, explosions, shields and build effects follow Remastered Effects instead.",
         type = 'toggle',
         default = 'remastered',
         set = Look("remaster_unit_models"),
