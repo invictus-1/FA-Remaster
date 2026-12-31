@@ -2689,6 +2689,9 @@ class WorldView : public Control {
     // with the graph held and a waypoint hovered whose order a selected unit carries (0x8706c6), a Move or FormMove,
     // and 0x81dd00 saying yes; and shows the tip of what a click there does, or stops it (UpdateWaypointTips).
     UpdateWaypointTips(L, e);
+    // Every movement of the mouse moves the place a zoom under way goes towards (0x870aef -> the camera's 0x7a8240).
+    if (e.type == EventType::MouseMotion && !miniMap)
+      if (Camera* c = GetCameraObject(L, cameraName)) c->anchorX = e.x, c->anchorY = e.y;
     if (e.type == EventType::MouseMotion && !miniMap) {
       // With Space held the mouse turns the camera, from near only (a zoom under 125) as in the
       // original (0x870970); letting Space go lets it swing back.
