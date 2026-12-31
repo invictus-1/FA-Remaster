@@ -473,25 +473,54 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
     const int cw = (w + kStep - 1) / kStep, chh = (h + kStep - 1) / kStep;
     const float reach = kFetch / cell;  // (cells)
     std::vector<float> value(static_cast<size_t>(cw) * chh, 0.0f), worked(static_cast<size_t>(cw) * chh, 0.0f);
+    auto fetchOf = [&](int x, int z) {  // (0..1)
+      float sum = 0;
+      for (int k = 0; k < kWays; ++k) {
+        float fetch = reach;
+        for (float t = kStep; t <= reach; t += kStep) {
+          const int px = static_cast<int>(std::lround(static_cast<float>(x) + wayX[k] * t)), pz = static_cast<int>(std::lround(static_cast<float>(z) + wayZ[k] * t));
+          if (px < 0 || pz < 0 || px >= w || pz >= h) break;  // (past the map's edge: the sea goes on)
+          if (!wet[static_cast<size_t>(pz) * w + px]) {
+            fetch = t;
+            break;
+          }
+        }
+        sum += weight[k] * fetch / reach;
+      }
+      return sum / total;
+    };
+    // [lakeglint] (farther than 48 units from every shore it counted as whole at once: a hard edge through the middle of bays
+    // and lakes in what the water's calm shows, the glint most of all.) There it changes slowly: worked out at every fourth
+    // place each way, straight between
+    constexpr int kFar = 4;
+    const int fw = (cw - 1) / kFar + 2, fh = (chh - 1) / kFar + 2;
+    std::vector<float> farValue(static_cast<size_t>(fw) * fh, -1.0f);
+    for (int fz = 0; fz < fh; ++fz)
+      for (int fx = 0; fx < fw; ++fx) {
+        const int x = std::min(fx * kFar * kStep, w - 1), z = std::min(fz * kFar * kStep, h - 1);
+        const size_t at = static_cast<size_t>(z) * w + x;
+        if (wet[at] && distance[at] > 16) farValue[static_cast<size_t>(fz) * fw + fx] = fetchOf(x, z);
+      }
+    auto farAt = [&](int cx, int cz) {  // (below 0: none of the four places round it was worked out)
+      const int ix = cx / kFar, iz = cz / kFar;
+      const float ax = static_cast<float>(cx % kFar) / kFar, az = static_cast<float>(cz % kFar) / kFar;
+      float sum = 0, weights = 0;
+      for (int k = 0; k < 4; ++k) {
+        const float v = farValue[static_cast<size_t>(iz + k / 2) * fw + ix + k % 2], part = (k % 2 ? ax : 1 - ax) * (k / 2 ? az : 1 - az);
+        if (v < 0) continue;
+        sum += v * part;
+        weights += part;
+      }
+      return weights > 0 ? sum / weights : -1.0f;
+    };
     for (int cz = 0; cz < chh; ++cz)
       for (int cx = 0; cx < cw; ++cx) {
         const int x = std::min(cx * kStep, w - 1), z = std::min(cz * kStep, h - 1);
         const size_t at = static_cast<size_t>(z) * w + x;
-        if (!wet[at] || distance[at] > 48) continue;
-        float sum = 0;
-        for (int k = 0; k < kWays; ++k) {
-          float fetch = reach;
-          for (float t = kStep; t <= reach; t += kStep) {
-            const int px = static_cast<int>(std::lround(static_cast<float>(x) + wayX[k] * t)), pz = static_cast<int>(std::lround(static_cast<float>(z) + wayZ[k] * t));
-            if (px < 0 || pz < 0 || px >= w || pz >= h) break;  // (past the map's edge: the sea goes on)
-            if (!wet[static_cast<size_t>(pz) * w + px]) {
-              fetch = t;
-              break;
-            }
-          }
-          sum += weight[k] * fetch / reach;
-        }
-        value[static_cast<size_t>(cz) * cw + cx] = sum / total;
+        if (!wet[at]) continue;
+        const float v = distance[at] > 48 ? farAt(cx, cz) : fetchOf(x, z);
+        if (v < 0) continue;
+        value[static_cast<size_t>(cz) * cw + cx] = v;
         worked[static_cast<size_t>(cz) * cw + cx] = 1;
       }
     const std::vector<float> valueMean = BoxMean(value, cw, chh, 2), workedMean = BoxMean(worked, cw, chh, 2);

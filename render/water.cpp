@@ -1658,6 +1658,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // [sunlight] (drifting cloud shadows, sunlight.h) the sea darker in a cloud's shadow, its mirror of the sky too: from
   // above, a cloud's shadow on the water reads as one darker patch, as on the land
   [branch] if (cloudDrift.x > 0.5) color *= 1 - cloudDrift.w * saturate((1 - CloudShadow(i.world)) / max(cloudDrift.y, 1e-3));
+  // [lakeglint] how far the falling light is the day's: 1 by day and with a map's own light, less with the last of the sun,
+  // about a fifth by the moon. The limits below hold back what glares; the moon's weak light keeps its path on the sea.
+  float glares = skyZenith.w > 0.5 ? saturate(dot(pow(max(sunColor, 0), 2.2), float3(0.2126, 0.7152, 0.0722)) / 0.2) : 1;
   // the sun's (or the moon's) glint ([shore] with World::waterDetail: widened and dimmed by the waves a pixel takes in,
   // water_glint.h: from far up a calm sheen where the sun's mirror image lies, not single pixels twinkling)
 #if OCEAN
@@ -1686,7 +1689,8 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #if SURF
   roughHere *= openSea;
 #endif
-  float sheen = max(smoothstep(400, 800, distance), smoothstep(0, 0.5, 1 - roughHere));
+  // (by the moon a small lake keeps more of the limit than the sea: its light, too, laid a lake flat white)
+  float sheen = max(smoothstep(400, 800, distance) * glares, smoothstep(0, 0.5, 1 - roughHere) * lerp(0.6, 1, glares));
   glint /= 1 + 10 * sheen * glint;
   color += sunLight * (glint * shadow * (1 - foam));
 #else
@@ -1697,7 +1701,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float3 swellTilt = float3(-swell.y, 0, -swell.z) * lerp(1.0, 2.5, saturate(-toPixel.y * 2.5));
     float3 calm = reflect(toPixel, normalize(N - swellTilt * far));
     calm.y = max(calm.y, 0.02);
-    color += sunLight * (SoftGlint(dot(normalize(calm), sunDirection), 500, grain, kGlintFrom, kGlintTo, kGlintSlopes) * 0.9 * shadow * (1 - foam));
+    float soft = SoftGlint(dot(normalize(calm), sunDirection), 500, grain, kGlintFrom, kGlintTo, kGlintSlopes);
+    if (shore.x <= 0.5) soft = lerp(pow(saturate(dot(R, sunDirection)), 500), soft, glares);  // (without waterDetail the moon's points of light stay as they were)
+    color += sunLight * (soft * 0.9 * shadow * (1 - foam));
   } else {
     color += sunLight * (pow(saturate(dot(R, sunDirection)), 500) * 0.9 * shadow * (1 - foam));
   }
