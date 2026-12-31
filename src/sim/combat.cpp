@@ -1764,7 +1764,8 @@ static void SetTarget(Sim& sim, UnitWeapon* w, const AiTarget& nt) {
     if (taker == w) {
       const int a = w->unit->army ? w->unit->army->index - 1 : -1;
       const bool blip = e && e->kind == Entity::Kind::Unit && !w->target.fakeId && ArmyHasBlip(static_cast<Unit*>(e), a);
-      w->unit->weaponTargetId = blip ? EntityRef(e) : 0;  // (a false radar echo: none, so that the view does not give away its unit)
+      // (a false radar echo: the echo itself, as the original holds the blip; never its unit, which that would give away)
+      w->unit->weaponTargetId = blip ? EntityRef(e) : w->target.fakeId;
     }
   }
   PickNewTargetAimSpot(sim, w);

@@ -358,7 +358,7 @@ struct UnitStateView {
   std::vector<CommandView> factoryQueue;
   uint32_t focus = 0xffffffff;    // what it builds, repairs, reclaims, captures (GetFocus)
   uint32_t guarded = 0xffffffff;  // the unit it guards (GetGuardedEntity)
-  uint32_t weaponTarget = 0xffffffff;  // the unit its primary weapon aims at (unit+0x4d8, UserUnit+0x218); none for a place (ui request 92)
+  uint32_t weaponTarget = 0xffffffff;  // the unit its primary weapon aims at (unit+0x4d8, UserUnit+0x218), or a false radar echo by its own id (FakeBlipViews); none for a place (ui request 92)
   uint32_t creator = 0xffffffff;  // the factory, engineer or upgrading unit that made it (GetCreator)
   int fireState = 0;              // 0 return fire, 1 hold fire, 2 hold ground
   uint32_t scriptBits = 0;        // bit n set = toggle n is on
