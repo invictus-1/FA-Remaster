@@ -38,6 +38,8 @@ struct FrameUnit {
   uint32_t layer = 0;                   // 1 land, 2 seabed, 4 sub, 8 water, 0x10 air, 0x20 orbit
   bool dead = false;
   bool beingBuilt = false;
+  bool hangs = false;                      // [iconrules] it hangs on another unit (docked, loaded, stored)
+  uint32_t hangsOn = 0xffffffffu;          // the blueprint of what it hangs on (index into Frame::blueprints; 0xffffffff: none, or not a unit)
   uint32_t hitTick = 0;  // [hitblink] the last beat its health was below the beat before's (0: never; SimFrames)
   // How far its work is (a build, an upgrade, an enhancement), 0..1; 0: none. And whether the
   // player has paused it.
@@ -67,7 +69,7 @@ struct FrameUnit {
   // off now (0: none)
   uint8_t intelOn = 0;
   float stealthField = 0;
-  bool ToggledOff() const { return ((toggleCaps & 1) != 0 && (scriptBits & 1) == 0) || (scriptBits & toggleCaps & 0x174) != 0; }
+  bool ToggledOff() const { return ((toggleCaps & 1) != 0 && (scriptBits & 1) == 0) || (scriptBits & toggleCaps & 0x17c) != 0; }
   // Its treads' scroll (the engine's UnitView::scrollPrev / scroll: the two amounts before and after this
   // beat's step, unwrapped; [0] the tread on its +x side, [1] the -x side), and at the moment drawn
   // (BlendUnits: the newer beat's step from scrollPrev to scroll, as the original's renderer blends it).

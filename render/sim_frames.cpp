@@ -572,6 +572,14 @@ void SimFrames::Beat(const moho::Sim& sim) {
       sightWasOn_ = false;
     }
   }
+  // [iconrules] (what a unit hangs on, looked up only in a beat where something does)
+  std::unordered_map<uint32_t, const moho::UnitView*> viewOf;
+  const auto byId = [&](uint32_t id) -> const moho::UnitView* {
+    if (viewOf.empty())
+      for (const moho::UnitView& v : e.views) viewOf.emplace(v.id, &v);
+    const auto it = viewOf.find(id);
+    return it == viewOf.end() ? nullptr : it->second;
+  };
   for (const moho::UnitView& v : e.views) {
     FrameUnit u;
     u.id = v.id;
@@ -586,6 +594,10 @@ void SimFrames::Beat(const moho::Sim& sim) {
     u.dead = v.dead;
     u.layer = static_cast<uint32_t>(v.layer);  // (the same bits: a dying aircraft's or ship's debris, a submerged hull's wear)
     u.beingBuilt = v.beingBuilt;
+    if (v.attached && v.parent != 0xffffffffu) {  // [iconrules]
+      u.hangs = true;
+      if (const moho::UnitView* on = byId(v.parent)) u.hangsOn = nameOf(on->blueprint);
+    }
     u.workProgress = v.workProgress;
     if (v.workProgress > 0 && v.workProgress < 1) u.atWork = AtWork(sim, v);  // [silobar]
     u.paused = v.paused;

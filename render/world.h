@@ -290,6 +290,14 @@ class World {
   // button, TeamColorMode: only the icons change, the models keep their army's colour); empty: the
   // armies' own. A blip never seen has `unidentifiedColor`, whatever its army.
   std::vector<Vec3> iconColors;
+  // [iconrules] No symbol and no pause mark, in the main view and on the minimap: a unit until it is finished (0x85c0e1); an own or
+  // allied one hanging on a carrier (0x85bf13), another army's aircraft hanging on anything (0x85bf9b).
+  bool WithoutIcon(const FrameUnit& u, const StrategicIcons::Kind* kind, const StrategicIcons::Kind* hangsOn) const {
+    if (u.beingBuilt) return true;
+    if (!u.hangs) return false;
+    const bool friendly = focusArmy < 0 || static_cast<int>(u.Army()) == focusArmy || (u.Army() < 64 && ((alliedArmies >> u.Army()) & 1) != 0);
+    return friendly ? hangsOn && hangsOn->carrier : kind->flies;
+  }
   Vec3 IconColor(uint32_t army, Vec3 own) const { return army < iconColors.size() ? iconColors[army] : own; }
   // [greyblip] The symbol of a unit known by radar, sonar or omni alone and never seen: no army's colour, as the original's
   // (RenderUnitIcon 0x85db11: without the "seen at some time" bit, GameColors.lua's UnidentifiedColor, FF808080).

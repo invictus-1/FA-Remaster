@@ -230,12 +230,18 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
   if (readable)  // [lifebarrule]
     kind->noLifeBar = (bp["LifeBarRender"].kind == BpValue::Bool && !bp["LifeBarRender"].boolean) ||
                       (bp["Display"]["HideLifebars"].kind == BpValue::Bool && bp["Display"]["HideLifebars"].boolean);
+  if (readable) {  // [iconrules]
+    kind->flies = bp["Air"]["CanFly"].kind == BpValue::Bool && bp["Air"]["CanFly"].boolean;
+    for (const BpValue& category : bp["Categories"].items)
+      if (category.kind == BpValue::String && category.string == "CARRIER") kind->carrier = true;
+  }
   auto said = said_.find(blueprintPath);
   if (said != said_.end()) {  // the simulation's word for it, in place of the file's
     const Said& s = said->second;
     std::string name = s.icon;
     for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (!name.empty()) {
+      kind->name = name;
       kind->icon = Icon(name);
       if (vfs_->Exists(kIconFolder + name + "_selected.dds")) kind->iconSelected = Icon(name + "_selected", "");
       kind->iconBlip = BlipIcon(name, readable ? bp["Physics"]["MotionType"].StringOr(std::string()) : std::string());
@@ -259,6 +265,7 @@ const StrategicIcons::Kind* StrategicIcons::ForBlueprint(const std::string& blue
   std::string name = bp["StrategicIconName"].StringOr(std::string());
   for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   if (!name.empty()) {
+    kind->name = name;
     kind->icon = Icon(name);
     if (vfs_->Exists(kIconFolder + name + "_selected.dds")) kind->iconSelected = Icon(name + "_selected", "");
     kind->iconBlip = BlipIcon(name, bp["Physics"]["MotionType"].StringOr("RULEUMT_None"));
@@ -296,8 +303,22 @@ void StrategicIcons::Begin(const View& view) {
   pixel_ = scale > 0 ? scale : std::max({1.0f, playerScale, std::floor(static_cast<float>(view.height) / 1080.0f + 0.25f)});
 }
 
-void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, bool blip, bool known) const {
-  const int icon = blip && !known && kind->iconBlip >= 0 ? kind->iconBlip : selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
+// [iconrules] (the original's 0x85d880: rest, selected, over, selectedover; the selected ones for a unit seen now)
+int StrategicIcons::PictureOf(const Kind* kind, bool selected, bool blip, bool known, bool pointedAt) {
+  if (blip && !known && kind->iconBlip >= 0) return kind->iconBlip;
+  if (pointedAt && !kind->name.empty()) {
+    int& over = selected && !blip ? kind->iconSelectedOver : kind->iconOver;
+    if (over == -2) {
+      const std::string form = kind->name + (selected && !blip ? "_selectedover" : "_over");
+      over = vfs_->Exists(kIconFolder + form + ".dds") ? Icon(form, "") : -1;
+    }
+    if (over >= 0) return over;
+  }
+  return selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
+}
+
+void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, bool blip, bool known, bool pointedAt) {
+  const int icon = PictureOf(kind, selected, blip, known, pointedAt);
   if (icon < 0) return;
   const Rect& r = rects_[static_cast<size_t>(icon)];
   auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
@@ -492,9 +513,9 @@ void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
   under_.push_back({x, y, icon, (static_cast<uint32_t>(std::min(alpha, 1.0f) * 255.0f + 0.5f) << 24) | 0xffffffu, 0});
 }
 
-void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float share) {
+void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float share, int layer) {
   if (kind->icon < 0) return;
-  const int icon = blip && !known && kind->iconBlip >= 0 ? kind->iconBlip : selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
+  const int icon = PictureOf(kind, selected, blip, known, layer >= kPointedAt);
   // how far it has come in ([iconzoom] ComeIn: by the zoom, as the original measures it)
   float alpha = ComeIn(kind, position);
   if (blip || always) alpha = 1;  // (a blip is all there is to see of the unit; or the player wants them at every distance)
@@ -506,7 +527,7 @@ void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selec
   const float halfW = static_cast<float>(r.width) * pixel_ * 0.5f, halfH = static_cast<float>(r.height) * pixel_ * 0.5f;
   if (x + halfW < 0 || y + halfH < 0 || x - halfW > static_cast<float>(view_.width) || y - halfH > static_cast<float>(view_.height)) return;
   auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-  listed_.push_back({x, y, icon, byte(alpha) << 24 | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x), kind->priority});
+  listed_.push_back({x, y, icon, byte(alpha) << 24 | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x), kind->priority, layer});
 }
 
 // [iconzoom] The original (CWldSession::RenderStrategicIcons): the unit's x and z, the map's elevation there
@@ -552,9 +573,10 @@ void StrategicIcons::Draw() {
     atlas_ = device_->CreateTexture(td);
     atlasChanged_ = false;
   }
-  // bottom first: the highest priority numbers, then down to 0; within one number in the list's order
-  uint32_t starts[256] = {};  // by 255 - priority: first how many there are, then where each group begins
-  for (const Listed& l : listed_) ++starts[255 - l.priority];
+  // bottom first: [iconrules] layer by layer; in each the highest priority numbers, then down to 0; within one number in the list's order
+  const auto place = [](const Listed& l) { return static_cast<size_t>(l.layer * 256 + 255 - l.priority); };
+  uint32_t starts[(kPlaces + 1) * 256] = {};  // first how many there are, then where each group begins
+  for (const Listed& l : listed_) ++starts[place(l)];
   uint32_t total = 0;
   for (uint32_t& s : starts) {
     const uint32_t count = s;
@@ -562,7 +584,7 @@ void StrategicIcons::Draw() {
     total += count;
   }
   order_.resize(listed_.size());
-  for (uint32_t i = 0; i < listed_.size(); ++i) order_[starts[255 - listed_[i].priority]++] = i;
+  for (uint32_t i = 0; i < listed_.size(); ++i) order_[starts[place(listed_[i])]++] = i;
 
   vertices_.clear();
   vertices_.reserve((under_.size() + listed_.size() + marks_.size() + shotList_.size() * 2) * 6);

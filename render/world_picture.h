@@ -959,6 +959,9 @@ class WorldPicture {
   // [minimapframe] May come between LifeBarAnchors and the Draw after it (the interface's order): when the ground is drawn
   // anew, the frame LifeBarAnchors began is ended unseen and that Draw prepares its own (the anchors given stay right).
   const std::vector<uint32_t>& DrawMinimap(int width, int height, bool resourceIcons = true);
+  // [iconrules] The range rings (SetRanges) on the minimap too, under its fog, its deposits and its icons, as the original draws them
+  // (0x7d1a2c, while FAF's ren_MinimapRanges is on, as it is at first).
+  bool minimapRanges = true;
   // [spikes] (measurements only: the viewer's --minimap-test) the minimap's ground drawn anew the old way, into the window
   // resized to the minimap's size and back, instead of into the device's picture of its own (SetPhotoWindow). Off.
   bool minimapByResize = false;
