@@ -154,9 +154,41 @@ int main(int argc, char** argv) {
   bool right = true;
   for (int layer = 0; layer < 9; ++layer) {
     const auto lo = texel(f.maskLow, 2048, (layer + 0.5) / 9, 290.0 / 512), hi = texel(f.maskHigh, 2048, (layer + 0.5) / 9, 290.0 / 512);
-    for (int k = 1; k < 9; ++k) right = right && (k < 5 ? lo[k - 1] : hi[k - 5]) == (k == layer ? 255 : 128);
+    for (int k = 1; k < 9; ++k) right = right && (k < 5 ? lo[k - 1] : hi[k - 5]) == (k == layer ? 255 : layer < 2 ? 128 : 0);
   }
-  Check(right, "the stripes' masks: layer k alone 255 in its stripe, all others 128 (none)");
+  Check(right, "the stripes' masks: layer k alone 255 in its stripe, all others none: 0, on the two rocks 128");
+  bool edges = true;  // (128 beside a texel that has the layer; away from one 128 times the rock's share, as the shader's 2 v - 1 lays the ground)
+  size_t beside = 0;
+  auto byte = [&](int layer, int x, int z) { return static_cast<uint8_t>((layer < 4 ? f.maskLow : f.maskHigh)[128 + (static_cast<size_t>(z) * 2048 + x) * 4 + (layer % 4 == 3 ? 3 : 2 - layer % 4)]); };
+  std::vector<uint8_t> calm(size_t{2048} * 2048);
+  for (int z = 0; z < 2048; ++z)
+    for (int x = 0; x < 2048; ++x) {
+      double share = 1;  // (layer 0 is rock, so is 1; the rest is not)
+      for (int k = 0; k < 8; ++k) share += ((k == 0) - share) * (byte(k, x, z) > 128 ? 2 * byte(k, x, z) - 255 : 0) / 255;
+      const auto v = static_cast<uint8_t>(128 * share + 0.5);
+      calm[static_cast<size_t>(z) * 2048 + x] = v;
+    }
+  for (const std::string* dds : {&f.maskLow, &f.maskHigh})
+    for (int c = 0; c < 4; ++c) {
+      auto at = [&](int x, int z) { return static_cast<uint8_t>((*dds)[128 + (static_cast<size_t>(z) * 2048 + x) * 4 + c]); };
+      for (int z = 0; z < 2048; ++z)
+        for (int x = 0; x < 2048; ++x) {
+          if (at(x, z) > 128) continue;
+          bool near = false;
+          for (int j = std::max(z - 1, 0); j <= std::min(z + 1, 2047); ++j)
+            for (int i = std::max(x - 1, 0); i <= std::min(x + 1, 2047); ++i) near = near || at(i, j) > 128;
+          edges = edges && at(x, z) == (near ? 128 : calm[static_cast<size_t>(z) * 2048 + x]), beside += near;
+        }
+    }
+  Check(edges && beside > 0, "beside a layer's edge its mask is 128, further off 0, on rock up to 128 (" + std::to_string(beside) + " texels beside one)");
+  GameMap mix = chart;  // part rock, worked out by hand: a mask of 128 is stored as 192 and lays (2 * 192 - 255) / 255 = 0.5059 of its layer
+  mix.name = "TX_MIX", mix.maskSize = 64, mix.ground[5].kind = "hard";
+  for (int k : {2, 4, 6}) mix.masks[k].assign(64 * 64, 0);
+  for (int i = 0; i < 64 * 64; ++i) (i % 64 < 32 ? mix.masks[6][i] : mix.masks[4][i]) = 128, mix.masks[2][i] = i % 64 < 32 ? 0 : 255;
+  Check(WriteGameMap(folder, mix, &why), "TX_MIX written " + why);
+  const moho::ScmapFile x = Read(folder, mix.name);
+  const int grass = texel(x.maskHigh, 64, 0.25, 0.5)[3], over = texel(x.maskHigh, 64, 0.75, 0.5)[3];
+  Check(grass == 63 && over == 65, "part rock: half grass on rock 63 (" + std::to_string(grass) + "), half rock over scree that covers all 65 (" + std::to_string(over) + ")");
   const auto west = texel(f.normalMaps[0], 4096, 90.0 / 512, 120.0 / 512), north = texel(f.normalMaps[0], 4096, 128.0 / 512, 80.0 / 512);
   const double s = 100.0 / 90, l = std::sqrt(1 + s * s);
   Check(std::abs(west[3] / 127.5 - 1 + s / l) < 0.01 && std::abs(west[1] - 127.5) < 1.6, "the cone's west side leans west: alpha " + std::to_string(west[3]) + ", green " + std::to_string(west[1]));

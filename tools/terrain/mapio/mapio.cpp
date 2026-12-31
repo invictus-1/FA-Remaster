@@ -91,11 +91,34 @@ bool WriteGameMap(const std::string& mapsFolder, const GameMap& m, std::string* 
   }
   f.albedo[9] = {"", 128};  // (no map-wide picture over them)
 
-  // Strata 1 to 4 in the first picture's red, green, blue, alpha; 5 to 8 in the second's. The shader takes 2 v - 1: "none" is 128.
+  // Strata 1 to 4 in the first picture's red, green, blue, alpha; 5 to 8 in the second's. The shader takes 2 v - 1, so 128 already shows
+  // nothing; but the original's formula lays a layer's normals by the raw v (creased ground in the Original look). So a texel is 0 where it
+  // and its eight neighbours are "none", and 128 beside a layer, where 0 would pull the blend between two texels down.
+  // Bare rock is the exception: its own relief, read from above and so drawn out down a wall, is hard flakes at full strength there. "None"
+  // is 128 times the rock's share of the ground: the soft layers that are not there calm it. (By 2 v - 1 a 128 is still 1 / 255 of the layer: not to be seen.)
   const int masks = m.maskSize ? m.maskSize : 4;
+  auto stored = [&](int layer, size_t i, size_t j) {  // (layer 0 to 7: the strata 1 to 8)
+    const auto& mask = m.masks[layer];
+    return mask.empty() ? uint8_t{0} : static_cast<uint8_t>(128 + (mask[j * masks + i] * 127 + 127) / 255);
+  };
+  auto rock = [&](size_t x, size_t z) {
+    double share = m.ground[0].kind == "hard";
+    for (int k = 0; k < 8; ++k) share += ((m.ground[k + 1].kind == "hard") - share) * (stored(k, x, z) > 128 ? 2 * stored(k, x, z) - 255 : 0) / 255;
+    return share;
+  };
   for (int half = 0; half < 2; ++half)
     (half ? f.maskHigh : f.maskLow) = Picture(masks, [&](size_t x, size_t z) {
-      auto share = [&](int k) { return static_cast<uint8_t>(m.masks[half * 4 + k].empty() ? 128 : 128 + (m.masks[half * 4 + k][z * masks + x] * 127 + 127) / 255); };
+      const auto calm = static_cast<uint8_t>(128 * rock(x, z) + 0.5);
+      auto share = [&](int k) -> uint8_t {
+        const int layer = half * 4 + k;
+        const uint8_t v = stored(layer, x, z);
+        if (v > 128) return v;
+        const size_t last = static_cast<size_t>(masks) - 1;
+        for (size_t j = z ? z - 1 : 0; j <= std::min(z + 1, last); ++j)
+          for (size_t i = x ? x - 1 : 0; i <= std::min(x + 1, last); ++i)
+            if (stored(layer, i, j) > 128) return 128;
+        return calm;
+      };
       return Argb(share(3), share(0), share(1), share(2));
     });
 
