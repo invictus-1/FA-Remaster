@@ -2478,6 +2478,23 @@ int l_CanReclaimAtForTests(lua_State* L) {
   return 1;
 }
 
+// moho64ui_FalseBlips() -> the false blips the interface has now, {id, x, y, z} each (for tests).
+int l_FalseBlipsForTests(lua_State* L) {
+  lua_newtable(L);
+  int n = 0;
+  for (const auto& [id, u] : Store(L).units) {
+    if (id >> 28 != 3 || u->gone) continue;
+    lua_newtable(L);
+    lua_pushstring(L, std::to_string(id).c_str());
+    lua_rawseti(L, -2, 1);
+    for (int i = 0; i < 3; ++i) {
+      lua_pushnumber(L, u->view.position[i]);
+      lua_rawseti(L, -2, i + 2);
+    }
+    lua_rawseti(L, -2, ++n);
+  }
+  return 1;
+}
 // moho64ui_ReclaimableAt(x, z, within) -> nil, or {id, idText, blueprint, x, z, mass, energy, halfX, halfY, halfZ} of the
 // tree, rock or wreck the simulation finds there: the host's own function for tests.
 int l_ReclaimableAtForTests(lua_State* L) {
@@ -7082,20 +7099,7 @@ void RegisterUserUnitBindings(lua_State* L) {
   lua_register(L, "moho64ui_UnitBuilt", l_UnitBuiltForTests);
   SetGlobal(L, "GetRolloverInfo", l_GetRolloverInfo);
   lua_register(L, "moho64ui_ReclaimableAt", l_ReclaimableAtForTests);
-  // moho64ui_FalseBlips() -> the false blips the interface has now, {id, x, y, z} each (for tests).
-  lua_register(L, "moho64ui_FalseBlips", [](lua_State* L) -> int {
-    lua_newtable(L);
-    int n = 0;
-    for (const auto& [id, u] : Store(L).units) {
-      if (id >> 28 != 3 || u->gone) continue;
-      lua_newtable(L);
-      lua_pushstring(L, std::to_string(id).c_str());
-      lua_rawseti(L, -2, 1);
-      for (int i = 0; i < 3; ++i) lua_pushnumber(L, u->view.position[i]), lua_rawseti(L, -2, i + 2);
-      lua_rawseti(L, -2, ++n);
-    }
-    return 1;
-  });
+  lua_register(L, "moho64ui_FalseBlips", l_FalseBlipsForTests);
   // moho64ui_HoveredUnit() -> the entity id (its text) of the unit under the mouse, of any army, or nil. For the ring of
   // pings: GetRolloverInfo names no unit of another army.
   lua_register(L, "moho64ui_HoveredUnit", [](lua_State* L) -> int {
