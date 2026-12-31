@@ -7932,6 +7932,12 @@ void World::Render() {
   }
   if (!ghosts.empty()) {  // [formlook] the interface's ghosts, over the smoke and the fire as the original's
     Stage("ghosts");
+    // [formsee] (a held formation's places go by how bright it is behind them)
+    if (std::any_of(ghosts.begin(), ghosts.end(), [](const Ghost& g) { return g.formation; }) && post.CopyBehind()) {
+      post.ContinueScene();
+      lights.Bind();
+      meshes.cloakBehind = post.Behind();
+    }
     meshes.ghostTurn = 2;
     meshes.Draw(view, environment_, false, true, 2);  // (2: no scenery to test again)
     // [ghoststeady] (Chris's big test of 2026-12-29: "while holding a building to be built there is very light flickering
@@ -7959,6 +7965,7 @@ void World::Render() {
       }
       ghostsBefore_ = now;
     }
+    meshes.cloakBehind = {};
     meshes.ghostTurn = 0;
   } else if (temporalNow_) {
     ghostsBefore_ = 0;

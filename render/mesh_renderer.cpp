@@ -190,7 +190,7 @@ Texture2DArray shieldPatterns : register(t7);
 // threads that run along v, G soft drifting patches, B a value per thread), a layer per faction as above
 Texture2DArray warpPatterns : register(t16);
 // [stealthlook] the scene as it stood before the see-through pass (World: while a cloaked unit is drawn; else black): a cloaked
-// unit's body bends it
+// unit's body bends it. [formsee] As it stands before a held formation's places, for them
 Texture2D cloakBehind : register(t25);
 // [debrispile] a baked death's chunks: their unit's remastered wreck's textures (ModelLod::burntAlbedo...), which they take on
 // as they cool; bound only for them
@@ -1708,9 +1708,17 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
     // the veil above keeps a share of its glow)
     float ghostNight = look > 0.5 && falling.w > 0 ? pow(falling.w, 1 / 0.65) : 1;
     // [formsee] A held formation's places (World::kFormationTint, the one ghost near white): near as plain as the original's, which lays
-    // its pale bodies 60 to 80 of 255 over the grass (UnitPlacePS): there for a moment only, while the player aims at them.
-    [branch] if (min(i.tint.r, min(i.tint.g, i.tint.b)) > 0.6)
-      return float4(tint * ((0.6 * (0.3 + 0.7 * saturate(dot(n, sunDirection))) + 0.4 * edge) * ghostNight), saturate(0.55 + 0.4 * edge));
+    // its pale bodies 60 to 80 of 255 over the grass (UnitPlacePS): there for a moment only, while the player aims at them. On
+    // snow and pale sand, where white is lost, dark instead: by the picture behind them (World draws them last), its mean
+    // some pixels round, against their own light.
+    [branch] if (min(i.tint.r, min(i.tint.g, i.tint.b)) > 0.6) {
+      float2 uv = i.position.xy * viewport.zw, step = float2(viewport.y * viewport.z, 1) * 0.006;
+      float3 back = cloakBehind.SampleLevel(samplerLinearClamp, uv, 0).rgb;
+      [unroll] for (int k = 0; k < 4; ++k) back += cloakBehind.SampleLevel(samplerLinearClamp, uv + step * float2(k & 1 ? 1 : -1, k & 2 ? 1 : -1), 0).rgb;
+      float own = look > 0.5 ? 0.6 : 1.15, bright = smoothstep(0.38, 0.46, dot(back, float3(0.2126, 0.7152, 0.0722)) / 5 / (own * ghostNight));
+      float body = own * (0.3 + 0.7 * saturate(dot(n, sunDirection))) + 0.35 * own * edge;
+      return float4(tint * (body * (1 - 0.96 * bright) * ghostNight), saturate(0.55 + 0.15 * bright + 0.4 * edge));
+    }
     return float4(tint * ((sunOn * 0.9 + edge * 0.35) * ghostNight), saturate(0.12 + 0.15 * edge));
   }
   // [machinery] a belt's strip of the texture slid along its axis, wrapped within it
