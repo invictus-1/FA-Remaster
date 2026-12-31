@@ -1093,9 +1093,9 @@ static void GroundSeenTick(Sim& sim, int a) {
   const uint16_t* c = d.g[0]->c.data();
   const uint16_t seen = d.g[0]->seen;
   uint8_t* ever = d.everSeen.data();
-  size_t dark = 0;
-  while (dark < n && (c[dark] & seen)) ++dark;  // (the first place not in sight now)
-  if (dark == n) return;
+  size_t dark = 0, i0 = 0;  // (a circle over the whole map can leave a corner's cells out: its radius is cut to whole cells)
+  for (; i0 < n && dark <= n / 256; ++i0) dark += (c[i0] & seen) == 0;
+  if (dark <= n / 256) return;
   for (size_t i = 0; i < n; ++i) ever[i] = static_cast<uint8_t>(ever[i] | ((c[i] & seen) != 0));
 }
 
