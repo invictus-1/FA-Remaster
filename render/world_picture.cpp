@@ -3292,7 +3292,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
         const int cx = static_cast<int>((static_cast<float>(x) + 0.5f - m.mapX0) * sx);
         if (cx < 0 || cx >= m.seenCells || (row[cx] & kSightNow)) continue;
         const uint32_t p = out[x];
-        if (!(row[cx] & kSightEver) && w.unexplored) out[x] = (p & 0xff000000u) | ((p >> 4) & 0x000f0f0fu);  // never seen: next to none of it
+        if (!(row[cx] & kSightEver) && w.unexplored) out[x] = p & 0xff000000u;  // never seen: black
         else if (row[cx] & (kSightRadar | kSightSonar)) out[x] = (p & 0xff000000u) | ((p & 0x00ffffffu) - ((p >> 3) & 0x001f1f1fu));
         else out[x] = (p & 0xff000000u) | (((p >> 1) & 0x007f7f7fu) + ((p >> 3) & 0x001f1f1fu) + ((p >> 4) & 0x000f0f0fu));
       }
@@ -3343,7 +3343,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       const float halfW = static_cast<float>(pic.width >> 2) * w.icons.playerScale, halfH = static_cast<float>(pic.height >> 2) * w.icons.playerScale;
       if (halfW <= 0 || halfH <= 0) continue;
       for (const Decals::Deposit& d : w.decals.Deposits()) {
-        if (d.hydrocarbon != (kind == 1) || w.OutsidePlayable(d.position.x, d.position.z)) continue;
+        if (d.hydrocarbon != (kind == 1) || w.OutsidePlayable(d.position.x, d.position.z) || w.NeverSeen(d.position.x, d.position.z)) continue;
         if (1.8f * widthPerDepth * Dot(d.position - eye, back * -1.0f) <= 75) continue;
         float px, py;
         if (!MinimapProject(d.position, &px, &py)) continue;

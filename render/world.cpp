@@ -427,6 +427,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     decals.waterLevel = map.water.present ? map.water.elevation : -1e9f;
     decals.SetGround(terrain.HeightTexture(), terrain.HeightUnit(), static_cast<float>(map.width), static_cast<float>(map.height));  // [steep]
     decals.groundHeight = [this](float x, float z) { return map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height))); };
+    decals.neverSeen = [this](float x, float z) { return sightShown && NeverSeen(x, z); };  // (not on the minimap's ground: that picture is kept)
     // [iconzoom] (the symbols come in by the zoom of the ground or the water under a unit, as the original's)
     icons.groundHeight = [this](float x, float z) {
       const float h = map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height)));
@@ -3105,6 +3106,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const float perUnit = static_cast<float>(std::max(screenHeight_, 1)) / (2 * std::tan(camera.fovY * 0.5f));  // pixels a world unit takes at distance 1
     for (const Decals::Deposit& d : decals.Deposits()) {
       if (OutsidePlayable(d.position.x, d.position.z)) continue;  // (in the dark beyond the part that can be played)
+      if (sightShown && NeverSeen(d.position.x, d.position.z)) continue;
       const float away = Length(d.position - view.eye);
       const int k = 2.5f * perUnit / std::max(away, 1.0f) >= 16.0f * icons.Pixel() ? 1 : 0;
       // ([iconrules] from a view 75 wide at the deposit, both kinds, whole at once: the original's ui_ResourceLODCutoff, 0x862e68)
@@ -8052,7 +8054,7 @@ void World::Render() {
   Stage("fog of war");
   if (haveMap_ && sight.On() && sightShown) {  // the fog of war: what is not seen, darkened
     post.BeginColorOnly();
-    sight.neverSeen = unexplored ? 0.04f : sight.darkness;
+    sight.neverSeen = unexplored ? 0.0f : sight.darkness;  // (none of it: at 0.04 coasts and hills could still be read)
     sight.waterLevel = map.water.present ? map.water.elevation : -1e9f;
     sight.Draw(view, camera, post.Depth(), static_cast<float>(map.width), static_cast<float>(map.height));
     // (the same over the picture the temporal upscaler's reactive mask compares with: the fog of war stands still)

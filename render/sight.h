@@ -60,7 +60,7 @@ class SightShade {
 
   float darkness = 0.5f;  // how much of the light an unseen place keeps
   // How much a place never seen keeps: the same, when the game's map is known from the start
-  // (the game's option FogOfWar "explored", the usual); next to nothing when it is not ("unexplored").
+  // (the game's option FogOfWar "explored", the usual); nothing when it is not ("unexplored").
   float neverSeen = 0.5f;
   // How much an unseen place keeps while radar or omni covers it (on water, sonar too): a little
   // more, so that the cover shows on the ground. `waterLevel`: below it a place is water.
