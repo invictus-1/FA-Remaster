@@ -1242,6 +1242,10 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
              fakes.size(), fakes[0].id, fakes[0].source, fakes[0].blueprint.c_str(), fakes[0].army, fakes[0].position[0],
              fakes[0].position[2], fakes[0].recon);
     }
+    if (fakesLog)  // ... and, each beat, whose weapon aims at one, as a host gets it
+      for (const Unit* e : sim.units())
+        if (UnitStateView v; e && e->weaponTargetId && UnitStateOf(sim, e->id, &v) && v.weaponTarget != 0xffffffffu && (v.weaponTarget >> 28) == 3)
+          Logf(LogLevel::Info, "fakes: tick %u: unit %#x aims at the false blip %#x", sim.tick(), e->id, v.weaponTarget);
     if (propsSeenLog <= 0 || !sim.collectPropsSeen) return;
     std::set<uint32_t> created;
     if (propsSeenLog >= 2 && !o.view) {
