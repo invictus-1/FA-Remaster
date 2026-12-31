@@ -544,6 +544,32 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
       if (!wet[i] && nearWet[i] >= 0) exposed[i] = exposed[static_cast<size_t>(nearWet[i])];
       open[i] *= exposed[i];
     }
+    // [lakeglint] a lake shut in by land is sheltered all over, whatever way the wind comes: held to a fifth, up to an area of
+    // 8,000 square world units, and less and less up to 30,000 (SETONS_R's lakes 3,600, its seas 303,000). One share for the
+    // whole of a body of water, so that nothing drawn by it breaks off within one.
+    std::vector<float> most(count, 1.0f);
+    std::vector<uint8_t> seen(count, 0);
+    std::vector<size_t> body;
+    for (size_t first = 0; first < count; ++first) {
+      if (!wet[first] || seen[first]) continue;
+      body.assign(1, first);
+      seen[first] = 1;
+      for (size_t n = 0; n < body.size(); ++n) {
+        const size_t at = body[n];
+        const int x = static_cast<int>(at % static_cast<size_t>(w)), z = static_cast<int>(at / static_cast<size_t>(w));
+        auto take = [&](bool there, size_t next) {
+          if (there && wet[next] && !seen[next]) seen[next] = 1, body.push_back(next);
+        };
+        take(x > 0, at - 1);
+        take(x + 1 < w, at + 1);
+        take(z > 0, at - static_cast<size_t>(w));
+        take(z + 1 < h, at + static_cast<size_t>(w));
+      }
+      const float share = 0.2f + 0.8f * Smooth(8000.0f, 30000.0f, static_cast<float>(body.size()) * cell * cell);
+      if (share < 1)
+        for (size_t at : body) most[at] = share;
+    }
+    for (size_t i = 0; i < count; ++i) open[i] = std::min(open[i], !wet[i] && nearWet[i] >= 0 ? most[static_cast<size_t>(nearWet[i])] : most[i]);
     // [inland] (half way between two shores the nearest one changes at once, and with it how far up the land is wet: a
     // straight edge over a narrow neck. Over the land the mean round about instead, whole from 8 world units inland on; at
     // the waterline as it was)

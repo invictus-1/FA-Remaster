@@ -1689,8 +1689,10 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #if SURF
   roughHere *= openSea;
 #endif
-  // (by the moon a small lake keeps more of the limit than the sea: its light, too, laid a lake flat white)
-  float sheen = max(smoothstep(400, 800, distance) * glares, smoothstep(0, 0.5, 1 - roughHere) * lerp(0.6, 1, glares));
+  // (by the moon a small lake keeps more of the limit than the sea: its light, too, laid a lake flat white. Lakes only,
+  // which the surf's field holds to a fifth: a bay is more or less open by the wind's way, and its light broke off along a
+  // slanted edge from the headland.)
+  float sheen = max(smoothstep(400, 800, distance) * glares, smoothstep(0.7, 0.8, 1 - roughHere) * lerp(0.6, 1, glares));
   glint /= 1 + 10 * sheen * glint;
   color += sunLight * (glint * shadow * (1 - foam));
 #else
@@ -1702,7 +1704,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float3 calm = reflect(toPixel, normalize(N - swellTilt * far));
     calm.y = max(calm.y, 0.02);
     float soft = SoftGlint(dot(normalize(calm), sunDirection), 500, grain, kGlintFrom, kGlintTo, kGlintSlopes);
-    if (shore.x <= 0.5) soft = lerp(pow(saturate(dot(R, sunDirection)), 500), soft, glares);  // (without waterDetail the moon's points of light stay as they were)
+    if (shore.x <= 0.5 && skyBody.w > 0.5) soft = pow(saturate(dot(R, sunDirection)), 500);  // (without waterDetail the moon's points of light stay as they were)
     color += sunLight * (soft * 0.9 * shadow * (1 - foam));
   } else {
     color += sunLight * (pow(saturate(dot(R, sunDirection)), 500) * 0.9 * shadow * (1 - foam));
