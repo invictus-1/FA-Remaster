@@ -321,6 +321,7 @@ const char kFinishSurface[] = R"hlsl(
     // [m1finish] the overlay's prop finishes (kind6.y: -(2 * finish + variant), MeshRenderer::finishes)
     [branch] if(kind6.y < -1.5){
       uint propFinish=uint(-kind6.y+.5);
+      float finishTone=frac(-kind6.y);  // [finishtone] (the entry's finish_tone / 8.5; 0: as it was)
       [branch] if(propFinish<=3 && kind2.y>.5){  // ash_bush (a bush's leaves)
         float a=CloudNoise(i.world*2.4);
         float luma=dot(base,float3(.28,.63,.09));
@@ -358,6 +359,7 @@ const char kFinishSurface[] = R"hlsl(
         float3 rock=lerp(float3(.033,.032,.029),float3(.069,.066,.059),mask);
         rock*=.76+.41*fracture+detail*.24*grit;
         rock+=top*float3(.014,.014,.013)*(.55+ledge);
+        if(finishTone>.005)rock*=finishTone*8.5;
         base=lerp(base,rock,k);
         N=normalize(lerp(N,vertexNormal,k*.83));
         roughness=.89;
@@ -430,6 +432,7 @@ std::string PropFinishes::Describe() const {
     if (code < 0) {
       const int c = static_cast<int>(-code + .5f);
       o << (o.tellp() > 0 ? ", " : "") << name << " " << kNames[c / 2] << " " << c % 2;
+      if (const float t = -code - static_cast<float>(c); t > 0.001f) o << " tone " << t * 8.5f;
     }
   return o.str();
 }
@@ -443,7 +446,10 @@ PropFinishes ReadPropFinishes(const JsonValue& props) {
     const std::string finish = v["finish"].StringOr("");
     const int which = finish == "ash_bush" ? 1 : finish == "dust_strip" ? 2 : finish == "fractures" ? 3 : 0;
     const int variant = Whole(v["finish_variant"], 0, 1, 0);
-    f.by.emplace(name, which ? -static_cast<float>(2 * which + variant) : 0.0f);
+    double tone = 1;  // [finishtone] (fractures: how bright its own rock colour is; in the code's fraction, under a half)
+    if (which != 3 || !Finite(v["finish_tone"], &tone)) tone = 1;
+    tone = std::clamp(tone, 0.05, 4.0);
+    f.by.emplace(name, which ? -static_cast<float>(2 * which + variant + (tone == 1 ? 0 : tone / 8.5)) : 0.0f);
   }
   return f;
 }
