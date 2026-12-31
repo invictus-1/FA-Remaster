@@ -3398,7 +3398,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       const bool chosen = w.selected.count(u.id) != 0, pointedAt = u.id == w.hover;
       m.mapIcons.push_back({kind, color, static_cast<int>(x), static_cast<int>(y), StrategicIcons::LayerOf(kind, u.layer, chosen, pointedAt) * 256 + 255 - kind->priority,
                             chosen, u.Blip() && !remembered, u.SeenBefore(), pointedAt,
-                            u.underlay && u.underlay < m.frame.blueprints->size() ? w.icons.UnderlayIcon((*m.frame.blueprints)[u.underlay]) : -1,
+                            u.underlay && !unknownBlip && u.underlay < m.frame.blueprints->size() ? w.icons.UnderlayIcon((*m.frame.blueprints)[u.underlay]) : -1,
                             (u.paused || (u.ToggledOff() && u.fractionComplete >= 1)) && friendly, u.stunned && u.Seen()});
     }
     std::stable_sort(m.mapIcons.begin(), m.mapIcons.end(), [](const auto& a, const auto& b) { return a.order < b.order; });

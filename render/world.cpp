@@ -5782,7 +5782,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const bool blinkedOut = u.hitTick != 0 && focusArmy >= 0 && static_cast<int>(u.Army()) == focusArmy && icons.BlinkedOut(u.hitTick, frame.tick, frame.blend);
       if (!blinkedOut && !withoutIcon)
         icons.Add(kind, position, blip && !known ? unidentifiedColor : IconColor(u.Army(), color), isSelected, blip, known, 1, StrategicIcons::LayerOf(kind, u.layer, isSelected, u.id == hover),
-                  u.underlay && u.underlay < frame.blueprints->size() ? icons.UnderlayIcon((*frame.blueprints)[u.underlay]) : -1);
+                  u.underlay && !(blip && !known) && u.underlay < frame.blueprints->size() ? icons.UnderlayIcon((*frame.blueprints)[u.underlay]) : -1);
       // [stunmark] (RenderUnitIcon 0x85df89: the game's bolt round the symbol's middle, for every army's unit, at every zoom)
       if (u.stunned && u.Seen() && workBars && !withoutIcon) {  // (seen: of a mere blip the army does not know it)
         if (stunnedMark_ == -2) stunnedMark_ = icons.MarkIcon("stunned");
