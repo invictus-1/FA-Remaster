@@ -1715,7 +1715,9 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
       float2 uv = i.position.xy * viewport.zw, step = float2(viewport.y * viewport.z, 1) * 0.006;
       float3 back = cloakBehind.SampleLevel(samplerLinearClamp, uv, 0).rgb;
       [unroll] for (int k = 0; k < 4; ++k) back += cloakBehind.SampleLevel(samplerLinearClamp, uv + step * float2(k & 1 ? 1 : -1, k & 2 ? 1 : -1), 0).rgb;
-      float own = look > 0.5 ? 0.6 : 1.15, bright = smoothstep(0.38, 0.46, dot(back, float3(0.2126, 0.7152, 0.0722)) / 5 / (own * ghostNight));
+      float own = look > 0.5 ? 0.6 : 1.15;
+      // (a narrow step: half way between the two they would be as bright as the ground itself)
+      float bright = smoothstep(0.4, 0.43, dot(clamp(back, 0, 1000), float3(0.2126, 0.7152, 0.0722)) / 5 / (own * ghostNight));
       float body = own * (0.3 + 0.7 * saturate(dot(n, sunDirection))) + 0.35 * own * edge;
       return float4(tint * (body * (1 - 0.96 * bright) * ghostNight), saturate(0.55 + 0.15 * bright + 0.4 * edge));
     }
