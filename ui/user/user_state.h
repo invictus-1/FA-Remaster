@@ -425,6 +425,7 @@ class UserState {
   // (armyMask: 0 every prop; else a wreck none of those armies has seen is passed over: the option "Wrecks appear
   // only once seen", LookSettings::wrecksOnceSeen)
   bool Reclaimable(const float at[3], float within, ReclaimableView* out, uint32_t armyMask = 0);
+  bool Reclaimable(const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask = 0);
   // What the scripts ask of the simulation every frame, copied when a beat's sync comes (the
   // simulation is idle then), so that asking never waits for a beat: the focus army's economy
   // (EconomyTotals of sim/sim_view.h, its twelve numbers in order). session_bindings.cpp.
@@ -1414,8 +1415,11 @@ std::string RightClickOrder(lua_State* L, uint32_t under);
 // selected units get a Reclaim order naming it; false when nothing reclaimable is there or the
 // selection holds no unit that can reclaim.
 bool IssueReclaimAtPlace(lua_State* L, const float at[3], float within, bool clear);
-// The same question without the order: would a reclaim there take something? (For the cursor.)
+// The same question without the order: would a reclaim there take something? (For tests.)
 bool CanReclaimAtPlace(lua_State* L, const float at[3], float within);
+// Both for what the mouse's ray meets (ReclaimableOnRay): the right click and its cursor.
+bool IssueReclaimOnRay(lua_State* L, const ReclaimRay& ray, bool clear);
+bool CanReclaimOnRay(lua_State* L, const ReclaimRay& ray);
 // Select the player's own units among these entity ids that the mouse may select; with `add` they
 // join the selection instead of replacing it.
 void SelectUnitsById(lua_State* L, const std::vector<uint32_t>& ids, bool add);

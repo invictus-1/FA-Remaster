@@ -191,10 +191,10 @@ struct UnitStore : UserState::Extra {
   int rolloverRef = LUA_NOREF;
   uint32_t rolloverId = 0;
   bool rolloverKnown = false;
-  // CanReclaimAtPlace's last question and answer (see there).
+  // CanReclaimOnRay's last question and answer (see there).
   uint32_t reclaimTick = 0xffffffffu;
   std::vector<UserUnit*> reclaimFor;
-  float reclaimAt[3] = {0, 0, 0}, reclaimWithin = -1;
+  ReclaimRay reclaimRay{};
   bool reclaimAnswer = false;
   bool reporting = false;  // inside OnSelectionChanged
   std::map<std::string, float> iconFrom;  // (IconFrom's answers, by blueprint)
@@ -2389,7 +2389,7 @@ uint32_t WrecksViewMask(lua_State* L) {
 }
 // The reclaimable thing at a place, if the selection holds a unit of the player's that can reclaim.
 // (The props are the running simulation's: asked only when the selection can reclaim; the rest from the copies.)
-bool ReclaimTargetAt(lua_State* L, const float at[3], float within, ReclaimableView* prop) {
+bool SelectionReclaims(lua_State* L) {
   if (!UserState::From(L)->HasSim()) return false;
   UnitStore& store = Store(L);
   const uint32_t kReclaim = 0x100000;
@@ -2397,7 +2397,10 @@ bool ReclaimTargetAt(lua_State* L, const float at[3], float within, ReclaimableV
   uint32_t caps = 0;
   for (UserUnit* u : store.selection)
     if (!u->gone && !u->view.dead && u->view.army == focusArmy + 1) caps |= u->view.commandCaps;
-  if (!(caps & kReclaim)) return false;
+  return (caps & kReclaim) != 0;
+}
+bool ReclaimTargetAt(lua_State* L, const float at[3], float within, ReclaimableView* prop) {
+  if (!SelectionReclaims(L)) return false;
   // (the sync point's copy: no wait for a beat; a wreck the view's army has not seen is passed over: the option)
   return UserState::From(L)->Reclaimable(at, within, prop, WrecksViewMask(L));
 }
@@ -2409,18 +2412,25 @@ bool IssueReclaimAtPlace(lua_State* L, const float at[3], float within, bool cle
   return IssueOrder(L, "Reclaim", prop.position[0], prop.position[1], prop.position[2], prop.id, clear, std::string());
 }
 bool CanReclaimAtPlace(lua_State* L, const float at[3], float within) {
+  ReclaimableView prop;
+  return ReclaimTargetAt(L, at, within, &prop);
+}
+bool IssueReclaimOnRay(lua_State* L, const ReclaimRay& ray, bool clear) {
+  ReclaimableView prop;
+  if (!SelectionReclaims(L) || !UserState::From(L)->Reclaimable(ray, &prop, WrecksViewMask(L))) return false;
+  return IssueOrder(L, "Reclaim", prop.position[0], prop.position[1], prop.position[2], prop.id, clear, std::string());
+}
+bool CanReclaimOnRay(lua_State* L, const ReclaimRay& ray) {
   // (Asked by the cursor's script again and again with the mouse still: the answer is kept while
-  // the place, the reach, the selection and the beat are the same. ReclaimableAt looks at every
-  // prop near the place: about a millisecond in a forest.)
+  // the ray, the selection and the beat are the same. It looks at every prop near the place: about
+  // a millisecond in a forest.)
   UnitStore& store = Store(L);
   const uint32_t tick = TickNow(L);
-  if (store.reclaimTick == tick && store.reclaimFor == store.selection && store.reclaimAt[0] == at[0] &&
-      store.reclaimAt[2] == at[2] && store.reclaimWithin == within)
+  if (store.reclaimTick == tick && store.reclaimFor == store.selection && std::memcmp(&store.reclaimRay, &ray, sizeof ray) == 0)
     return store.reclaimAnswer;
   ReclaimableView prop;
-  store.reclaimAnswer = ReclaimTargetAt(L, at, within, &prop);
-  store.reclaimTick = tick, store.reclaimFor = store.selection, store.reclaimWithin = within;
-  store.reclaimAt[0] = at[0], store.reclaimAt[1] = at[1], store.reclaimAt[2] = at[2];
+  store.reclaimAnswer = SelectionReclaims(L) && UserState::From(L)->Reclaimable(ray, &prop, WrecksViewMask(L));
+  store.reclaimTick = tick, store.reclaimFor = store.selection, store.reclaimRay = ray;
   return store.reclaimAnswer;
 }
 
@@ -2463,7 +2473,7 @@ int l_CanReclaimAtForTests(lua_State* L) {
   return 1;
 }
 
-// moho64ui_ReclaimableAt(x, z, within) -> nil, or {id, idText, blueprint, x, z, mass, energy} of the
+// moho64ui_ReclaimableAt(x, z, within) -> nil, or {id, idText, blueprint, x, z, mass, energy, halfX, halfY, halfZ} of the
 // tree, rock or wreck the simulation finds there: the host's own function for tests.
 int l_ReclaimableAtForTests(lua_State* L) {
   Sim* sim = TheSim(L);
@@ -2480,6 +2490,7 @@ int l_ReclaimableAtForTests(lua_State* L) {
     lua_rawset(L, -3);
   };
   number("id", prop.id), number("x", prop.position[0]), number("z", prop.position[2]), number("mass", prop.mass), number("energy", prop.energy);
+  number("halfX", prop.half[0]), number("halfY", prop.half[1]), number("halfZ", prop.half[2]);
   lua_pushstring(L, "blueprint");
   lua_pushstring(L, prop.blueprint.c_str());
   lua_rawset(L, -3);

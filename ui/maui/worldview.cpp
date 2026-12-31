@@ -1942,6 +1942,8 @@ class WorldView : public Control {
   std::string leftOrder_;
   uint32_t leftUnder_ = 0xffffffffu, leftHovered_ = 0xffffffffu;
   float leftAt_[3] = {0, 0, 0}, leftX_ = 0, leftY_ = 0;
+  ReclaimRay leftRay_{}, rightRay_{};  // (the press's own: the camera may have moved by the release)
+  bool leftRayed_ = false, rightRayed_ = false;
   // The kept left order given (0x870310 -> SCommandModeData::HandleEvent 0x81fcd0); `dbl`: a double click.
   bool IssueLeftOrder(lua_State* L, bool dbl) {
     const std::string& order = leftOrder_;
@@ -1969,7 +1971,10 @@ class WorldView : public Control {
     }
     // Reclaim by its button on what is not a unit: the tree, rock or wreck nearest the click,
     // with more room than a right click gets (the player has said what is meant).
-    if (order == "Reclaim" && !miniMap && IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, std::max(14.0f, Looks().selectTolerance))), clear)) return true;
+    if (order == "Reclaim" && !miniMap) {
+      if (leftRayed_ && IssueReclaimOnRay(L, leftRay_, clear)) return true;
+      if (IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, std::max(14.0f, Looks().selectTolerance))), clear)) return true;
+    }
     return IssueToSelection(L, order, leftAt_[0], leftAt_[1], leftAt_[2], clear);
   }
   // Where a place of the world is on the screen by the picture last drawn, and how many map units a pixel is
@@ -2366,10 +2371,9 @@ class WorldView : public Control {
     }
     if ((order == "CallTransport" || order == "Transport") && IssueTransportOrderAt(L, order, under, clear)) return true;
     // A tree, a rock or a wreck right under the cursor with no unit there, and the selection can
-    // reclaim: the click reclaims it (below), as near as PropReach says. Held long or not: the hold's rest is asked of only for Attack, Guard, Move and
+    // reclaim: the click reclaims it (below), as near as PropRay says. Held long or not: the hold's rest is asked of only for Attack, Guard, Move and
     // Patrol (HandleEvent 0x81fcd0 reads the formation's +0x5c at 0x81fe59, 0x82013f, 0x820755 and 0x8209d3 alone).
-    const float reach = under == 0xffffffffu ? PropReach(L) : -1.0f;
-    const bool reclaims = reach >= 0 && CanReclaimAtPlace(L, rightAt_, reach);
+    const bool reclaims = under == 0xffffffffu && rightRayed_ && CanReclaimOnRay(L, rightRay_);
     // A Move on a waypoint of the selection's moves: they become a patrol instead (0x8207c2; user_units.cpp).
     if (order == "Move" && !reclaims && ConvertMovesToPatrol(L, rightHovered_, rightX_, rightY_)) return true;
     // With Alt held, a right click that would be a move is FAF's attack-move: an AggressiveMove, as FAF's program sends
@@ -2391,7 +2395,7 @@ class WorldView : public Control {
         if (IssueToSelectionAt(L, order, under, clear, rightCtrl_, held, heading)) return true;
       }
     }
-    if (reclaims && IssueReclaimAtPlace(L, rightAt_, reach, clear)) return true;
+    if (reclaims && IssueReclaimOnRay(L, rightRay_, clear)) return true;
     return IssueFormationOrder(L, "Move", rightAt_[0], rightAt_[1], rightAt_[2], 0xffffffffu, clear, rightCtrl_, held, heading);
   }
   std::string buildName_;
@@ -2581,16 +2585,40 @@ class WorldView : public Control {
     return c ? c->zoom * pixels / width : 0;
   }
 
-  // How near the mouse a tree, a rock or a wreck answers to a right click and the cursor, in map units; under 0: not at all.
+  // The mouse's ray for a tree, a rock or a wreck (the right click and the cursor); false: none answers. `world`: the ground there.
   // READ 2026-12-31 (UpdateSelection 0x86f520): the original has one pick for units and for these: the square of
   // ui_SelectTolerance pixels each way round the mouse (the player's own number with FAF's script, whose ignore mode sets
   // it below 0), these only up to a zoom of 150 (0xe4f988; farther out units alone, 0x86f766). It was 4 pixels, always.
   static constexpr float kPropsTo = 150;
-  float PropReach(lua_State* L) {
+  bool PropRay(lua_State* L, const float world[3], ReclaimRay* ray) {
     const float tolerance = Looks().selectTolerance;
     const Camera* c = GetCameraObject(L, cameraName);
-    if (miniMap || tolerance < 0 || !c || c->zoom > kPropsTo) return -1;
-    return MapUnitsOf(L, tolerance);
+    if (miniMap || tolerance < 0 || !c || c->zoom > kPropsTo) return false;
+    return RayTo(L, world, tolerance, ray);
+  }
+  // The ray from the camera to the place under the mouse, with a reach of so many pixels.
+  bool RayTo(lua_State* L, const float world[3], float pixels, ReclaimRay* ray) {
+    Rect r;
+    GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
+    const WorldCamera cam = PictureCameraFor(L);
+    const float sp = std::sin(cam.pitch), cp = std::cos(cam.pitch);
+    const float back[3] = {std::sin(cam.heading) * cp, sp, std::cos(cam.heading) * cp};
+    float length = 0;
+    for (int i = 0; i < 3; ++i) ray->eye[i] = cam.target[i] + back[i] * cam.distance, ray->dir[i] = world[i] - ray->eye[i], length += ray->dir[i] * ray->dir[i];
+    length = std::sqrt(length);
+    if (!(length > 1e-3f) || r.y1 <= r.y0) return false;
+    for (float& d : ray->dir) d /= length;
+    ray->spread = 2.0f * std::tan(cam.fovY * 0.5f) / (r.y1 - r.y0) * pixels;
+    // (the place under the mouse is the water's surface over water, and a wreck lies on the bed: on to the bed, 64 at most)
+    const auto& ground = UserState::From(L)->config().groundHeight;
+    ray->farthest = length;
+    for (int i = 0; ground && i < 64; ++i) {
+      const float t = ray->farthest;
+      if (ray->eye[1] + ray->dir[1] * t <= ground(ray->eye[0] + ray->dir[0] * t, ray->eye[2] + ray->dir[2] * t) + 0.1f) break;
+      ray->farthest += 1;
+    }
+    ray->farthest += 2;  // (a wreck a little in the ground)
+    return true;
   }
 
   // Events: the script first, as for every control. Then the world view's own part, of which this
@@ -2728,6 +2756,7 @@ class WorldView : public Control {
       rightHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81f59b: the action's +0x58)
       rightX_ = e.x, rightY_ = e.y;
       for (int i = 0; i < 3; ++i) rightAt_[i] = rightLast_[i] = world[i];
+      rightRayed_ = PropRay(L, world, &rightRay_);
       rightHeading_ = HeldFormationHeading(L, rightAt_, rightOrder_ == "Attack" ? under : 0xffffffffu, rightShift_);
       rightSince_ = UserState::From(L)->clockNow();
       if (miniMap) return IssueRightClick(L);  // (the minimap: at once, no formation to turn)
@@ -2790,6 +2819,7 @@ class WorldView : public Control {
       leftOrder_ = name.substr(8);
       leftUnder_ = miniMap ? 0xffffffffu : UnitUnder(L, e.x, e.y);
       for (int i = 0; i < 3; ++i) leftAt_[i] = world[i];
+      leftRayed_ = PropRay(L, world, &leftRay_);
       leftShift_ = e.shift, leftCtrl_ = e.ctrl;
       leftHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81fbeb: the action's +0x58)
       leftX_ = e.x, leftY_ = e.y;
@@ -2973,10 +3003,10 @@ int l_ViewRightMouseButtonOrder(lua_State* L) {
     // (over a tree, a rock or a wreck that the selection can reclaim, the click reclaims it:
     // the same test as the click's own, so the cursor says what the click will do)
     float world[3];
-    if (const float reach = under == 0xffffffffu && !order.empty() ? v->PropReach(L) : -1.0f; reach >= 0) {
+    if (ReclaimRay ray; under == 0xffffffffu && !order.empty() && !v->miniMap) {
       v->Unproject(L, ui.mouseX, ui.mouseY, world);
       lap("(GetRightMouseButtonOrder: the ground under the mouse)");
-      if (CanReclaimAtPlace(L, world, reach)) order = "RULEUCC_Reclaim";
+      if (v->PropRay(L, world, &ray) && CanReclaimOnRay(L, ray)) order = "RULEUCC_Reclaim";
       lap("(GetRightMouseButtonOrder: something to reclaim there)");
     }
   }
