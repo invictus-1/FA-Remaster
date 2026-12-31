@@ -45,7 +45,7 @@ ForkThread(function()
     local kept = moho64ui_SoundInfo().loops
     ExecLuaInSim("SoundLimitsMake", {at[1], at[3], 49, "ueb1101"})
     WaitSeconds(2.5)
-    check("49 more: each has its running sound", moho64ui_SoundInfo().loops - kept, 49)
+    check("49 more: each has its running sound", moho64ui_SoundInfo().loops - kept >= 49, true)  -- (a burning tree has one too)
     check("fifty generators: two hums, the cue's limit", Hums() - before, 2)
     for _, zoom in {15, 30, 45, 100, 150} do
         camera:SnapTo(at, nil, zoom)
