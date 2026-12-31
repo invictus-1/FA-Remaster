@@ -8,6 +8,19 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-31", lines = {
+        "We went through the original again, point by point: what it shows over the battlefield, what a click finds and what you hear. The changes below bring this game closer to it. Several were asked for on GitHub, thank you!",
+        "The bars over units have the original's height, colours and order, and aircraft show their fuel. Units that are still being built and aircraft aboard a carrier have no icon, and the icon under the mouse stands above all others.",
+        "Radar contacts you have never seen are grey, and an enemy jammer's false contacts can be pointed at and attacked like real ones until you see through them.",
+        "Wrecks and trees are much easier to click: the mouse finds their whole body, not only the middle.",
+        "While you hold the right mouse button to place a formation, its see-through units stand out clearly on every ground.",
+        "Drawing a selection box marks the units it will take while you draw, and it takes every unit it touches. Ctrl-Z selects units of the same kind on the whole map.",
+        "With Shift held, the sites of all your build orders are outlined in blue. Range circles show on the minimap too.",
+        "The panel tells you only the name, life and owner of another army's unit, as the original does.",
+        "Sound: when many units fire at the same moment, the same shot plays once and not many times over. A large base hums more quietly, and the sound stops while the game is minimised.",
+        "Fixed: without FAF, buildings made no working sound. In a replay with FAF, buildings of an army you no longer looked through could still be heard.",
+        "Fixed: with Map Edge on the original's machinery, some of the trees on the map lay bent to the ground.",
+    } },
     { date = "2026-12-30", lines = {
         "New: switch between the remastered units and the original game's whenever you like, during a match too. Options > Remastered > Unit Models.",
         "New: choose what lies round the map at any time: our own land, the map mirrored, or the original's machinery. Options > Remastered > Map Edge. As in the Lobby leaves it as the match was set up.",
