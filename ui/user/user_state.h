@@ -1429,6 +1429,8 @@ void SelectUnitsById(lua_State* L, const std::vector<uint32_t>& ids, bool add);
 // the one the picture finds (a unit on a factory's pad or on a transport: the parent).
 void ClickSelect(lua_State* L, uint32_t unit, bool shift, bool ctrl, bool alt = false);
 void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift);
+// Of the units in a box those it would take now (the same rules), for the marks while it is being drawn.
+void BoxTakes(lua_State* L, const std::vector<uint32_t>& ids, bool shift, std::vector<uint32_t>* out);
 bool DoubleClickSelect(lua_State* L, uint32_t unit, const std::vector<uint32_t>& inView);
 uint32_t HoverOf(lua_State* L, uint32_t picked);
 // The unit the mouse points at as the original chooses it (UpdateSelection 0x86f520): of the picture's own pick

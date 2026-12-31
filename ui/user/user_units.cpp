@@ -2291,6 +2291,8 @@ int HoverKindOf(lua_State* L, uint32_t entity) {
   std::vector<ArmyView> asked;
   for (const ArmyView& v : ArmiesNow(L, &asked))
     if (v.index == u->view.army && army >= 1 && army <= static_cast<int>(v.alliance.size())) stance = v.alliance[static_cast<size_t>(army - 1)];
+  // (an enemy known by radar or sonar alone, never made out, has no mark: its size would tell what it is; 0x7fd43e)
+  if (stance == 0 && !(ReconBitsOf(L, u) & (kReconSeenNow | kReconSeenEver))) return 0;
   return stance == 2 ? 1 : stance == 0 ? 2 : 3;
 }
 
@@ -3721,7 +3723,12 @@ int l_GetStatNow(lua_State* L) {
 // - `focus`, the same table for what else it works on;
 // - `focusProp` for a prop (0x842770: blueprintId, fractionComplete): not built, no script of the game asks for it;
 // - `guarded`, the same table for the unit it guards.
+void PushBlipRollover(lua_State* L, UserUnit* u, uint32_t recon);
 void PushRollover(lua_State* L, UserUnit* u, bool withFocus) {
+  // A unit that is not the focus army's own is a recon blip to the interface (Unit::IsUserUnit 0x6abc30 compares the
+  // unit's army with the focus army; with no focus army, for a watcher, every unit is told whole): READ 2026-12-31.
+  if (const int focusArmy = FocusArmyNow(L); focusArmy >= 0 && u->view.army != focusArmy + 1)
+    return PushBlipRollover(L, u, ReconBitsOf(L, u));
   UnitStateView s;
   StateOf(L, u, &s);
   lua_newtable(L);
@@ -3837,64 +3844,48 @@ int l_GetRolloverInfo(lua_State* L) {
   store.rolloverId = under, store.rolloverKnown = true;
   return results;
 }
+// The same table for a recon blip, that is for every unit of another army, the allies' too (0x8421f0: an entity id with
+// 0x30000000 in its highest four bits, 0x842287). What it is, once it has been made out (recon byte +0x3e0 & 0x10,
+// 0x84221a); its health while it is seen (& 8, 0x842258); then no live number at all: no kills, nothing asked for and
+// nothing in a silo, and -1 for the economy's consumed and produced and for the ratios of fuel, shield and work (0x842556
+// .. 0x842631). Neither userUnit nor entityId; whose it is and a custom name follow as for a unit. The -1 matters: the
+// game's panel reckons a fuel time wherever the ratio is above -1, and a building has none to reckon with.
+// Never made out (radar or sonar alone; 0x8426f0): whose it is, and "unknown" for what.
+// INFERRED: the blip's focus (+0x218 / +0x210 at 0x8429eb, 0x842a44) is none, so no `focus` / `focusUpgrade`.
+void PushBlipRollover(lua_State* L, UserUnit* u, uint32_t recon) {
+  lua_newtable(L);
+  auto num = [&](const char* key, lua_Number v) {
+    lua_pushstring(L, key);
+    lua_pushnumber(L, v);
+    lua_rawset(L, -3);
+  };
+  auto str = [&](const char* key, const std::string& v) {
+    lua_pushstring(L, key);
+    lua_pushstring(L, v.c_str());
+    lua_rawset(L, -3);
+  };
+  const bool made = (recon & (kReconSeenNow | kReconSeenEver)) != 0;
+  str("blueprintId", made ? u->view.blueprint : "unknown");
+  num("armyIndex", u->view.army - 1);
+  str("teamColor", ArmyColorOf(L, u->view.army));
+  if (!made) return;
+  if (recon & kReconSeenNow) num("health", u->view.health), num("maxHealth", u->view.maxHealth);
+  for (const char* key : {"kills", "energyRequested", "massRequested", "tacticalSiloBuildCount", "tacticalSiloStorageCount",
+                          "tacticalSiloMaxStorageCount", "nukeSiloBuildCount", "nukeSiloStorageCount", "nukeSiloMaxStorageCount"})
+    num(key, 0);
+  for (const char* key : {"energyConsumed", "massConsumed", "energyProduced", "massProduced", "fuelRatio", "shieldRatio", "workProgress"})
+    num(key, -1);
+  if (!u->customName.empty()) str("customName", u->customName);
+}
 int RolloverInfoNow(lua_State* L, uint32_t under) {  // (under: the unit under the mouse, worked out once by the caller)
   UnitStore& store = Store(L);
   auto it = store.units.find(under);
   if (it == store.units.end() || it->second->gone || it->second->view.dead) return 0;
   UserUnit* u = it->second.get();
-  uint32_t recon = ReconBitsOf(L, u);
+  const uint32_t recon = ReconBitsOf(L, u);
   if (recon == 0) return 0;
-  if (!(recon & kReconSeenNow) && (recon & kReconSeenEver)) {
-    // A unit seen once and not now (a remembered enemy structure under the fog; READ 2026-11-03, the unit table
-    // 0x8421f0): what the original hovers then is the army's recon blip of it, which knows its blueprint (the table's
-    // recon byte +0x3e0 has 0x10, 0x84221a: blueprintId) but is not seen now (no 0x8 at 0x842258: no health nor
-    // maxHealth), and whose entity id is a blip's (+0x44 & 0xf0000000 == 0x30000000, 0x842287): every number is 0
-    // (0x842556 .. 0x842631: kills, the economy, the silos, fuelRatio, shieldRatio, workProgress), and neither
-    // userUnit nor entityId is set; armyIndex, teamColor and a custom name follow as for a unit. Nothing live: the
-    // game's panel shows its name, its owner and its type line (Chris's reference picture). INFERRED: the blip's focus
-    // (+0x218 / +0x210 at 0x8429eb, 0x842a44) is none, so no `focus` / `focusUpgrade`.
-    lua_newtable(L);
-    auto num = [&](const char* key, lua_Number v) {
-      lua_pushstring(L, key);
-      lua_pushnumber(L, v);
-      lua_rawset(L, -3);
-    };
-    lua_pushstring(L, "blueprintId");
-    lua_pushstring(L, u->view.blueprint.c_str());
-    lua_rawset(L, -3);
-    for (const char* key : {"kills", "energyConsumed", "massConsumed", "energyRequested", "massRequested", "energyProduced",
-                            "massProduced", "tacticalSiloBuildCount", "tacticalSiloStorageCount", "tacticalSiloMaxStorageCount",
-                            "nukeSiloBuildCount", "nukeSiloStorageCount", "nukeSiloMaxStorageCount", "fuelRatio", "shieldRatio",
-                            "workProgress"})
-      num(key, 0);
-    num("armyIndex", u->view.army - 1);
-    lua_pushstring(L, "teamColor");
-    lua_pushstring(L, ArmyColorOf(L, u->view.army).c_str());
-    lua_rawset(L, -3);
-    if (!u->customName.empty()) {
-      lua_pushstring(L, "customName");
-      lua_pushstring(L, u->customName.c_str());
-      lua_rawset(L, -3);
-    }
-    return 1;
-  }
-  if (!(recon & kReconSeenNow)) {
-    // A blip never seen (radar or sonar alone): the player is told whose it is, not what it is. (The
-    // original's table for an entity without a blueprint, 0x8426f0: blueprintId "unknown",
-    // teamColor, armyIndex; reached when the recon byte +0x3e0 has no 0x10, 0x842221.)
-    lua_newtable(L);
-    lua_pushstring(L, "blueprintId");
-    lua_pushstring(L, "unknown");
-    lua_rawset(L, -3);
-    lua_pushstring(L, "teamColor");
-    lua_pushstring(L, ArmyColorOf(L, u->view.army).c_str());
-    lua_rawset(L, -3);
-    lua_pushstring(L, "armyIndex");
-    lua_pushnumber(L, u->view.army - 1);
-    lua_rawset(L, -3);
-    return 1;
-  }
-  PushRollover(L, u, true);
+  if (recon & kReconSeenNow) PushRollover(L, u, true);
+  else PushBlipRollover(L, u, recon);
   return 1;
 }
 
@@ -4366,14 +4357,35 @@ void ClickSelect(lua_State* L, uint32_t unit, bool shift, bool ctrl, bool alt) {
 // they leave it. Without: a building being upgraded is passed over, and of the rest only those of
 // the best (lowest) General.SelectionPriority are the selection (FAF's patch 0x12914d1: a unit being
 // built with LOWSELECTPRIO counts as 6); none: the selection is cleared.
-void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
-  if (!UserState::From(L)->HasSim()) return;
+static std::vector<UserUnit*> TakenByBox(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
   Sim* const sim = nullptr;  // (BeingUpgraded reads the views only)
   std::vector<UserUnit*> in;
   for (uint32_t id : ids) {
     UserUnit* u = LiveUnit(L, id);
     if (u && CanSelectUnit(L, u) && std::find(in.begin(), in.end(), u) == in.end()) in.push_back(u);
   }
+  if (shift) return in;
+  int best = 1 << 30;
+  std::vector<std::pair<UserUnit*, int>> ranked;
+  for (UserUnit* u : in) {
+    if (BeingUpgraded(L, sim, u)) continue;
+    int priority = std::max(1, SelectionPriorityOf(L, u));
+    if (u->view.beingBuilt && InCategory(L, u, "LOWSELECTPRIO")) priority = 6;
+    ranked.push_back({u, priority});
+    best = std::min(best, priority);
+  }
+  std::vector<UserUnit*> chosen;
+  for (const auto& [u, priority] : ranked)
+    if (priority == best) chosen.push_back(u);
+  return chosen;
+}
+void BoxTakes(lua_State* L, const std::vector<uint32_t>& ids, bool shift, std::vector<uint32_t>* out) {
+  if (!UserState::From(L)->HasSim()) return;
+  for (const UserUnit* u : TakenByBox(L, ids, shift)) out->push_back(u->view.id);
+}
+void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
+  if (!UserState::From(L)->HasSim()) return;
+  const std::vector<UserUnit*> in = TakenByBox(L, ids, shift);
   std::vector<UserUnit*> now = Store(L).selection;
   if (shift) {
     bool all = true;
@@ -4387,19 +4399,7 @@ void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
     SetSelection(L, now);
     return;
   }
-  int best = 1 << 30;
-  std::vector<std::pair<UserUnit*, int>> ranked;
-  for (UserUnit* u : in) {
-    if (BeingUpgraded(L, sim, u)) continue;
-    int priority = std::max(1, SelectionPriorityOf(L, u));
-    if (u->view.beingBuilt && InCategory(L, u, "LOWSELECTPRIO")) priority = 6;
-    ranked.push_back({u, priority});
-    best = std::min(best, priority);
-  }
-  std::vector<UserUnit*> chosen;
-  for (const auto& [u, priority] : ranked)
-    if (priority == best) chosen.push_back(u);
-  SetSelection(L, chosen);
+  SetSelection(L, in);
 }
 
 // A double click (HandleDoubleClickSelection 0x865e20) on one of the player's units: the units in
