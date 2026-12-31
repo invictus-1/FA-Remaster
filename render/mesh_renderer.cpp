@@ -389,6 +389,7 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   o.uv = i.uv;
   o.color = n.color;
   o.wear = n.wear;
+  if (kind13.y > 0.5 && n.color.a < 1.5 && min(n.bones.y, min(n.bones.z, n.bones.w)) > 0.6) o.wear = float4(n.row0.w, n.row1.w, n.row2.w, 0);  // [formsee] (a place, never worn: where it stands)
   o.tint = n.bones.yzw;
   o.belt = -1;
   [branch] if (kind13.z > 1.5 && kind12.z < -1.4) {  // [texedit] (a prop of two colours: -2 the first, -3 the second, by where it stands)
@@ -1710,14 +1711,17 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
     // [formsee] A held formation's places (World::kFormationTint, the one ghost near white): near as plain as the original's, which lays
     // its pale bodies 60 to 80 of 255 over the grass (UnitPlacePS): there for a moment only, while the player aims at them. On
     // snow and pale sand, where white is lost, dark instead: by the picture behind them (World draws them last), its mean
-    // some pixels round, against their own light.
+    // round where the unit is to stand, against their own light: the same for all of the unit, or it is speckled where the
+    // ground is of two colours.
     [branch] if (min(i.tint.r, min(i.tint.g, i.tint.b)) > 0.6) {
-      float2 uv = i.position.xy * viewport.zw, step = float2(viewport.y * viewport.z, 1) * 0.006;
-      float3 back = cloakBehind.SampleLevel(samplerLinearClamp, uv, 0).rgb;
-      [unroll] for (int k = 0; k < 4; ++k) back += cloakBehind.SampleLevel(samplerLinearClamp, uv + step * float2(k & 1 ? 1 : -1, k & 2 ? 1 : -1), 0).rgb;
+      float3 back = 0;
+      [unroll] for (int k = 0; k < 9; ++k) {
+        float4 at = mul(viewProj, float4(i.wear.xyz + float3(k % 3 - 1, 0, k / 3 - 1) * 0.6, 1));
+        back += clamp(cloakBehind.SampleLevel(samplerLinearClamp, saturate(at.xy / max(at.w, 1e-3) * float2(0.5, -0.5) + 0.5), 0).rgb, 0, 1000);
+      }
       float own = look > 0.5 ? 0.6 : 1.15;
-      // (a narrow step: half way between the two they would be as bright as the ground itself)
-      float bright = smoothstep(0.4, 0.43, dot(clamp(back, 0, 1000), float3(0.2126, 0.7152, 0.0722)) / 5 / (own * ghostNight));
+      // (the one or the other: half way between the two they would be as bright as the ground itself)
+      float bright = dot(back, float3(0.2126, 0.7152, 0.0722)) / 9 > 0.415 * own * ghostNight ? 1 : 0;
       float body = own * (0.3 + 0.7 * saturate(dot(n, sunDirection))) + 0.35 * own * edge;
       return float4(tint * (body * (1 - 0.96 * bright) * ghostNight), saturate(0.55 + 0.15 * bright + 0.4 * edge));
     }
