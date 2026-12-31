@@ -144,16 +144,38 @@ ForkThread(function()
     local x0, y0, x1, y1 = math.floor(a[1]), math.floor(a[2]), math.floor(b[1]), math.floor(b[2])
     moho64ui_MouseMove(x0, y0)
     WaitFrames(1)
+    -- (the colours: the pixels without the box, then with it; the box lies over the world's picture)
+    local function rgb(x, y)
+        local s = moho64ui_PixelAt(x, y) or "00000000"
+        local t = {}
+        for i = 1, 3 do t[i] = tonumber(string.sub(s, 1 + 2 * i, 2 + 2 * i), 16) end
+        return t
+    end
+    local px = {field = {math.floor((x0 + x1) / 2), y0 + 4}, out = {x0 + 20, y0 - 1}, on = {x0 + 20, y0}, past = {x0 + 20, y0 - 2}, inside = {x0 + 20, y0 + 1}}
+    local before, with = {}, {}
+    for k, v in px do before[k] = rgb(v[1], v[2]) end
     moho64ui_MouseButton("Left", true, x0, y0)
     moho64ui_MouseMove(x1, y1)
     WaitSeconds(0.3)
     check("in the open box each of the three tanks has its mark", marked(tanks[1]) and marked(tanks[2]) and marked(tanks[3]),
         table.concat(marks().selected, " ") .. " of " .. table.concat(tanks, " "))
     check("and nothing is selected yet", table.getn(GetSelectedUnits() or {}) == 0, table.getn(GetSelectedUnits() or {}))
-    local field = moho64ui_PixelAt(math.floor((x0 + x1) / 2), y0 + 4)
-    local out, on, past = moho64ui_PixelAt(x0 + 20, y0 - 1), moho64ui_PixelAt(x0 + 20, y0), moho64ui_PixelAt(x0 + 20, y0 - 2)
-    check("the box's field is dark", field == "30000000", field)
-    check("its frame is two pixels, one out and one in", out == on and out ~= past and out ~= field, tostring(past) .. " | " .. tostring(out) .. " " .. tostring(on) .. " | " .. tostring(field))
+    for k, v in px do with[k] = rgb(v[1], v[2]) end
+    local dark, light = 48 / 255, 160 / 255
+    local function near(k, darkened, framed)
+        for i = 1, 3 do
+            local want = before[k][i]
+            if darkened then want = want * (1 - dark) end
+            if framed then want = want * (1 - light) + 255 * light end
+            if math.abs(want - with[k][i]) > 6 then return false end
+        end
+        return true
+    end
+    local function list(t) return t[1] .. "," .. t[2] .. "," .. t[3] end
+    local function said(k) return k .. " " .. list(before[k]) .. " -> " .. list(with[k]) end
+    check("the box's field is darkened by a fifth", near("field", true, false) and near("inside", true, false), said("field") .. "; " .. said("inside"))
+    check("its frame is two pixels, one out and one in", near("out", false, true) and near("on", true, true) and near("past", false, false),
+        said("past") .. "; " .. said("out") .. "; " .. said("on"))
     moho64ui_MouseButton("Left", false, x1, y1)
     WaitSeconds(0.3)
     check("the release takes the same three", table.getn(GetSelectedUnits() or {}) == 3, table.getn(GetSelectedUnits() or {}))

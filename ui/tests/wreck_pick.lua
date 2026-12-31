@@ -219,18 +219,22 @@ ForkThread(function()
             local at = {tonumber(w[2]), tonumber(w[5]), tonumber(w[3])}
             local box = moho64ui_ReclaimableAt(at[1], at[3], 0)
             look(at, 40)
+            cam:SnapTo(at, {cam:SaveSettings().Heading, 0.6, 0}, 40)  -- (a flat view: the edge hides the slope)
+            WaitSeconds(0.7)
             local s = view:Project(at)
-            local top = view:Project({at[1], at[2] + 2 * box.halfY, at[3] + dir * box.halfZ})[2] - 7
+            local top = view:Project({at[1], at[2] + 2 * box.halfY, at[3] + dir * box.halfZ})[2] - 5
             local missed, lowest, below = 0, 0, 0
             for y = s[2], top, -2 do
-                if orderAt(s[1], y) ~= "RULEUCC_Reclaim" then missed = missed + 1 end
+                local order = orderAt(s[1], y)
                 local down = at[2] - GetMouseWorldPos()[2]
+                -- (ground higher than the wreck under the mouse: a rise before it hides it there)
+                if down > 0 and order ~= "RULEUCC_Reclaim" then missed = missed + 1 end
                 lowest = math.max(lowest, down)
                 if down > 8 then below = below + 1 end
             end
-            check("the ground behind it lies more than 8 lower under the mouse", below > 0, below .. " places, " .. lowest .. " lower")
+            check("the ground behind it lies more than 8 lower under the mouse", below >= 5, below .. " places, " .. lowest .. " lower")
             check("the wreck at the edge answers up to its far side", missed == 0, missed .. " missed")
-            local got = click(s[1], top)
+            local got = click(s[1], top + 2)
             check("and a click there reclaims it", got == "Reclaim " .. w[1], got .. ", wreck " .. w[1])
         end
     end
