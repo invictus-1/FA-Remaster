@@ -440,12 +440,14 @@ void StrategicIcons::AddBar(Vec3 position, float fraction, float widthPixels, in
   bars_.push_back({x, y + drop, widthPixels, std::clamp(fraction, 0.0f, 1.0f), kind, thick});
 }
 
+// [thinbars] How high a bar's filling is (0x85cd40): a pixel less than the bar, at least two.
+static float BarFill(float thick) { return std::max(thick - 1, 2.0f); }
+
 bool StrategicIcons::BarsAnchor(size_t from, float* x, float* y) const {
   bool any = false;
   for (size_t i = from; i < bars_.size(); ++i) {
     const Bar& bar = bars_[i];
-    // (as Draw: the bar from floor(y), `thick` of the screen's own pixels high)
-    const float bottom = std::floor(bar.y) + bar.thick;
+    const float bottom = std::floor(bar.y) + std::max(bar.thick, 1 + BarFill(bar.thick));  // (as Draw)
     *x = std::floor(bar.x);
     *y = any ? std::max(*y, bottom) : bottom;
     any = true;
@@ -588,14 +590,15 @@ void StrategicIcons::Draw() {
   };
   for (const Bar& bar : bars_) {
     const float half = std::floor(bar.width * 0.5f), x0 = std::floor(bar.x) - half, y0 = std::floor(bar.y), high = bar.thick;  // ([thinbars] not times pixel_: the height is worked out in the screen's own pixels)
-    rect(x0, y0, x0 + 2 * half, y0 + high, 0xff000000u);
+    rect(x0, y0, x0 + 2 * half, y0 + high, 0xff000000u);  // (the original's frame shows at the left and above: the filling begins a pixel in)
     // 0xAABBGGRR: green above three quarters, yellow above one, else red (the original's 0xf57ba4, 0xf57ba8); a unit's work in orange, its shield in pale blue
-    const uint32_t color = bar.kind == 1 ? 0xff0098ffu : bar.kind == 2 ? 0xffffc040u : bar.fraction > 0.75f ? 0xff20ff20u : bar.fraction > 0.25f ? 0xff10e8ffu : 0xff2020ffu;
+    const uint32_t color = bar.kind == 1 ? 0xff0099ffu : bar.kind == 2 ? 0xfff7c300u : bar.kind == 3 ? 0xff4decf4u : bar.kind == 4 ? 0xff0000ffu : bar.fraction > 0.75f ? 0xff00ff00u : bar.fraction > 0.25f ? 0xff00ffffu : 0xff0000ffu;
     // ([workbar] a unit's work filled as far as it has come, from empty: Chris's big test of 2026-11-01, a mex's upgrade
     // "starts with too much orange it should be empty then fill" - the least filling of two pixels, a tenth of a small
     // building's bar on his 4K screen, showed at once. Life and shield keep it: a unit near death still shows its red.)
-    const float filled = bar.kind == 1 ? std::floor(2 * half * bar.fraction + 0.5f) : std::max(2 * pixel_, 2 * half * bar.fraction);
-    if (bar.fraction > 0 && filled > 0) rect(x0, y0, x0 + filled, y0 + high, color);
+    const float inner = std::max(2 * half - 1, 1.0f);
+    const float filled = bar.kind == 1 ? std::floor(inner * bar.fraction + 0.5f) : std::max(std::min(2.0f, inner), inner * bar.fraction);
+    if (bar.fraction > 0 && filled > 0) rect(x0 + 1, y0 + 1, x0 + 1 + filled, y0 + 1 + BarFill(bar.thick), color);
   }
   // [projicons] the shots last, over the units' symbols, as the original's pass after RenderStrategicIcons
   auto quad = [&](float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t color) {

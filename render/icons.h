@@ -96,7 +96,8 @@ class StrategicIcons {
   // `thick` high, `fraction` (0..1) of it filled, green down to red by how full; `drop` screen
   // pixels below the place (under the unit). Drawn with the symbols.
   // `kind` 1: the bar of a unit's work instead (a build, an upgrade, an enhancement: how far it
-  // is), filled in orange; 2: the bar of its shield (how much of it is left), filled in pale blue.
+  // is), filled in orange; 2: the bar of its shield (how much of it is left), filled in blue; 3: its fuel, in pale yellow;
+  // 4: its fuel run out, in red.
   void AddBar(Vec3 position, float fraction, float widthPixels, int kind = 0, float drop = 0, float thick = 4);
   // How many bars have been added this frame; and the point under those added since `from` (a count
   // before them): the middle of their width and the lower edge of the lowest, in pixels, as Draw lays
@@ -195,7 +196,7 @@ class StrategicIcons {
   };
   struct Bar {
     float x, y, width, fraction;
-    int kind;  // 0 life, 1 work, 2 shield
+    int kind;  // 0 life, 1 work, 2 shield, 3 fuel, 4 no fuel left
     float thick;
   };
   std::vector<Bar> bars_;

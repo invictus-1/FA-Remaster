@@ -55,6 +55,7 @@ struct FrameUnit {
   // it is down or switched off).
   bool hasShield = false;
   float shieldRatio = 0;
+  float fuelRatio = -1;  // [fuelbar] how much of its fuel is left, 0..1; -1: it uses none (or nothing says it, a recording)
   bool paused = false;
   // ([pausemark] ui request 42) its toggles: those it has (RULEUTC_ bits, as scripts changed them) and their state (bit n set:
   // toggle n on; the engine's UnitView::scriptBits). The original marks an allied unit with a toggle switched off as paused.

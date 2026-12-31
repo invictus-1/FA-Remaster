@@ -5877,15 +5877,31 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         const float flat = Length(toEye);
         toEye = flat > 1e-3f ? toEye * (1 / flat) : Vec3{0, 0, 1};
         const Vec3 at = position + toEye * kind->lifeBarOffset;
-        const float wide = std::clamp(kind->lifeBarSize / perPixel, 10.0f, 900.0f);
-        // ([thinbars] the original's height, 0x85cd40: the blueprint's in the screen's own pixels, here whole ones, never none)
-        const float thick = std::max(std::floor(kind->lifeBarHeight / perPixel), 1.0f);
-        // (the life bar, under it the shield's where the unit has one up, under that its work)
+        // ([thinbars] the original's bars, 0x85cd40: as wide and as high as the blueprint says, in the screen's own pixels,
+        // here whole ones and never none; two pixels between one and the next)
+        const float wide = std::clamp(kind->lifeBarSize / perPixel, 3.0f, 900.0f);
+        const float thick = std::max(std::floor(kind->lifeBarHeight / perPixel + 0.5f), 1.0f);
+        // (the life bar, under it the shield's where the unit has one, under that its fuel or its work)
         const bool shield = life && !photo && (u.hasShield || u.shieldRatio > 0);  // (down: an empty bar)
+        // [fuelbar] An aircraft's fuel, as the original's (0x85d0b2): under a shield before the work, without one whichever of
+        // the two is the further; none left: the bar whole and red for the first half of every second.
+        const bool fuel = life && !photo && u.fuelRatio > -1 && (shield || u.fuelRatio <= 0 || !work || u.fuelRatio > u.workProgress);
+        const bool fuelOut = fuel && u.fuelRatio <= 0;
         const size_t before = icons.BarCount();
-        if (life) icons.AddBar(at, health / maxHealth, wide, 0, 0, thick);
-        if (shield) icons.AddBar(at, u.shieldRatio, wide, 2, thick, thick);
-        if (work) icons.AddBar(at, u.workProgress, wide, 1, (life ? thick : 0) + (shield ? thick : 0), thick);
+        float drop = 0;
+        auto bar = [&](float share, int what) {
+          icons.AddBar(at, share, wide, what, drop, thick);
+          drop += thick + 2;
+        };
+        if (life) bar(health / maxHealth, 0);
+        if (shield) bar(u.shieldRatio, 2);
+        if (fuelOut && std::fmod((static_cast<double>(frame.tick) + frame.blend) * 0.1, 1.0) < 0.5) {
+          bar(1, 4);
+        } else if (fuel && !(fuelOut && work)) {
+          bar(u.fuelRatio, 3);
+        } else if (work) {
+          bar(u.workProgress, 1);
+        }
         // (a unit in the life bars' list: where its name would go)
         float ax = 0, ay = 0;
         if (life && icons.BarsAnchor(before, &ax, &ay)) barAnchors.push_back({u.id, ax, ay});

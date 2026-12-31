@@ -611,6 +611,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
     }
     u.hasShield = v.hasShield;
     u.shieldRatio = v.shieldRatio;
+    u.fuelRatio = v.fuelRatio;  // [fuelbar]
     std::memcpy(u.scrollPrev, v.scrollPrev, sizeof u.scrollPrev);
     std::memcpy(u.scroll, v.scroll, sizeof u.scroll);
     auto posed = e.poseOf.find(v.id);
