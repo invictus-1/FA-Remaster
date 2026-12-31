@@ -87,7 +87,7 @@ on an old Linux laptop. Expect rough edges.
 - **Takumi:** our own [map and unit texture tool](render/maptool/README.md), in a first version.
 
 **It's your choice.** Nearly every new look has its own switch, there are presets, and one option called Look brings
-the original's lighting and water back. Most of it switches in the middle of a match, the land beyond the map's edge
+the original's lighting and water back, another called Unit Models its units. Most of it switches in the middle of a match, the land beyond the map's edge
 included. None of it changes how the game plays.
 
 <details>

@@ -81,8 +81,9 @@ Detail, and the presets) drive the new renderer and mean what they say.
 
 **Added for the first release:**
 
-- **Changed in the middle of a match:** Look, Map Edge and nearly every other option take effect at once, without a new
-  game. FSR 3 and the graphics API still wait for the next one.
+- **Unit Models**, in the Remastered tab: every unit and building *Remastered* (default) or as **in the original game**. In a match
+  the change shows after a moment, on all of them at once, and only for you.
+- **Changed in the middle of a match:** Look, Unit Models, Map Edge and nearly every other option change without a new game. FSR 3 and the graphics API still wait for the next one.
 - **Map Edge** is in the Options menu too, in the Remastered tab: *As in the Lobby* (default) keeps what the match was set
   up with, the others change it for you alone, also in missions and replays.
 - In the lobby, a **unit cap** of 2,000 to 10,000 beside the game's own values. High values need a strong PC.
