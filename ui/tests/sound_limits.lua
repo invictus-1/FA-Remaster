@@ -37,6 +37,9 @@ ForkThread(function()
     ExecLuaInSim("SoundLimitsMake", {at[1], at[3], 1, "ueb1101"})
     WaitSeconds(2.5)
     check("one generator near the camera hums", Hums() - before, 1)
+    moho64ui_SoundMix(3000)
+    local one = moho64ui_SoundMeasure(4000)
+    LOG(string.format("TEST note: one generator, zoom 30: %.1f dB", 10 * math.log10((one.left * one.left + one.right * one.right) / 2 + 1e-14)))
 
     -- fifty of them
     local kept = moho64ui_SoundInfo().loops
