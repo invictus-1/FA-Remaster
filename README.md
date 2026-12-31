@@ -69,7 +69,7 @@ Something wrong? **Report a Problem** in the main menu (or Ctrl+F1) puts one zip
 | **Remastered maps** | Seton's Clutch, with new mountains and cliffs, and two bigger versions of it: 20 km and 40 km |
 | **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): from three teams on, each team thinks on a core of its own |
 | **Next** | The original's own maps remastered, then fixes |
-| **Platform** | Windows comes first. **The Linux port plays** and is being made ready for others to try; a Mac version may follow later. [Where they stand](docs/details.md#platforms) |
+| **Platform** | Windows, and **a first test version for Linux**; a Mac version may follow later. [Where they stand](docs/details.md#platforms) |
 
 The campaign has been finished by test scripts on every difficulty with every faction, but not yet played through by
 hand. So far the game has only been played on one fast PC, on an older one (Ryzen 5 3600, GTX 1080) and, for a short while,
@@ -121,6 +121,36 @@ look about 126 (1080p, RTX 4090). And it's 64-bit, so a long, big game no longer
 
 (Measured on 30 December 2026, one run after the other within the same half hour. On a quieter day the original reached 8.5x in
 minute 4 to 8, and ours on Ultra 10.1x.)
+
+### Without any AI
+
+Isn't it just the AI's thinking that got faster? No. A real 4v4 between eight players on Seton's Clutch, 31 minutes, no AI in it:
+
+| Minute of the game | The original | FA Remastered, original look | FA Remastered, Ultra |
+|---|---|---|---|
+| 16 to 20 | 7.7x | **15.7x** (2.1 times as fast) | **11.8x** (1.5 times) |
+| 20 to 24 | 5.6x | **11.8x** (2.1 times) | **9.4x** (1.7 times) |
+| 24 to 28 | 4.5x | **9.9x** (2.2 times) | **6.8x** (1.5 times) |
+| 28 to 31 | 3.3x | **7.5x** (2.3 times) | **5.0x** (1.5 times) |
+
+Before minute 16 the original runs into its own top speed of about 10x, so that part would say nothing about the engine.
+
+And a battle and nothing else: 2,000 units, two armies, no AI, no base building:
+
+| Minute of the battle | The original | FA Remastered, original look | FA Remastered, Ultra |
+|---|---|---|---|
+| 2 | 3.8x | **10.2x** (2.7 times as fast) | **9.7x** (2.5 times) |
+| 3 | 4.0x | **11.8x** (2.9 times) | **11.5x** (2.9 times) |
+| 4 | 3.4x | **10.7x** (3.1 times) | **9.7x** (2.8 times) |
+| 5 | 5.3x | **14.3x** (2.7 times) | **12.5x** (2.4 times) |
+
+Both played the same game: in the battle, every one of the 698,009 random numbers the simulation drew was the same in both
+programs, to the last step.
+
+(Measured on 31 December 2026 with version 1.0 on the same PC, two runs each, the second round in the opposite order; the
+numbers are the average.)
+
+### Against our own engine
 
 The bigger the battle, the bigger the gap. Against our own engine in early December 2026 (measured on 11 and 12
 December; the release is faster still):
