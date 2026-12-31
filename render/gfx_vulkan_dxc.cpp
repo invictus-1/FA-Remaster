@@ -398,6 +398,7 @@ struct DxcFile {
 };
 constexpr DxcFile kShippedDxc[] = {
     {22274872u, 0x92952958ca44bf5bull},  // Windows, dxcompiler.dll, since 1.0
+    {31792000u, 0x6b083d6e74319aadull},  // Linux, libdxcompiler.so, since 1.0
 };
 const std::string& DxcTag() {
   static const std::string tag = [] {
