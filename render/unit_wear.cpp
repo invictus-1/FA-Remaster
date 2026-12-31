@@ -466,7 +466,7 @@ void UnitWear::Watch(const Frame& frame, double clock, float snowing, float snow
       u.most = f.maxHealth;
     }
     u.finished = f.fractionComplete >= 1 && !f.beingBuilt;
-    if (const Model* made = modelOf(f.blueprint, false)) u.model = made;  // (made already; else when it is hit)
+    if (const Model* made = modelOf(f.blueprint, false); made && made != u.model) u.model = made, u.box = false;  // (made already; else when it is hit; [unitslive] or drawn with another now)
     u.seen = clock;
     Here h{};
     h.f = &f;

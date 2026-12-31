@@ -1230,6 +1230,7 @@ struct Options {
   bool timings = false;                 // --timings
   bool marks = false;                   // --marks: how full each fixed room got, printed at the end (marks.h)
   int timingsFrom = 2;                  // --timings-from
+  int loadLook = 0, loadLookTimes = 4;  // [edgelive] --load-look <frames>[,times]: with --load-test (load_test.h)
   int switchLooks = 0, switchTimes = 0;  // [lookswap] --switch-looks <frames>[,times]: clear water and clear streams switched every so many frames, to check a switch in a game
   std::string timingsCsv;               // [rbench] --timings-csv
   std::string logSinkTest;              // [logsink] --log-sink-test
@@ -2543,6 +2544,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--mist") o->mist = static_cast<float>(atof(v));
     else if (a == "--focus") o->focus = atoi(v);
     else if (a == "--clear-water") o->clearWater = std::clamp(atoi(v), 0, 15);  // [clearwater]
+    else if (a == "--load-look") sscanf(v, "%d,%d", &o->loadLook, &o->loadLookTimes);  // [edgelive]
     else if (a == "--switch-looks") sscanf(v, "%d,%d", &o->switchLooks, &o->switchTimes);  // [lookswap] (<frames>[,times])
     else if (a == "--clear-stream") o->clearStream = std::clamp(atoi(v), 0, 15);  // [clearstream]
     else if (a == "--mirror-grain") o->mirrorGrain = atoi(v);  // [mirrorgrain]
@@ -3049,6 +3051,8 @@ int main(int argc, char** argv) {
     t.prepareSession = opt.loadSessionPrepare;
     t.dayAfterSwap = opt.loadDayAfter;
     t.loadDay = opt.loadDay;
+    t.lookFrames = opt.loadLook, t.lookTimes = opt.loadLookTimes;  // [edgelive]
+    t.cardMemoryMB = opt.cardMemoryMB, t.noRayTracing = opt.noRayTracing;
     t.switchLooks = opt.switchLooks, t.switchTimes = opt.switchTimes;  // [lookswap]
     t.initFile = opt.init;
     t.modUids = opt.modUids;
@@ -5736,6 +5740,8 @@ int main(int argc, char** argv) {
         printf("live: frame %d: %s\n", frameCount, l.what.c_str());
         if (l.what == "remastered" || l.what == "original") {
           world.look = l.what == "original" ? Look::Original : Look::Modern;
+        } else if (l.what == "ours" || l.what == "theirs") {  // [unitslive]
+          world.originalUnits = l.what == "theirs";
         } else {
           world.frame = l.what == "machinery";
           world.worldBeyond = !world.frame;

@@ -211,7 +211,8 @@ ForkThread(function()
         SimCallback({Func = "CheatSpawnUnit", Args = {army = GetFocusArmy(), pos = {c[1] + d[1], c[2], c[3] + d[2]}, bpId = "ueb1105", count = 1, yaw = 0}})
     end
     local enemy = GetFocusArmy() == 1 and 2 or 1
-    SimCallback({Func = "CheatSpawnUnit", Args = {army = enemy, pos = {c[1] + 10, c[2], c[3] + 2}, bpId = "url0107", count = 1, yaw = 0}})
+    -- (an armoured assault bot: a light tank is dead by the commander's own gun before the click, where a picture is drawn)
+    SimCallback({Func = "CheatSpawnUnit", Args = {army = enemy, pos = {c[1] + 10, c[2], c[3] + 2}, bpId = "xrl0305", count = 1, yaw = 0}})
     WaitSeconds(1.5)
     SelectUnits({cdr})
     WaitSeconds(0.2)

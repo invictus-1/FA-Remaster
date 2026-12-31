@@ -156,6 +156,7 @@ class Effects {
   // is drawn (Lights::DrawnGlow). False: one and the same light to all sides for every shot, as before (the viewer's
   // --shot-light-same).
   bool shotKinds = true;
+  void ForgetModels();  // [unitslive] (the units are drawn with other models from here on: what hangs on one looks it up again)
   void ForgetShotKinds() { shotKinds_.clear(); shotHarm_.clear(); }  // (the looks changed: other models; the world says so)
   // (a blueprint by its file's path, or a unit's by its id; the world sets it)
   std::function<bool(const std::string& what, BpValue* out)> readBlueprint;

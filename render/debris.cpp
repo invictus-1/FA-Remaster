@@ -664,7 +664,9 @@ bool Debris::Replaced(uint32_t unit) const {  // [debrisairsea]
 const Model* Debris::HullFor(uint32_t unit) {  // [debrishull]
   auto it = dying_.find(unit);
   // (only a naval set brings a hull; a dying ship's layer need not say it is on the water any more)
-  return it != dying_.end() && it->second.baked ? baked.HullOf(it->second.unit) : nullptr;
+  if (it == dying_.end() || !it->second.baked) return nullptr;
+  if (!it->second.hullAsked) it->second.hullAsked = true, it->second.hull = baked.HullOf(it->second.unit);
+  return it->second.hull;
 }
 
 std::string Debris::DebrisStyleFor(uint32_t unit, const Dying& d) const {

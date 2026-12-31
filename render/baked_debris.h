@@ -220,6 +220,7 @@ class BakedDebris {
   };
   std::unordered_map<uint32_t, Standing> wrecks_;
   uint32_t frame_ = 0;
+  bool wasPlain_ = false;  // [unitslive] (the piles waited unseen: the original units were drawn)
   void MatchWrecks(double clock);
   void Drop(Death& d);  // [debrispile] (its trails stopped, as it goes)
 };

@@ -255,6 +255,12 @@ class World {
   // has made some, effect_files.h): a player's choice, remastered at first (Chris, 2026-10-15).
   enum class EffectsLook { Original, Remastered };
   EffectsLook effectsLook = EffectsLook::Remastered;
+  // [unitslive] (Chris, 2026-12-30: "the switch from remake vs original") The units, their wrecks, their lamps, their shots and the
+  // pads under buildings as the game's own, in either look: what is drawn without --remasters. May change in a running match: the
+  // other set of what the match has shown is made beside the frames, the set shown stays until all of it is there, then
+  // everything changes in one frame (StepUnits). Before a map's first units: at once. The picture alone; the simulation knows nothing of it.
+  bool originalUnits = false;
+  bool UnitsChanging() const { return originalUnits != models.UnitsPlain(); }  // (asked for, and not shown yet)
   // The effects quality setting: the share of their particles effects throw out (1 all, 0.5 for a
   // slower card; what an emitter's blueprint marks KeepAtLowQuality is thrown out in full).
   float effectsQuality = 1;
@@ -2314,6 +2320,21 @@ class World {
   bool SurroundShown() const { return !legacyMap && !surroundAhead_.valid() && (edge_.known ? edge_.surround : mapSurround); }
   struct SurroundCell;
   void StepEdge();        // (Begin's, once a frame)
+  void StepUnits();       // [unitslive] (the same: originalUnits)
+  std::unordered_set<std::string> kindsSeen_, shotsSeen_;  // [unitslive] (of this game: the kinds of unit, the shots' blueprints)
+  std::unordered_set<std::string> kindsAhead_;             // (all it asked to have made ahead: asked of the other set too, once that is shown)
+  bool unitsAsked_ = false, unitsAskedPlain_ = false;
+  size_t unitsAskedOf_ = 0, unitsLeft_ = 0, unitsRays_ = 0;    // (how many kinds and shots were asked for; still to come when last looked; their ray structures made)
+  int unitsStill_ = 0;                                         // (frames in which none came)
+  std::vector<std::string> unitsRayed_;                        // (the kinds whose ray structures are to be made before the change)
+  std::vector<FramePropEvent> unitsWrecks_;                    // (a wreck of each kind that lies: its model and its baked pieces read before the change)
+  size_t unitsWreck_ = 0;
+  int unitsRaysFew_ = 0;                                       // (frames left with RayScene::makeMs)
+  int unitsPads_ = 0;                                          // (frames waited for the pads)
+  std::vector<std::string> unitsLater_;                        // (after a change: the kinds that can be built, asked for a few a frame)
+  bool tarmacsOff_ = false;                                    // (the remade pads not wanted in a frame drawn: made ready before they are drawn again)
+  bool TarmacsWanted() const { return remasteredTarmacs && look == Look::Modern && effectsLook == EffectsLook::Remastered && haveMap_; }
+  static std::string WreckOf(const std::string& blueprint, const std::string& mesh);  // [unitslive]
   float BeyondReachOf(bool sculpted) const;  // how far out the ground beyond the edge goes, on the sculpted land or the map laid out again
   void ReadSurroundAhead();  // [surahead] (surroundAhead_ begun, for the map open)
   bool SceneryGrouped();  // (its scenery's squares listed; true once all are)

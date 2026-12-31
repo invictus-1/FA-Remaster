@@ -343,7 +343,7 @@ local looks = {
         -- (Chris, 2026-12-30: our unit designs or the original's, switched during a match as Look is; no preset sets it)
         title = "Unit Models",
         key = 'remaster_unit_models',
-        tip = "The remastered units, or the original game's. You can change it during a match too. Only the picture changes.",
+        tip = "The units and buildings as remastered, or as in the original game. During a match the change shows after a moment, on all of them at once. Shot trails, hits, explosions, shields and build effects follow Remastered Effects instead.",
         type = 'toggle',
         default = 'remastered',
         set = Look("remaster_unit_models"),
@@ -359,7 +359,7 @@ local looks = {
         -- RemasterMapEdge and its words, which stands until the player chooses here; no preset sets it)
         title = "Map Edge",
         key = 'remaster_map_edge',
-        tip = "What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes.",
+        tip = "What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes. If the graphics card is short of memory, No Machinery shows the mirrored map.",
         type = 'toggle',
         default = 'lobby',
         set = Look("remaster_map_edge"),

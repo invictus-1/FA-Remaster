@@ -36,6 +36,12 @@ struct LoadTestSetup {
   std::vector<std::string> maps;
   uint32_t seed = 0;
   bool prepareSession = false;
+  // [edgelive] --load-look <frames>[,times]: the maps opened in the original look; the first one's then changed to the
+  // remastered one and back so many times (4), so many frames after each, their longest told; the window never shown
+  // (nobody's screen taken). --card-memory: a smaller card imitated, as in the other tests
+  int lookFrames = 0, lookTimes = 4;
+  int cardMemoryMB = 0;
+  bool noRayTracing = false;
   int switchLooks = 0, switchTimes = 0;  // [lookswap] --switch-looks <frames>,<times>: on the first map opened behind, clear water and streams switched
   bool loadDay = false;       // [session] --load-day: with --load-day-after, the day given to its warm frames (SetLoadDayAndWeather)
   // [firststart] --shader-cache <folder>: where the picture's device keeps its compiled shaders ("": the player's own), so
