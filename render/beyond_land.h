@@ -62,6 +62,9 @@ class BeyondLand {
   // band of white haze; at 0.95 the map and its continuation fill the farthest zoom on windows up to twice as wide as
   // high (the land far off begins `begin` farther out, made once the map is open: World::Begin reads this then).
   float reach = 0.95f;
+  // [dryring] Round a map without water the land comes in over the copies' outer part: from and to these shares of their reach.
+  bool dryRing = true;
+  float dryFrom = 0.35f, dryTo = 0.8f;
   // Sets those named in a list "haze=2400,mountains=170,..." (the names as above); false and why when one is wrong.
   bool Set(const std::string& list, std::string* why);
 
@@ -99,6 +102,13 @@ class BeyondLand {
   gfx::Texture Palette(gfx::Device* device, Terrain& terrain);
   // Into the scene's pass, after what stands on the map and before the clouds and the sky (the small lights bound).
   bool On() const { return now_; }
+  // [dryring] The reach of the map's copies (World: a map's own sculpted surround goes out another); and whether the land made
+  // for `reach` is there and comes in over them, so that they go over into it and not into the haze.
+  float copiesReach = 0;
+  float CopiesTo(float reach) const { return reach * std::max(dryTo, dryFrom + 0.05f); }  // (from there on it hides them)
+  bool OverCopies(float reach) const {
+    return !failed_ && ((land_.dry && land_.reach == reach && land_.indexCount) || (other_.dry && other_.reach == reach && other_.indexCount));
+  }
   void Draw(const View& view);
   int Triangles() const { return static_cast<int>(land_.indexCount / 3); }
 
@@ -112,10 +122,13 @@ class BeyondLand {
     uint32_t indexCount = 0;
     int rings = 0, round = 0;                // the ring's points: out from the map, and round it
     float inner = 1, outer = 2;              // the innermost and outermost rings' radius
+    bool dry = false;                        // [dryring] it comes in over the map's copies
+    float edges = 0;                         // [dryring] how high the map's edges stand over its lowest ground (a map without water)
     float top = 0, start = 0;                // the highest it rises over the sea, where it may begin
     std::unique_ptr<gfx::Device::Prepared> madeVertices, madeIndices, madeHeights;  // (until Finish)
   };
-  Land Make(float reach, bool workers) const;  // (on any thread)
+  bool DryAt(float reach) const { return read_ && !hasWater_ && dryRing && reach == copiesReach; }
+  Land Make(float reach, bool dry, bool workers) const;  // (on any thread)
   void Finish(Land* land);                     // (on the frames' thread)
   void LetGo(Land* land);
   Land land_, other_;
@@ -136,6 +149,9 @@ class BeyondLand {
   bool read_ = false, hasWater_ = false;  // ((sky) hasWater_: the far sea)
   uint32_t seed_ = 0;
   float highest_ = 0;
+  std::vector<float> form_;  // [dryring] (Forget: a map without water: its ground, coarser)
+  int formStep_ = 1, formAcross_ = 0, formDown_ = 0;
+  float FormAt(float x, float z) const;
   std::array<float, kDirections> landward_{}, highness_{};
 };
 
