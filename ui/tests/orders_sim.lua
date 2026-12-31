@@ -7,7 +7,9 @@
 --                                             energy storage and energy for the army (GiveStorage / GiveResource);
 --                                             answers "economy <energy stored> <mass stored>"
 --   OrdersMake({army, bp, x, z, key})         a finished unit (CreateUnitHPR); answers "<key> <id>"
---   OrdersWreck({army, bp, x, z})             a unit of that army killed where it stands; when its wreck lies there:
+--   OrdersCliff({x, z, dir, drop})            the place nearest x, z that is level, with ground lower by `drop` and more a few units
+--                                             on, towards z + dir: "cliff <x> <z> <how much lower>" or "cliff none"
+--   OrdersWreck({army, bp, x, z[, heading]})  a unit of that army killed where it stands; when its wreck lies there:
 --                                             "wreck <id> <x> <z> <mass>"
 --   OrdersTree({x, z, r})                     the tree nearest the place within r: "tree <id> <x> <z> <mass> <energy>"
 --   OrdersHalfBuilt({army, x, z, bp[, engineer, how much]})         an engineer of the army begins the structure bp there; once it is about a
@@ -65,9 +67,31 @@ local function isTree(v)
 end
 local function worth(v, what) return tostring(v["Max" .. what .. "Reclaim"] or v[what .. "Reclaim"]) end
 
+function OrdersCliff(a)
+    local px, pz, dir, drop = a[1], a[2], a[3], a[4]
+    local w, h = GetMapSize()
+    local best, bestD, low
+    for x = 20, w - 20, 2 do
+        for z = 20, h - 20 do
+            local d = (x - px) * (x - px) + (z - pz) * (z - pz)
+            if not bestD or d < bestD then
+                local y = GetTerrainHeight(x, z)
+                local far = GetSurfaceHeight(x, z + 5 * dir)
+                if y - far > drop and y >= GetSurfaceHeight(x, z) and math.abs(GetTerrainHeight(x, z + dir) - y) < 0.4
+                    and math.abs(GetTerrainHeight(x, z - 2 * dir) - y) < 0.4 and math.abs(GetTerrainHeight(x + 1, z) - y) < 0.4
+                    and math.abs(GetTerrainHeight(x - 1, z) - y) < 0.4 and y - GetSurfaceHeight(x, z + 9 * dir) > drop
+                    and y - GetSurfaceHeight(x, z + 14 * dir) > drop then
+                    best, bestD, low = {x, z}, d, y - far
+                end
+            end
+        end
+    end
+    say("cliff", best and best[1] .. " " .. best[2] .. " " .. low or "none")
+end
+
 function OrdersWreck(a)
     local x, y, z = ground(a[3], a[4])
-    local u = CreateUnitHPR(a[2], a[1], x, y, z, 0, 0, 0)
+    local u = CreateUnitHPR(a[2], a[1], x, y, z, a[5] or 0, 0, 0)
     ForkThread(function()
         WaitTicks(2)
         u:Kill()

@@ -4,7 +4,9 @@
 -- Checked, with the commander selected: a tank's and an experimental's wreck have their unit's box; the cursor says Reclaim over the
 -- whole of it and the player's pixels beyond, not farther; a click at its edge gives a Reclaim of that wreck; nothing beyond a zoom of
 -- 150; in FAF's ignore mode (ui_SelectTolerance below 0) nothing; a unit on the wreck comes first; of a tree and a wreck side by side
--- each answers to a click on itself.
+-- each answers to a click on itself; a wall's wreck has its box too; a wreck that lies turned answers at the corners of the turned
+-- box and not where the straight one would be; a wreck at a cliff's edge answers where the ground behind it lies far below; the
+-- Reclaim button takes a wreck by its box, and beyond a zoom of 150 (where the right click gives none) by its place.
 -- The world is drawn (the place under the mouse is the picture's). Wrecks by ui/tests/orders_sim.lua, so cheats on:
 --   game wreck_pick session_ai_cheats.lua wreck_pick 20000
 -- With /keep the last thing is the mouse left on the experimental's edge (for --screenshot).
@@ -83,7 +85,21 @@ ForkThread(function()
         end
         return true
     end
-    for _, id in {'uel0201', 'uel0401'} do
+    -- How far beside the wreck's middle the row of pixels through it can still be the wreck: its box's corners on the screen, the
+    -- player's 10 pixels and 6 for the ground's slope.
+    local function widest(at, box)
+        local s, most = view:Project(at), 0
+        for _, x in {-1, 1} do
+            for _, y in {0, 2} do
+                for _, z in {-1, 1} do
+                    local q = view:Project({at[1] + x * box.halfX, at[2] + y * box.halfY, at[3] + z * box.halfZ})
+                    most = math.max(most, math.abs(q[1] - s[1]))
+                end
+            end
+        end
+        return most + 16
+    end
+    for _, id in {'uel0201', 'uel0401', 'ueb5101'} do
         local t = {id}
         for i = 0, 200 do  -- (round the commander, from 10 units out)
             local x, z = p[1] + math.cos(i * 0.7) * (10 + i * 0.2), p[3] + math.sin(i * 0.7) * (10 + i * 0.2)
@@ -105,9 +121,9 @@ ForkThread(function()
                 if zoom > 150 then
                     check(t[1] .. " beyond a zoom of 150: none", a < 0 and b < 0, b .. " " .. a)
                 else
-                    local least, most = t[4] * unit + 8, t[4] * unit * 1.5 + 16
+                    local least, most = t[4] * unit + 8, widest(at, found)
                     check(t[1] .. " at " .. zoom .. ": its box and the player's pixels, " .. string.format("%.0f to %.0f", least, most),
-                        a >= least and a <= most and b >= least, b .. " " .. a)
+                        a >= least and a <= most and b >= least and b <= most, b .. " " .. a)
                 end
             end
         end
@@ -137,6 +153,87 @@ ForkThread(function()
             check("a tank on the wreck", false, u[1])
         end
     end
+    -- The Reclaim button: a left click in its mode.
+    local function button(x, y)
+        commandmode.StartCommandMode("order", {name = "RULEUCC_Reclaim"})
+        issued = {}
+        moho64ui_MouseMove(x, y)
+        WaitFrames(2)
+        moho64ui_MouseButton("Left", true, x, y)
+        moho64ui_MouseButton("Left", false, x, y)
+        WaitSeconds(0.3)
+        commandmode.EndCommandMode(true)
+        local c = issued[table.getn(issued)] or {}
+        return tostring(c.CommandType) .. " " .. tostring((c.Target or {}).EntityId)
+    end
+    if wrecks.uel0201 then
+        local w = wrecks.uel0201
+        look(w.at, 40)
+        local s = view:Project(w.at)
+        local unit = view:Project({w.at[1] + 1, w.at[2], w.at[3]})[1] - s[1]
+        local got = button(s[1] + w.half * unit + 7, s[2])
+        check("the Reclaim button beside a tank's wreck takes it", got == "Reclaim " .. w.id, got .. ", wreck " .. w.id)
+        look(w.at, 200)
+        s = view:Project(w.at)
+        got = button(s[1], s[2])
+        check("and beyond a zoom of 150", got == "Reclaim " .. w.id, got .. ", wreck " .. w.id)
+    end
+    -- A wreck that lies turned by an eighth: its long side points to x + z (heading 0 to z).
+    do
+        local at
+        for i = 0, 200 do
+            local x, z = p[1] + math.cos(i * 0.7) * (14 + i * 0.2), p[3] + math.sin(i * 0.7) * (14 + i * 0.2)
+            if bare(x, z) and bare(x, z - 5) and bare(x, z + 5) then at = {x, z} break end
+        end
+        check("bare ground for a turned wreck", at ~= nil, at and at[1] .. " " .. at[2])
+        local w = ask('OrdersWreck', {army, 'uel0401', at and at[1] or p[1], at and at[2] or p[3], math.pi / 4}, "wreck")
+        local box = table.getn(w) == 5 and moho64ui_ReclaimableAt(tonumber(w[2]), tonumber(w[3]), 0)
+        check("a turned wreck of an experimental", box and box.halfZ > box.halfX + 1, box and box.halfX .. " x " .. box.halfZ)
+        if box then
+            local mid = {tonumber(w[2]), tonumber(w[5]), tonumber(w[3])}
+            look(mid, 40)
+            local k = math.sqrt(0.5)
+            local function on(x, z)  -- the order at a place of the wreck's own (x across, z along it), and how far off the straight box it is
+                local dx, dz = (x + z) * k, (z - x) * k
+                local s = view:Project({mid[1] + dx, mid[2], mid[3] + dz})
+                return orderAt(s[1], s[2]), math.max(math.abs(dx) - box.halfX, math.abs(dz) - box.halfZ), s
+            end
+            local order, off, s = on(box.halfX - 0.2, box.halfZ - 0.2)
+            check("a turned wreck answers at its corner, off the straight box", order == "RULEUCC_Reclaim" and off > 1, tostring(order) .. ", off by " .. off)
+            local got = click(s[1], s[2])
+            check("and a click there reclaims it", got == "Reclaim " .. w[1], got .. ", wreck " .. w[1])
+            order, off = on(-box.halfX - 1.6, 0.6)
+            check("but not beside it, inside the straight box", order ~= "RULEUCC_Reclaim" and off < 0, tostring(order) .. ", inside by " .. -off)
+        end
+    end
+    -- A wreck at a cliff's edge, seen from the high side: past its far side the place under the mouse is the low ground.
+    do
+        look(p, 40)
+        local dir = view:Project({p[1], p[2], p[3] - 5})[2] < view:Project(p)[2] and -1 or 1
+        local c = ask('OrdersCliff', {p[1], p[3], dir, 10}, "cliff")
+        check("a cliff on the map", table.getn(c) == 3, table.concat(c, " "))
+        local w = table.getn(c) == 3 and ask('OrdersWreck', {army, 'uel0201', tonumber(c[1]), tonumber(c[2])}, "wreck") or {}
+        check("a wreck at its edge", table.getn(w) == 5, table.concat(w, " "))
+        if table.getn(w) == 5 then
+            local at = {tonumber(w[2]), tonumber(w[5]), tonumber(w[3])}
+            local box = moho64ui_ReclaimableAt(at[1], at[3], 0)
+            look(at, 40)
+            local s = view:Project(at)
+            local top = view:Project({at[1], at[2] + 2 * box.halfY, at[3] + dir * box.halfZ})[2] - 7
+            local missed, lowest, below = 0, 0, 0
+            for y = s[2], top, -2 do
+                if orderAt(s[1], y) ~= "RULEUCC_Reclaim" then missed = missed + 1 end
+                local down = at[2] - GetMouseWorldPos()[2]
+                lowest = math.max(lowest, down)
+                if down > 8 then below = below + 1 end
+            end
+            check("the ground behind it lies more than 8 lower under the mouse", below > 0, below .. " places, " .. lowest .. " lower")
+            check("the wreck at the edge answers up to its far side", missed == 0, missed .. " missed")
+            local got = click(s[1], top)
+            check("and a click there reclaims it", got == "Reclaim " .. w[1], got .. ", wreck " .. w[1])
+        end
+    end
+    look(p, 40)
     local tree = ask('OrdersTree', {p[1], p[3], 60}, "tree")
     check("a tree near", table.getn(tree) == 6, table.concat(tree, " "))
     if table.getn(tree) == 6 then
