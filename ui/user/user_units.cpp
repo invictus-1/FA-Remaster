@@ -7107,11 +7107,10 @@ void RegisterUserUnitBindings(lua_State* L) {
   // another kind than a unit's.
   lua_register(L, "moho64ui_HoveredUnit", [](lua_State* L) -> int {
     const uint32_t under = UnitUnderMouse(L);
-    if (under == 0xffffffffu) return 0;
     UnitStore& store = Store(L);
     auto it = store.units.find(under);
-    if (it == store.units.end() || IsFalseBlip(under) || !(ReconBitsOf(L, it->second.get()) & (kReconSeenNow | kReconSeenEver))) return 0;
-    lua_pushstring(L, std::to_string(under).c_str());
+    if (it == store.units.end() || IsFalseBlip(under) || !(ReconBitsOf(L, it->second.get()) & (kReconSeenNow | kReconSeenEver))) lua_pushnil(L);
+    else lua_pushstring(L, std::to_string(under).c_str());
     return 1;
   });
   lua_register(L, "moho64ui_WrecksOnceSeen", l_WrecksOnceSeen);
