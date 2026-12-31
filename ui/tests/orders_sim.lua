@@ -26,6 +26,7 @@
 --   OrdersHeight({key, x, z})                 "height_<key> <the surface's height there (water's surface over water)>"
 --   OrdersBeacons(army)                      the army's ferry beacons: "beacons <id>:<bp>:<x>:<y>:<z> ..." or "beacons none"
 --   OrdersWhere(id)                           "where_<id> <x> <z> <attached: 1/0>"
+--   OrdersStore({carrier, aircraft})          the aircraft put into the carrier's store: "stored_<aircraft id> <attached: 1/0>"
 local made = {}
 local launches = {}
 
@@ -46,6 +47,11 @@ function OrdersEconomy(a)
     end)
 end
 
+function OrdersStore(a)
+    local carrier, craft = GetEntityById(a[1]), GetEntityById(a[2])
+    carrier:AddUnitToStorage(craft)
+    say("stored_" .. a[2], craft:IsUnitState('Attached') and 1 or 0)
+end
 function OrdersMake(a)
     local x, y, z = ground(a[3], a[4])
     local u = CreateUnitHPR(a[2], a[1], x, y, z, 0, 0, 0)
