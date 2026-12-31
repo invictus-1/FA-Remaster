@@ -38,6 +38,7 @@ struct FrameUnit {
   uint32_t layer = 0;                   // 1 land, 2 seabed, 4 sub, 8 water, 0x10 air, 0x20 orbit
   bool dead = false;
   bool beingBuilt = false;
+  bool stunned = false;                    // [stunmark] a stun of its runs (Unit:SetStunned)
   bool hangs = false;                      // [iconrules] it hangs on another unit (docked, loaded, stored)
   uint32_t underlay = 0;                   // [underlay] the picture under its symbol, a campaign objective's ring (its name's index into Frame::blueprints; 0: none)
   uint32_t hangsOn = 0xffffffffu;          // the blueprint of what it hangs on (index into Frame::blueprints; 0xffffffff: none, or not a unit)

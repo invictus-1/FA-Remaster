@@ -2113,6 +2113,7 @@ class World {
   }
   // MOHO64_DEBUG_LAMPS=<part of a bone's name> (or 1 for every bone): world.cpp, AddLamps
   const char* debugLamps_ = std::getenv("MOHO64_DEBUG_LAMPS");
+  int stunnedMark_ = -2;  // [stunmark] (the game's bolt; as the next)
   int pauseMark_ = -2;  // the game's pause picture among the symbols (-2: not asked for yet)
   int debugLampsTold_ = 0;
   float groundMiddle_ = 0;  // halfway between the map's lowest and highest ground

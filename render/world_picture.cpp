@@ -295,6 +295,7 @@ struct WorldPicture::Impl {
     int x, y, order;
     bool selected, blip, known, pointedAt;
     int under;  // [underlay]
+    bool paused, stunned;  // [stunmark] (its marks)
   };
   std::vector<MapIcon> mapIcons;
   std::vector<uint8_t> ringMask;  // [iconrules] (StampRanges)
@@ -3390,13 +3391,20 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       const bool blinkedOut = u.hitTick != 0 && w.focusArmy >= 0 && static_cast<int>(u.Army()) == w.focusArmy && w.icons.BlinkedOut(u.hitTick, m.frame.tick, m.frame.blend);  // [hitblink]
       const StrategicIcons::Kind* const on = u.hangsOn < m.frame.blueprints->size() ? w.icons.ForBlueprint(w.models.UnitBlueprintPath((*m.frame.blueprints)[u.hangsOn])) : nullptr;
       if (blinkedOut || w.WithoutIcon(u, kind, on)) continue;
+      const bool friendly = w.focusArmy < 0 || static_cast<int>(u.Army()) == w.focusArmy || (w.pauseMarksOnAllies && u.Army() < 64 && ((w.alliedArmies >> u.Army()) & 1) != 0);
       const bool chosen = w.selected.count(u.id) != 0, pointedAt = u.id == w.hover;
       m.mapIcons.push_back({kind, color, static_cast<int>(x), static_cast<int>(y), StrategicIcons::LayerOf(kind, u.layer, chosen, pointedAt) * 256 + 255 - kind->priority,
                             chosen, u.Blip() && !remembered, u.SeenBefore(), pointedAt,
-                            u.underlay && u.underlay < m.frame.blueprints->size() ? w.icons.UnderlayIcon((*m.frame.blueprints)[u.underlay]) : -1});
+                            u.underlay && u.underlay < m.frame.blueprints->size() ? w.icons.UnderlayIcon((*m.frame.blueprints)[u.underlay]) : -1,
+                            (u.paused || (u.ToggledOff() && u.fractionComplete >= 1)) && friendly, u.stunned && !remembered});
     }
     std::stable_sort(m.mapIcons.begin(), m.mapIcons.end(), [](const auto& a, const auto& b) { return a.order < b.order; });
-    for (const Impl::MapIcon& i : m.mapIcons) w.icons.Blit(i.kind, i.color, i.selected, i.x, i.y, m.mapPixels.data(), width, height, i.blip, i.known, i.pointedAt, i.under);
+    for (const Impl::MapIcon& i : m.mapIcons) {
+      w.icons.Blit(i.kind, i.color, i.selected, i.x, i.y, m.mapPixels.data(), width, height, i.blip, i.known, i.pointedAt, i.under);
+      if (!w.workBars) continue;  // [stunmark] (the marks round its middle, as RenderUnitIcon draws them on every view)
+      if (i.paused) w.icons.BlitPicture(w.icons.MarkIcon("pause"), nullptr, i.x, i.y, m.mapPixels.data(), width, height);
+      if (i.stunned) w.icons.BlitPicture(w.icons.MarkIcon("stunned"), nullptr, i.x, i.y, m.mapPixels.data(), width, height);
+    }
     if (m.mapWidth && w.icons.ShotsShown(m.mapCamera, m.mapWidth, m.mapHeight)) {  // [projicons] the shots over them (World::Render's rules)
       for (const FrameProjectile& p : m.frame.projectiles) {
         const bool friendly = p.army < 64 && (static_cast<int>(p.army) == w.focusArmy || ((w.alliedArmies >> p.army) & 1) != 0);

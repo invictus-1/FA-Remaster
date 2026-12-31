@@ -124,6 +124,8 @@ class StrategicIcons {
   // above the place.
   int MarkIcon(const std::string& name) { return Icon(name); }
   void AddMark(int icon, Vec3 position, float lift);
+  // [stunmark] A mark over a place, as its picture is, at the symbols' size and round their middle at every zoom ("stunned").
+  void AddPlainMark(int icon, Vec3 position);
   // [markzoom] A mark is twice its picture's size up to this zoom (Measure: about the camera's distance), then smaller in
   // step with the zoom, never under markSmall times its picture. markZoom 0: twice at every zoom, as before.
   float markZoom = 260.0f, markSmall = 0.75f;
@@ -145,6 +147,8 @@ class StrategicIcons {
   // The same symbol drawn into plain pixels (0xAARRGGBB rows from the top, `width` x `height`), its
   // middle at (x, y): for pictures made without the graphics card (a minimap).
   void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false, bool pointedAt = false, int under = -1);
+  // Any of the pictures so, its middle at (cx, cy): its grey parts in `color`, none: all of it in its own colours.
+  void BlitPicture(int icon, const Vec3* color, int cx, int cy, uint32_t* pixels, int width, int height) const;
   // [projicons] The shots seen from far up, as the original's CWldSession::RenderProjectileIcons (0x8621b0) shows them in
   // every world view and on the minimap: a nuke, an antinuke and a shell of the great guns by the symbol its blueprint
   // names (StrategicIconName, a whole path), every other shot as a small square of Display.StrategicIconSize pixels.
@@ -206,6 +210,7 @@ class StrategicIcons {
     int priority;
     int layer = 0;  // [iconrules] (Layer)
     int under = -1;  // [underlay] the picture right under it, in its own colours
+    bool plain = false;  // [stunmark] itself in its own colours
   };
   int PictureOf(const Kind* kind, bool selected, bool blip, bool known, bool pointedAt);
   struct Vertex {

@@ -318,31 +318,34 @@ int StrategicIcons::PictureOf(const Kind* kind, bool selected, bool blip, bool k
 }
 
 void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, bool blip, bool known, bool pointedAt, int under) {
-  const int symbol = PictureOf(kind, selected, blip, known, pointedAt);
-  if (symbol < 0) return;
-  for (const int icon : {under, symbol}) {  // [underlay]
-    if (icon < 0) continue;
-    const Rect& r = rects_[static_cast<size_t>(icon)];
-    auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-    const uint32_t army[3] = {byte(color.x), byte(color.y), byte(color.z)};
-    for (int y = 0; y < r.height; ++y) {
-      const int py = cy - r.height / 2 + y;
-      if (py < 0 || py >= height) continue;
-      for (int x = 0; x < r.width; ++x) {
-        const int px = cx - r.width / 2 + x;
-        if (px < 0 || px >= width) continue;
-        const uint8_t* s = &atlasPixels_[(static_cast<size_t>(r.y + y) * kAtlasSize + static_cast<size_t>(r.x + x)) * 4];
-        if (s[3] == 0) continue;
-        // the shader's rule: within half the colour cube's edge of middle grey, the army's colour
-        const float d0 = static_cast<float>(s[0]) / 255.0f - 0.5f, d1 = static_cast<float>(s[1]) / 255.0f - 0.5f, d2 = static_cast<float>(s[2]) / 255.0f - 0.5f;
-        const bool tinted = icon == symbol && d0 * d0 + d1 * d1 + d2 * d2 < 0.25f;
-        const uint32_t c[3] = {tinted ? army[0] : s[0], tinted ? army[1] : s[1], tinted ? army[2] : s[2]};
-        uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
-        const uint32_t a = s[3], ia = 255 - a;
-        const uint32_t red = (c[0] * a + ((to >> 16) & 0xff) * ia) / 255, green = (c[1] * a + ((to >> 8) & 0xff) * ia) / 255,
-                       blue = (c[2] * a + (to & 0xff) * ia) / 255;
-        to = 0xff000000u | red << 16 | green << 8 | blue;
-      }
+  const int icon = PictureOf(kind, selected, blip, known, pointedAt);
+  if (icon < 0) return;
+  if (under >= 0) BlitPicture(under, nullptr, cx, cy, pixels, width, height);  // [underlay]
+  BlitPicture(icon, &color, cx, cy, pixels, width, height);
+}
+
+void StrategicIcons::BlitPicture(int icon, const Vec3* color, int cx, int cy, uint32_t* pixels, int width, int height) const {
+  if (icon < 0) return;
+  const Rect& r = rects_[static_cast<size_t>(icon)];
+  auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+  const uint32_t army[3] = {color ? byte(color->x) : 0, color ? byte(color->y) : 0, color ? byte(color->z) : 0};
+  for (int y = 0; y < r.height; ++y) {
+    const int py = cy - r.height / 2 + y;
+    if (py < 0 || py >= height) continue;
+    for (int x = 0; x < r.width; ++x) {
+      const int px = cx - r.width / 2 + x;
+      if (px < 0 || px >= width) continue;
+      const uint8_t* s = &atlasPixels_[(static_cast<size_t>(r.y + y) * kAtlasSize + static_cast<size_t>(r.x + x)) * 4];
+      if (s[3] == 0) continue;
+      // the shader's rule: within half the colour cube's edge of middle grey, the army's colour
+      const float d0 = static_cast<float>(s[0]) / 255.0f - 0.5f, d1 = static_cast<float>(s[1]) / 255.0f - 0.5f, d2 = static_cast<float>(s[2]) / 255.0f - 0.5f;
+      const bool tinted = color && d0 * d0 + d1 * d1 + d2 * d2 < 0.25f;
+      const uint32_t c[3] = {tinted ? army[0] : s[0], tinted ? army[1] : s[1], tinted ? army[2] : s[2]};
+      uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
+      const uint32_t a = s[3], ia = 255 - a;
+      const uint32_t red = (c[0] * a + ((to >> 16) & 0xff) * ia) / 255, green = (c[1] * a + ((to >> 8) & 0xff) * ia) / 255,
+                     blue = (c[2] * a + (to & 0xff) * ia) / 255;
+      to = 0xff000000u | red << 16 | green << 8 | blue;
     }
   }
 }
@@ -512,6 +515,15 @@ void StrategicIcons::AddMark(int icon, Vec3 position, float lift) {
   marks_.push_back({x, y, icon, 0xffffffffu, static_cast<int>(big * 100.0f + 0.5f)});
 }
 
+void StrategicIcons::AddPlainMark(int icon, Vec3 position) {
+  float x, y;
+  if (icon < 0 || !OnScreen(position, &x, &y)) return;
+  if (x < -40 || y < -40 || x > static_cast<float>(view_.width) + 40 || y > static_cast<float>(view_.height) + 40) return;
+  Listed l{x, y, icon, 0xffffffffu, 100};
+  l.plain = true;
+  marks_.push_back(l);
+}
+
 void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
   if (icon < 0 || alpha <= 0.004f) return;
   float x, y;
@@ -606,8 +618,9 @@ void StrategicIcons::Draw() {
     // on whole pixels, so every pixel of the symbol covers the same number of the screen's
     const float x0 = std::floor(l.x - static_cast<float>(r.width) * pixel_ * big * 0.5f + 0.5f), y0 = std::floor(l.y - static_cast<float>(r.height) * pixel_ * big * 0.5f + 0.5f);
     const float x1 = x0 + static_cast<float>(r.width) * pixel_ * big, y1 = y0 + static_cast<float>(r.height) * pixel_ * big;
-    const float u0 = static_cast<float>(r.x) * texel, v0 = static_cast<float>(r.y) * texel;
-    const float u1 = static_cast<float>(r.x + r.width) * texel, v1 = static_cast<float>(r.y + r.height) * texel;
+    const float own = l.plain ? 2.0f : 0.0f;  // (2 added to u: its own colours)
+    const float u0 = own + static_cast<float>(r.x) * texel, v0 = static_cast<float>(r.y) * texel;
+    const float u1 = own + static_cast<float>(r.x + r.width) * texel, v1 = static_cast<float>(r.y + r.height) * texel;
     const Vertex a{x0, y0, u0, v0, l.color}, b{x1, y0, u1, v0, l.color}, c{x1, y1, u1, v1, l.color}, d{x0, y1, u0, v1, l.color};
     if (l.under >= 0) {  // [underlay] (right under its own symbol, over those below it; 2 added to u: its own colours)
       const Rect& q = rects_[static_cast<size_t>(l.under)];
@@ -627,7 +640,9 @@ void StrategicIcons::Draw() {
     for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
   };
   for (const Bar& bar : bars_) {
-    const float half = std::floor(bar.width * 0.5f), x0 = std::floor(bar.x) - half, y0 = std::floor(bar.y), high = bar.thick;  // ([thinbars] not times pixel_: the height is worked out in the screen's own pixels)
+    const float half = std::floor(bar.width * 0.5f), x0 = std::floor(bar.x) - half, y0 = std::floor(bar.y);
+    // (never lower than its filling, at least two pixels, and the frame's one: the original's thinnest bars had no black where they were empty)
+    const float high = std::max(bar.thick, 1 + BarFill(bar.thick));  // ([thinbars] not times pixel_: the height is worked out in the screen's own pixels)
     rect(x0, y0, x0 + 2 * half, y0 + high, 0xff000000u);  // (the original's frame shows at the left and above: the filling begins a pixel in)
     // 0xAABBGGRR: green above three quarters, yellow above one, else red (the original's 0xf57ba4, 0xf57ba8); a unit's work in orange, its shield in pale blue
     const uint32_t color = bar.kind == 1 ? 0xff0099ffu : bar.kind == 2 ? 0xfff7c300u : bar.kind == 3 ? 0xff4decf4u : bar.kind == 4 ? 0xff0000ffu : bar.fraction > 0.75f ? 0xff00ff00u : bar.fraction > 0.25f ? 0xff00ffffu : 0xff0000ffu;

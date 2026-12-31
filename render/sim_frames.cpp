@@ -613,6 +613,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
     }
     if (of && of->kind == moho::Entity::Kind::Unit) {  // [charge]
       u.fuelRatio = static_cast<const moho::Unit*>(of)->fuelRatio;  // [fuelbar]
+      u.stunned = static_cast<const moho::Unit*>(of)->stunned > 0;  // [stunmark]
       const std::vector<moho::UnitWeapon*>& guns = static_cast<const moho::Unit*>(of)->weapons;
       const moho::UnitWeapon* const gun = guns.empty() ? nullptr : guns[0];
       if (gun && gun->bp && gun->fireClock > 0) {
