@@ -28,7 +28,7 @@ cbuffer Land : register(b1) {
                     // (world units past the map's edge); w over how far past that it comes out of the haze
   float4 landMore;  // x the shadows' softness; y 1 = the map's colours were gathered (palette), 0: the colours below;
                     // z the height over the sea over which the haze thins to 1/e; w the weather's thick air (per world unit)
-  float4 landDry;   // [dryring] x 1: it comes in over the map's copies; y, z from and to (world units past the edge); w how high they rise
+  float4 landDry;   // [dryring] x 1: it comes in over the map's copies; y, z from and to (world units past the edge); w its depth before them
 };
 Texture2D<float> ringHeights : register(t0);  // the ring's heights: its points round across, its rings out down
 Texture2D palette : register(t1);             // 4 x 1: the map's ground low by the water, level, high, steep (as stored)
@@ -82,19 +82,17 @@ VOut VS(VIn v) {
   VOut o;
   o.world = v.position;
   o.position = mul(viewProj, float4(v.position, 1));
-  // [dryring] over the map's own copies: nearer than their hills in the depth alone, less and less to where they end
+  // [dryring] over the map's own copies, whose form it has there: in the depth a little before them (landDry.w: a share of how
+  // far out it lies, about the size of its triangles), never as near as where it begins, so what stands nearer stays before it
   [branch] if (landDry.x > 0.5) {
     float3 back = cameraPosition - v.position;
-    float far = length(back), ends = 1 / beyond.z;  // (as far as the copies go)
-    float by = landDry.w * (1 - smoothstep(ends, ends * 1.3, OutsideMap(v.position))) / max(back.y / max(far, 1e-3), 0.15);
-    // (never as near as the map itself: what stands there near its edge stays before it)
-    float3 way = back / max(far, 1e-3);
-    float2 in0 = (float2(0, 0) - v.position.xz) / (abs(way.xz) > 1e-5 ? way.xz : 1e-5), in1 = (beyond.xy - v.position.xz) / (abs(way.xz) > 1e-5 ? way.xz : 1e-5);
+    float far = max(length(back), 1e-3), by = min(landDry.w * length(v.position.xz - landRing.xy), far * 0.1);
+    float2 way = back.xz / far;
+    way = float2(abs(way.x) > 1e-5 ? way.x : 1e-5, abs(way.y) > 1e-5 ? way.y : 1e-5);
+    float2 in0 = (-landDry.y - v.position.xz) / way, in1 = (beyond.xy + landDry.y - v.position.xz) / way;
     float enters = max(max(min(in0.x, in1.x), min(in0.y, in1.y)), 0), leaves = min(max(in0.x, in1.x), max(in0.y, in1.y));
     if (enters < leaves) by = min(by, enters * 0.9);
-    by = min(by, far * 0.5);
-    float4 nearer = mul(viewProj, float4(v.position + back / max(far, 1e-3) * by, 1));
-    o.position.z = nearer.z / max(nearer.w, 1e-3) * o.position.w;
+    o.position.z *= far / (far - by);  // (the depth is 1 / the distance)
   }
   o.normal = v.normal;
   o.land = float3(v.land, LandShadow(v.position, v.normal));
@@ -162,6 +160,10 @@ float4 PS(VOut i) : SV_Target {
   float keep = exp(-length(i.world - cameraPosition) * mean * (1 / landLook.x + 0.5 * landMore.w));
   keep *= smoothstep(0, 2.5, over);
   float past = OutsideMap(i.world);
+  [branch] if (landDry.x > 0.5) {  // [dryring] (dimmed by the map as its copies are, BeyondFar; not farther out)
+    float beside = 1 - smoothstep(landDry.z, landDry.z * 3, past);
+    lit = lerp(lit, dot(lit, float3(0.3, 0.6, 0.1)), beyondLand.w * beside) * lerp(1, abs(beyond.w), beside);
+  }
   if (landDry.x > 0.5) keep = pow(max(keep, 1e-4), smoothstep(landDry.y, 3 / beyond.z, past));  // [dryring] (by the map as clear as the map)
   else keep *= smoothstep(landLook.z, landLook.z + landLook.w, past);
   return float4(lerp(far, lit, keep), shown);
@@ -344,6 +346,20 @@ void BeyondLand::Forget(const MapData& map, const std::string& path) {
   seed_ = seed;
   highest_ = highest;
   sea_ = map.water.present ? map.water.elevation : lowest - 1;
+  // [dryring] the map's ground, every `formStep_` points the highest there: the form its copies have, for the land that lies over them
+  form_.clear();
+  if (!map.water.present) {
+    const int w = static_cast<int>(map.width), h = static_cast<int>(map.height);
+    formStep_ = std::max(1, std::max(w, h) / 512);
+    formAcross_ = w / formStep_ + 1, formDown_ = h / formStep_ + 1;
+    form_.assign(static_cast<size_t>(formAcross_) * static_cast<size_t>(formDown_), 0.0f);
+    for (int z = 0; z <= h; ++z)
+      for (int x = 0; x <= w; ++x) {
+        const int fx = std::min((x + formStep_ / 2) / formStep_, formAcross_ - 1), fz = std::min((z + formStep_ / 2) / formStep_, formDown_ - 1);
+        float& at = form_[static_cast<size_t>(fz) * static_cast<size_t>(formAcross_) + static_cast<size_t>(fx)];
+        at = std::max(at, static_cast<float>(map.heights[static_cast<size_t>(z) * static_cast<size_t>(w + 1) + static_cast<size_t>(x)]) * map.heightScale);
+      }
+  }
   hasWater_ = map.water.present;  // (sky: the far sea, SetView)
   mapSize_[0] = W;
   mapSize_[1] = H;
@@ -567,6 +583,22 @@ void BeyondLand::LetGo(Land* land) {
   *land = Land{};
 }
 
+// [dryring] The height the map's ground has at a place of its mirrored copies (Forget: form_).
+float BeyondLand::FormAt(float x, float z) const {
+  auto fold = [](float v, float size) {
+    v = std::fmod(std::fabs(v), 2 * size);
+    return v > size ? 2 * size - v : v;
+  };
+  const float u = std::min(fold(x, mapSize_[0]) / static_cast<float>(formStep_), static_cast<float>(formAcross_ - 1));
+  const float v = std::min(fold(z, mapSize_[1]) / static_cast<float>(formStep_), static_cast<float>(formDown_ - 1));
+  const int x0 = std::min(static_cast<int>(u), std::max(formAcross_ - 2, 0)), z0 = std::min(static_cast<int>(v), std::max(formDown_ - 2, 0));
+  const int x1 = std::min(x0 + 1, formAcross_ - 1), z1 = std::min(z0 + 1, formDown_ - 1);
+  const float tx = u - static_cast<float>(x0), tz = v - static_cast<float>(z0);
+  auto at = [&](int ix, int iz) { return form_[static_cast<size_t>(iz) * static_cast<size_t>(formAcross_) + static_cast<size_t>(ix)]; };
+  const float a = at(x0, z0) + (at(x1, z0) - at(x0, z0)) * tx, b = at(x0, z1) + (at(x1, z1) - at(x0, z1)) * tx;
+  return a + (b - a) * tz;
+}
+
 // The land far off, made for the map read (Forget) the first time it is wanted: the ring's points (on the workers),
 // which way land lies from what the map's edges hold, their normals, and the triangles that are above the sea.
 BeyondLand::Land BeyondLand::Make(float reach, bool dry, bool workers) const {
@@ -588,6 +620,13 @@ BeyondLand::Land BeyondLand::Make(float reach, bool dry, bool workers) const {
   const float start_ = made.start = dry ? reach * dryFrom : reach + std::max(begin, 0.0f) * size;
   const float inner_ = made.inner = std::min(W, H) * 0.5f + start_;
   const float outer_ = made.outer = std::max(inner_ * 1.5f, std::sqrt(W * W + H * H) * 0.5f + std::max(end, begin + 0.5f) * size);
+
+  // [dryring] how far out the map's copies are drawn under it (Terrain::copiesShown, their last patches whole), and how high the
+  // map's edges stand, all round
+  const float cover = CopiesTo(reach) + 1.5f * Terrain::CopyCut(W, H);
+  float edges = 0;
+  for (float l : highness_) edges += l / kDirections;
+  made.edges = dry ? edges * std::max(highest_ - sea_, 1.0f) : 0;
 
   float landAround = 0;  // (how much of the map's edges is land, all round)
   for (float l : landward) landAround += l;
@@ -649,10 +688,14 @@ BeyondLand::Land BeyondLand::Make(float reach, bool dry, bool workers) const {
         const float mountain = mountains * std::pow(ridge, 1.6f) * range * massif * Smooth(0.3f, 0.9f, std::min(inland, Smooth(0, 0.6f, mainland)));
         h = sea_ + 1.2f + rolling + mountain;
         rocky = std::clamp(mountain / std::max(mountains * 0.5f, 1.0f), 0.0f, 1.0f);
-        if (dry) {  // (rising from the edges' height little by little)
-          const float risen = Smooth(reach * 0.6f, reach + 0.45f * scale, out), level = sea_ + high * std::max(highest_ - sea_, 1.0f) + 0.1f * rolling;
-          h = level + (h - level) * risen;
-          rocky *= risen;
+        if (dry) {  // (over the copies their form, a little over them; past them little by little its own, from the edges' height up)
+          const float about = 0.006f * r;
+          float form = FormAt(x, z);
+          for (int k = 0; k < 4; ++k) form = std::max(form, FormAt(x + (k & 1 ? about : -about), z + (k & 2 ? about : -about)));
+          const float own = Smooth(cover, cover + 0.4f * scale, out);
+          h += (high + (edges - high) * farOut) * std::max(highest_ - sea_, 1.0f);
+          h = form + (h - form) * own;
+          rocky *= own;
         }
       } else {
         h = sea_ - 2 - 20 * std::min(-continent, 1.0f);  // (the sea's floor: not drawn; the shadows' march reads it)
@@ -747,7 +790,7 @@ void BeyondLand::Draw(const View& view) {
   c.grid[2] = sea_;
   c.grid[3] = land_.top;
   c.look[0] = HazeNow();  // ([hazeamt])
-  c.look[1] = std::max(mountains, 1.0f) * snowline;
+  c.look[1] = std::max(mountains, 1.0f) * snowline + land_.edges;
   c.look[2] = land_.start;
   c.look[3] = 0.15f * std::max(mapSize_[0], mapSize_[1]);
   c.more[0] = std::max(softness, 1e-3f);
@@ -756,8 +799,8 @@ void BeyondLand::Draw(const View& view) {
   c.more[3] = std::max(thickAir, 0.0f);
   c.dry[0] = land_.dry ? 1.0f : 0.0f;
   c.dry[1] = land_.start;
-  c.dry[2] = land_.reach * std::max(dryTo, dryFrom + 0.05f);
-  c.dry[3] = std::max(highest_ - sea_, 1.0f) * 1.2f;
+  c.dry[2] = CopiesTo(land_.reach);
+  c.dry[3] = 0.02f;
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &c, sizeof c);

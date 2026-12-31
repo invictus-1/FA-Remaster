@@ -2448,6 +2448,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   c.planetWater[3] = planet.glare;  // [planet] (in the map's own light too)
   terrain.beyondReach = 0;
   terrain.beyondCopies = true;
+  terrain.copiesShown = 0;
   water.ocean.outside.heights = {};  // [seastrip] (said anew below)
   water.ocean.outside.scale = 0;
   if (haveMap_ && BeyondShown()) {  // [edgelive] (in both looks)
@@ -2496,7 +2497,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.beyond[0] = static_cast<float>(map.width);
     c.beyond[1] = static_cast<float>(map.height);
     c.beyond[2] = 1 / terrain.beyondReach;
+    // (the land for a look changed in the match taken up here, not first when it is drawn: the haze goes with it)
+    if (modern && beyondLand && !sidePicture && !distantLand.mayWait) distantLand.Ready(device_, terrain.beyondReach);
     const bool dryRing = modern && beyondLand && !sculpted && !sidePicture && distantLand.OverCopies(terrain.beyondReach);
+    terrain.copiesShown = dryRing ? distantLand.CopiesTo(terrain.beyondReach) : 0;
     c.beyond[3] = beyondHaze && !dryRing ? 0.78f : -0.78f;  // (negative: no haze but at the far end, lighting.h)
     if (!modern) c.beyond[3] = std::copysign(std::pow(0.78f, 1 / 2.2f), c.beyond[3]);  // [edgelive] (the original look's colours are the screen's: as dim to the eye)
     // (cinecam) a cinematic camera low over the land sees that world go over into the horizon's own haze, as far land

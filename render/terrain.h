@@ -185,6 +185,10 @@ class Terrain {
   // laid out again mirrored on every side, which joins without a seam. 0: the map ends at its
   // edge. The host sets it with the view's `beyond` (World does).
   float beyondReach = 0;
+  // [dryring] How far out its copies are seen at all, where other land lies over them from there on (BeyondLand; 0: as far as
+  // the ground goes): their patches end there, the ones across that line cut to CopyCut's size.
+  float copiesShown = 0;
+  static float CopyCut(float width, float height) { return width + height < 1500 ? 32.0f : width + height < 3000 ? 64.0f : 128.0f; }
   // (surround) False: the ground beyond the edge is not the map laid out again but the map's own sculpted surround,
   // drawn by the host (surround.h); the map's ground ends at its edge, and beyondReach says how far that other goes.
   bool beyondCopies = true;
