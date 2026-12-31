@@ -762,7 +762,13 @@ bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out) {
   v.guarded = idOf(u->guardedId);
   {  // (the original holds the blip, which goes with the unit or with the army's knowledge of it)
     Entity* t = u->weaponTargetId ? sim.FindEntity(u->weaponTargetId) : nullptr;
-    if (t && t->kind == Entity::Kind::Unit && !t->destroyQueued && ArmyHasBlip(static_cast<Unit*>(t), u->army ? u->army->index - 1 : -1)) v.weaponTarget = t->id;
+    const int a = u->army ? u->army->index - 1 : -1;
+    if (t && t->kind == Entity::Kind::Unit && !t->destroyQueued && ArmyHasBlip(static_cast<Unit*>(t), a)) v.weaponTarget = t->id;
+    // a false radar echo by its own id (FakeBlipViews'), while the army has it
+    if (t && t->kind == Entity::Kind::Blip && !t->destroyQueued && a >= 0 && a < kReconArmies) {
+      const ReconBlip* b = static_cast<const ReconBlip*>(t);
+      if (b->fake && (b->rflags[a] & kReconInUse)) v.weaponTarget = b->id;
+    }
   }
   v.creator = idOf(u->creatorId);
   v.fireState = u->fireState;
