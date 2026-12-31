@@ -3,7 +3,7 @@
 -- enemy field engineer (its jammer: five false blips) stands among blips of its own; the mouse finds a false one, the panel says
 -- "unknown" and no more, the right click over it is an attack, the order names the false blip and the simulation takes it; once
 -- something of ours sees the places, the known false ones are gone from the mouse.
--- The world is drawn (the mouse finds a blip by its icon), cheats on:  game jammer session_ai_cheats.lua jammer 9000
+-- The world is drawn (the mouse finds a blip by its icon), cheats on:  game jammer session_ai_cheats.lua jammer 12000
 local failed = 0
 local function check(what, ok, got)
     if ok then
@@ -109,6 +109,48 @@ ForkThread(function()
         WaitSeconds(0.5)
         local q = ask('OrdersQueue', tank, "queue_" .. tank)
         check("the simulation holds the order", q ~= nil and q ~= "empty" and string.find(q, "^10:") ~= nil, q)
+    end
+    -- a gun of ours that aims at one, then at the other: its panel names the target "unknown" both times, and no more
+    if pick and own then
+        local gx, gz = p[1], p[3] - 15
+        local gun = make(army, 'ueb2303', gx, gz, "gun")
+        WaitSeconds(2)
+        local function aimed(id)
+            cam:SnapTo({ex, p[2], ez}, nil, 160)
+            WaitSeconds(0.5)
+            local at = GetUnitById(id) and view:Project(GetUnitById(id):GetPosition())
+            if not at then return "gone" end
+            SelectUnits({GetUnitById(gun)})
+            WaitSeconds(0.3)
+            issued = {}
+            moho64ui_MouseMove(at[1], at[2])
+            WaitSeconds(0.3)
+            moho64ui_MouseButton("Right", true, at[1], at[2])
+            moho64ui_MouseButton("Right", false, at[1], at[2])
+            WaitSeconds(0.3)
+            local ordered = tostring(((issued[1] or {}).Target or {}).EntityId)
+            cam:SnapTo(GetUnitById(gun):GetPosition(), nil, 40)
+            WaitSeconds(0.5)
+            local s = view:Project(GetUnitById(gun):GetPosition())
+            local told = "no target told"
+            for i = 1, 24 do
+                moho64ui_MouseMove(s[1] + math.mod(i, 2), s[2])
+                WaitSeconds(0.25)
+                local f = (GetRolloverInfo() or {}).focus
+                if f then
+                    told = ""
+                    for k, v in f do told = told .. tostring(k) .. "=" .. tostring(v) .. " " end
+                end
+            end
+            SelectUnits({GetUnitById(gun)})
+            IssueCommand("Stop")
+            WaitSeconds(1)
+            return told, ordered == tostring(id)
+        end
+        local real, realOrdered = aimed(jammer)
+        local fake, fakeOrdered = aimed(pick.id)
+        check("the gun was ordered at both", realOrdered and fakeOrdered, tostring(realOrdered) .. " " .. tostring(fakeOrdered))
+        check("aiming at the false one its panel tells what it tells of the real one", fake == real and real == "blueprintId=unknown ", tostring(fake) .. " / " .. tostring(real))
     end
     -- seen through: eyes of ours among them
     for i = 0, 3 do make(army, 'uea0101', ex + math.cos(i * 1.57) * 12, ez + math.sin(i * 1.57) * 12, "eyes" .. i) end
