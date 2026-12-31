@@ -78,6 +78,7 @@ std::string WritePropLooks(const PropLooks& looks) {
     if (l.also[0] >= 0) out += ", \"also\": [" + Number(l.also[0]) + ", " + Number(l.also[1]) + ", " + Number(l.also[2]) + "]";
     if (l.alsoShare > 0) out += ", \"also_share\": " + Number(l.alsoShare);
     if (!l.finish.empty()) out += ", \"finish\": \"" + l.finish + "\", \"finish_variant\": " + std::to_string(l.finishVariant);  // [m1finish]
+    if (!l.finish.empty() && l.finishTone != 1) out += ", \"finish_tone\": " + Number(l.finishTone);  // [finishtone]
     out += "}";
   }
   return "{" + out + "}";
@@ -103,6 +104,7 @@ PropLooks ReadPropLooks(const JsonValue& json) {
     if (!finish.empty() && finish.size() <= 40 && finish.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == std::string::npos) {
       l.finish = finish;
       l.finishVariant = v["finish_variant"].NumberOr(0) == 1 ? 1 : 0;  // (as PropFinishes reads it: 1, else 0)
+      l.finishTone = Within(v["finish_tone"], 0.0499f, 4, 1);               // (as PropFinishes)
     }
     looks.by.emplace(name, l);
   }

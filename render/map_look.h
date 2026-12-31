@@ -88,10 +88,12 @@ struct MapLook {
 // when some prop of the map has one (MeshRenderer::finishes): ash_bush a bush's leaves in her palette, its 512-px leaf pictures
 // cut a little more at a middle distance and its light kept from glaring; dust_strip dust over a dark strip (her two numbers
 // alike); fractures a rock's face cracked and darkened, variant 0 her first (half, with fissures), 1 her second (stronger,
-// without).
+// without); its "finish_tone" (0.05 .. 4, 1 = as it is) how bright the rock colour it lays over the prop's own is: the entry's
+// "brightness" reaches the prop's own only.
 struct PropFinishes {
   // By an entry's name: what each draw of its props gives the shader (kind6.y, which reads below 0 as none elsewhere):
-  // -(2 * finish + variant), finish 1 ash_bush, 2 dust_strip, 3 fractures; 0 an entry without one
+  // -(2 * finish + variant), finish 1 ash_bush, 2 dust_strip, 3 fractures; 0 an entry without one. [finishtone] Its fraction,
+  // under a half: finish_tone / 8.5, none for 1
   std::map<std::string, float> by;
   bool Any() const;
   // The code of a prop drawn by the blueprint `drawn` that the map gives as `given` (the same, but for the season's): as
