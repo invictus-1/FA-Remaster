@@ -720,7 +720,8 @@ size_t ModelCache::UnitsAsked(bool plain) const {
   const ModelCache* of = plain ? plainUnits_.get() : this;
   if (!of) return 0;
   size_t left = 0;
-  for (const Ahead& a : of->ahead_) left += of->asked_.count(a.to);
+  for (const Ahead& a : of->ahead_)
+    if (!a.wreckOnly) left += of->asked_.count(a.to);  // (a kind's wreck made later on: its model is there already, nobody waits)
   if (shotsAhead)
     for (const ShotAhead& s : of->shots_) left += of->asked_.count(s.path);
   return left;
