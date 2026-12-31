@@ -246,6 +246,7 @@ bool SimFrames::TakeSight(std::vector<uint8_t>* grid, int* cells) {
   int n = 0, focus = 0;
   float mapWidth = 0, mapHeight = 0;
   bool noFog = false;
+  std::vector<uint8_t> given;  // [seenkept]
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!sightJobNew_) {
@@ -260,6 +261,7 @@ bool SimFrames::TakeSight(std::vector<uint8_t>* grid, int* cells) {
     sightJob_.swap(sightCircles_);
     n = sightCells_, focus = sightFocus_, noFog = sightNoFog_;
     mapWidth = sightWidth_, mapHeight = sightHeight_;
+    if (sightGivenOf_ == focus) given.swap(sightGiven_);
   }
   const auto sightStart = std::chrono::steady_clock::now();
   const size_t count = static_cast<size_t>(n) * static_cast<size_t>(n);
@@ -267,6 +269,8 @@ bool SimFrames::TakeSight(std::vector<uint8_t>* grid, int* cells) {
     sightEver_.assign(count, 0);
     sightEverOf_ = focus;
   }
+  if (given.size() == count)  // [seenkept] (a loaded game, or a replay gone over to another army, keeps its explored ground)
+    for (size_t i = 0; i < count; ++i) sightEver_[i] |= given[i];
   // each cell: how much of it the circles clear, from its centre's distance to each circle's rim, over a soft band one and a
   // half cells wide; seen now where the centre lies inside a circle
   sightShare_.assign(count, noFog ? 1.0f : 0.0f);
@@ -559,7 +563,20 @@ void SimFrames::Beat(const moho::Sim& sim) {
           noFog = !covered && (moho::ReconAt(sim, focus, at) & moho::kReconSeenNow) != 0;
         }
       }
+      // [seenkept] what the game has kept of the ground ever seen: asked when the army is a new one (the first beat after a start or
+      // a load too), then every 30th beat, for the beats no picture was drawn of and for an ally won meanwhile. In a game
+      // without the option it answers at once with nothing.
+      std::vector<uint8_t> given;
+      if (groundAskedOf_ != focus || sim.tick() - groundAskedAt_ >= 30) {
+        groundAskedOf_ = focus;
+        groundAskedAt_ = sim.tick();
+        moho::GroundSeen(sim, focus, cells, cells, &given);
+      }
       std::lock_guard<std::mutex> lock(mutex_);
+      if (!given.empty()) {
+        sightGiven_.swap(given);
+        sightGivenOf_ = focus;
+      }
       sightCircles_.swap(circles);
       sightNoFog_ = noFog;
       sightFocus_ = focus;
