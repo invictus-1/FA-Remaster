@@ -37,6 +37,13 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
+## 109. To the ui: the package refuses shader files of an unknown compiler (2026-12-31; not blocking)
+
+`ui/tools/package.py` copies the shipped shader set name for name. With `dxctag` a file compiled by a DXC library that is not
+in `kShippedDxc` (render/gfx_vulkan_dxc.cpp) carries a mark in its name, `<hash>-xxxxxxxx.dxil` / `.spv`, and the game looks for
+shipped files without one: such a set would be shipped and never found. Please let the package stop with an error when a name
+in the shader folder has a "-". Then `kShippedDxc` must be given the new library first.
+
 ## 108. To the engine: a part of a file read (2026-12-25; for the hitch at a new kind's first sight; a fall-back without it)
 **What:** `std::optional<std::string> Vfs::ReadPart(std::string_view vpath, uint64_t offset, uint64_t size) const;` beside ReadFile, safe on several threads at
 once as that is: these bytes of the file as ReadFile would give it. Nothing where that is not cheap or not known (an archive's packed entry, a file whose first eight
