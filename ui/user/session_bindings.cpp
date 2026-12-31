@@ -1103,6 +1103,28 @@ void DeliverSpeedNotes(lua_State* L) {
   }
 }
 
+// The colour of a blip never made out, by radar or sonar alone (GameColors.UnidentifiedColor, a mod's too: the original
+// takes it for such an icon, 0x85db11). Read once a game; FF808080 where the file has none.
+uint32_t UnidentifiedColorForWorld(lua_State* L) {
+  UserState* user = UserState::From(L);
+  if (user->unidentifiedColor) return user->unidentifiedColor;
+  user->unidentifiedColor = 0xff808080u;
+  const int top = lua_gettop(L);
+  lua_getglobal(L, "import");
+  lua_pushstring(L, "/lua/GameColors.lua");
+  if (lua_pcall(L, 1, 1, 0) == 0 && lua_istable(L, -1)) {
+    lua_pushstring(L, "GameColors");
+    GetHostTable(L, -2);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, "UnidentifiedColor");
+      GetHostTable(L, -2);
+      if (lua_isstring(L, -1)) user->unidentifiedColor = ParseColor(lua_tostring(L, -1)) | 0xff000000u;
+    }
+  }
+  lua_settop(L, top);
+  return user->unidentifiedColor;
+}
+
 void IconColorsForWorld(lua_State* L, std::vector<uint32_t>* out) {
   UserState* user = UserState::From(L);
   const int focus = user->economyCopied ? user->focusArmyCopy : -1;

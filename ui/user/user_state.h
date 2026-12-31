@@ -348,6 +348,7 @@ class UserState {
   // list, one 0xAARRGGBB per army counted from 0 (0: none given); IconColorsForWorld resolves them.
   bool teamColors = false;
   std::vector<uint32_t> teamColorTable;
+  uint32_t unidentifiedColor = 0;  // UnidentifiedColorForWorld's, 0 until it is read
   // The camera the cinematic camera took over from (the main world view's, by name) while it is on; empty while it
   // is off (worldview.cpp: CineCameraCommand, and the input that hands the camera back).
   std::string cineCamera;
@@ -1119,8 +1120,8 @@ struct LookSettings {
   // are: which is which is INFERRED). Here off leaves them all out, as the cinematics' switch does.
   bool iconsDrawn = true;
   bool bloom = true;
-  // ren_MinimapRanges (FAF 3840: the minimap's range rings drawn only while on, Cartographic::Render 0x7d19ff): kept
-  // for the scripts that set it; our minimap draws no range rings (the renderer, ui request 44), so it changes nothing.
+  // ren_MinimapRanges (FAF 3840: the minimap's range rings drawn only while on, Cartographic::Render 0x7d19ff): given to
+  // the picture, whose minimap draws the rings since 31 December 2026 (WorldPicture::minimapRanges).
   bool minimapRanges = true;
   float bloomIntensity = 1.5f;
   // ui_SelectTolerance (FAF's world view sets it from the options' Selection Threshold, 10 / 10 /
@@ -1641,6 +1642,7 @@ bool UnitPlace(lua_State* L, uint32_t id, float position[3], float orientation[4
 // The strategic icons' colours by army counted from 0 while TeamColorMode is on and there is a focus
 // army, else while Colour Vision is on (its palette's); empty: the armies' own colours (session_bindings.cpp).
 void IconColorsForWorld(lua_State* L, std::vector<uint32_t>* out);
+uint32_t UnidentifiedColorForWorld(lua_State* L);  // (the icons of blips never made out; session_bindings.cpp)
 // The armies' colours on the units themselves for the picture (Colour Vision's palette, or empty: the game's own).
 void ArmyColorsForWorld(lua_State* L, std::vector<uint32_t>* out);
 // The player asks for the game to pause or to go on (user_units.cpp): written into the orders

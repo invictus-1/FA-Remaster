@@ -854,6 +854,8 @@ struct GameSession::Picture : WorldSource {
       std::copy(scene.playableRect, scene.playableRect + 4, playableNow);
       picture.SetPlayableRect(playableNow[0], playableNow[1], playableNow[2], playableNow[3]);
     }
+      if (looks.minimapRanges != picture.minimapRanges) picture.minimapRanges = looks.minimapRanges;  // (ren_MinimapRanges)
+    picture.SetUnidentifiedColor(scene.unidentifiedColor);
     // The strategic icons' team colours (TeamColorMode), when they change.
     if (scene.armyColors != armyColorsNow) {  // (render request 36)
       armyColorsNow = scene.armyColors;
