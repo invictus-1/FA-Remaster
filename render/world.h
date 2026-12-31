@@ -288,9 +288,12 @@ class World {
   int focusArmy = -1;    // the army the picture is for, counted from 0 (-1: no one army): whose work is shown
   // The strategic icons' colours by army (from 0), in place of the armies' own (the game's "team colour"
   // button, TeamColorMode: only the icons change, the models keep their army's colour); empty: the
-  // armies' own. A blip not yet known stays as it is.
+  // armies' own. A blip never seen has `unidentifiedColor`, whatever its army.
   std::vector<Vec3> iconColors;
   Vec3 IconColor(uint32_t army, Vec3 own) const { return army < iconColors.size() ? iconColors[army] : own; }
+  // [greyblip] The symbol of a unit known by radar, sonar or omni alone and never seen: no army's colour, as the original's
+  // (RenderUnitIcon 0x85db11: without the "seen at some time" bit, GameColors.lua's UnidentifiedColor, FF808080).
+  Vec3 unidentifiedColor{128 / 255.0f, 128 / 255.0f, 128 / 255.0f};
   // The height of what one stands on there: the ground, or the water's surface over it.
   float GroundHeight(float x, float z) const;
   float BedHeight(float x, float z) const { return haveMap_ ? map.Height(x, z) : 0; }  // (the ground alone, also under the water)

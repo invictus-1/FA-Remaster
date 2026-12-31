@@ -2990,6 +2990,10 @@ void WorldPicture::SetIconColors(const std::vector<uint32_t>& argbByArmy) {
     out.push_back({static_cast<float>((c >> 16) & 0xff) / 255.0f, static_cast<float>((c >> 8) & 0xff) / 255.0f, static_cast<float>(c & 0xff) / 255.0f});
 }
 
+void WorldPicture::SetUnidentifiedColor(uint32_t argb) {
+  if (impl_->world) impl_->world->unidentifiedColor = {static_cast<float>((argb >> 16) & 0xff) / 255.0f, static_cast<float>((argb >> 8) & 0xff) / 255.0f, static_cast<float>(argb & 0xff) / 255.0f};
+}
+
 void WorldPicture::SetArmyColors(const std::vector<uint32_t>& argbByArmy) {
   std::vector<Vec3>& out = impl_->armyColorsOverride;
   out.clear();
@@ -3327,7 +3331,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       if (!MinimapProject({u.position[0], u.position[1], u.position[2]}, &x, &y)) continue;
       const Vec3 own = m.armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : m.armyColors[u.Army() % m.armyColors.size()];
       const bool unknownBlip = u.Blip() && !remembered && !u.SeenBefore();
-      const Vec3 color = unknownBlip ? own : w.IconColor(u.Army(), own);  // (the team colour button's, where it is on)
+      const Vec3 color = unknownBlip ? w.unidentifiedColor : w.IconColor(u.Army(), own);  // ([greyblip]; the team colour button's, where it is on)
       const bool blinkedOut = u.hitTick != 0 && w.focusArmy >= 0 && static_cast<int>(u.Army()) == w.focusArmy && w.icons.BlinkedOut(u.hitTick, m.frame.tick, m.frame.blend);  // [hitblink]
       if (!blinkedOut) w.icons.Blit(kind, color, w.selected.count(u.id) != 0, static_cast<int>(x), static_cast<int>(y), m.mapPixels.data(), width, height, u.Blip() && !remembered, u.SeenBefore());
     }

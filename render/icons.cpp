@@ -444,8 +444,8 @@ bool StrategicIcons::BarsAnchor(size_t from, float* x, float* y) const {
   bool any = false;
   for (size_t i = from; i < bars_.size(); ++i) {
     const Bar& bar = bars_[i];
-    // (as Draw: the bar from floor(y), max(thick, 2) pixels high at this frame's scale)
-    const float bottom = std::floor(bar.y) + std::max(bar.thick, 2.0f) * pixel_;
+    // (as Draw: the bar from floor(y), `thick` of the screen's own pixels high)
+    const float bottom = std::floor(bar.y) + bar.thick;
     *x = std::floor(bar.x);
     *y = any ? std::max(*y, bottom) : bottom;
     any = true;
@@ -587,10 +587,10 @@ void StrategicIcons::Draw() {
     for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
   };
   for (const Bar& bar : bars_) {
-    const float half = std::floor(bar.width * 0.5f), x0 = std::floor(bar.x) - half, y0 = std::floor(bar.y), high = std::max(bar.thick, 2.0f) * pixel_;
+    const float half = std::floor(bar.width * 0.5f), x0 = std::floor(bar.x) - half, y0 = std::floor(bar.y), high = bar.thick;  // ([thinbars] not times pixel_: the height is worked out in the screen's own pixels)
     rect(x0, y0, x0 + 2 * half, y0 + high, 0xff000000u);
-    // 0xAABBGGRR: green, yellow at middling health, red when low; a unit's work in orange, its shield in pale blue
-    const uint32_t color = bar.kind == 1 ? 0xff0098ffu : bar.kind == 2 ? 0xffffc040u : bar.fraction > 0.5f ? 0xff20ff20u : bar.fraction > 0.25f ? 0xff10e8ffu : 0xff2020ffu;
+    // 0xAABBGGRR: green above three quarters, yellow above one, else red (the original's 0xf57ba4, 0xf57ba8); a unit's work in orange, its shield in pale blue
+    const uint32_t color = bar.kind == 1 ? 0xff0098ffu : bar.kind == 2 ? 0xffffc040u : bar.fraction > 0.75f ? 0xff20ff20u : bar.fraction > 0.25f ? 0xff10e8ffu : 0xff2020ffu;
     // ([workbar] a unit's work filled as far as it has come, from empty: Chris's big test of 2026-11-01, a mex's upgrade
     // "starts with too much orange it should be empty then fill" - the least filling of two pixels, a tenth of a small
     // building's bar on his 4K screen, showed at once. Life and shield keep it: a unit near death still shows its red.)

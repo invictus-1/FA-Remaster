@@ -5779,7 +5779,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
       // [hitblink] (the focus army's own just hit: its symbol is out in some frames)
       const bool blinkedOut = u.hitTick != 0 && focusArmy >= 0 && static_cast<int>(u.Army()) == focusArmy && icons.BlinkedOut(u.hitTick, frame.tick, frame.blend);
-      if (!blinkedOut) icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known);
+      if (!blinkedOut) icons.Add(kind, position, blip && !known ? unidentifiedColor : IconColor(u.Army(), color), isSelected, blip, known);
       const Model* bracketed = (isSelected || u.id == hover) && !blip
                                    ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); })
                                    : nullptr;
@@ -5878,7 +5878,8 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         toEye = flat > 1e-3f ? toEye * (1 / flat) : Vec3{0, 0, 1};
         const Vec3 at = position + toEye * kind->lifeBarOffset;
         const float wide = std::clamp(kind->lifeBarSize / perPixel, 10.0f, 900.0f);
-        const float thick = std::clamp(std::floor(kind->lifeBarHeight / perPixel + 0.5f), 3.0f, 14.0f);
+        // ([thinbars] the original's height, 0x85cd40: the blueprint's in the screen's own pixels, here whole ones, never none)
+        const float thick = std::max(std::floor(kind->lifeBarHeight / perPixel), 1.0f);
         // (the life bar, under it the shield's where the unit has one up, under that its work)
         const bool shield = life && !photo && (u.hasShield || u.shieldRatio > 0);  // (down: an empty bar)
         const size_t before = icons.BarCount();
