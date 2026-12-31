@@ -389,6 +389,50 @@ bool Reflect(const std::vector<uint32_t>& made, SpirvShader* out) {
   return true;
 }
 
+// [dxctag] The compiler library's part in a kept file's name: nothing for the library the builds are shipped with (what every
+// player's cache was made with so far, and the shipped shaders' names), a mark of its own for any other: what one compiler made
+// is not taken for another's, and nobody's files have to be cleared. Told by the file's size and its two ends (the build's own
+// stamps stand there), read once.
+struct DxcFile {
+  uint64_t size, ends;
+};
+constexpr DxcFile kShippedDxc[] = {
+    {22274872u, 0x92952958ca44bf5bull},  // Windows, dxcompiler.dll, since 1.0
+};
+const std::string& DxcTag() {
+  static const std::string tag = [] {
+#if defined(_WIN32)
+    FILE* f = _wfopen(DxcBeside().c_str(), L"rb");
+#else
+    Dl_info of{};
+    const CreateInstanceFn create = DxcCreate();
+    FILE* f = create && dladdr(reinterpret_cast<void*>(create), &of) && of.dli_fname ? fopen(of.dli_fname, "rb") : nullptr;
+#endif
+    if (!f) return std::string();  // (no compiler: only what is there already can be used)
+    constexpr long kEnd = 65536;
+    std::vector<uint8_t> part(static_cast<size_t>(kEnd));
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](long at) {
+      fseek(f, at, SEEK_SET);
+      const size_t n = fread(part.data(), 1, part.size(), f);
+      for (size_t i = 0; i < n; ++i) h = (h ^ part[i]) * 1099511628211ull;
+    };
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    mix(0);
+    mix(std::max(0L, size - kEnd));
+    fclose(f);
+    for (const DxcFile& k : kShippedDxc)
+      if (k.size == static_cast<uint64_t>(size) && k.ends == h) return std::string();
+    printf("render: shaders: the compiler library is not the one the builds come with (%ld bytes, %016llx): what it compiles is kept under names of its own\n", size,
+           static_cast<unsigned long long>(h));
+    char name[24];
+    snprintf(name, sizeof name, "-%08x", static_cast<unsigned>(h ^ (h >> 32)));
+    return std::string(name);
+  }();
+  return tag;
+}
+
 // The file a compile is kept in, under a hash of everything that goes into it (empty: none kept).
 std::string CacheFile(const std::string& cacheDir, const char* version, const std::string& source, const std::vector<std::wstring>& args,
                       const char* extension) {
@@ -407,8 +451,8 @@ std::string CacheFile(const std::string& cacheDir, const char* version, const st
       const uint8_t two[2] = {static_cast<uint8_t>(c & 0xff), static_cast<uint8_t>((c >> 8) & 0xff)};
       mix(two, sizeof two);
     }
-  char name[48];
-  snprintf(name, sizeof name, "%016llx.%s", static_cast<unsigned long long>(h), extension);
+  char name[64];
+  snprintf(name, sizeof name, "%016llx%s.%s", static_cast<unsigned long long>(h), DxcTag().c_str(), extension);  // [dxctag]
   return cacheDir + "/" + name;
 }
 
@@ -430,7 +474,9 @@ std::string ShippedName(const std::string& cached) {
     if (gDistrusted.count(cached)) return {};
   }
   const size_t slash = cached.find_last_of("/\\");
-  return gShipped + "/" + (slash == std::string::npos ? cached : cached.substr(slash + 1));
+  std::string name = slash == std::string::npos ? cached : cached.substr(slash + 1);
+  if (const size_t tag = name.find('-'); tag != std::string::npos) name.erase(tag, name.find('.') - tag);  // [dxctag] (theirs have none)
+  return gShipped + "/" + name;
 }
 // [cacheclean] a cached shader that is read is dated today (once a day at most): TidyShaderCache goes by that date
 void DateRead(const std::string& cached) {
