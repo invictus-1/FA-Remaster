@@ -548,6 +548,21 @@ void ReconGrid(const Sim& sim, int army, int w, int h, std::vector<uint8_t>* out
 // old; 0 = the army has no blip of it. Anything that is not a unit (a projectile, a prop, a shield): ReconAt its
 // position. 0 if there is no such entity.
 uint32_t ReconOf(const Sim& sim, int army, uint32_t entityId);
+// A jammer's FAKE blips that the army's recon holds now (army: 1-based), in the order they were made: each stands off its
+// source at a place of its own and moves with it. The original hands the interface every blip its focus army holds, real or
+// fake (ReconBlip::UpdateVisibility 0x5bee40); the real ones are the units themselves here (UnitView::recon). The army does
+// not know a fake from a unit until kReconKnownFake is set (seen through by sight, omni or an ally's jammer). Without an
+// army (an observer) there are none. Read once per beat, after Tick().
+struct FakeBlipView {
+  uint32_t id = 0, source = 0;  // the blip's own entity id (0x3.......), and its jammer's
+  int army = 0;                 // the jammer's army, 1-based
+  std::string blueprint;        // the jammer's
+  float position[3] = {0, 0, 0}, previous[3] = {0, 0, 0}, orientation[4] = {0, 0, 0, 1};  // (x, y, z, w)
+  uint32_t recon = 0;           // ReconBits
+  int layer = 0;                // the jammer's, as UnitView::layer (ReconBlip::Refresh copies it)
+};
+int ViewLayerBits(const std::string& layer);  // UnitView::layer of a layer's name
+void FakeBlipViews(const Sim& sim, int army, std::vector<FakeBlipView>* out);
 
 std::vector<ArmyView> ArmyViews(const Sim& sim);
 // army: 1-based; an army that does not exist gives zeros.
@@ -644,6 +659,9 @@ void PropsSeen(Sim& sim, std::vector<PropSeenView>* out);
 // Every living unit with a name of its own (UnitStateView::customName): its entity id and the name, in UnitViews' order.
 // One pass over the units without the scripts' state, for names drawn each frame (ui request 92's companion).
 void NamedUnits(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* out);
+// The same for the picture under a unit's strategic icon (Unit:SetStrategicUnderlay: the campaign's objective units): the
+// texture's name as the script gave it.
+void UnitUnderlays(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* out);
 // One unit's state for the panels (false: no such unit). Not const: the live caps are read through the scripts'
 // state. Ask for the units on screen, not for all of them every beat.
 bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out);

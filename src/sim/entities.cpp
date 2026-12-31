@@ -1281,7 +1281,6 @@ const Attr kAttrs[] = {
     {"Unit", "SetBusy", nullptr, 0, 0},
     {"Unit", "SetBlockCommandQueue", nullptr, 0, 0},
     {"Unit", "SetImmobile", nullptr, 0, 0},
-    {"Unit", "SetStrategicUnderlay", nullptr, 0, 0},
     {"UnitWeapon", "SetEnabled", nullptr, 0, 0},
     {"UnitWeapon", "SetFireControl", "IsFireControl", 2, 0},
     {"UnitWeapon", "SetFiringRandomness", "GetFiringRandomness", 1, 0},
@@ -1314,6 +1313,13 @@ int l_SetStat(lua_State* L) {
   return 1;
 }
 
+// Unit:SetStrategicUnderlay(icon): the ring under its strategic icon (the campaign's objective units, 0x67b0c0); only shown.
+int l_SetStrategicUnderlay(lua_State* L) {
+  Unit* u = CheckObject<Unit>(L, 1);
+  const char* icon = lua_tostring(L, 2);
+  u->strategicUnderlay = icon ? icon : "";
+  return 0;
+}
 // Unit:SetCustomName(name) 0x6cdb80: two arguments, the name a string (else "string expected"); kept on the unit as it is.
 int l_SetCustomName(lua_State* L) {
   Unit* u = CheckObject<Unit>(L, 1);
@@ -1587,6 +1593,7 @@ void RegisterEntityBindings(lua_State* L) {
   SetMethod(L, "Unit", "IsBeingBuilt", l_IsBeingBuilt);
   SetMethod(L, "Unit", "GetStat", l_GetStat);
   SetMethod(L, "Unit", "SetStat", l_SetStat);
+  SetMethod(L, "Unit", "SetStrategicUnderlay", l_SetStrategicUnderlay);
   SetMethod(L, "Unit", "SetCustomName", l_SetCustomName);
   for (const auto& a : kAttrs) {
     PushClassTable(L, a.cls);

@@ -1231,7 +1231,17 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   };
   std::vector<PropSeenView> seenList;
   std::vector<PropEvent> seenPropEvents;
+  // MOHO64_DEBUG_FAKES=1 (a check): every 100 beats, for each army that holds any, a jammer's fake blips as a host gets them
+  static const bool fakesLog = getenv("MOHO64_DEBUG_FAKES") != nullptr;
+  std::vector<FakeBlipView> fakes;
   auto takePropsSeen = [&] {
+    for (int a = 1; fakesLog && sim.tick() % 100 == 0 && a <= static_cast<int>(sim.armies().size()); ++a) {
+      FakeBlipViews(sim, a, &fakes);
+      if (!fakes.empty())
+        Logf(LogLevel::Info, "fakes: tick %u: army %d holds %zu; the first: %#x of %#x %s (army %d) at %.2f %.2f, recon %#x", sim.tick(), a,
+             fakes.size(), fakes[0].id, fakes[0].source, fakes[0].blueprint.c_str(), fakes[0].army, fakes[0].position[0],
+             fakes[0].position[2], fakes[0].recon);
+    }
     if (propsSeenLog <= 0 || !sim.collectPropsSeen) return;
     std::set<uint32_t> created;
     if (propsSeenLog >= 2 && !o.view) {

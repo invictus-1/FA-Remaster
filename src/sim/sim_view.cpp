@@ -78,6 +78,16 @@ static uint32_t ViewToggleCaps(const Unit* u) {
 
 void UnitViews(const Sim& sim, std::vector<UnitView>* out) { UnitViews(sim, 0, out); }
 
+int ViewLayerBits(const std::string& l) {
+  if (l == "Land") return 1;
+  if (l == "Seabed") return 2;
+  if (l == "Sub") return 4;
+  if (l == "Water") return 8;
+  if (l == "Air") return 16;
+  if (l == "Orbit") return 32;
+  return 0;
+}
+
 void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out) {
   const bool withRecon = reconArmy >= 1 && static_cast<size_t>(reconArmy) <= sim.armies().size();
   // (the scratch lists keep their memory from call to call, per calling thread)
@@ -121,15 +131,6 @@ void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out) {
     const Entity* t = ref ? sim.FindEntity(ref) : nullptr;
     return t ? t->id : 0xffffffffu;
   };
-  auto layerBits = [](const std::string& l) {
-    if (l == "Land") return 1;
-    if (l == "Seabed") return 2;
-    if (l == "Sub") return 4;
-    if (l == "Water") return 8;
-    if (l == "Air") return 16;
-    if (l == "Orbit") return 32;
-    return 0;
-  };
   // In place: the views that are there keep their strings' and lists' memory; every other field starts from a fresh
   // view's, so nothing of the unit that had the slot before stays.
   out->resize(live);
@@ -146,7 +147,7 @@ void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out) {
       v.blueprint = std::move(bp), v.mesh = std::move(mesh);
       v.attachedUnits = std::move(attachedUnits), v.weapons = std::move(weapons);
     }
-    v.layer = layerBits(u->layer);
+    v.layer = ViewLayerBits(u->layer);
     v.attached = u->parentId != 0;
     {
       const uint32_t me = EntityRef(u);
@@ -722,6 +723,11 @@ void NamedUnits(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* o
   out->clear();
   for (const Unit* u : sim.units())
     if (!u->dead && !u->destroyQueued && !u->customName.empty()) out->emplace_back(u->id, u->customName);
+}
+void UnitUnderlays(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* out) {
+  out->clear();
+  for (const Unit* u : sim.units())
+    if (!u->dead && !u->destroyQueued && !u->strategicUnderlay.empty()) out->emplace_back(u->id, u->strategicUnderlay);
 }
 
 bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out) {
