@@ -468,6 +468,12 @@ def cmd_program(a):
         src = os.path.abspath(a.shaders)
         if not os.path.isdir(src):
             fail(f"--shaders {src}: no such folder")
+        # "<hash>-xxxxxxxx.dxil" / ".spv": compiled by a library the program does not know as the shipped one
+        # (kShippedDxc in render/gfx_vulkan_dxc.cpp); a player's program would never find it.
+        marked = [rel for rel in walk_files(src) if "-" in os.path.basename(rel) and rel.lower().endswith((".dxil", ".spv"))]
+        if marked:
+            fail(f"--shaders {src}: {len(marked)} files are marked as made by another shader compiler ({marked[0]}): "
+                 "give kShippedDxc (render/gfx_vulkan_dxc.cpp) that library first, then make the set anew")
         n = 0
         for rel in walk_files(src):
             copy_file(os.path.join(src, rel), os.path.join(stage, "shaders_shipped", rel))

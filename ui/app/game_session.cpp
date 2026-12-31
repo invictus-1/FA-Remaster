@@ -854,7 +854,6 @@ struct GameSession::Picture : WorldSource {
       std::copy(scene.playableRect, scene.playableRect + 4, playableNow);
       picture.SetPlayableRect(playableNow[0], playableNow[1], playableNow[2], playableNow[3]);
     }
-      if (looks.minimapRanges != picture.minimapRanges) picture.minimapRanges = looks.minimapRanges;  // (ren_MinimapRanges)
     picture.SetUnidentifiedColor(scene.unidentifiedColor);
     // The strategic icons' team colours (TeamColorMode), when they change.
     if (scene.armyColors != armyColorsNow) {  // (render request 36)
@@ -930,6 +929,7 @@ struct GameSession::Picture : WorldSource {
     // The cinematics' switches (UI_NisRenderIcons, ren_SelectBoxes, ren_Oblivion).
     if (!lookApplied || looks.strategicIcons != lookNow.strategicIcons || looks.iconsDrawn != lookNow.iconsDrawn)
       picture.SetStrategicIcons(looks.strategicIcons && looks.iconsDrawn);
+    picture.minimapRanges = looks.minimapRanges;  // (ren_MinimapRanges)
     if (!lookApplied || !(looks.shotIcons == lookNow.shotIcons)) {  // (the console's variables of the shots' icons, the blink)
       const LookSettings::ShotIcons& s = looks.shotIcons;
       render::ShotIconSettings shots;
