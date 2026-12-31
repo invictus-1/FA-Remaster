@@ -382,6 +382,7 @@ class ModelCache {
   // (up to 9 ms). The drawing model alone, by the very calls World makes: Blueprint, and ShotByUnit where the unit has one of
   // its own. Set each frame by World (readAhead, room on the card, the remastered effects).
   bool shotsAhead = false;
+  bool wrecksAhead = false;  // [wreckahead] (set by the world each frame: room on the card, the game's first frames over)
   int shotsMade = 0;  // (so far)
   size_t AheadLeft() const { return ahead_.size(); }  // [spikes] (kinds asked for and not made yet)
   int madeAhead = 0;  // [hitches] (models made ahead so far)
@@ -626,6 +627,7 @@ class ModelCache {
     // 4 a remastered kind's own wreck (its files asked for with the kind's)
     int stage = 0;
     bool wreck = false;  // [spikes] (it has a remastered wreck of its own: made after the model)
+    bool wreckOnly = false;  // [wreckahead] (its model is made: its wreck's files alone)
     bool wreckAsked = false;              // [spikes] (its wreck's textures named by its blueprint asked for: wreckFiles)
     std::vector<std::string> wreckFiles;
     std::string meshesOf;                 // [spikes] (its meshes' job's `what`: MeshJob)
@@ -680,6 +682,7 @@ class ModelCache {
   std::vector<Ahead> ahead_;
   std::unordered_set<std::string> asked_;  // [unitslive] (AskUnits' kinds and shots, the last time)
   std::vector<std::string> aheadSeen_;  // (the kinds asked about, each once)
+  std::vector<std::string> wreckLater_;  // [wreckahead] the kinds made as they were wanted, whose own wrecks are to be made ahead
   bool makingAhead_ = false;
   gfx::Device* device_;
   const moho::Vfs* vfs_;

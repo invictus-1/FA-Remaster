@@ -720,7 +720,8 @@ size_t ModelCache::UnitsAsked(bool plain) const {
   const ModelCache* of = plain ? plainUnits_.get() : this;
   if (!of) return 0;
   size_t left = 0;
-  for (const Ahead& a : of->ahead_) left += of->asked_.count(a.to);
+  for (const Ahead& a : of->ahead_)
+    if (!a.wreckOnly) left += of->asked_.count(a.to);  // (a kind's wreck made later on: its model is there already, nobody waits)
   if (shotsAhead)
     for (const ShotAhead& s : of->shots_) left += of->asked_.count(s.path);
   return left;
@@ -762,7 +763,12 @@ const Model* ModelCache::Unit(const std::string& blueprintId, bool original) {
     if (listed != Looks().end()) m = FromDisplay(id, id, listed->second, std::string());
   }
   if (!m) m = Blueprint(UnitBlueprintPath(id), original);
-  if (readAhead && !original && !makingAhead_ && models_.size() != before) ReadAheadUpgrade(id);  // [hitches]
+  if (readAhead && !original && !makingAhead_ && models_.size() != before) {
+    ReadAheadUpgrade(id);  // [hitches]
+    // [wreckahead] A kind made as it was wanted (what stands there as a game opens or is loaded, among them) had its wreck made in
+    // the frame its first one died. Nothing is shown or said of it: a player learns nothing.
+    wreckLater_.push_back(id);
+  }
   return m;
 }
 
@@ -1672,9 +1678,10 @@ void ModelCache::MakeAhead(const std::vector<std::string>& unitIds) {
 // kind's own wreck's (RemasteredWreck). Its textures are made ahead, and its meshes (MeshJob, the meshes' own thread).
 void ModelCache::AskFiles(Ahead* a) {
   const std::string& id = a->to;
-  std::vector<std::string> listed = UnitFiles(id);
+  std::vector<std::string> listed;
+  if (!a->wreckOnly) listed = UnitFiles(id);
   const std::string preview = "/preview/" + id + "/";
-  a->wreck = !listed.empty() && !models_.count("wreck:" + id) && There(preview + id + "_wreck_lod0.scm");
+  a->wreck = (a->wreckOnly || !listed.empty()) && !models_.count("wreck:" + id) && There(preview + id + "_wreck_lod0.scm");
   if (a->wreck) {
     for (int i = 0; i < 8 && There(preview + id + "_wreck_lod" + std::to_string(i) + ".scm"); ++i)
       listed.push_back(preview + id + "_wreck_lod" + std::to_string(i) + ".scm");
@@ -1710,8 +1717,10 @@ void ModelCache::AskFiles(Ahead* a) {
     const size_t under = job.base.rfind('_');
     job.base = under == std::string::npos ? job.base.substr(0, job.base.rfind('.')) : job.base.substr(0, under);
   }
-  a->meshesOf = job.what;
-  AskMeshes(std::move(job));
+  if (!a->wreckOnly) {
+    a->meshesOf = job.what;
+    AskMeshes(std::move(job));
+  }
   if (a->wreck) {
     MeshJob wreck;
     wreck.what = "wreck:" + id;
@@ -2304,6 +2313,14 @@ bool ModelCache::AheadOwn() {
     ++k;
   }
   if (!kinds_.empty() && KindStep()) return true;  // [edgelive]
+  if (wrecksAhead && ahead_.empty() && !wreckLater_.empty()) {  // [wreckahead] (one at a time, after all else)
+    Ahead a;
+    a.to = std::move(wreckLater_.back());
+    wreckLater_.pop_back();
+    a.wreckOnly = true;
+    if (UnitMade(a.to)) AskFiles(&a);
+    if (a.wreck && !a.files.empty()) ahead_.push_back(std::move(a));
+  }
   return shotsAhead && !shots_.empty() && ShotStep();  // [shotahead] (after the units' own; those asked for wait while there is no room)
 }
 

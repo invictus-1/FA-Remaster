@@ -4402,6 +4402,8 @@ void AttackUpdate(Sim& sim, Unit* u, BuildTask& t, const AiTarget& target) {
       UnitWeapon* fw = TargetWeapon(sim, u, target);
       float ax = 0, az = 0;
       const bool adj = fw && FormationAdjustedOfForm(*fc, u, &ax, &az);
+      if (fw)  // (asked again for SetWeaponGoal, 0x5f323a after 0x5f31f6; see the same below)
+        if (UnitWeapon* again = TargetWeapon(sim, u, target)) fw = again;
       static const bool dbgForm = getenv("MOHO64_DEBUG_FORM") != nullptr;  // (read once)
       if (dbgForm)
         Logf(LogLevel::Info, "attack form %u unit %u track %d has %d lastPos %.3f %.3f weapon %d adjusted %d %.3f %.3f",
@@ -4423,6 +4425,12 @@ void AttackUpdate(Sim& sim, Unit* u, BuildTask& t, const AiTarget& target) {
   if (has) d.lastPos = TargetPos(sim, target, false);  // UpdatePos 0x5f2e90 (see InitAttack)
   if (IsNaN(d.lastPos)) d.lastPos = u->position;
   UnitWeapon* w = d.firstUpdate ? TargetWeapon(sim, u, target) : nullptr;
+  // The attacker is asked for its target weapon TWICE: whether there is one (0x5f32b6), then the weapon for SetWeaponGoal
+  // (0x5f32d5). Each CanAttackTarget draws a random target point for a weapon with AboveWaterTargetsOnly /
+  // BelowWaterTargetsOnly on a target on the seabed. Seen (probe jam1231, replay battle8000, beat 2787): unit 398's
+  // MainGun on 1050053, on the seabed: seven draws in the original, six in ours.
+  if (w)
+    if (UnitWeapon* again = TargetWeapon(sim, u, target)) w = again;
   Entity* e = target.type == 1 ? sim.FindEntity(target.entityId) : nullptr;
   {
     // MOHO64_DEBUG_ATTACKGOAL=<unit id>: what the attacker's goal is made from (the target, its points)
