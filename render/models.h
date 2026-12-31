@@ -220,7 +220,7 @@ struct FineMesh {
 
 struct Model {
   bool ok = false;
-  bool nothing = false;  // [zerosize] nothing to draw by its blueprint (size 0), and no file is missing: no box in its place either
+  bool nothing = false;  // [zerosize] nothing to draw by its blueprint (size 0, or [nomesh] no mesh named), and no file is missing: no box in its place either
   bool scrolls = false;  // one of its levels' treads scroll (ModelLod::scrolling)
   // [treadpace] what the simulation's two scroll amounts are multiplied by for this model (a remastered unit's
   // <file>_treads.bp, Treads { Pace = n }; 1: as they are). The amounts go by the unit's own blueprint (how far each

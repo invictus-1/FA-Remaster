@@ -1367,6 +1367,12 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
   const std::string from = DrawnOnly(path);
   if (!ReadSources(from, &sources, &m->scale, &error, &named)) {
     if (!error.empty()) fprintf(stderr, "render: model %s: %s\n", path.c_str(), error.c_str());
+    // [nomesh] A unit's blueprint that was read and names no mesh has nothing to show: FAF 3841's helper ZXA0003, which every
+    // mobile factory and carrier carries (it had a hidden mesh before). One with a mesh file of its own all the same (the
+    // game's or ours) keeps the box: that is a file not used, not a unit without a body.
+    if (error.empty() && named.empty() && path.size() > 8 && path.compare(path.size() - 8, 8, "_unit.bp") == 0 &&
+        !vfs_->Exists(dir + base + "_lod0.scm") && !vfs_->Exists("/preview/" + base + "/" + base + "_lod0.scm"))
+      m->nothing = true;
     // (a blueprint that names a mesh blueprint instead of holding its mesh: the debris a dying unit
     // throws, "/meshes/projectiles/debris_misc_04_mesh"; that one's levels, at this blueprint's scale)
     if (!named.empty()) {
