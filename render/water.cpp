@@ -1678,9 +1678,19 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #endif
   float glint = OceanGlint(-toPixel, sunDirection, glintSlope, glintSpread) * oceanLook3.y;
   [flatten] if (planetWater.w > 0) glint *= planetWater.w / (planetWater.w + glint);  // [planet] (PlanetLight::glare)
+  // [lakeglint] (SETONS_R's lakes lay flat white from one side: calm water keeps the sun's image narrow and very bright, and
+  // a whole small lake fits into it) held to a sheen, about a tenth of a white surface in the sun, that lets the water's own
+  // colour through: on sheltered water, and everywhere seen from far off, where no single glint shows. The open sea's
+  // glitter from nearer stays as it was.
+  float roughHere = water.r;
+#if SURF
+  roughHere *= openSea;
+#endif
+  float sheen = max(smoothstep(400, 800, distance), smoothstep(0, 0.5, 1 - roughHere));
+  glint /= 1 + 10 * sheen * glint;
   color += sunLight * (glint * shadow * (1 - foam));
 #else
-  [branch] if (shore.x > 0.5 && grain > kGlintFrom) {  // (closer in exactly as before)
+  [branch] if (grain > kGlintFrom) {  // (closer in exactly as before; [lakeglint] without waterDetail too: hard white clumps lay on lakes and sea)
     // (the swell's long trains, which a pixel far off still shows, counted among the slopes it takes in there: their even
     // tilt, mirrored by a widened lobe, lay as ruled stripes of light across the far sea)
     float far = smoothstep(kGlintFrom, kGlintTo, grain);
