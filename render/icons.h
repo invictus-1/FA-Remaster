@@ -57,7 +57,20 @@ class StrategicIcons {
     // [lifebarrule] No life, shield or work bar over it, whatever is asked: its blueprint says LifeBarRender = false (ferry beacons) or
     // Display.HideLifebars = true, as the original's icon pass reads them (0x85c00d, 0x85c08c).
     bool noLifeBar = false;
+    // [iconrules] It can fly (Air.CanFly); it is in the category CARRIER.
+    bool flies = false, carrier = false;
+    // The symbol of a unit under the mouse, plain and selected (<name>_over.dds, <name>_selectedover.dds; -1: none; -2: not asked for
+    // yet: read when one is first pointed at, so that a pack with a symbol for every unit still has room in the symbols' texture).
+    std::string name;
+    mutable int iconOver = -2, iconSelectedOver = -2;
   };
+  // [iconrules] What lies over what, as the original gathers them (0x85c25c..0x85c369) and draws them (0x85bbbf..0x85bcd5): units on
+  // the ground, those that fly, those whose blueprint sorts them below 65, the selected, the one under the mouse; over all, the places
+  // of a held formation (0x85c6e6). Within a group by the blueprints' priority, which the original does not ask there.
+  enum Layer { kGround = 0, kFlying = 1, kFirst = 2, kSelected = 3, kPointedAt = 4, kPlaces = 5 };
+  static int LayerOf(const Kind* kind, uint32_t unitLayer, bool selected, bool pointedAt) {
+    return pointedAt ? kPointedAt : selected ? kSelected : kind->priority < 0x41 ? kFirst : (unitLayer & 0x30) != 0 ? kFlying : kGround;
+  }
   // The kind a unit blueprint file describes ("/units/uel0201/uel0201_unit.bp"); read once.
   // Never null.
   const Kind* ForBlueprint(const std::string& blueprintPath);
@@ -78,7 +91,9 @@ class StrategicIcons {
   // `blip`: the unit is known by radar alone: its symbol at any distance, without its detail unless
   // `known` (the army has seen it before and knows what it is).
   // `share`: how much of it shows ([formlook] a unit's place in a held formation: a half).
-  void Add(const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false, float share = 1);
+  void Add(const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false, float share = 1, int layer = kGround, int under = -1);
+  // [underlay] The picture under a unit's symbol by its name ("icon_objective_primary": <name>_rest.dds), for Add's and Blit's `under`; -1: none.
+  int UnderlayIcon(const std::string& name);
   // [iconzoom] (Chris's second test, 2026-11-04: "drones seem to be faded their icons at certain viewing distance then pop
   // to full color at others") Where a unit at that place stands against its kind's fadeIn, as the original measures it
   // (CWldSession::RenderStrategicIcons 0x85c6a1..0x85c6e0): the width of the world the view spans at the depth (along the
@@ -96,7 +111,8 @@ class StrategicIcons {
   // `thick` high, `fraction` (0..1) of it filled, green down to red by how full; `drop` screen
   // pixels below the place (under the unit). Drawn with the symbols.
   // `kind` 1: the bar of a unit's work instead (a build, an upgrade, an enhancement: how far it
-  // is), filled in orange; 2: the bar of its shield (how much of it is left), filled in pale blue.
+  // is), filled in orange; 2: the bar of its shield (how much of it is left), filled in blue; 3: its fuel, in pale yellow;
+  // 4: its fuel run out, in red.
   void AddBar(Vec3 position, float fraction, float widthPixels, int kind = 0, float drop = 0, float thick = 4);
   // How many bars have been added this frame; and the point under those added since `from` (a count
   // before them): the middle of their width and the lower edge of the lowest, in pixels, as Draw lays
@@ -108,6 +124,8 @@ class StrategicIcons {
   // above the place.
   int MarkIcon(const std::string& name) { return Icon(name); }
   void AddMark(int icon, Vec3 position, float lift);
+  // [stunmark] A mark over a place, as its picture is, at the symbols' size and round their middle at every zoom ("stunned").
+  void AddPlainMark(int icon, Vec3 position);
   // [markzoom] A mark is twice its picture's size up to this zoom (Measure: about the camera's distance), then smaller in
   // step with the zoom, never under markSmall times its picture. markZoom 0: twice at every zoom, as before.
   float markZoom = 260.0f, markSmall = 0.75f;
@@ -128,7 +146,9 @@ class StrategicIcons {
   void AddUnder(int icon, Vec3 position, float alpha);
   // The same symbol drawn into plain pixels (0xAARRGGBB rows from the top, `width` x `height`), its
   // middle at (x, y): for pictures made without the graphics card (a minimap).
-  void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false) const;
+  void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false, bool pointedAt = false, int under = -1);
+  // Any of the pictures so, its middle at (cx, cy): its grey parts in `color`, none: all of it in its own colours.
+  void BlitPicture(int icon, const Vec3* color, int cx, int cy, uint32_t* pixels, int width, int height) const;
   // [projicons] The shots seen from far up, as the original's CWldSession::RenderProjectileIcons (0x8621b0) shows them in
   // every world view and on the minimap: a nuke, an antinuke and a shell of the great guns by the symbol its blueprint
   // names (StrategicIconName, a whole path), every other shot as a small square of Display.StrategicIconSize pixels.
@@ -188,14 +208,18 @@ class StrategicIcons {
     int icon;
     uint32_t color;  // 0xAABBGGRR; alpha: how far it has come in
     int priority;
+    int layer = 0;  // [iconrules] (Layer)
+    int under = -1;  // [underlay] the picture right under it, in its own colours
+    bool plain = false;  // [stunmark] itself in its own colours
   };
+  int PictureOf(const Kind* kind, bool selected, bool blip, bool known, bool pointedAt);
   struct Vertex {
     float x, y, u, v;
     uint32_t color;
   };
   struct Bar {
     float x, y, width, fraction;
-    int kind;  // 0 life, 1 work, 2 shield
+    int kind;  // 0 life, 1 work, 2 shield, 3 fuel, 4 no fuel left
     float thick;
   };
   std::vector<Bar> bars_;

@@ -3099,10 +3099,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const float perUnit = static_cast<float>(std::max(screenHeight_, 1)) / (2 * std::tan(camera.fovY * 0.5f));  // pixels a world unit takes at distance 1
     for (const Decals::Deposit& d : decals.Deposits()) {
       if (OutsidePlayable(d.position.x, d.position.z)) continue;  // (in the dark beyond the part that can be played)
-      const float away = Length(d.position - view.eye), full = std::max(d.cutoff * depositIconFrom, 1.0f);
+      const float away = Length(d.position - view.eye);
       const int k = 2.5f * perUnit / std::max(away, 1.0f) >= 16.0f * icons.Pixel() ? 1 : 0;
-      const float measure = decals.Measure(d.position, view.eye);  // [decalfade] (as its mark's fade measures it)
-      icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_[k] : massIcon_[k], d.position, Clamp((measure - full * 0.8f) / (full * 0.2f), 0, 1));
+      // ([iconrules] from a view 75 wide at the deposit, both kinds, whole at once: the original's ui_ResourceLODCutoff, 0x862e68)
+      if (icons.Measure(d.position) > 75 * depositIconFrom) icons.AddUnder(d.hydrocarbon ? hydrocarbonIcon_[k] : massIcon_[k], d.position, 1);
     }
   }
   lights.Begin(clock);
@@ -5518,13 +5518,13 @@ void World::TellBuilds(const Frame& frame) {
 void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   TellBuilds(frame);
   auto colorOf = [&](uint32_t army) { return armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[army % armyColors.size()]; };
-  // [formlook] the places of a held formation from far up: each unit's own symbol, half see-through, under the units' own (listed
-  // first)
+  // [formlook] the places of a held formation from far up: each unit's own symbol, half see-through, over the units' own
+  // ([iconrules] as the original: 0x85c6e6, after them)
   if ((!sidePicture || extraView) && !camera.cinematic)
     for (const Ghost& g : ghosts) {
       if (!g.formation || g.unit == 0xffffffffu || OutsidePlayable(g.position.x, g.position.z)) continue;
       const uint32_t army = (g.unit >> 20) & 0xff;
-      icons.Add(icons.ForBlueprint(models.UnitBlueprintPath(g.blueprint)), g.position, IconColor(army, colorOf(army)), false, false, false, 0.5f);
+      icons.Add(icons.ForBlueprint(models.UnitBlueprintPath(g.blueprint)), g.position, IconColor(army, colorOf(army)), false, false, false, 0.5f, StrategicIcons::kPlaces);
     }
   TakeDueCombat(static_cast<double>(frame.tick) + frame.blend);  // (hits, impacts, health whose beat is shown now: combat_)
   PushShips(frame);  // [shipmotion]
@@ -5772,14 +5772,24 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     }
     if (!u.Seen() && !blip && !remembered) continue;
     if (OutsidePlayable(position.x, position.z)) continue;  // (beyond the part of the map that can be played now)
+    bool withoutIcon = false;
     if (!blueprint.empty()) {  // its strategic icon, when it is far enough away
       if (u.blueprint >= iconKinds_.size()) iconKinds_.resize(frame.blueprints->size(), nullptr);
       const StrategicIcons::Kind*& kind = iconKinds_[u.blueprint];
       if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
       const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
+      // [iconrules]
+      withoutIcon = WithoutIcon(u, kind, u.hangsOn < frame.blueprints->size() ? icons.ForBlueprint(models.UnitBlueprintPath((*frame.blueprints)[u.hangsOn])) : nullptr, remembered);
       // [hitblink] (the focus army's own just hit: its symbol is out in some frames)
       const bool blinkedOut = u.hitTick != 0 && focusArmy >= 0 && static_cast<int>(u.Army()) == focusArmy && icons.BlinkedOut(u.hitTick, frame.tick, frame.blend);
-      if (!blinkedOut) icons.Add(kind, position, blip && !known ? color : IconColor(u.Army(), color), isSelected, blip, known);
+      if (!blinkedOut && !withoutIcon)
+        icons.Add(kind, position, blip && !known ? unidentifiedColor : IconColor(u.Army(), color), isSelected, blip, known, 1, StrategicIcons::LayerOf(kind, u.layer, isSelected, u.id == hover),
+                  u.underlay && u.underlay < frame.blueprints->size() ? icons.UnderlayIcon((*frame.blueprints)[u.underlay]) : -1);
+      // [stunmark] (RenderUnitIcon 0x85df89: the game's bolt round the symbol's middle, for every army's unit, at every zoom)
+      if (u.stunned && u.Seen() && workBars && !withoutIcon) {  // (seen: of a mere blip the army does not know it)
+        if (stunnedMark_ == -2) stunnedMark_ = icons.MarkIcon("stunned");
+        icons.AddPlainMark(stunnedMark_, position);
+      }
       const Model* bracketed = (isSelected || u.id == hover) && !blip
                                    ? Known(unitModels_, u.blueprint, frame.blueprints->size(), [&] { return models.Unit(blueprint); })
                                    : nullptr;
@@ -5877,14 +5887,31 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         const float flat = Length(toEye);
         toEye = flat > 1e-3f ? toEye * (1 / flat) : Vec3{0, 0, 1};
         const Vec3 at = position + toEye * kind->lifeBarOffset;
-        const float wide = std::clamp(kind->lifeBarSize / perPixel, 10.0f, 900.0f);
-        const float thick = std::clamp(std::floor(kind->lifeBarHeight / perPixel + 0.5f), 3.0f, 14.0f);
-        // (the life bar, under it the shield's where the unit has one up, under that its work)
+        // ([thinbars] the original's bars, 0x85cd40: as wide and as high as the blueprint says, in the screen's own pixels,
+        // here whole ones and never none; two pixels between one and the next)
+        const float wide = std::clamp(kind->lifeBarSize / perPixel, 3.0f, 900.0f);
+        const float thick = std::max(std::floor(kind->lifeBarHeight / perPixel + 0.5f), 1.0f);
+        // (the life bar, under it the shield's where the unit has one, under that its fuel or its work)
         const bool shield = life && !photo && (u.hasShield || u.shieldRatio > 0);  // (down: an empty bar)
+        // [fuelbar] An aircraft's fuel, as the original's (0x85d0b2): under a shield before the work, without one whichever of
+        // the two is the further; none left: the bar whole and red for the first half of every second.
+        const bool fuel = life && friendly && !photo && u.fuelRatio > -1 && (shield || u.fuelRatio <= 0 || !work || u.fuelRatio > u.workProgress);
+        const bool fuelOut = fuel && u.fuelRatio <= 0;
         const size_t before = icons.BarCount();
-        if (life) icons.AddBar(at, health / maxHealth, wide, 0, 0, thick);
-        if (shield) icons.AddBar(at, u.shieldRatio, wide, 2, thick, thick);
-        if (work) icons.AddBar(at, u.workProgress, wide, 1, (life ? thick : 0) + (shield ? thick : 0), thick);
+        float drop = 0;
+        auto bar = [&](float share, int what) {
+          icons.AddBar(at, share, wide, what, drop, thick);
+          drop += std::max(thick + 2, 4.0f);  // (three pixels high at least: icons.cpp)
+        };
+        if (life) bar(health / maxHealth, 0);
+        if (shield) bar(u.shieldRatio, 2);
+        if (fuelOut && std::fmod((static_cast<double>(frame.tick) + frame.blend) * 0.1, 1.0) < 0.5) {
+          bar(1, 4);
+        } else if (fuel && !(fuelOut && work)) {
+          bar(u.fuelRatio, 3);
+        } else if (work) {
+          bar(u.workProgress, 1);
+        }
         // (a unit in the life bars' list: where its name would go)
         float ax = 0, ay = 0;
         if (life && icons.BarsAnchor(before, &ax, &ay)) barAnchors.push_back({u.id, ax, ay});
@@ -5897,7 +5924,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       // centre as the icon's, whether the icon is drawn or not: the interface session's reading), not above its top)
       // (a toggle counts only on a finished unit: one still under construction has not had its shield switched on yet,
       // which is no switch a player put off - every shielded unit in a factory's bay carried the mark)
-      if (workBars && (own || (friendly && pauseMarksOnAllies)) && !photo && (u.paused || (u.ToggledOff() && fractionComplete >= 1 && !u.beingBuilt))) {
+      if (workBars && (own || (friendly && pauseMarksOnAllies)) && !photo && !withoutIcon && (u.paused || (u.ToggledOff() && fractionComplete >= 1))) {
         if (pauseMark_ == -2) pauseMark_ = icons.MarkIcon("pause");
         if (pauseMarkAtIcon) {
           icons.AddMark(pauseMark_, position, 0);
@@ -6137,7 +6164,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       auto byte = [](float v) { return static_cast<uint32_t>(Clamp(v, 0, 1) * 255.0f); };
       draw.Box(centre, {0.4f, 0.4f, 0.4f}, 0xff000000u | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x));
     }
-    if (!allHidden) {  // ([pick] a unit whose whole mesh its script hid cannot be pointed at)
+    if (!allHidden && !(blip && withoutIcon)) {  // ([pick] a blip that shows nothing at all, neither. A unit whose whole mesh its script hid cannot be pointed at)
       Pickable p{u.id, centre, radius};
       p.boxed = pickBox, p.at = position, p.lo = pickLo, p.hi = pickHi, p.turn = orientation;
       pickables_.push_back(p);
@@ -6166,8 +6193,10 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const StrategicIcons::Kind*& kind = iconKinds_[r.blueprint];
       if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
       const Vec3 iconColor = IconColor((it->first >> 20) & 0xff, r.color);
-      icons.Add(kind, r.position, iconColor, false, false, true);
-      rememberedGone.push_back({kind, r.position, iconColor});
+      if (r.fractionComplete >= 1) {  // [iconrules] (one last seen unfinished has none: WithoutIcon)
+        icons.Add(kind, r.position, iconColor, false, false, true);
+        rememberedGone.push_back({kind, r.position, iconColor});
+      }
       const Model* model = models.Unit(blueprint);
       if (model && model->ok && !placedDraw.TakeModel(model, Mat4::FromTRS(r.position, r.orientation, model->scale))) {  // [pings]
         // ([fogwar] as it was last seen: its pose and its wear then)
@@ -8115,14 +8144,14 @@ void World::Render() {
     Stage("hidden outlines");
     outlines.Draw();
   }
-  if ((!sidePicture || extraView) && !photo && (!orders.legs.empty() || !orders.marks.empty())) {  // ([views] in every view)  // the order lines, over the world, under the icons
-    Stage("order lines");
-    orders.Draw(screenView_, clock_ * 10);
-  }
   Stage("icons, bars");
   // (cinecam: no strategic symbols for a cinematic camera: every unit far off toward the horizon would stand there as one)
   icons.showSymbols = iconsOn && !camera.cinematic;
   if (!photo || warmAll) icons.Draw();  // on the finished picture, as the original draws them (and the life bars; cinecam: none on a photo; [session] warmAll)
+  if ((!sidePicture || extraView) && !photo && (!orders.legs.empty() || !orders.marks.empty())) {  // ([views] in every view)
+    Stage("order lines");  // ([iconrules] over the icons and the bars, as the original: 0x86ee69 the icons, 0x86ef29 the lines)
+    orders.Draw(screenView_, clock_ * 10);
+  }
   TakeMomentOut();  // (photomode: between frames the game's own hour and weather again)
   CpuTimes::Part(nullptr);
 }
@@ -8394,7 +8423,23 @@ void World::UnitsIn(float x0, float y0, float x1, float y1, std::vector<uint32_t
   out->clear();
   if (x0 > x1) std::swap(x0, x1);
   if (y0 > y1) std::swap(y0, y1);
+  // [boxpick] (ui's list of 31 December) a unit is in it when its selection box reaches into it, as the original tests the box against
+  // the four sides the rectangle spans from the eye (0x863f8e): not when all its corners lie beyond one side. One without a box: its middle.
+  const Mat4& m = screenView_.constants.viewProj;
+  const float wide = static_cast<float>(std::max(screenWidth_, 1)), high = static_cast<float>(std::max(screenHeight_, 1));
+  const float left = 2 * x0 / wide - 1, right = 2 * x1 / wide - 1, top = 1 - 2 * y0 / high, bottom = 1 - 2 * y1 / high;
   for (const Pickable& p : pickables_) {
+    if (p.boxed) {
+      int beyond[5] = {0, 0, 0, 0, 0};
+      for (int c = 0; c < 8; ++c) {
+        const Vec3 at = p.at + Rotate(p.turn, Vec3{c & 1 ? p.hi.x : p.lo.x, c & 2 ? p.hi.y : p.lo.y, c & 4 ? p.hi.z : p.lo.z});
+        const float cx = m.m[0][0] * at.x + m.m[0][1] * at.y + m.m[0][2] * at.z + m.m[0][3], cy = m.m[1][0] * at.x + m.m[1][1] * at.y + m.m[1][2] * at.z + m.m[1][3];
+        const float cw = m.m[3][0] * at.x + m.m[3][1] * at.y + m.m[3][2] * at.z + m.m[3][3];
+        beyond[0] += cx < left * cw, beyond[1] += cx > right * cw, beyond[2] += cy > top * cw, beyond[3] += cy < bottom * cw, beyond[4] += cw <= 1e-4f;
+      }
+      if (std::none_of(beyond, beyond + 5, [](int n) { return n == 8; })) out->push_back(p.id);
+      continue;
+    }
     float x, y;
     if (Project(p.centre, &x, &y) && x >= x0 && x <= x1 && y >= y0 && y <= y1) out->push_back(p.id);
   }
