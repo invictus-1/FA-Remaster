@@ -689,9 +689,16 @@ BeyondLand::Land BeyondLand::Make(float reach, bool dry, bool workers) const {
         h = sea_ + 1.2f + rolling + mountain;
         rocky = std::clamp(mountain / std::max(mountains * 0.5f, 1.0f), 0.0f, 1.0f);
         if (dry) {  // (over the copies their form, a little over them; past them little by little its own, from the edges' height up)
-          const float about = 0.006f * r;
-          float form = FormAt(x, z);
-          for (int k = 0; k < 4; ++k) form = std::max(form, FormAt(x + (k & 1 ? about : -about), z + (k & 2 ? about : -about)));
+          // (over about as much ground as its triangles take: between the mean, which has no teeth along a ridge, and the highest)
+          const float about = 0.009f * r;
+          float form = 0, most = -1e30f, weights = 0;
+          for (int dz = -2; dz <= 2; ++dz)
+            for (int dx = -2; dx <= 2; ++dx) {
+              const float at = FormAt(x + 0.5f * about * static_cast<float>(dx), z + 0.5f * about * static_cast<float>(dz));
+              const float weight = static_cast<float>((3 - std::abs(dx)) * (3 - std::abs(dz)));
+              form += at * weight, weights += weight, most = std::max(most, at);
+            }
+          form = form / weights * 0.7f + most * 0.3f;
           const float own = Smooth(cover, cover + 0.4f * scale, out);
           h += (high + (edges - high) * farOut) * std::max(highest_ - sea_, 1.0f);
           h = form + (h - form) * own;
