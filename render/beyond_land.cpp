@@ -87,6 +87,11 @@ VOut VS(VIn v) {
     float3 back = cameraPosition - v.position;
     float far = length(back), ends = 1 / beyond.z;  // (as far as the copies go)
     float by = landDry.w * (1 - smoothstep(ends, ends * 1.3, OutsideMap(v.position))) / max(back.y / max(far, 1e-3), 0.15);
+    // (never as near as the map itself: what stands there near its edge stays before it)
+    float3 way = back / max(far, 1e-3);
+    float2 in0 = (float2(0, 0) - v.position.xz) / (abs(way.xz) > 1e-5 ? way.xz : 1e-5), in1 = (beyond.xy - v.position.xz) / (abs(way.xz) > 1e-5 ? way.xz : 1e-5);
+    float enters = max(max(min(in0.x, in1.x), min(in0.y, in1.y)), 0), leaves = min(max(in0.x, in1.x), max(in0.y, in1.y));
+    if (enters < leaves) by = min(by, enters * 0.9);
     by = min(by, far * 0.5);
     float4 nearer = mul(viewProj, float4(v.position + back / max(far, 1e-3) * by, 1));
     o.position.z = nearer.z / max(nearer.w, 1e-3) * o.position.w;
@@ -156,7 +161,9 @@ float4 PS(VOut i) : SV_Target {
   float mean = abs(eye - low) > 1 ? thins * (exp(-low / thins) - exp(-eye / thins)) / (eye - low) : exp(-low / thins);
   float keep = exp(-length(i.world - cameraPosition) * mean * (1 / landLook.x + 0.5 * landMore.w));
   keep *= smoothstep(0, 2.5, over);
-  if (landDry.x < 0.5) keep *= smoothstep(landLook.z, landLook.z + landLook.w, OutsideMap(i.world));
+  float past = OutsideMap(i.world);
+  if (landDry.x > 0.5) keep = pow(max(keep, 1e-4), smoothstep(landDry.y, 3 / beyond.z, past));  // [dryring] (by the map as clear as the map)
+  else keep *= smoothstep(landLook.z, landLook.z + landLook.w, past);
   return float4(lerp(far, lit, keep), shown);
 }
 )hlsl";
@@ -516,7 +523,7 @@ void BeyondLand::Prepare(gfx::Device* device, bool on, Terrain& terrain) {
   if (land_.reach != terrain.beyondReach) {
     if (!making_.valid() || makingReach_ != terrain.beyondReach) {
       LetGo(&land_);
-      land_ = Make(terrain.beyondReach, true);
+      land_ = Make(terrain.beyondReach, DryAt(terrain.beyondReach), true);
     } else {  // (wanted at once after all: waited for)
       LetGo(&land_);
       land_ = making_.get();
@@ -532,7 +539,7 @@ bool BeyondLand::Ready(gfx::Device* device, float reach) {
   device_ = device;
   if (!making_.valid()) {
     makingReach_ = reach;
-    making_ = std::async(std::launch::async, [this, reach] { return Make(reach, false); });
+    making_ = std::async(std::launch::async, [this, reach, dry = DryAt(reach)] { return Make(reach, dry, false); });
     return false;
   }
   if (making_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
@@ -562,7 +569,7 @@ void BeyondLand::LetGo(Land* land) {
 
 // The land far off, made for the map read (Forget) the first time it is wanted: the ring's points (on the workers),
 // which way land lies from what the map's edges hold, their normals, and the triangles that are above the sea.
-BeyondLand::Land BeyondLand::Make(float reach, bool workers) const {
+BeyondLand::Land BeyondLand::Make(float reach, bool dry, bool workers) const {
   const auto started = std::chrono::steady_clock::now();
   Land made;
   made.reach = reach;
@@ -577,7 +584,7 @@ BeyondLand::Land BeyondLand::Make(float reach, bool workers) const {
   // [dryring] Round a map without water nothing lay between where its copies are lost in the haze and where the land far off
   // came out of it: a bare ring round the map. There the land begins over the copies' outer part, at the height of the map's
   // edges, and comes in over them.
-  const bool dry = made.dry = !hasWater_ && dryRing;
+  made.dry = dry;
   const float start_ = made.start = dry ? reach * dryFrom : reach + std::max(begin, 0.0f) * size;
   const float inner_ = made.inner = std::min(W, H) * 0.5f + start_;
   const float outer_ = made.outer = std::max(inner_ * 1.5f, std::sqrt(W * W + H * H) * 0.5f + std::max(end, begin + 0.5f) * size);

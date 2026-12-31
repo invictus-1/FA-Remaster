@@ -102,7 +102,12 @@ class BeyondLand {
   gfx::Texture Palette(gfx::Device* device, Terrain& terrain);
   // Into the scene's pass, after what stands on the map and before the clouds and the sky (the small lights bound).
   bool On() const { return now_; }
-  bool Dry() const { return read_ && !hasWater_ && dryRing && !failed_; }  // [dryring] the map's copies go over into it, not into the haze
+  // [dryring] The reach of the map's copies (World: a map's own sculpted surround goes out another); and whether the land made
+  // for `reach` is there and comes in over them, so that they go over into it and not into the haze.
+  float copiesReach = 0;
+  bool OverCopies(float reach) const {
+    return !failed_ && ((land_.dry && land_.reach == reach && land_.indexCount) || (other_.dry && other_.reach == reach && other_.indexCount));
+  }
   void Draw(const View& view);
   int Triangles() const { return static_cast<int>(land_.indexCount / 3); }
 
@@ -120,7 +125,8 @@ class BeyondLand {
     float top = 0, start = 0;                // the highest it rises over the sea, where it may begin
     std::unique_ptr<gfx::Device::Prepared> madeVertices, madeIndices, madeHeights;  // (until Finish)
   };
-  Land Make(float reach, bool workers) const;  // (on any thread)
+  bool DryAt(float reach) const { return read_ && !hasWater_ && dryRing && reach == copiesReach; }
+  Land Make(float reach, bool dry, bool workers) const;  // (on any thread)
   void Finish(Land* land);                     // (on the frames' thread)
   void LetGo(Land* land);
   Land land_, other_;

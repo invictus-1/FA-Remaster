@@ -2471,6 +2471,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     surround.sightTo = surroundSceneryTo;
     // (sky) with the land far off on, farther: BeyondLand::reach; (surround) as far as the map's surround goes
     terrain.beyondReach = BeyondReachOf(sculpted);
+    distantLand.copiesReach = sculpted ? 0 : terrain.beyondReach;  // [dryring]
     if (!modern && beyondLand && !sidePicture) {  // [edgelive] (made for the player's "Look" changed in the match)
       distantLand.Ready(device_, terrain.beyondReach);
       device_->BeginLaterPipelines();  // (no loading screen waits for it)
@@ -2495,7 +2496,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.beyond[0] = static_cast<float>(map.width);
     c.beyond[1] = static_cast<float>(map.height);
     c.beyond[2] = 1 / terrain.beyondReach;
-    const bool dryRing = modern && beyondLand && !sculpted && distantLand.Dry();  // [dryring]
+    const bool dryRing = modern && beyondLand && !sculpted && !sidePicture && distantLand.OverCopies(terrain.beyondReach);
     c.beyond[3] = beyondHaze && !dryRing ? 0.78f : -0.78f;  // (negative: no haze but at the far end, lighting.h)
     if (!modern) c.beyond[3] = std::copysign(std::pow(0.78f, 1 / 2.2f), c.beyond[3]);  // [edgelive] (the original look's colours are the screen's: as dim to the eye)
     // (cinecam) a cinematic camera low over the land sees that world go over into the horizon's own haze, as far land
@@ -3766,6 +3767,7 @@ void World::StepEdge() {
   const EdgeShown want{true, worldBeyond, frame, mapSurround};
   const bool first = !edge_.known, land = want.beyond && want.surround && !legacyMap;
   distantLand.mayWait = first || sidePicture;
+  distantLand.copiesReach = land && surround.Usable() ? 0 : BeyondReachOf(false);  // [dryring] (the edge asked for)
   // (the far land for the edge asked for made beside the frames too: its reach is that edge's)
   auto farReady = [&] { return !beyondLand || look != Look::Modern || (distantLand.PipelinesReady(device_) & distantLand.Ready(device_, BeyondReachOf(land && surround.Usable()))); };
   if (first) edge_ = want;
