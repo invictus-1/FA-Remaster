@@ -1324,6 +1324,10 @@ bool Targetable(Sim& sim, UnitWeapon* w, Entity* e, bool peek = false) {
   if (w->bp->ignoreIfDisabled && !w->enabled) return false;
   const int layerBit = EntityLayerBit(e);
   if ((w->layerCaps & layerBit) == 0) return false;
+  static const long dbgAcqTick = getenv("MOHO64_DEBUG_ACQTICK") ? atol(getenv("MOHO64_DEBUG_ACQTICK")) : -1;
+  if (layerBit == 2 && !peek && dbgAcqTick >= 0 && static_cast<long>(sim.tick()) == dbgAcqTick)
+    Logf(LogLevel::Info, "acqpick %u unit %u %s asks of %u at %.4f", sim.tick(), w->unit->id, w->bp->label.c_str(), e->id,
+         std::sqrt(Dist2XZ(w->unit->position, e->position)));
   if (layerBit == 2) {
     int bone;
     if (w->bp->aboveWaterTargetsOnly) {
@@ -1534,6 +1538,9 @@ bool PickPointBeside(Sim& sim, Entity* e, int* bone, bool above, std::vector<int
     // height above its origin, which for a ship is above the water: it is in the list and can be drawn)
     const int b = TargetBoneOf(e, name);
     const Vec3 p = UnitTargetPoint(tu, b);
+    static const long dbgAcqTick = getenv("MOHO64_DEBUG_ACQTICK") ? atol(getenv("MOHO64_DEBUG_ACQTICK")) : -1;
+    if (dbgAcqTick >= 0 && static_cast<long>(sim.tick()) == dbgAcqTick)
+      Logf(LogLevel::Info, "acqpoint %u unit %u %s %s: y %.7f, water %.7f", sim.tick(), tu->id, tu->blueprint->id.c_str(), name.c_str(), p.y, wl);
     if (above ? p.y > wl : wl > p.y) pts->push_back(b);
   }
   return !pts->empty();
@@ -2442,6 +2449,20 @@ int AcquireTick(Sim& sim, UnitWeapon* w) {
   const std::vector<Unit*>& list = BlipsInRange(sim, u, period);
   bool bestBlip = false;
   uint32_t bestFake = 0;
+  if (dbgAcq2) {  // (its list as it is, and what each entry would fail on)
+    const int me = u->army ? u->army->index - 1 : -1;
+    std::string s;
+    for (size_t i = 0; i < list.size(); ++i) {
+      const Unit* e = list[i];
+      char buf[160];
+      snprintf(buf, sizeof(buf), " %u%s:%s:%.3f%s%s%s%s%s", e->id, u->blipCacheFake[i] ? "f" : u->blipCacheBlip[i] ? "b" : "", e->layer.c_str(),
+               std::sqrt(Dist2XZ(u->position, e->position)), Alive(e) ? "" : ":dead", HasBlip(e, me) ? "" : ":noblip", e->parentId ? ":held" : "",
+               e->beingBuilt ? ":built" : "", e->unitStates.Has(US("DoNotTarget")) ? ":dnt" : "");
+      s += buf;
+    }
+    Logf(LogLevel::Info, "acqlist %u unit %u %s range %.4f at %.4f %.4f made %zu:%s", sim.tick(), u->id, b.label.c_str(), range, u->position.x,
+         u->position.z, list.size(), s.c_str());
+  }
   Unit* best = FindBestEnemy(sim, w, list, range, useAngle, &u->blipCacheBlip, &bestBlip, &u->blipCacheFake, &bestFake);
   if (best) {
     // an idle unit's AutoInitiateAttackCommand weapon also orders the unit to attack what it found (0x5d93d5)
