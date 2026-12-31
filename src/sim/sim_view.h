@@ -699,8 +699,7 @@ void BlueprintDisplays(const Sim& sim, std::vector<BlueprintDisplay>* out);
 // the unit's live caps) or can reach it.
 bool BuildSiteOf(Sim& sim, const std::string& blueprint, const float pos[3], float site[3], bool* canBuild);
 // For a reclaim order and its cursor: the prop (tree, rock, wreckage) of the category RECLAIMABLE at a place.
-// Among the props whose box (the blueprint's SizeX x SizeZ times the prop's scale, around its position, on the
-// map plane) lies within `within` of the place, the one nearest to it; with several at the same distance, the
+// Among the props whose box (PropBox below: its bounds on the map plane) lies within `within` of the place, the one nearest to it; with several at the same distance, the
 // one whose centre is nearer. False: none. mass / energy: what is left in it now (the prop script's
 // MaxMassReclaim / MaxEnergyReclaim times its ReclaimLeft; 0 for a prop that holds nothing). Units are not
 // looked at: a unit under the cursor is the host's to find. Not const: the values are read from the scripts'
@@ -710,10 +709,35 @@ struct ReclaimableView {
   uint32_t id = 0xffffffff;       // the prop's entity id (what a Reclaim order names)
   std::string blueprint;          // the prop blueprint's id
   float position[3] = {0, 0, 0};
-  float sizeX = 0, sizeZ = 0;     // the box it was tested with
+  float sizeX = 0, sizeZ = 0;     // the box it was tested with, on the map plane (the bounds of `box`)
   float mass = 0, energy = 0;
+  // The box in the world: centre, half sizes along its axes, the turn (x, y, z, w; BoxAxes of sim/collision.h). A
+  // prop that keeps its blueprint's shape stands straight; a wreck has its unit's (PropBox).
+  float centre[3] = {0, 0, 0}, half[3] = {0, 0, 0}, turn[4] = {0, 0, 0, 1};
 };
 bool ReclaimableAt(Sim& sim, const float at[3], float within, ReclaimableView* out, uint32_t armyMask = 0);
+// Every reclaimable prop whose box lies within `within` of the place (same rules, same mask), nearest first; mass and
+// energy are -1. For a pick that weighs the boxes on the screen (the original's UpdateSelection 0x86f520).
+void ReclaimablesNear(Sim& sim, const float at[3], float within, std::vector<ReclaimableView>* out, uint32_t armyMask = 0);
+// The one of them the mouse points at (ui request, 2026-12-31): the ray from `eye` along `dir` (length 1) comes within
+// `spread` times its distance (the reach in pixels times a pixel's size at distance 1) of the turned box, not beyond
+// `farthest` (the ground under the mouse and a margin). Of several the original takes the one whose place lies nearest the
+// mouse on the screen (0x86fcbd..0x86fd44): the least distance of its position from the ray over its distance along it.
+struct ReclaimRay {
+  float eye[3], dir[3], spread, farthest;
+  void Search(float at[3], float* within) const;  // where ReclaimablesNear has to look
+  bool Take(const std::vector<ReclaimableView>& nearby, ReclaimableView* out) const;
+};
+bool ReclaimableOnRay(Sim& sim, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask = 0);
+// The box of a prop for these: the script's own collision shape where it gave one (a wreck: SetPropCollision, the
+// unit's size turned with it; the blueprint's SizeX / SizeZ are the wreck blueprint's own, far too small), otherwise
+// the blueprint's SizeX x SizeZ times the prop's scale, unturned.
+class Prop;
+struct PropBoxOf {
+  float centre[3], half[3], turn[4];
+  float sizeX, sizeZ;  // its bounds on the map plane
+};
+PropBoxOf PropBox(const Prop& p);
 // The effect events since the last call (the list is emptied by it). Call once per beat, after Tick(), with
 // Sim::collectEffects set from before the first beat.
 void EffectEvents(const Sim& sim, std::vector<EffectEvent>* out);

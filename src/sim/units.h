@@ -594,7 +594,7 @@ class Prop : public Entity {
   bool snapSeen = false, snapIn = false;
   uint32_t snapSeq = 0;
   int snapCell = -1;
-  float snapAt[5] = {0, 0, 0, 0, 0};  // x, y, z, box x, box z
+  float snapAt[15] = {};  // x, y, z, box x, box z; the box's centre, half sizes and turn (sim_view.h PropBox)
   uint32_t snapArmies = 0xffffffffu;  // the armies its entry says have seen it (Sim::collectPropsSeen; PropSeenBy)
 };
 

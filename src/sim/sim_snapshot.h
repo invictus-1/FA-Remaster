@@ -88,13 +88,16 @@ uint32_t SnapshotTick(const PlacementSnapshot& snap);  // the sim's tick it was 
 
 // ---- the reclaim cursor ---------------------------------------------------------------------------------------------
 // ReclaimableAt(Sim&, ...)'s choice at the snapshot's sync point (the props of a RECLAIMABLE blueprint with a script
-// object, not destroy-queued; box = SizeX x SizeZ times the prop's scale; nearest edge within `within`, then nearer
+// object, not destroy-queued; box = sim_view.h PropBox; nearest edge within `within`, then nearer
 // centre, then the props' order), from props' current places. out->id, blueprint, position, sizeX / sizeZ as the
 // live call; out->mass and out->energy are -1: not copied (they live in the prop's script table; the live call
 // keeps them). armyMask: as the live call's (0 = every prop; otherwise a prop none of the mask's armies had seen at
 // the snapshot's sync point is passed over: PropSeenBy as it answered there).
 bool ReclaimableAt(const ReclaimSnapshot& snap, const float at[3], float within, ReclaimableView* out,
                    uint32_t armyMask = 0);
+void ReclaimablesNear(const ReclaimSnapshot& snap, const float at[3], float within, std::vector<ReclaimableView>* out,
+                      uint32_t armyMask = 0);  // (sim_view.h's, on the copy; so is this)
+bool ReclaimableOnRay(const ReclaimSnapshot& snap, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask = 0);
 uint32_t SnapshotTick(const ReclaimSnapshot& snap);
 
 }  // namespace moho

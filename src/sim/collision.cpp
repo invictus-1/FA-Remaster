@@ -271,6 +271,7 @@ bool ShapeOverlapsAABox(const WorldShape& s, Vec3 mn, Vec3 mx) {
 void RevertCollisionShape(lua_State* L, Entity* e) {
   RevertShape(L, e);
   GridUpdate(*Sim::From(L), e, false);  // the plain primitive (a unit widens at its next AdvanceCoords)
+  Sim::From(L)->NotePropTouched(e);
 }
 static void RevertShape(lua_State* L, Entity* e) {
   e->shape = CollisionShape{};
@@ -306,6 +307,7 @@ int l_SetCollisionShape(lua_State* L) {
   if (!strncasecmp(type, "None", 4) && t.size() == 4) {
     e->shape = CollisionShape{};
     GridUpdate(*Sim::From(L), e, false);
+    Sim::From(L)->NotePropTouched(e);  // (the sync point's reclaim copy holds its box)
     return 0;
   }
   auto num = [&](int i) { return static_cast<float>(luaL_checknumber(L, i)); };
@@ -321,6 +323,7 @@ int l_SetCollisionShape(lua_State* L) {
     return luaL_error(L, "Unknown shape type %s; should be None, Box, or Sphere", type);
   }
   GridUpdate(*Sim::From(L), e, false);
+  Sim::From(L)->NotePropTouched(e);  // (the sync point's reclaim copy holds its box)
   return 0;
 }
 
