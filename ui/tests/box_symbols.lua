@@ -72,7 +72,7 @@ ForkThread(function()
         WaitSeconds(1)
         local at = {}
         for _, id in {tank, carrier, half} do at[id] = view:Project(GetUnitById(id):GetPosition()) end
-        local top, bottom = math.min(at[tank][2], at[half][2]) - 12, math.max(at[tank][2], at[half][2]) + 12
+        local top, bottom = math.min(at[tank][2], at[half][2], at[carrier][2]) - 12, math.max(at[tank][2], at[half][2], at[carrier][2]) + 12
         local got = box(at[tank][1] - 12, top, at[carrier][1] + 12, bottom)
         check(name .. ": the box takes the tank and the carrier", got[tank] and got[carrier] and true or false, names(got))
         check(name .. ": not the aircraft inside", not got[craft], names(got))
