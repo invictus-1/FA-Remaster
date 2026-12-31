@@ -78,6 +78,16 @@ static uint32_t ViewToggleCaps(const Unit* u) {
 
 void UnitViews(const Sim& sim, std::vector<UnitView>* out) { UnitViews(sim, 0, out); }
 
+int ViewLayerBits(const std::string& l) {
+  if (l == "Land") return 1;
+  if (l == "Seabed") return 2;
+  if (l == "Sub") return 4;
+  if (l == "Water") return 8;
+  if (l == "Air") return 16;
+  if (l == "Orbit") return 32;
+  return 0;
+}
+
 void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out) {
   const bool withRecon = reconArmy >= 1 && static_cast<size_t>(reconArmy) <= sim.armies().size();
   // (the scratch lists keep their memory from call to call, per calling thread)
@@ -121,15 +131,6 @@ void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out) {
     const Entity* t = ref ? sim.FindEntity(ref) : nullptr;
     return t ? t->id : 0xffffffffu;
   };
-  auto layerBits = [](const std::string& l) {
-    if (l == "Land") return 1;
-    if (l == "Seabed") return 2;
-    if (l == "Sub") return 4;
-    if (l == "Water") return 8;
-    if (l == "Air") return 16;
-    if (l == "Orbit") return 32;
-    return 0;
-  };
   // In place: the views that are there keep their strings' and lists' memory; every other field starts from a fresh
   // view's, so nothing of the unit that had the slot before stays.
   out->resize(live);
@@ -146,7 +147,7 @@ void UnitViews(const Sim& sim, int reconArmy, std::vector<UnitView>* out) {
       v.blueprint = std::move(bp), v.mesh = std::move(mesh);
       v.attachedUnits = std::move(attachedUnits), v.weapons = std::move(weapons);
     }
-    v.layer = layerBits(u->layer);
+    v.layer = ViewLayerBits(u->layer);
     v.attached = u->parentId != 0;
     {
       const uint32_t me = EntityRef(u);
@@ -723,6 +724,11 @@ void NamedUnits(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* o
   for (const Unit* u : sim.units())
     if (!u->dead && !u->destroyQueued && !u->customName.empty()) out->emplace_back(u->id, u->customName);
 }
+void UnitUnderlays(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* out) {
+  out->clear();
+  for (const Unit* u : sim.units())
+    if (!u->dead && !u->destroyQueued && !u->strategicUnderlay.empty()) out->emplace_back(u->id, u->strategicUnderlay);
+}
 
 bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out) {
   Entity* e = sim.FindEntityById(unitId);
@@ -998,7 +1004,8 @@ PropBoxOf PropBox(const Prop& p) {
   const bool any = GetWorldShape(&p, &s);
   // (the script's own: another size than the blueprint gave, Entity::RevertCollisionShape. Trees and rocks keep theirs:
   // for them the old rule, unturned, so that a falling tree's turn is no change of the copy every beat)
-  const bool own = any && (s.type == ShapeType::Sphere ? s.r * 2 != sx : s.half.x * 2 != sx || s.half.z * 2 != sz);
+  const bool own = any && (s.type == ShapeType::Sphere ? s.r * 2 != sx : s.half.x * 2 != sx || s.half.z * 2 != sz ||
+                          s.half.y * 2 != p.bpSizeY);  // (its height too: a wall's wreck is as wide as the wall, only lower)
   if (!own) {
     b.sizeX = sx * p.scale[0], b.sizeZ = sz * p.scale[2];
     const float hy = any ? (s.type == ShapeType::Sphere ? s.r : s.half.y) : 0.5f;
@@ -1025,75 +1032,68 @@ static void PutBox(const PropBoxOf& b, ReclaimableView* out) {
   std::copy(b.centre, b.centre + 3, out->centre), std::copy(b.half, b.half + 3, out->half), std::copy(b.turn, b.turn + 4, out->turn);
 }
 
-void ReclaimablesNear(Sim& sim, const float at[3], float within, std::vector<ReclaimableView>* out, uint32_t armyMask) {
-  out->clear();
-  within = within > 0 ? within : 0.0f;
-  const float reach = within + 16.0f;  // (as ReclaimableAt's)
-  std::vector<std::pair<float, ReclaimableView>> found;
-  sim.ForPropsInRect(at[0] - reach, at[2] - reach, at[0] + reach, at[2] + reach, [&](Prop* p) {
-    if (p->destroyQueued || !p->blueprint || !p->HasLuaObject() || !p->blueprint->reclaimable) return;
-    if (armyMask && !(PropSeenBy(sim, p->id) & armyMask)) return;
-    const PropBoxOf b = PropBox(*p);
-    const float ex = std::max(0.0f, std::fabs(at[0] - b.centre[0]) - b.sizeX * 0.5f);
-    const float ez = std::max(0.0f, std::fabs(at[2] - b.centre[2]) - b.sizeZ * 0.5f);
-    const float edge = std::sqrt(ex * ex + ez * ez);
-    if (edge > within) return;
-    ReclaimableView v;
-    v.id = p->id, v.blueprint = p->blueprint->id, v.mass = v.energy = -1;
-    v.position[0] = p->position.x, v.position[1] = p->position.y, v.position[2] = p->position.z;
-    PutBox(b, &v);
-    found.emplace_back(edge, std::move(v));
-  });
-  std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-  for (auto& f : found) out->push_back(std::move(f.second));
-}
-
-void ReclaimRay::Search(float at[3], float* within) const {
-  for (int i = 0; i < 3; ++i) at[i] = eye[i] + dir[i] * farthest;
-  // (a flat view meets a tall wreck well before the ground under the mouse: as far as a height of 8 covers, 64 at most)
-  const float flat = std::sqrt(dir[0] * dir[0] + dir[2] * dir[2]), down = std::max(-dir[1], 0.05f);
-  *within = std::max(spread, 0.0f) * farthest + std::min(8 * flat / down, 64.0f);
-}
-bool ReclaimRay::Take(const std::vector<ReclaimableView>& nearby, ReclaimableView* out) const {
-  const ReclaimableView* best = nullptr;
-  float bestOff = 0;
-  auto dot = [](const float* a, const Vec3& b) { return a[0] * b.x + a[1] * b.y + a[2] * b.z; };
-  for (const ReclaimableView& v : nearby) {
-    const float to[3] = {v.centre[0] - eye[0], v.centre[1] - eye[1], v.centre[2] - eye[2]};
-    const float along = to[0] * dir[0] + to[1] * dir[1] + to[2] * dir[2];
-    if (along <= 0) continue;
-    const float reach = std::max(spread, 0.0f) * along;
-    Vec3 ax[3];
-    BoxAxes(Quat{v.turn[0], v.turn[1], v.turn[2], v.turn[3]}, ax);
-    float from = 0, until = farthest;
-    bool meets = true;
-    for (int i = 0; i < 3 && meets; ++i) {  // (the slabs of the box, `reach` wider on every side)
-      const float c = dot(to, ax[i]), d = dot(dir, ax[i]), h = v.half[i] + reach;
-      if (std::fabs(d) < 1e-6f) {
-        meets = std::fabs(c) <= h;
-        continue;
-      }
-      const float t0 = (c - h) / d, t1 = (c + h) / d;
-      from = std::max(from, std::min(t0, t1)), until = std::min(until, std::max(t0, t1));
-      meets = from <= until;
-    }
-    if (!meets) continue;
-    const float p[3] = {v.position[0] - eye[0], v.position[1] - eye[1], v.position[2] - eye[2]};
-    const float t = std::max(p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2], 1e-3f);
-    const float o[3] = {p[0] - dir[0] * t, p[1] - dir[1] * t, p[2] - dir[2] * t};
-    const float off = std::sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]) / t;
-    if (best && off >= bestOff) continue;
-    best = &v, bestOff = off;
+void ReclaimRay::Area(float lo[2], float hi[2]) const {
+  const float wide = std::max(spread, 0.0f) * farthest + kReach;
+  for (int i = 0; i < 2; ++i) {
+    const float a = eye[i * 2], b = a + dir[i * 2] * farthest;
+    lo[i] = std::min(a, b) - wide, hi[i] = std::max(a, b) + wide;
   }
-  if (best && out) *out = *best;
-  return best != nullptr;
+}
+bool ReclaimRay::Near(float x, float z, float around) const {
+  const float ex = x - eye[0], ez = z - eye[2], flat = dir[0] * dir[0] + dir[2] * dir[2];
+  const float t = flat > 1e-9f ? std::clamp((ex * dir[0] + ez * dir[2]) / flat, 0.0f, farthest) : 0.0f;
+  const float ox = ex - dir[0] * t, oz = ez - dir[2] * t, wide = std::max(spread, 0.0f) * farthest + around;
+  return ox * ox + oz * oz <= wide * wide;
+}
+bool ReclaimRay::Meets(const float centre[3], const float half[3], const float turn[4], const float place[3], float* off) const {
+  const float to[3] = {centre[0] - eye[0], centre[1] - eye[1], centre[2] - eye[2]};
+  const float along = to[0] * dir[0] + to[1] * dir[1] + to[2] * dir[2];
+  if (!(along > 0)) return false;
+  const float reach = std::max(spread, 0.0f) * along;
+  // (first the ball round the box, which nearly all miss)
+  const float ball = std::sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]) + reach * 1.8f;
+  if (!(to[0] * to[0] + to[1] * to[1] + to[2] * to[2] - along * along <= ball * ball)) return false;
+  auto dot = [](const float* a, const Vec3& b) { return a[0] * b.x + a[1] * b.y + a[2] * b.z; };
+  Vec3 ax[3];
+  BoxAxes(Quat{turn[0], turn[1], turn[2], turn[3]}, ax);
+  float from = 0, until = farthest;
+  for (int i = 0; i < 3; ++i) {  // (the slabs of the box, `reach` wider on every side)
+    const float c = dot(to, ax[i]), d = dot(dir, ax[i]), h = half[i] + reach;
+    if (std::fabs(d) < 1e-6f) {
+      if (!(std::fabs(c) <= h)) return false;
+      continue;
+    }
+    const float t0 = (c - h) / d, t1 = (c + h) / d;
+    from = std::max(from, std::min(t0, t1)), until = std::min(until, std::max(t0, t1));
+    if (!(from <= until)) return false;
+  }
+  const float p[3] = {place[0] - eye[0], place[1] - eye[1], place[2] - eye[2]};
+  const float t = std::max(p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2], 1e-3f);
+  const float o[3] = {p[0] - dir[0] * t, p[1] - dir[1] * t, p[2] - dir[2] * t};
+  *off = std::sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]) / t;
+  return true;
 }
 bool ReclaimableOnRay(Sim& sim, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask) {
-  float at[3], within;
-  std::vector<ReclaimableView> nearby;
-  ray.Search(at, &within);
-  ReclaimablesNear(sim, at, within, &nearby, armyMask);
-  return ray.Take(nearby, out);
+  float lo[2], hi[2], bestOff = 0;
+  ray.Area(lo, hi);
+  Prop* best = nullptr;
+  sim.ForPropsInRect(lo[0], lo[1], hi[0], hi[1], [&](Prop* p) {
+    if (p->destroyQueued || !p->blueprint || !p->HasLuaObject() || !p->blueprint->reclaimable) return;
+    if (!ray.Near(p->position.x, p->position.z, ReclaimRay::kReach)) return;
+    if (armyMask && !(PropSeenBy(sim, p->id) & armyMask)) return;
+    const PropBoxOf b = PropBox(*p);
+    const float place[3] = {p->position.x, p->position.y, p->position.z};
+    float off;
+    if (!ray.Meets(b.centre, b.half, b.turn, place, &off)) return;
+    if (best && (off > bestOff || (off == bestOff && p->id > best->id))) return;
+    best = p, bestOff = off;
+  });
+  if (best && out) {
+    out->id = best->id, out->blueprint = best->blueprint->id, out->mass = out->energy = -1;
+    out->position[0] = best->position.x, out->position[1] = best->position.y, out->position[2] = best->position.z;
+    PutBox(PropBox(*best), out);
+  }
+  return best != nullptr;
 }
 
 bool ReclaimableAt(Sim& sim, const float at[3], float within, ReclaimableView* out, uint32_t armyMask) {

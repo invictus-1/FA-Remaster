@@ -44,6 +44,7 @@
 #include "net/beat_exchange_net.h"
 #include "script/mount.h"
 #include "script/script_state.h"
+#include "sim/collision.h"
 #include "sim/script_object.h"
 #include "sim/army_stats.h"
 #include "sim/command_stream.h"
@@ -1230,7 +1231,17 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   };
   std::vector<PropSeenView> seenList;
   std::vector<PropEvent> seenPropEvents;
+  // MOHO64_DEBUG_FAKES=1 (a check): every 100 beats, for each army that holds any, a jammer's fake blips as a host gets them
+  static const bool fakesLog = getenv("MOHO64_DEBUG_FAKES") != nullptr;
+  std::vector<FakeBlipView> fakes;
   auto takePropsSeen = [&] {
+    for (int a = 1; fakesLog && sim.tick() % 100 == 0 && a <= static_cast<int>(sim.armies().size()); ++a) {
+      FakeBlipViews(sim, a, &fakes);
+      if (!fakes.empty())
+        Logf(LogLevel::Info, "fakes: tick %u: army %d holds %zu; the first: %#x of %#x %s (army %d) at %.2f %.2f, recon %#x", sim.tick(), a,
+             fakes.size(), fakes[0].id, fakes[0].source, fakes[0].blueprint.c_str(), fakes[0].army, fakes[0].position[0],
+             fakes[0].position[2], fakes[0].recon);
+    }
     if (propsSeenLog <= 0 || !sim.collectPropsSeen) return;
     std::set<uint32_t> created;
     if (propsSeenLog >= 2 && !o.view) {
@@ -1819,10 +1830,14 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
                                               std::memcmp(a.centre, b.centre, sizeof a.centre) == 0 &&
                                               std::memcmp(a.half, b.half, sizeof a.half) == 0 &&
                                               std::memcmp(a.turn, b.turn, sizeof a.turn) == 0));
-      if (r1) {  // (a view from above, tilted, at the found one's middle: the ray must find a prop there, live and copy the same)
+      if (r1) {  // (a view from above, tilted, at 0.9 of the way to the found one's edge, over ground 12 lower: the ray must find a prop there, live and copy the same)
         const float tilt = 0.2f + 0.6f * static_cast<float>(sc.reclaims % 7) / 7, away = 30.0f + 10.0f * static_cast<float>(sc.reclaims % 9);
-        ReclaimRay ray{{a.centre[0], a.centre[1] + away * std::cos(tilt), a.centre[2] + away * std::sin(tilt)},
-                       {0, -std::cos(tilt), -std::sin(tilt)}, 0.002f, away + 2};
+        Vec3 ax[3];
+        BoxAxes(Quat{a.turn[0], a.turn[1], a.turn[2], a.turn[3]}, ax);
+        const float out = a.half[0] * (sc.reclaims % 2 ? 0.9f : -0.9f);
+        const float aim[3] = {a.centre[0] + ax[0].x * out, a.centre[1] + ax[0].y * out, a.centre[2] + ax[0].z * out};
+        ReclaimRay ray{{aim[0], aim[1] + away * std::cos(tilt), aim[2] + away * std::sin(tilt)},
+                       {0, -std::cos(tilt), -std::sin(tilt)}, 0.002f, away + 12 / std::cos(tilt)};
         ReclaimableView c, d;
         const bool g1 = ReclaimableOnRay(sim, ray, &c, mask), g2 = ReclaimableOnRay(*R, ray, &d, mask);
         ++sc.rays, sc.rayFound += g1, sc.raySame += g1 && c.id == a.id;

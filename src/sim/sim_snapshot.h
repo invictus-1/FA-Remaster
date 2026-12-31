@@ -95,9 +95,7 @@ uint32_t SnapshotTick(const PlacementSnapshot& snap);  // the sim's tick it was 
 // the snapshot's sync point is passed over: PropSeenBy as it answered there).
 bool ReclaimableAt(const ReclaimSnapshot& snap, const float at[3], float within, ReclaimableView* out,
                    uint32_t armyMask = 0);
-void ReclaimablesNear(const ReclaimSnapshot& snap, const float at[3], float within, std::vector<ReclaimableView>* out,
-                      uint32_t armyMask = 0);  // (sim_view.h's, on the copy; so is this)
-bool ReclaimableOnRay(const ReclaimSnapshot& snap, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask = 0);
+bool ReclaimableOnRay(const ReclaimSnapshot& snap, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask = 0);  // (sim_view.h's, on the copy)
 uint32_t SnapshotTick(const ReclaimSnapshot& snap);
 
 }  // namespace moho

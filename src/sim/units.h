@@ -377,6 +377,7 @@ class Unit : public Entity {
   // Unit:SetCustomName and the info pair CustomName (unit+0x2cc, set whole by Unit::SetCustomName 0x6a4a50, vt+0x68); "": none.
   // Only shown (UnitStateView::customName): nothing in the simulation reads it.
   std::string customName;
+  std::string strategicUnderlay;  // Unit:SetStrategicUnderlay's icon, shown only (StrategicUnderlays, sim/sim_view.h)
   Vec3 rallyPoint;
   bool hasRallyPoint = false;
   struct BuildTask* task = nullptr;   // the build-like command it is carrying out
