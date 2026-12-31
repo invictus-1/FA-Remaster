@@ -2350,3 +2350,9 @@ tr: 不計入
 
 en: Walls and mass and energy storage are free: you can build them even when the unit cap is reached
 tr: 牆以及質量和能源倉庫不佔名額：即使達到部隊上限也可以建造
+
+en: Black until Seen
+tr: 未探索則為黑色
+
+en: Ground your army has never seen is black, on the minimap too. Units need sight or radar as usual
+tr: 你的軍隊從未看到過的地面是黑色的，小地圖上也一樣。單位仍需視野或雷達才能發現

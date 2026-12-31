@@ -19,6 +19,7 @@ Entries = {
         "Drawing a selection box marks the units it will take while you draw, and it takes every unit it touches. Ctrl-Z selects units of the same kind on the whole map.",
         "With Shift held, the sites of all your build orders are outlined in blue. Range circles show on the minimap too.",
         "The panel tells you only the name, life and owner of another army's unit, as the original does.",
+        "New in the lobby: Fog of War has the choice Black until Seen. Ground your army has never seen is black until it does, on the minimap too. Asked for by NukemD, thank you!",
         "Lakes no longer turn flat white when the sun or the moon shines on them: you see the water and a soft sheen. On the open sea and in bays the sun and moon keep their bright path, and from high up the hard white dots of sunlight have become a soft shimmer.",
         "Sound: when many units fire at the same moment, the same shot plays once and not many times over. A large base hums more quietly, and the sound stops while the game is minimised.",
         "Fixed: without FAF, buildings made no working sound. In a replay with FAF, buildings of an army you no longer looked through could still be heard.",

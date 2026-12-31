@@ -59,6 +59,12 @@ for _, key in {'RemasterDayStart', 'RemasterDayLength', 'RemasterWeather', 'Rema
     local default = option and option.values[option.default]
     check("the option " .. key .. " is in the list with a default", default ~= nil, true)
 end
+do  -- fog of war with black ground: a third value behind the game's own two, which keep their places
+    local fog, keys = options.FogOfWar, {}
+    for i, value in fog.values do keys[i] = value.key end
+    check("Fog of War has the game's own values, then ours", table.concat(keys, " "), 'explored none unexplored')
+    check("and the game's own default", keys[fog.default], 'explored')
+end
 do  -- the unit cap past the game's own values, and walls and storages outside it (GitHub issue 15; 2026-12-30)
     local cap, free, keys = options.UnitCap, options.RemasterFreeCap, {}
     for i, value in cap.values do keys[i] = type(value) == 'table' and value.key or value end

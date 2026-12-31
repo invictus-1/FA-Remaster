@@ -2354,3 +2354,9 @@ tr: Zählen nicht
 
 en: Walls and mass and energy storage are free: you can build them even when the unit cap is reached
 tr: Mauern sowie Masse- und Energiespeicher sind frei: Sie lassen sich auch dann bauen, wenn die Einheitenkapazität erreicht ist
+
+en: Black until Seen
+tr: Schwarz bis gesehen
+
+en: Ground your army has never seen is black, on the minimap too. Units need sight or radar as usual
+tr: Gelände, das Ihre Armee nie gesehen hat, ist schwarz, auch auf der Minikarte. Einheiten brauchen wie gewohnt Sicht oder Radar
