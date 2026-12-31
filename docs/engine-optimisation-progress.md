@@ -373,6 +373,34 @@ fix. The interface's Lua goes between 105 and 218 MB with no trend, so the growt
 
 ## The original against ours
 
+### Without any AI (2026-12-31, 07:50-08:38, version 1.0)
+
+The program published as 1.0, the quiet PC, highest speed asked, 1920x1080 window. Two runs each, the second round in the opposite order; the
+average. Beats a second (10 = normal speed).
+
+A 4v4 of eight players on Seton's Clutch, 31 minutes, nobody an AI (`mp1_4v4_scmp009_20261016`). Minutes 4-16 are left out: the original is
+at its own top speed there (about 98 beats a second).
+
+| game minutes | the original | ours, the original look | ours, Ultra |
+|---|---|---|---|
+| 16-20 | 76.5 | 156.9 (2.1 x) | 117.7 (1.5 x) |
+| 20-24 | 55.8 | 118.2 (2.1 x) | 94.3 (1.7 x) |
+| 24-28 | 44.7 | 99.0 (2.2 x) | 67.8 (1.5 x) |
+| 28-31 | 32.8 | 74.8 (2.3 x) | 50.4 (1.5 x) |
+
+Battles made for this (two armies, no AI, no economy; `replays/noai`):
+
+| minute | 2,000 units: the original | ours, the original look | ours, Ultra | 8,000 units: the original | ours, the original look | ours, Ultra |
+|---|---|---|---|---|---|---|
+| 2 | 38.2 | 102 (2.7 x) | 97 (2.5 x) | 13.5 | 30 (2.3 x) | 26 (1.9 x) |
+| 3 | 40.0 | 118 (2.9 x) | 115 (2.9 x) | 15.7 | 37 (2.4 x) | 31 (2.0 x) |
+| 4 | 34.4 | 107 (3.1 x) | 97 (2.8 x) | - | - | - |
+| 5 | 53.2 | 143 (2.7 x) | 125 (2.4 x) | - | - | - |
+
+The 2,000 are the same battle in both programs: a recording of the original agrees in all 698,009 random draws, to the last step. The 8,000 are
+proven the same up to step 2,048 only; the two part somewhere later, so minutes 4 and 5 are left out until the cause is known.
+Recorded games play in the original's order here, not in the full parallel order of new games.
+
 ### At the end of the first pass (2026-12-27, 03:41-05:16)
 
 The same replay as below (lab_20261008_073633, Seton's, seven M28 and one idle player, 13 mods, 34.7 minutes), the quiet PC at night, processors
