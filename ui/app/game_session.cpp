@@ -7638,6 +7638,18 @@ void GameSession::CheckLoopEntities() {
   goneLoopsSaid_ = gone;
 }
 
+// The unit that carries an entity (attached to it, or to something attached to it); none: nullptr. The game's own
+// scripts start a unit's running sound on an entity made for it, without an army, and attach that to the unit
+// (Unit.PlayUnitAmbientSound); FAF's start it on the unit itself.
+static const Entity* CarrierOf(const Sim& sim, uint32_t id) {
+  const Entity* e = sim.FindEntityById(id);
+  for (int i = 0; e && i < 8; ++i) {
+    if (e->kind == Entity::Kind::Unit) return e;
+    e = e->attachParent ? sim.FindEntity(e->attachParent) : nullptr;
+  }
+  return nullptr;
+}
+
 // (the simulation is read, the sound system is not: on the beats' thread right after the beat, or here)
 void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out) {
   out->clear();
@@ -7668,12 +7680,19 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
   };
   auto seen = [&](uint32_t entity, const float place[3]) {
     if (focus < 1) return true;  // no army to ask for: an observer hears all
+    if (!isUnit(entity))
+      if (const Entity* unit = CarrierOf(sim, entity)) entity = unit->id;
     uint32_t recon = isUnit(entity) ? ReconOf(sim, focus, entity) : ReconAt(sim, focus, place);
     return (recon & kReconSeenNow) != 0;
   };
   const bool log = std::getenv("MOHO64UI_SOUND_LOG") != nullptr;
   std::vector<uint32_t> startedHere;  // (our running sounds started in this beat: moved with their units below too)
-  for (const SoundEvent& e : events) {
+  for (SoundEvent& e : events) {
+    // (what a unit carries sounds as its unit's: where the unit is, and of the unit's army)
+    if (const Entity* unit = isUnit(e.entity) ? nullptr : CarrierOf(sim, e.entity)) {
+      if (unit->army) e.army = unit->army->index;
+      e.position[0] = unit->position.x, e.position[1] = unit->position.y, e.position[2] = unit->position.z;
+    }
     bool ours = isFriendly(e.army);
     if (log)
       Logf(LogLevel::Info, "moho64ui: sound: tick %u %s entity %u army %d at %.0f %.0f %.0f: %s/%s (%s)", static_cast<unsigned>(sim.tick()),
@@ -7688,7 +7707,15 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
       foreignLoops_.erase(e.entity);
       heardLoops_.erase(e.entity);
       act(SoundAction::Loop, e.entity, e.bank, e.cue, e.position);
-      if (!e.bank.empty() && !e.cue.empty()) startedHere.push_back(e.entity);
+      if (!e.bank.empty() && !e.cue.empty()) {
+        startedHere.push_back(e.entity);
+        // (kept with its army: once that is no friend any more, another army watched in a replay or an alliance that
+        // ended, it is heard only while it is seen, like any other's)
+        ForeignLoop& loop = foreignLoops_[e.entity];
+        loop.bank = e.bank, loop.cue = e.cue, loop.army = e.army;
+        for (int i = 0; i < 3; ++i) loop.position[i] = e.position[i];
+        heardLoops_.insert(e.entity);
+      }
     } else if (e.bank.empty() || e.cue.empty()) {  // another army's running sound ends
       foreignLoops_.erase(e.entity);
       if (heardLoops_.erase(e.entity)) act(SoundAction::Loop, e.entity, none, none, e.position);
@@ -7703,7 +7730,7 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
     } else {
       ForeignLoop& loop = foreignLoops_[e.entity];
       if (heardLoops_.erase(e.entity)) act(SoundAction::Loop, e.entity, none, none, e.position);  // it changes: start again below
-      loop.bank = e.bank, loop.cue = e.cue;
+      loop.bank = e.bank, loop.cue = e.cue, loop.army = e.army;
       for (int i = 0; i < 3; ++i) loop.position[i] = e.position[i];
     }
   }
@@ -7722,9 +7749,18 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
     if ((loopAt != loopEntities_.end() && *loopAt == u.id) || std::binary_search(startedHere.begin(), startedHere.end(), u.id))
       moves.moves.push_back({u.id, {u.position[0], u.position[1], u.position[2]}});
   }
+  auto follow = [&](uint32_t id, float place[3]) {  // (a sound on something that a unit carries)
+    const Entity* unit = isUnit(id) ? nullptr : CarrierOf(sim, id);
+    if (unit) place[0] = unit->position.x, place[1] = unit->position.y, place[2] = unit->position.z;
+    return unit != nullptr;
+  };
+  float place[3] = {0, 0, 0};
+  for (uint32_t id : loopEntities_)
+    if (follow(id, place)) moves.moves.push_back({id, {place[0], place[1], place[2]}});
+  for (auto& entry : foreignLoops_) follow(entry.first, entry.second.position);
   if (!moves.moves.empty()) out->push_back(std::move(moves));
   for (auto& entry : foreignLoops_) {
-    bool hear = seen(entry.first, entry.second.position), heard = heardLoops_.count(entry.first) != 0;
+    bool hear = isFriendly(entry.second.army) || seen(entry.first, entry.second.position), heard = heardLoops_.count(entry.first) != 0;
     if (hear && !heard) {
       act(SoundAction::Loop, entry.first, entry.second.bank, entry.second.cue, entry.second.position);
       heardLoops_.insert(entry.first);

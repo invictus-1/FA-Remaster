@@ -95,6 +95,7 @@ before a change, to measure the change again (no suite job runs it unless the la
 | `SOUND` | old way | `waveout` / `waveout-small`: the old wave output (the small buffers crackle: to compare) | - |
 | `SOUND_CAPTURE` | test | what the sound device plays, written to a file | - |
 | `SOUND_LOG` | look | every sound played, with its loudness, category and wave | - |
+| `SOUND_RULES` | look | words in one text, each a way sounds are chosen or heard (`ui/sound/sound_system.cpp`, at PlayCue, kHumTrim and Heard): `nolimits` (old way): every copy of a sound plays, without each cue's own limit and the once a beat; `listener`: the world is heard from straight above the place looked at, as high as the zoom, as in the original (unset: from the camera's eye); `hums`: the buildings' hums as loud and as far as the game's files have them (unset: 16 dB softer, only from near) | - (to hear them, and `nolimits` for sound_trace.lua) |
 | `SOUND_TOUCH` | test | `thread` / `here`: where a wave's bytes are brought in from the disk | - |
 | `START_ONE_FRAME` | old way | a window's game shows its screen and runs its first beat in one frame | - |
 | `STATE_HERE` | old way | the game's interface state is made on the window's thread at the load's end, not on the loading thread | - |

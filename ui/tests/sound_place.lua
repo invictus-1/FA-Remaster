@@ -21,7 +21,13 @@ local function dB(m) return 10 * math.log10(m.left * m.left + m.right * m.right 
 -- played in the world: the same samples each time and over after 0.2 s (a tank's shot is another each time, and rolls on by itself).
 local shot = {'Interface', 'UI_Mini_MouseDown'}
 local soft = {'Interface', 'UI_Menu_Cancel_02'}  -- (and a soft one, the bends of its samples 0.0002: a click of the mixer's stands out)
+local height
+local function Listen(y)
+    height = y or 60
+    moho64ui_SoundListener(256, height, 280, 256, 10, 256, 100)
+end
 local function Shot(x, y, z, n)
+    Listen(height)  -- (the next beat: one cue plays once a beat, sound/sound_system.cpp at PlayCue)
     moho64ui_SoundAt(shot[1], shot[2], x, y, z)
     local out = {}
     for i = 1, n do out[i] = moho64ui_SoundMeasure(50) end
@@ -35,7 +41,6 @@ local function Loud(list, from, to)  -- the mean loudness of a stretch (ms), dec
     return 10 * math.log10(sum / n + 1e-14)
 end
 local function Quiet() StopAllSounds() moho64ui_SoundMix(8000) end
-local function Listen(y) moho64ui_SoundListener(256, y or 60, 280, 256, 10, 256, 100) end
 
 ForkThread(function()
     WaitSeconds(0.1)
@@ -120,6 +125,7 @@ ForkThread(function()
     moho64ui_SoundMix(1000)
     local under = Shot(256, 32, 256, 6)
     LOG(string.format("TEST note: the share above 3 kHz: over the sea %.3f, the source under water %.3f, the camera under water %.3f", over[1].high, torpedo[1].high, under[1].high))
+    check("each of the three is heard", over[1].left > 0.001 and torpedo[1].left > 0.0001 and under[1].left > 0.0001, true)
     check("a sound under water is dull", torpedo[1].high < over[1].high * 0.5, true)
     check("the camera under water: dull", under[1].high < over[1].high * 0.5, true)
     Quiet()
@@ -137,7 +143,7 @@ ForkThread(function()
         moho64ui_SoundMeasure(100)  -- (the measure's two samples of before are of this quiet)
         local most = 0
         for i = 0, 119 do
-            if math.mod(i, 15) == 0 then moho64ui_SoundAt(soft[1], soft[2], 256, 10, 256) end
+            if math.mod(i, 15) == 0 then Listen(height) moho64ui_SoundAt(soft[1], soft[2], 256, 10, 256) end
             if change == 'switch' then
                 if math.mod(i, 8) == 4 then
                     row.set('remaster_place_echo', math.mod(math.floor(i / 8), 2) == 0 and 'off' or 'on', false)

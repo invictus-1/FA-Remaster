@@ -686,11 +686,12 @@ class GameSession {
   void DrawStatus(DrawTarget& target) const;
 
  private:
-  // Running sounds of other armies' units, by entity: bank, cue and where; and those of them the
+  // The units' running sounds, by entity: bank, cue, where and whose; and those of them the
   // player hears at the moment (see PlayBeatSounds).
   struct ForeignLoop {
     std::string bank, cue;
     float position[3] = {0, 0, 0};
+    int army = 0;  // (1-based; ours and our allies' are in the list too: whose army is ours can change)
   };
   std::map<uint32_t, ForeignLoop> foreignLoops_;
   std::set<uint32_t> heardLoops_;
