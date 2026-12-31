@@ -473,25 +473,54 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
     const int cw = (w + kStep - 1) / kStep, chh = (h + kStep - 1) / kStep;
     const float reach = kFetch / cell;  // (cells)
     std::vector<float> value(static_cast<size_t>(cw) * chh, 0.0f), worked(static_cast<size_t>(cw) * chh, 0.0f);
+    auto fetchOf = [&](int x, int z) {  // (0..1)
+      float sum = 0;
+      for (int k = 0; k < kWays; ++k) {
+        float fetch = reach;
+        for (float t = kStep; t <= reach; t += kStep) {
+          const int px = static_cast<int>(std::lround(static_cast<float>(x) + wayX[k] * t)), pz = static_cast<int>(std::lround(static_cast<float>(z) + wayZ[k] * t));
+          if (px < 0 || pz < 0 || px >= w || pz >= h) break;  // (past the map's edge: the sea goes on)
+          if (!wet[static_cast<size_t>(pz) * w + px]) {
+            fetch = t;
+            break;
+          }
+        }
+        sum += weight[k] * fetch / reach;
+      }
+      return sum / total;
+    };
+    // [lakeglint] (farther than 48 units from every shore it counted as whole at once: a hard edge through the middle of bays
+    // and lakes in what the water's calm shows, the glint most of all.) There it changes slowly: worked out at every fourth
+    // place each way, straight between
+    constexpr int kFar = 4;
+    const int fw = (cw - 1) / kFar + 2, fh = (chh - 1) / kFar + 2;
+    std::vector<float> farValue(static_cast<size_t>(fw) * fh, -1.0f);
+    for (int fz = 0; fz < fh; ++fz)
+      for (int fx = 0; fx < fw; ++fx) {
+        const int x = std::min(fx * kFar * kStep, w - 1), z = std::min(fz * kFar * kStep, h - 1);
+        const size_t at = static_cast<size_t>(z) * w + x;
+        if (wet[at] && distance[at] > 16) farValue[static_cast<size_t>(fz) * fw + fx] = fetchOf(x, z);
+      }
+    auto farAt = [&](int cx, int cz) {  // (below 0: none of the four places round it was worked out)
+      const int ix = cx / kFar, iz = cz / kFar;
+      const float ax = static_cast<float>(cx % kFar) / kFar, az = static_cast<float>(cz % kFar) / kFar;
+      float sum = 0, weights = 0;
+      for (int k = 0; k < 4; ++k) {
+        const float v = farValue[static_cast<size_t>(iz + k / 2) * fw + ix + k % 2], part = (k % 2 ? ax : 1 - ax) * (k / 2 ? az : 1 - az);
+        if (v < 0) continue;
+        sum += v * part;
+        weights += part;
+      }
+      return weights > 0 ? sum / weights : -1.0f;
+    };
     for (int cz = 0; cz < chh; ++cz)
       for (int cx = 0; cx < cw; ++cx) {
         const int x = std::min(cx * kStep, w - 1), z = std::min(cz * kStep, h - 1);
         const size_t at = static_cast<size_t>(z) * w + x;
-        if (!wet[at] || distance[at] > 48) continue;
-        float sum = 0;
-        for (int k = 0; k < kWays; ++k) {
-          float fetch = reach;
-          for (float t = kStep; t <= reach; t += kStep) {
-            const int px = static_cast<int>(std::lround(static_cast<float>(x) + wayX[k] * t)), pz = static_cast<int>(std::lround(static_cast<float>(z) + wayZ[k] * t));
-            if (px < 0 || pz < 0 || px >= w || pz >= h) break;  // (past the map's edge: the sea goes on)
-            if (!wet[static_cast<size_t>(pz) * w + px]) {
-              fetch = t;
-              break;
-            }
-          }
-          sum += weight[k] * fetch / reach;
-        }
-        value[static_cast<size_t>(cz) * cw + cx] = sum / total;
+        if (!wet[at]) continue;
+        const float v = distance[at] > 48 ? farAt(cx, cz) : fetchOf(x, z);
+        if (v < 0) continue;
+        value[static_cast<size_t>(cz) * cw + cx] = v;
         worked[static_cast<size_t>(cz) * cw + cx] = 1;
       }
     const std::vector<float> valueMean = BoxMean(value, cw, chh, 2), workedMean = BoxMean(worked, cw, chh, 2);
@@ -534,13 +563,45 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
       distance[i] = d + (round3[i] - d) * a * (1 - b) + (round8[i] - d) * b;
     }
   }
-  // the texture: distance, depth, steepness, openness
+  // [lakeglint] which water is a small lake, shut in by land: under 10,000 square world units (SETONS_R's lakes 3,600, its seas
+  // 303,000). By the area of the whole body of water, so that nothing drawn by it breaks off within one. (The land as the
+  // water nearest to it.)
+  std::vector<uint8_t> lake(count, 0);
+  {
+    std::vector<uint8_t> seen(count, 0);
+    std::vector<size_t> body;
+    for (size_t first = 0; first < count; ++first) {
+      if (!wet[first] || seen[first]) continue;
+      body.assign(1, first);
+      seen[first] = 1;
+      for (size_t n = 0; n < body.size(); ++n) {
+        const size_t at = body[n];
+        const int x = static_cast<int>(at % static_cast<size_t>(w)), z = static_cast<int>(at / static_cast<size_t>(w));
+        // (corner to corner too: on a large map a narrow strait is one cell wide)
+        for (int nz = std::max(z - 1, 0); nz <= std::min(z + 1, h - 1); ++nz)
+          for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, w - 1); ++nx) {
+            const size_t next = static_cast<size_t>(nz) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+            if (wet[next] && !seen[next]) seen[next] = 1, body.push_back(next);
+          }
+      }
+      if (static_cast<float>(body.size()) * cell * cell < 10000.0f)
+        for (size_t at : body) lake[at] = 1;
+    }
+    // (as far as 64 units: water past the map's edge goes by the edge, and beyond that it is no part of the pond)
+    for (size_t i = 0; i < count; ++i) {
+      if (wet[i] || nearWet[i] < 0) continue;
+      const int here = static_cast<int>(i), there = static_cast<int>(nearWet[i]);
+      const float dx = static_cast<float>(here % w - there % w) * cell, dz = static_cast<float>(here / w - there / w) * cell;
+      if (dx * dx + dz * dz < 64.0f * 64.0f) lake[i] = lake[static_cast<size_t>(there)];
+    }
+  }
+  // the texture: distance, depth, steepness, openness (a lake's below 0: surf.h, SurfOpen)
   std::vector<uint16_t> texels(count * 4);
   for (size_t i = 0; i < count; ++i) {
     texels[i * 4 + 0] = Half(distance[i]);
     texels[i * 4 + 1] = Half(std::clamp(level - ground[i], -16.0f, 64.0f));
     texels[i * 4 + 2] = Half(steep[i]);
-    texels[i * 4 + 3] = Half(open[i]);
+    texels[i * 4 + 3] = Half(lake[i] ? -0.01f - open[i] : open[i]);
   }
   work->w = w;
   work->h = h;

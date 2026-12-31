@@ -77,8 +77,9 @@ inline const char kSurfShaderBlock[] = R"hlsl(
 // The shore field (Surf::MakeField): r the signed distance to the waterline (world units; over the water +, over land
 // -); g the water's depth by the map's heights; b how steep the nearest shore is (0 a beach .. 1 rock); a how open the
 // water before that shore is (0 a pond or an inlet .. 1 the open sea; [coast] times how exposed it is to the swell: a lee
-// shore or a bay less).
+// shore or a bay less). [lakeglint] A small lake shut in by land has it below 0, as -0.01 - its openness: SurfOpen gives it back.
 Texture2D surfField : register(t9);  // (kSurfFieldSlot)
+float SurfOpen(float a) { return a < 0 ? max(-a - 0.01, 0) : a; }
 
 // The waves' timing, the same as the processor's (Surf::Offset, Surf::Strength): keep the two alike.
 // How far ahead or behind its neighbours along the shore a place's waves are (cycles): slowly over the map, so that
@@ -178,7 +179,7 @@ SurfHere SurfAt(float2 xz, float grain, float level, float2 mapSize, float4 area
   // (on the map's own shores: fading out past its edge)
   float2 inside = min(xz, mapSize.xy - xz);
   float onMap = saturate(1 + min(inside.x, inside.y) / 16);
-  float open = f.a * onMap;
+  float open = SurfOpen(f.a) * onMap;
   float d = f.r;
   s.shown = open * saturate((kSurfFar - d) / 10) * saturate((d + 6) / 2);
   s.lap = lerp(1, kSurfLapCalm, onMap);  // [coast] (a sheltered shore's: the waves', below)
@@ -327,7 +328,7 @@ SurfWet SurfWetAt(float2 xz, float y, float level, float2 mapSize, float4 area, 
   s.ground = level - f.g;
   s.up = normalize(float3(fx.g - f.g, 1, fz.g - f.g));
   float2 inside = min(xz, mapSize.xy - xz);
-  s.open = f.a * saturate(1 + min(inside.x, inside.y) / 16);
+  s.open = SurfOpen(f.a) * saturate(1 + min(inside.x, inside.y) / 16);
   float d = f.r;
   // its stretch of shore and that stretch's waves (as SurfAt's: the place carried out to the waterline)
   float2 seaward = float2(fx.r, fz.r) - d;
@@ -377,7 +378,7 @@ SurfWet SurfWetAt(float2 xz, float y, float level, float2 mapSize, float4 area, 
 // A view for checking (Surf::view): 1 the field, 2 the waves.
 float3 SurfView(float2 xz, SurfHere s, float4 area, float which) {
   float4 f = surfField.SampleLevel(samplerLinearClamp, (xz - area.xy) * area.zw, 0);
-  if (which < 1.5) return float3(f.b, f.a, f.r > 0 && f.r < 30 && frac(f.r / 8) < 0.5 ? 1 : 0.3);
+  if (which < 1.5) return float3(f.b, SurfOpen(f.a), f.r > 0 && f.r < 30 && frac(f.r / 8) < 0.5 ? 1 : 0.3);
   return float3(saturate(s.lift * 8), s.white, saturate(-s.lift * 8)) * (0.25 + 0.75 * s.shown);
 }
 

@@ -631,7 +631,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float2 past = max(-xz, xz - mapSize.xy);
   float outThere = max(past.x, past.y);
   float2 readAt = outThere > 0 ? MirrorUv(xz * mapSize.zw) * mapSize.xy : xz;  // (on the map: the very place, as before)
-  float openSea = surfField.SampleLevel(samplerLinearClamp, (readAt - surfArea.xy) * surfArea.zw, 0).a;
+  float openSea = SurfOpen(surfField.SampleLevel(samplerLinearClamp, (readAt - surfArea.xy) * surfArea.zw, 0).a);
   if (surfLook3.z > 0) openSea = lerp(openSea, 1, smoothstep(0, 64, outThere));
   oceanCalm *= lerp(0.4, 1, openSea);
 #endif
@@ -977,7 +977,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
     float onBed = saturate(1 - (bedBent.y - soakGround - 0.15) / 0.3);
     float soakDeep = deepBent;
 #if SURF_WET
-    float soaked = lerp(0.6, 0.48, surfField.SampleLevel(samplerLinearClamp, (bedBent.xz - surfArea.xy) * surfArea.zw, 0).a * surfLook3.y);
+    float soaked = lerp(0.6, 0.48, SurfOpen(surfField.SampleLevel(samplerLinearClamp, (bedBent.xz - surfArea.xy) * surfArea.zw, 0).a) * surfLook3.y);
 #else
     float soaked = 0.6;
 #endif
@@ -1658,6 +1658,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // [sunlight] (drifting cloud shadows, sunlight.h) the sea darker in a cloud's shadow, its mirror of the sky too: from
   // above, a cloud's shadow on the water reads as one darker patch, as on the land
   [branch] if (cloudDrift.x > 0.5) color *= 1 - cloudDrift.w * saturate((1 - CloudShadow(i.world)) / max(cloudDrift.y, 1e-3));
+  // [lakeglint] how far the falling light is the day's: 1 by day and with a map's own light, less with the last of the sun,
+  // about a fifth by the moon. The limits below hold back what glares; the moon's weak light keeps its path on the sea.
+  float glares = skyZenith.w > 0.5 ? saturate(dot(pow(max(sunColor, 0), 2.2), float3(0.2126, 0.7152, 0.0722)) / 0.2) : 1;
   // the sun's (or the moon's) glint ([shore] with World::waterDetail: widened and dimmed by the waves a pixel takes in,
   // water_glint.h: from far up a calm sheen where the sun's mirror image lies, not single pixels twinkling)
 #if OCEAN
@@ -1678,16 +1681,32 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #endif
   float glint = OceanGlint(-toPixel, sunDirection, glintSlope, glintSpread) * oceanLook3.y;
   [flatten] if (planetWater.w > 0) glint *= planetWater.w / (planetWater.w + glint);  // [planet] (PlanetLight::glare)
+  // [lakeglint] (SETONS_R's lakes lay flat white from one side: calm water keeps the sun's image narrow and very bright, and
+  // a whole small lake fits into it) held to a sheen, about a tenth of a white surface in the sun, that lets the water's own
+  // colour through: on small lakes, and everywhere seen from far off, where no single glint shows. The sea's glitter from
+  // nearer stays as it was, in its bays too (by how open they are to the wind, their light broke off along an edge).
+#if SURF
+  // (one answer for a whole body of water, by its area: Surf::WorkOutField. Past the map's edge as at the edge itself for some
+  // way out: a lake may lie across it)
+  float lake = surfField.SampleLevel(samplerLinearClamp, (clamp(xz, 0, mapSize.xy) - surfArea.xy) * surfArea.zw, 0).a < 0 ? 1 - smoothstep(96, 192, outThere) : 0;
+#else
+  float lake = smoothstep(0.7, 0.8, 1 - water.r);
+#endif
+  // (by the moon a lake keeps more of the limit than the sea: its light, too, laid a lake flat white)
+  float sheen = max(smoothstep(400, 800, distance) * glares, lake * lerp(0.6, 1, glares));
+  glint /= 1 + 10 * sheen * glint;
   color += sunLight * (glint * shadow * (1 - foam));
 #else
-  [branch] if (shore.x > 0.5 && grain > kGlintFrom) {  // (closer in exactly as before)
+  [branch] if (grain > kGlintFrom) {  // (closer in exactly as before; [lakeglint] without waterDetail too: hard white clumps lay on lakes and sea)
     // (the swell's long trains, which a pixel far off still shows, counted among the slopes it takes in there: their even
     // tilt, mirrored by a widened lobe, lay as ruled stripes of light across the far sea)
     float far = smoothstep(kGlintFrom, kGlintTo, grain);
     float3 swellTilt = float3(-swell.y, 0, -swell.z) * lerp(1.0, 2.5, saturate(-toPixel.y * 2.5));
     float3 calm = reflect(toPixel, normalize(N - swellTilt * far));
     calm.y = max(calm.y, 0.02);
-    color += sunLight * (SoftGlint(dot(normalize(calm), sunDirection), 500, grain, kGlintFrom, kGlintTo, kGlintSlopes) * 0.9 * shadow * (1 - foam));
+    float soft = SoftGlint(dot(normalize(calm), sunDirection), 500, grain, kGlintFrom, kGlintTo, kGlintSlopes);
+    if (shore.x <= 0.5 && skyBody.w > 0.5) soft = pow(saturate(dot(R, sunDirection)), 500);  // (without waterDetail the moon's points of light stay as they were)
+    color += sunLight * (soft * 0.9 * shadow * (1 - foam));
   } else {
     color += sunLight * (pow(saturate(dot(R, sunDirection)), 500) * 0.9 * shadow * (1 - foam));
   }
