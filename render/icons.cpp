@@ -534,7 +534,7 @@ void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
 
 void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float share, int layer, int under) {
   if (kind->icon < 0) return;
-  const int icon = PictureOf(kind, selected, blip, known, layer >= kPointedAt);
+  const int icon = PictureOf(kind, selected, blip, known, layer == kPointedAt);
   // how far it has come in ([iconzoom] ComeIn: by the zoom, as the original measures it)
   float alpha = ComeIn(kind, position);
   if (blip || always) alpha = 1;  // (a blip is all there is to see of the unit; or the player wants them at every distance)

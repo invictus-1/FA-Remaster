@@ -5779,14 +5779,14 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
       const bool isSelected = !selected.empty() && selected.count(u.id) != 0;
       // [iconrules]
-      withoutIcon = WithoutIcon(u, kind, u.hangsOn < frame.blueprints->size() ? icons.ForBlueprint(models.UnitBlueprintPath((*frame.blueprints)[u.hangsOn])) : nullptr);
+      withoutIcon = WithoutIcon(u, kind, u.hangsOn < frame.blueprints->size() ? icons.ForBlueprint(models.UnitBlueprintPath((*frame.blueprints)[u.hangsOn])) : nullptr, remembered);
       // [hitblink] (the focus army's own just hit: its symbol is out in some frames)
       const bool blinkedOut = u.hitTick != 0 && focusArmy >= 0 && static_cast<int>(u.Army()) == focusArmy && icons.BlinkedOut(u.hitTick, frame.tick, frame.blend);
       if (!blinkedOut && !withoutIcon)
         icons.Add(kind, position, blip && !known ? unidentifiedColor : IconColor(u.Army(), color), isSelected, blip, known, 1, StrategicIcons::LayerOf(kind, u.layer, isSelected, u.id == hover),
                   u.underlay && u.underlay < frame.blueprints->size() ? icons.UnderlayIcon((*frame.blueprints)[u.underlay]) : -1);
       // [stunmark] (RenderUnitIcon 0x85df89: the game's bolt round the symbol's middle, for every army's unit, at every zoom)
-      if (u.stunned && workBars && !remembered && !withoutIcon) {
+      if (u.stunned && u.Seen() && workBars && !withoutIcon) {  // (seen: of a mere blip the army does not know it)
         if (stunnedMark_ == -2) stunnedMark_ = icons.MarkIcon("stunned");
         icons.AddPlainMark(stunnedMark_, position);
       }
@@ -5895,13 +5895,13 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
         const bool shield = life && !photo && (u.hasShield || u.shieldRatio > 0);  // (down: an empty bar)
         // [fuelbar] An aircraft's fuel, as the original's (0x85d0b2): under a shield before the work, without one whichever of
         // the two is the further; none left: the bar whole and red for the first half of every second.
-        const bool fuel = life && !photo && u.fuelRatio > -1 && (shield || u.fuelRatio <= 0 || !work || u.fuelRatio > u.workProgress);
+        const bool fuel = life && friendly && !photo && u.fuelRatio > -1 && (shield || u.fuelRatio <= 0 || !work || u.fuelRatio > u.workProgress);
         const bool fuelOut = fuel && u.fuelRatio <= 0;
         const size_t before = icons.BarCount();
         float drop = 0;
         auto bar = [&](float share, int what) {
           icons.AddBar(at, share, wide, what, drop, thick);
-          drop += thick + 2;
+          drop += std::max(thick + 2, 4.0f);  // (three pixels high at least: icons.cpp)
         };
         if (life) bar(health / maxHealth, 0);
         if (shield) bar(u.shieldRatio, 2);
@@ -6164,7 +6164,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       auto byte = [](float v) { return static_cast<uint32_t>(Clamp(v, 0, 1) * 255.0f); };
       draw.Box(centre, {0.4f, 0.4f, 0.4f}, 0xff000000u | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x));
     }
-    if (!allHidden) {  // ([pick] a unit whose whole mesh its script hid cannot be pointed at)
+    if (!allHidden && !(blip && withoutIcon)) {  // ([pick] a blip that shows nothing at all, neither. A unit whose whole mesh its script hid cannot be pointed at)
       Pickable p{u.id, centre, radius};
       p.boxed = pickBox, p.at = position, p.lo = pickLo, p.hi = pickHi, p.turn = orientation;
       pickables_.push_back(p);
@@ -6193,8 +6193,10 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const StrategicIcons::Kind*& kind = iconKinds_[r.blueprint];
       if (!kind) kind = icons.ForBlueprint(models.UnitBlueprintPath(blueprint));
       const Vec3 iconColor = IconColor((it->first >> 20) & 0xff, r.color);
-      icons.Add(kind, r.position, iconColor, false, false, true);
-      rememberedGone.push_back({kind, r.position, iconColor});
+      if (r.fractionComplete >= 1) {  // [iconrules] (one last seen unfinished has none: WithoutIcon)
+        icons.Add(kind, r.position, iconColor, false, false, true);
+        rememberedGone.push_back({kind, r.position, iconColor});
+      }
       const Model* model = models.Unit(blueprint);
       if (model && model->ok && !placedDraw.TakeModel(model, Mat4::FromTRS(r.position, r.orientation, model->scale))) {  // [pings]
         // ([fogwar] as it was last seen: its pose and its wear then)

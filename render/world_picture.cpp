@@ -3152,8 +3152,11 @@ static void StampRanges(const Ranges& ranges, float x0, float y0, float x1, floa
       band(cx, cy, whole - outer, hole > 0 ? hole + inner : 0, 2);
     }
     const uint32_t color = 0xff000000u | (g.color & 0xffffffu);
+    // (on the map alone: about one that is not square lies an empty margin)
+    first = std::max(first, static_cast<int>(std::floor(y0))), last = std::min(last, static_cast<int>(std::ceil(y1)) - 1);
+    const int left = std::max(0, static_cast<int>(std::floor(x0))), right = std::min(width, static_cast<int>(std::ceil(x1)));
     for (int y = first; y <= last; ++y)
-      for (int x = 0; x < width; ++x) {
+      for (int x = left; x < right; ++x) {
         const uint8_t in = (*mask)[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
         if (in == 1) pixels[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = color;
       }
@@ -3390,13 +3393,13 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       const Vec3 color = unknownBlip ? w.unidentifiedColor : w.IconColor(u.Army(), own);  // ([greyblip]; the team colour button's, where it is on)
       const bool blinkedOut = u.hitTick != 0 && w.focusArmy >= 0 && static_cast<int>(u.Army()) == w.focusArmy && w.icons.BlinkedOut(u.hitTick, m.frame.tick, m.frame.blend);  // [hitblink]
       const StrategicIcons::Kind* const on = u.hangsOn < m.frame.blueprints->size() ? w.icons.ForBlueprint(w.models.UnitBlueprintPath((*m.frame.blueprints)[u.hangsOn])) : nullptr;
-      if (blinkedOut || w.WithoutIcon(u, kind, on)) continue;
+      if (blinkedOut || w.WithoutIcon(u, kind, on, remembered)) continue;
       const bool friendly = w.focusArmy < 0 || static_cast<int>(u.Army()) == w.focusArmy || (w.pauseMarksOnAllies && u.Army() < 64 && ((w.alliedArmies >> u.Army()) & 1) != 0);
       const bool chosen = w.selected.count(u.id) != 0, pointedAt = u.id == w.hover;
       m.mapIcons.push_back({kind, color, static_cast<int>(x), static_cast<int>(y), StrategicIcons::LayerOf(kind, u.layer, chosen, pointedAt) * 256 + 255 - kind->priority,
                             chosen, u.Blip() && !remembered, u.SeenBefore(), pointedAt,
                             u.underlay && u.underlay < m.frame.blueprints->size() ? w.icons.UnderlayIcon((*m.frame.blueprints)[u.underlay]) : -1,
-                            (u.paused || (u.ToggledOff() && u.fractionComplete >= 1)) && friendly, u.stunned && !remembered});
+                            (u.paused || (u.ToggledOff() && u.fractionComplete >= 1)) && friendly, u.stunned && u.Seen()});
     }
     std::stable_sort(m.mapIcons.begin(), m.mapIcons.end(), [](const auto& a, const auto& b) { return a.order < b.order; });
     for (const Impl::MapIcon& i : m.mapIcons) {

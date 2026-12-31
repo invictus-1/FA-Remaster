@@ -572,13 +572,10 @@ void SimFrames::Beat(const moho::Sim& sim) {
       sightWasOn_ = false;
     }
   }
-  // [iconrules] (what a unit hangs on, looked up only in a beat where something does)
-  std::unordered_map<uint32_t, const moho::UnitView*> viewOf;
+  // [iconrules] (what a unit hangs on; the views are in the order of the ids)
   const auto byId = [&](uint32_t id) -> const moho::UnitView* {
-    if (viewOf.empty())
-      for (const moho::UnitView& v : e.views) viewOf.emplace(v.id, &v);
-    const auto it = viewOf.find(id);
-    return it == viewOf.end() ? nullptr : it->second;
+    const auto it = std::lower_bound(e.views.begin(), e.views.end(), id, [](const moho::UnitView& v, uint32_t i) { return v.id < i; });
+    return it != e.views.end() && it->id == id ? &*it : nullptr;
   };
   for (const moho::UnitView& v : e.views) {
     FrameUnit u;

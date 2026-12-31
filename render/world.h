@@ -292,8 +292,10 @@ class World {
   std::vector<Vec3> iconColors;
   // [iconrules] No symbol and no pause mark, in the main view and on the minimap: a unit until it is finished (0x85c0e1); an own or
   // allied one hanging on a carrier (0x85bf13), another army's aircraft hanging on anything (0x85bf9b).
-  bool WithoutIcon(const FrameUnit& u, const StrategicIcons::Kind* kind, const StrategicIcons::Kind* hangsOn) const {
-    if (u.beingBuilt) return true;
+  bool WithoutIcon(const FrameUnit& u, const StrategicIcons::Kind* kind, const StrategicIcons::Kind* hangsOn, bool remembered) const {
+    // (a building not seen now as it was last seen: that it has been finished since, the army does not know)
+    const auto kept = remembered ? remembered_.find(u.id) : remembered_.end();
+    if (kept != remembered_.end() ? kept->second.fractionComplete < 1 : u.beingBuilt) return true;
     if (!u.hangs) return false;
     const bool friendly = focusArmy < 0 || static_cast<int>(u.Army()) == focusArmy || (u.Army() < 64 && ((alliedArmies >> u.Army()) & 1) != 0);
     return friendly ? hangsOn && hangsOn->carrier : kind->flies;
