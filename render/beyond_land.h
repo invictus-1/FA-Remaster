@@ -62,6 +62,9 @@ class BeyondLand {
   // band of white haze; at 0.95 the map and its continuation fill the farthest zoom on windows up to twice as wide as
   // high (the land far off begins `begin` farther out, made once the map is open: World::Begin reads this then).
   float reach = 0.95f;
+  // [dryring] Round a map without water the land comes in over the copies' outer part: from and to these shares of their reach.
+  bool dryRing = true;
+  float dryFrom = 0.35f, dryTo = 0.8f;
   // Sets those named in a list "haze=2400,mountains=170,..." (the names as above); false and why when one is wrong.
   bool Set(const std::string& list, std::string* why);
 
@@ -99,6 +102,7 @@ class BeyondLand {
   gfx::Texture Palette(gfx::Device* device, Terrain& terrain);
   // Into the scene's pass, after what stands on the map and before the clouds and the sky (the small lights bound).
   bool On() const { return now_; }
+  bool Dry() const { return read_ && !hasWater_ && dryRing && !failed_; }  // [dryring] the map's copies go over into it, not into the haze
   void Draw(const View& view);
   int Triangles() const { return static_cast<int>(land_.indexCount / 3); }
 
@@ -112,6 +116,7 @@ class BeyondLand {
     uint32_t indexCount = 0;
     int rings = 0, round = 0;                // the ring's points: out from the map, and round it
     float inner = 1, outer = 2;              // the innermost and outermost rings' radius
+    bool dry = false;                        // [dryring] it comes in over the map's copies
     float top = 0, start = 0;                // the highest it rises over the sea, where it may begin
     std::unique_ptr<gfx::Device::Prepared> madeVertices, madeIndices, madeHeights;  // (until Finish)
   };

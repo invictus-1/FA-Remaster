@@ -2495,7 +2495,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.beyond[0] = static_cast<float>(map.width);
     c.beyond[1] = static_cast<float>(map.height);
     c.beyond[2] = 1 / terrain.beyondReach;
-    c.beyond[3] = beyondHaze ? 0.78f : -0.78f;  // (negative: no haze but at the far end, lighting.h)
+    const bool dryRing = modern && beyondLand && !sculpted && distantLand.Dry();  // [dryring]
+    c.beyond[3] = beyondHaze && !dryRing ? 0.78f : -0.78f;  // (negative: no haze but at the far end, lighting.h)
     if (!modern) c.beyond[3] = std::copysign(std::pow(0.78f, 1 / 2.2f), c.beyond[3]);  // [edgelive] (the original look's colours are the screen's: as dim to the eye)
     // (cinecam) a cinematic camera low over the land sees that world go over into the horizon's own haze, as far land
     // and sea do, not greyed (view.h, BeyondGrey): from up high the grey sets the map apart; from low down it would lie

@@ -28,6 +28,7 @@ cbuffer Land : register(b1) {
                     // (world units past the map's edge); w over how far past that it comes out of the haze
   float4 landMore;  // x the shadows' softness; y 1 = the map's colours were gathered (palette), 0: the colours below;
                     // z the height over the sea over which the haze thins to 1/e; w the weather's thick air (per world unit)
+  float4 landDry;   // [dryring] x 1: it comes in over the map's copies; y, z from and to (world units past the edge); w how high they rise
 };
 Texture2D<float> ringHeights : register(t0);  // the ring's heights: its points round across, its rings out down
 Texture2D palette : register(t1);             // 4 x 1: the map's ground low by the water, level, high, steep (as stored)
@@ -81,6 +82,15 @@ VOut VS(VIn v) {
   VOut o;
   o.world = v.position;
   o.position = mul(viewProj, float4(v.position, 1));
+  // [dryring] over the map's own copies: nearer than their hills in the depth alone, less and less to where they end
+  [branch] if (landDry.x > 0.5) {
+    float3 back = cameraPosition - v.position;
+    float far = length(back), ends = 1 / beyond.z;  // (as far as the copies go)
+    float by = landDry.w * (1 - smoothstep(ends, ends * 1.3, OutsideMap(v.position))) / max(back.y / max(far, 1e-3), 0.15);
+    by = min(by, far * 0.5);
+    float4 nearer = mul(viewProj, float4(v.position + back / max(far, 1e-3) * by, 1));
+    o.position.z = nearer.z / max(nearer.w, 1e-3) * o.position.w;
+  }
   o.normal = v.normal;
   o.land = float3(v.land, LandShadow(v.position, v.normal));
   return o;
@@ -109,10 +119,15 @@ float3 LandFar(float3 d) {
 }
 
 float4 PS(VOut i) : SV_Target {
+  float shown = 1;  // [dryring] coming in over the map's copies
+  [branch] if (landDry.x > 0.5) {
+    shown = smoothstep(landDry.y, landDry.z, OutsideMap(i.world));
+    if (shown < 0.01) discard;
+  }
   float3 d = normalize(i.world - cameraPosition);
   float3 far = LandFar(d);
   float over = i.world.y - landGrid.z;  // (over the sea)
-  [branch] if (over <= 0) return float4(far, 1);  // (the sea out there: the far distance, as round it)
+  [branch] if (over <= 0) return float4(far, shown);  // (the sea out there: the far distance, as round it)
   float3 N = normalize(i.normal);
   // its colours: the map's own ground where it is low by the water, level, high and steep, a little uneven
   float3 shore = float3(0.62, 0.58, 0.47), level = float3(0.36, 0.38, 0.26), high = float3(0.42, 0.40, 0.34), steep = float3(0.45, 0.44, 0.42);
@@ -141,8 +156,8 @@ float4 PS(VOut i) : SV_Target {
   float mean = abs(eye - low) > 1 ? thins * (exp(-low / thins) - exp(-eye / thins)) / (eye - low) : exp(-low / thins);
   float keep = exp(-length(i.world - cameraPosition) * mean * (1 / landLook.x + 0.5 * landMore.w));
   keep *= smoothstep(0, 2.5, over);
-  keep *= smoothstep(landLook.z, landLook.z + landLook.w, OutsideMap(i.world));
-  return float4(lerp(far, lit, keep), 1);
+  if (landDry.x < 0.5) keep *= smoothstep(landLook.z, landLook.z + landLook.w, OutsideMap(i.world));
+  return float4(lerp(far, lit, keep), shown);
 }
 )hlsl";
 
@@ -201,7 +216,7 @@ groupshared float4 sum0[256], sum1[256], sum2[256], sum3[256];
 )hlsl";
 
 struct LandConstants {
-  float ring[4], grid[4], look[4], more[4];
+  float ring[4], grid[4], look[4], more[4], dry[4];
 };
 struct PaletteConstants {
   float info[4];
@@ -275,7 +290,7 @@ bool BeyondLand::Set(const std::string& list, std::string* why) {
     float* value;
   } named[] = {{"band", &band}, {"edgeShadow", &edgeShadow}, {"edgeWidth", &edgeWidth}, {"edgeGrey", &edgeGrey}, {"haze", &haze}, {"hazeHeight", &hazeHeight},
                {"begin", &begin}, {"end", &end}, {"hills", &hills}, {"mountains", &mountains}, {"islands", &islands},
-               {"farLand", &farLand}, {"snowline", &snowline}, {"softness", &softness}, {"reach", &reach}};  // (sky: reach)
+               {"farLand", &farLand}, {"snowline", &snowline}, {"softness", &softness}, {"reach", &reach}, {"dryfrom", &dryFrom}, {"dryto", &dryTo}};  // (sky: reach)
   size_t at = 0;
   while (at < list.size()) {
     size_t stop = list.find(',', at);
@@ -414,6 +429,7 @@ bool BeyondLand::MakePipelines() {
   pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}, {"NORMAL", 0, gfx::AttrType::Float3, 12}, {"TEXCOORD", 0, gfx::AttrType::Float2, 24}};
   pd.stride = sizeof(LandVertex);
   pd.cull = gfx::Cull::None;
+  pd.blend = gfx::Blend::Alpha;  // ([dryring] see-through only where it comes in over the map's copies)
   pd.colorFormat = kSceneFormat;
   pd.samples = gSceneSamples;
   std::string error;
@@ -558,7 +574,11 @@ BeyondLand::Land BeyondLand::Make(float reach, bool workers) const {
   const uint32_t seed = seed_;
   const std::array<float, kDirections>& landward = landward_;
   const std::array<float, kDirections>& highness = highness_;
-  const float start_ = made.start = reach + std::max(begin, 0.0f) * size;
+  // [dryring] Round a map without water nothing lay between where its copies are lost in the haze and where the land far off
+  // came out of it: a bare ring round the map. There the land begins over the copies' outer part, at the height of the map's
+  // edges, and comes in over them.
+  const bool dry = made.dry = !hasWater_ && dryRing;
+  const float start_ = made.start = dry ? reach * dryFrom : reach + std::max(begin, 0.0f) * size;
   const float inner_ = made.inner = std::min(W, H) * 0.5f + start_;
   const float outer_ = made.outer = std::max(inner_ * 1.5f, std::sqrt(W * W + H * H) * 0.5f + std::max(end, begin + 0.5f) * size);
 
@@ -602,8 +622,12 @@ BeyondLand::Land BeyondLand::Make(float reach, bool workers) const {
       const float mainland = (bias - 0.5f) * 1.7f + wide * 1.4f;
       float continent = mainland;
       if (islandShare > 0) continent = std::max(continent, (Fbm(u * 1.2f, v * 1.2f, seed + 53u, 4) - 0.5f + 0.08f * islandShare) * 3.0f);
-      continent -= 1.2f * (1 - Smooth(0, 0.5f * scale, out - start_));
-      continent -= 3.0f * (1 - Smooth(-0.15f * scale, 0, out - start_));
+      if (dry) {
+        continent = std::max(continent, 0.15f);
+      } else {
+        continent -= 1.2f * (1 - Smooth(0, 0.5f * scale, out - start_));
+        continent -= 3.0f * (1 - Smooth(-0.15f * scale, 0, out - start_));
+      }
       continent -= 2.0f * Smooth(0.8f, 1.0f, outward);
       float h, inland = 0, rocky = 0;
       if (continent > 0) {
@@ -618,6 +642,11 @@ BeyondLand::Land BeyondLand::Make(float reach, bool workers) const {
         const float mountain = mountains * std::pow(ridge, 1.6f) * range * massif * Smooth(0.3f, 0.9f, std::min(inland, Smooth(0, 0.6f, mainland)));
         h = sea_ + 1.2f + rolling + mountain;
         rocky = std::clamp(mountain / std::max(mountains * 0.5f, 1.0f), 0.0f, 1.0f);
+        if (dry) {  // (rising from the edges' height little by little)
+          const float risen = Smooth(reach * 0.6f, reach + 0.45f * scale, out), level = sea_ + high * std::max(highest_ - sea_, 1.0f) + 0.1f * rolling;
+          h = level + (h - level) * risen;
+          rocky *= risen;
+        }
       } else {
         h = sea_ - 2 - 20 * std::min(-continent, 1.0f);  // (the sea's floor: not drawn; the shadows' march reads it)
       }
@@ -659,6 +688,14 @@ BeyondLand::Land BeyondLand::Make(float reach, bool workers) const {
       float most = -1e30f;
       for (uint32_t c : q) most = std::max(most, points[c].position[1]);
       if (most <= sea_ + 0.05f) continue;
+      if (dry) {  // (none over the map itself, nor where nothing of it shows yet)
+        float farthest = 0;
+        for (uint32_t c : q) {
+          const float ox = std::max({-points[c].position[0], points[c].position[0] - W, 0.0f}), oz = std::max({-points[c].position[2], points[c].position[2] - H, 0.0f});
+          farthest = std::max(farthest, std::sqrt(ox * ox + oz * oz));
+        }
+        if (farthest <= start_) continue;
+      }
       highestMade = std::max(highestMade, most);
       for (uint32_t c : {q[0], q[2], q[1], q[1], q[2], q[3]}) list.push_back(c);
     }
@@ -710,6 +747,10 @@ void BeyondLand::Draw(const View& view) {
   c.more[1] = palette_ && paletteMade_ ? 1.0f : 0.0f;
   c.more[2] = std::max(hazeHeight, 1.0f);
   c.more[3] = std::max(thickAir, 0.0f);
+  c.dry[0] = land_.dry ? 1.0f : 0.0f;
+  c.dry[1] = land_.start;
+  c.dry[2] = land_.reach * std::max(dryTo, dryFrom + 0.05f);
+  c.dry[3] = std::max(highest_ - sea_, 1.0f) * 1.2f;
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &c, sizeof c);
