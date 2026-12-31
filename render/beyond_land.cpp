@@ -162,7 +162,10 @@ float4 PS(VOut i) : SV_Target {
   float past = OutsideMap(i.world);
   [branch] if (landDry.x > 0.5) {  // [dryring] (dimmed by the map as its copies are, BeyondFar; not farther out)
     float beside = 1 - smoothstep(landDry.z, landDry.z * 3, past);
-    lit = lerp(lit, dot(lit, float3(0.3, 0.6, 0.1)), beyondLand.w * beside) * lerp(1, abs(beyond.w), beside);
+    float3 airAdds = 0;  // (the ground's dimming, not the air's before it: BeyondFar)
+    [branch] if (beside > 0 && (air.x > 0.5 || weather.z > 0 || mist.x > 0)) airAdds = AirOver(i.world).rgb;
+    lit = max(lit - airAdds, 0);
+    lit = lerp(lit, dot(lit, float3(0.3, 0.6, 0.1)), beyondLand.w * beside) * lerp(1, abs(beyond.w), beside) + airAdds;
   }
   if (landDry.x > 0.5) keep = pow(max(keep, 1e-4), smoothstep(landDry.y, 3 / beyond.z, past));  // [dryring] (by the map as clear as the map)
   else keep *= smoothstep(landLook.z, landLook.z + landLook.w, past);
@@ -614,8 +617,8 @@ BeyondLand::Land BeyondLand::Make(float reach, bool dry, bool workers) const {
   const std::array<float, kDirections>& landward = landward_;
   const std::array<float, kDirections>& highness = highness_;
   // [dryring] Round a map without water nothing lay between where its copies are lost in the haze and where the land far off
-  // came out of it: a bare ring round the map. There the land begins over the copies' outer part, at the height of the map's
-  // edges, and comes in over them.
+  // came out of it: a bare ring round the map. There the land begins over the copies' outer part, in
+  // their form, and comes in over them.
   made.dry = dry;
   const float start_ = made.start = dry ? reach * dryFrom : reach + std::max(begin, 0.0f) * size;
   const float inner_ = made.inner = std::min(W, H) * 0.5f + start_;
@@ -623,7 +626,7 @@ BeyondLand::Land BeyondLand::Make(float reach, bool dry, bool workers) const {
 
   // [dryring] how far out the map's copies are drawn under it (Terrain::copiesShown, their last patches whole), and how high the
   // map's edges stand, all round
-  const float cover = CopiesTo(reach) + 1.5f * Terrain::CopyCut(W, H);
+  const float cover = CopiesTo(reach) + 1.5f * Terrain::CopyCut(reach);
   float edges = 0;
   for (float l : highness_) edges += l / kDirections;
   made.edges = dry ? edges * std::max(highest_ - sea_, 1.0f) : 0;
@@ -690,17 +693,17 @@ BeyondLand::Land BeyondLand::Make(float reach, bool dry, bool workers) const {
         rocky = std::clamp(mountain / std::max(mountains * 0.5f, 1.0f), 0.0f, 1.0f);
         if (dry) {  // (over the copies their form, a little over them; past them little by little its own, from the edges' height up)
           // (over about as much ground as its triangles take: between the mean, which has no teeth along a ridge, and the highest)
-          const float about = 0.009f * r;
+          const float about = 0.009f * r, own = Smooth(cover, cover + 0.4f * scale, out);
           float form = 0, most = -1e30f, weights = 0;
-          for (int dz = -2; dz <= 2; ++dz)
+          for (int dz = -2; dz <= 2 && own < 1; ++dz)
             for (int dx = -2; dx <= 2; ++dx) {
               const float at = FormAt(x + 0.5f * about * static_cast<float>(dx), z + 0.5f * about * static_cast<float>(dz));
               const float weight = static_cast<float>((3 - std::abs(dx)) * (3 - std::abs(dz)));
               form += at * weight, weights += weight, most = std::max(most, at);
             }
-          form = form / weights * 0.7f + most * 0.3f;
-          const float own = Smooth(cover, cover + 0.4f * scale, out);
-          h += (high + (edges - high) * farOut) * std::max(highest_ - sea_, 1.0f);
+          form = own < 1 ? form / weights * 0.7f + most * 0.3f : 0;
+          // (down again to its lowest before the ring's far end, where it sinks away: no rim)
+          h += (high + (edges - high) * farOut) * std::max(highest_ - sea_, 1.0f) * (1 - Smooth(0.5f, 0.8f, outward));
           h = form + (h - form) * own;
           rocky *= own;
         }
@@ -798,6 +801,7 @@ void BeyondLand::Draw(const View& view) {
   c.grid[3] = land_.top;
   c.look[0] = HazeNow();  // ([hazeamt])
   c.look[1] = std::max(mountains, 1.0f) * snowline + land_.edges;
+  if (land_.dry) c.look[1] = std::max(c.look[1], highest_ - sea_ + 25);  // (the map's own peaks beyond its edge as bare as on it)
   c.look[2] = land_.start;
   c.look[3] = 0.15f * std::max(mapSize_[0], mapSize_[1]);
   c.more[0] = std::max(softness, 1e-3f);

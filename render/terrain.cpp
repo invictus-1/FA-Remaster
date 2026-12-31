@@ -3305,7 +3305,7 @@ void Terrain::AddPatch(const View& view, int level, float x, float z, float size
     const float dx = std::max({-b.x, a.x - w, 0.0f}), dz = std::max({-b.z, a.z - h, 0.0f});
     const float shown = copiesShown > 0 ? std::min(copiesShown, beyondReach) : beyondReach;
     if (dx * dx + dz * dz > shown * shown) return;
-    if (copiesShown > 0 && level > 0 && size > CopyCut(w, h)) {  // [dryring] (across the line where they end: in smaller pieces)
+    if (copiesShown > 0 && level > 0 && size > CopyCut(beyondReach)) {  // [dryring] (across the line where they end: in smaller pieces)
       const float fx = std::max({-a.x, b.x - w, 0.0f}), fz = std::max({-a.z, b.z - h, 0.0f});
       if (fx * fx + fz * fz > shown * shown) {
         for (int q = 0; q < 4; ++q) AddPatch(view, level - 1, x + size * 0.5f * static_cast<float>(q & 1), z + size * 0.5f * static_cast<float>(q >> 1), size * 0.5f, lo, hi);
