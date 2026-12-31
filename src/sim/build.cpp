@@ -4328,6 +4328,11 @@ void EndBuildTask(Sim& sim, Unit* u, BuildTask& t, bool success) {
     if (Alive(u)) {
       if (u->motion.bp && u->motion.bp->mobile()) MotionStop(u);
       u->unitStates.Erase(US("Moving"));
+    } else if (u->dead && !u->destroyQueued && !u->combatGone && u->motion.bp && u->motion.bp->mobile()) {
+      // The dtor's abort (0x5f421c..0x5f423b) tests only that the navigator is there, which KillCleanup deletes a beat after
+      // the kill that emptied the queue: a unit killed on its attack loses PathFinding and ProblemGettingToGoal too. Seen
+      // (battle8000 283): army 1's 0x1000a0, killed standing on a patrol's attack while its navigator searched.
+      MotionStop(u);
     }
     return;
   }
