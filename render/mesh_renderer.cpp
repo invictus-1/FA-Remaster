@@ -190,7 +190,7 @@ Texture2DArray shieldPatterns : register(t7);
 // threads that run along v, G soft drifting patches, B a value per thread), a layer per faction as above
 Texture2DArray warpPatterns : register(t16);
 // [stealthlook] the scene as it stood before the see-through pass (World: while a cloaked unit is drawn; else black): a cloaked
-// unit's body bends it
+// unit's body bends it. [formsee] As it stands before a held formation's places, for them
 Texture2D cloakBehind : register(t25);
 // [debrispile] a baked death's chunks: their unit's remastered wreck's textures (ModelLod::burntAlbedo...), which they take on
 // as they cool; bound only for them
@@ -389,6 +389,7 @@ VOut VS(VIn i, uint instance : SV_InstanceID) {
   o.uv = i.uv;
   o.color = n.color;
   o.wear = n.wear;
+  if (kind13.y > 0.5 && n.color.a < 1.5 && min(n.bones.y, min(n.bones.z, n.bones.w)) > 0.6) o.wear = float4(n.row0.w, n.row1.w, n.row2.w, 0);  // [formsee] (a place, never worn: where it stands)
   o.tint = n.bones.yzw;
   o.belt = -1;
   [branch] if (kind13.z > 1.5 && kind12.z < -1.4) {  // [texedit] (a prop of two colours: -2 the first, -3 the second, by where it stands)
@@ -1707,6 +1708,23 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
     // taken off it (falling.w is that to the power 0.65, the dimming glowing things get: World's lights.night), where
     // the veil above keeps a share of its glow)
     float ghostNight = look > 0.5 && falling.w > 0 ? pow(falling.w, 1 / 0.65) : 1;
+    // [formsee] A held formation's places (World::kFormationTint, the one ghost near white): near as plain as the original's, which lays
+    // its pale bodies 60 to 80 of 255 over the grass (UnitPlacePS): there for a moment only, while the player aims at them. On
+    // snow and pale sand, where white is lost, dark instead: by the picture behind them (World draws them last), its mean
+    // round where the unit is to stand, against their own light: the same for all of the unit, or it is speckled where the
+    // ground is of two colours.
+    [branch] if (min(i.tint.r, min(i.tint.g, i.tint.b)) > 0.6) {
+      float3 back = 0;
+      [unroll] for (int k = 0; k < 9; ++k) {
+        float4 at = mul(viewProj, float4(i.wear.xyz + float3(k % 3 - 1, 0, k / 3 - 1) * 0.6, 1));
+        back += clamp(cloakBehind.SampleLevel(samplerLinearClamp, saturate(at.xy / max(at.w, 1e-3) * float2(0.5, -0.5) + 0.5), 0).rgb, 0, 1000);
+      }
+      float own = look > 0.5 ? 0.6 : 1.15;
+      // (the one or the other: half way between the two they would be as bright as the ground itself)
+      float bright = dot(back, float3(0.2126, 0.7152, 0.0722)) / 9 > 0.415 * own * ghostNight ? 1 : 0;
+      float body = own * (0.3 + 0.7 * saturate(dot(n, sunDirection))) + 0.35 * own * edge;
+      return float4(tint * (body * (1 - 0.96 * bright) * ghostNight), saturate(0.55 + 0.15 * bright + 0.4 * edge));
+    }
     return float4(tint * ((sunOn * 0.9 + edge * 0.35) * ghostNight), saturate(0.12 + 0.15 * edge));
   }
   // [machinery] a belt's strip of the texture slid along its axis, wrapped within it
