@@ -42,6 +42,11 @@ std::string HostPath(const Vfs* vfs, const std::string& vpath) {
 }  // namespace
 
 SoundSystem::SoundSystem(const Vfs* vfs) : vfs_(vfs) {
+  if (const char* rules = std::getenv("MOHO64UI_SOUND_RULES")) {
+    limitsOn_ = !std::strstr(rules, "nolimits");
+    listenerAbove_ = std::strstr(rules, "listener") != nullptr;
+    humsTrimmed_ = !std::strstr(rules, "hums");
+  }
   if (auto data = vfs_->ReadFile("/sounds/supcom.xgs")) {
     if (!ParseGlobalSettings(reinterpret_cast<const uint8_t*>(data->data()), data->size(), &categories_))
       Logf(LogLevel::Warning, "moho64ui: sound: /sounds/supcom.xgs is not read (another layout)");
@@ -174,6 +179,7 @@ SoundSystem::Bank* SoundSystem::LoadBank(const std::string& key, const std::stri
     if (!quiet) Logf(LogLevel::Warning, "moho64ui: sound: %s: %s", path.c_str(), error.c_str());
     return bank.get();
   }
+  bank->firstCue = nextCue_, nextCue_ += bank->info.cueCount;
   bank->ok = true;
   return bank.get();
 }
@@ -387,6 +393,8 @@ const float kHeardFrom = -60.0f;
 // subtle noise"; guns are right as they are. So, until the cause is found, for these
 // categories only: 16 dB less, and they run only while the camera's eye is within kHumWithin
 // of the place it looks at (they end beyond kHumEnds).
+// (2026-12-31: one difference was found since, each cue's own limit of copies, see at PlayCue: a base's hums were as many
+// times over as it has generators. Whether these are still wanted is to be heard: MOHO64UI_SOUND_RULES=hums is without.)
 const float kHumTrim = -16.0f;
 const float kHumWithin = 40.0f, kHumEnds = 50.0f;
 
@@ -409,8 +417,10 @@ const float kHumWithin = 40.0f, kHumEnds = 50.0f;
 //   is among those the camera has in view (0x8ac9e4 .. 0x8acbbf, over
 //   CameraImpl::GetAllSoundEntitiesInFrustum); once it runs it goes on until its sound is
 //   filtered (the place no longer seen, 0x8abba0) or ended. See MayStartLoop.
-// INFERRED, not read: that the place given to the listener is the camera's EYE. The call that
-// hands it over was not found. (For some hours of 2026-10-13 this took the place the camera
+// The place given to the listener here is the camera's EYE. The original's is another (the call that hands it over,
+// CUserSoundManager::Frame 0x8ab7ee..0x8ab869, READ 2026-12-31): straight above the place the camera looks at, as high
+// over it as the camera's zoom, however the camera leans. That way is MOHO64UI_SOUND_RULES=listener, off until it is
+// heard: close and leaning it is louder than the eye's, from far out softer. (For some hours of 2026-10-13 this took the place the camera
 // looks at instead: wrong, the camera's height then made no difference, and Chris heard at
 // once that it does in the original.)
 float SoundSystem::Heard(const std::vector<uint32_t>& curves, const float position[3], float* left, float* right) const {
@@ -418,7 +428,7 @@ float SoundSystem::Heard(const std::vector<uint32_t>& curves, const float positi
     *left = *right = 0;
     return -96.0f;
   }
-  float d[3] = {position[0] - eye_[0], position[1] - (eye_[1] - 4.0f), position[2] - eye_[2]};
+  float d[3] = {position[0] - ear_[0], position[1] - (ear_[1] - 4.0f), position[2] - ear_[2]};
   float distance = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
   float angle = 180.0f;
   if (distance > 0) {
@@ -467,6 +477,30 @@ float SoundSystem::SideOf(const float position[3]) const {
   return std::max(-1.0f, std::min(1.0f, side));
 }
 
+// Each cue's own limit of copies (the .xsb's field; FA exe and the game's sound library, xactengine2_10.dll at its own
+// addresses, READ 2026-12-31):
+// - The program asks the library to play (0x4d9b6f) and says nothing when the answer is "the limit is reached"
+//   (0x8ac70008, 0x4d9b81). The library counts a cue's copies for the whole bank, wherever they are and however softly
+//   they sound (0x418e43..0x418e62). A copy counts from its start until it ends or begins to be stopped (0x4090f2;
+//   0x408b9b: one in its release counts no more). 255: no limit. (No cue of the game has 0; it would never play.)
+// - Full, by the cue's number for that (0x411ebf): 0 the new copy is not played (1805 of the 1879 cues with a limit); 1 it
+//   waits (none, nor in the mods looked at: not built, not played here); 2 the first in the library's list of copies goes
+//   over the cue's fade out and the new one plays (62: the selections, music, a few clicks; that the first is the oldest
+//   is INFERRED); 3 the softest goes (none); 4 the one of the highest priority number goes (12; every sound of the game
+//   has 0, so it is the first again: taken as 2); above 4 the new one just plays. The new one's fade in, which goes with
+//   2 to 4, is not built: no cue has one.
+// - A running sound that is refused leaves its unit without one (0x8abeda), and at every beat each unit in the camera's
+//   view without one is tried again (0x8aca1c..0x8acadf). So the next takes over once one that sounds is stopped, and
+//   that is when its unit is gone, has another sound, or its place is not seen (0x8ac6a3..0x8ac9be), never because
+//   another is nearer. Here the same, tried every frame by rising entity; ours also ends one that cannot be heard any
+//   more (UpdateWorld), which makes room sooner.
+// And one cue is played once a beat at the most (0x8ac4cd..0x8ac52b, READ): bank and cue are looked for in a list that is
+// emptied when the beat's sounds begin (0x8ac1c5), the place does not matter; asked after the check whether the place is
+// seen (0x8ac4ae), and written down before the library is asked, so whether that plays it or not. Only the sounds played
+// once at a place, not the running ones and not those a script keeps hold of. Here a beat's sounds come between two
+// SetListener (several beats in one frame are taken as one: they would begin at the same moment).
+// Ours, not the original's, in both: a sound too far to be heard is not played at all, so it takes no copy's place and
+// not its cue's turn.
 // `ref`: where the caller keeps the cue once found (a running sound is asked for every frame while it cannot be heard).
 int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName, bool prepareOnly, const float* position, CueRef* ref) {
   static const bool log = std::getenv("MOHO64UI_SOUND_LOG") != nullptr;
@@ -494,6 +528,12 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
   }
   const Bank* bank = found.bank;
   const CueDef& cue = *found.cue;
+  const int number = found.Number();
+  const bool limited = limitsOn_ && cue.limit < 255 && cue.full <= CueDef::LeastPriority;
+  if (limited && cue.full <= CueDef::Waits && mixer_.CountOfCue(number, false, nullptr) >= cue.limit) {
+    if (ref) fullCues_.push_back(number);
+    return 0;
+  }
 
   // One of the cue's sounds, by their weights.
   auto pick = [&](const std::vector<int>& weights) {
@@ -526,6 +566,10 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
          cueName.c_str(), heard, static_cast<int>(sound.curves.size()), sound.volume,
          category >= 0 ? categories_[static_cast<size_t>(category)].name.c_str() : "-");
   if (position && heard < kHeardFrom) return 0;
+  if (position && !ref && limitsOn_) {  // (once a beat)
+    if (std::find(beatCues_.begin(), beatCues_.end(), number) != beatCues_.end()) return 0;
+    beatCues_.push_back(number);
+  }
 
   // A category that is full: the new sound takes the oldest one's place, or is not played. The
   // old one goes over the category's fade out (the music's 200 ms; none: at once). (The new one's
@@ -542,6 +586,8 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
       mixer_.FadeOutSound(oldest, static_cast<float>(cat.fadeOutMs));
     }
   }
+  if (int goes = 0; limited && cue.full > CueDef::Waits && mixer_.CountOfCue(number, cue.full == CueDef::Quietest, &goes) >= cue.limit && goes)
+    mixer_.FadeOutSound(goes, static_cast<float>(cue.fadeOutMs));
 
   // The sound's loudness by time (see TimeCurves): its own curves by "AttackTime" and
   // "ReleaseTime" and its tracks'. A soft stop lasts until the furthest end of its TRACKS' release
@@ -602,10 +648,10 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
       if (v.pitch > 0) more = between(-v.pitch, v.pitch) * 100;
       if (v.level > 0) decibels += between(-v.level, v.level);
     }
-    if (position && IsHumCategory(category)) decibels += kHumTrim;  // (set by ear: see kHumTrim)
+    if (position && humsTrimmed_ && IsHumCategory(category)) decibels += kHumTrim;  // (set by ear: see kHumTrim)
     float cents = static_cast<float>(sound.pitch) + between(static_cast<float>(e.pitchMin), static_cast<float>(e.pitchMax));
     int voice = mixer_.Add(wave, Linear(decibels) * gain, Power(2.0f, (cents + more) / 1200.0f), e.loops == 255 ? -1 : e.loops, category, e.timeMs,
-                           voices.empty() ? 0 : voices.front());
+                           voices.empty() ? 0 : voices.front(), number);
     if (!voice) continue;
     if (auto t = timeCurves(e)) mixer_.SetTimeCurves(voice, std::move(t));
     if (position) mixer_.Place(voice, left, right);
@@ -684,7 +730,9 @@ void SoundSystem::SetListener(const float eye[3], const float focus[3], const fl
     t.call.f[9] = zoom;
   }
   for (int i = 0; i < 3; ++i) eye_[i] = eye[i], focus_[i] = focus[i], right_[i] = right[i];
+  for (int i = 0; i < 3; ++i) ear_[i] = listenerAbove_ ? focus[i] + (i == 1 ? zoom : 0.0f) : eye[i];
   zoom_ = zoom;
+  beatCues_.clear();
   listening_ = true;
   if (placeOn_) {
     const PlaceMap map = Map();
@@ -822,17 +870,22 @@ void SoundSystem::UpdateWorld() {
   if (!worldOn_) return;  // (switched off: no running sound starts)
   const float e[3] = {focus_[0] - eye_[0], focus_[1] - eye_[1], focus_[2] - eye_[2]};
   const float eyeDistance = std::sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+  fullCues_.clear();
+  // (a cue found full is not asked for again in this round: a base has many of one kind)
+  auto full = [this](const CueRef& ref) {
+    return !fullCues_.empty() && ref.cue && ref.taken == banksTaken_ && std::find(fullCues_.begin(), fullCues_.end(), ref.Number()) != fullCues_.end();
+  };
   for (size_t i = 0; i < loops_.size(); ++i) {
     Loop& loop = loops_[i];
     if (loop.hum < 0) loop.hum = IsHumCategory(CategoryOfCue(loopCues_[i].bank, loopCues_[i].cue)) ? 1 : 0;
     auto placed = loop.handle ? placed_.find(loop.handle) : placed_.end();
     if (placed == placed_.end()) {
-      const bool may = MayStartLoop(loop.position, eyeDistance) && !(loop.hum == 1 && eyeDistance > kHumWithin);
+      const bool may = MayStartLoop(loop.position, eyeDistance) && !(loop.hum == 1 && humsTrimmed_ && eyeDistance > kHumWithin) && !full(loopCues_[i].ref);
       loop.handle = may ? PlayCue(loopCues_[i].bank, loopCues_[i].cue, false, loop.position, &loopCues_[i].ref) : 0;  // 0 while it cannot be heard
       continue;
     }
     float left = 1, right = 1;
-    if (Heard(placed->second.curves, loop.position, &left, &right) < kHeardFrom || (loop.hum == 1 && eyeDistance > kHumEnds)) {
+    if (Heard(placed->second.curves, loop.position, &left, &right) < kHeardFrom || (loop.hum == 1 && humsTrimmed_ && eyeDistance > kHumEnds)) {
       Stop(loop.handle, false);
       placed_.erase(placed);
       loop.handle = 0;
@@ -922,6 +975,7 @@ void SoundSystem::PopDuck(bool all) {
 void SoundSystem::Update(float seconds) {
   Traced t(this, SoundCall::Update);
   t.call.f[0] = seconds;
+  beatCues_.clear();
   {
     std::unique_lock<std::mutex> lock(askedLock_);
     if (languageAsked_) {

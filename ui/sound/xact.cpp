@@ -120,8 +120,9 @@ bool ParseWaveBank(const uint8_t* data, size_t size, WaveBankInfo* out) {
 //   6  as 3, with the five values of 4 before the count
 // (No other type occurs in the game's banks; an unknown one ends the sound's reading.)
 //   A simple cue: flags, its sound's offset. A complex cue: flags; bit 2 set: its sound's offset
-// and 4 bytes, else the offsets of its variations and of its transitions; then instance limit,
-// fade in, fade out, a flags byte. Variations: count, flags (bits 3-5: kind), 4 bytes; kind 0:
+// and 4 bytes, else the offsets of its variations and of its transitions; then (at 9) its limit of
+// copies at a time, fade in and fade out (16 bits each, ms), a byte whose bits 3-5 say what a full
+// cue does with a new copy (bits 0-1: the fades' shape, not used here). Variations: count, flags (bits 3-5: kind), 4 bytes; kind 0:
 // wave, wave bank, weight from, to; kind 1: a sound's offset, weight from, to; kind 3: a sound's
 // offset, two floats, 4 bytes; kind 4: wave, wave bank.
 bool ParseSoundBank(const uint8_t* data, size_t size, SoundBankInfo* out, std::string* error) {
@@ -288,15 +289,20 @@ bool ParseSoundBank(const uint8_t* data, size_t size, SoundBankInfo* out, std::s
     cue.weights.push_back(std::max(1, weight));
   };
   out->cues.clear();
+  out->cueCount = static_cast<int>(cueCount);
   for (uint32_t i = 0; i < cueCount; ++i) {
     CueDef cue;
     cue.name = names[i];
+    cue.number = static_cast<int>(i);
     if (i < simpleCount) {
       Reader c(data, size, simpleAt + 5 * static_cast<size_t>(i));
       c.U8();
       addSound(cue, c.U32(), 1);
     } else {
       Reader c(data, size, complexAt + 15 * static_cast<size_t>(i - simpleCount));
+      Reader own(data, size, c.o + 9);
+      const int limit = own.U8(), fadeIn = own.U16(), fadeOut = own.U16(), full = own.U8() >> 3 & 7;
+      if (!own.bad) cue.limit = limit, cue.fadeInMs = fadeIn, cue.fadeOutMs = fadeOut, cue.full = full;
       uint8_t flags = c.U8();
       if (flags & 4) {
         addSound(cue, c.U32(), 1);

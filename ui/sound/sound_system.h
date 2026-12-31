@@ -93,6 +93,7 @@ class SoundSystem {
   // eye, 4 lower (sound_system.cpp, at Heard, says what of that is read).
   void SetListener(const float eye[3], const float focus[3], const float right[3], float zoom);
   // A sound played once at a place. 0 when it is not heard from here (too far), or there is no such cue.
+  // One cue plays once a beat (see at PlayCue): asked again before the next SetListener or Update, 0.
   int PlayAt(const std::string& bank, const std::string& cue, const float position[3]);
   // The running sound of an entity (its engine, its hum): set, moved with it, ended with an empty
   // cue. It plays only while it can be heard from where the listener is.
@@ -128,6 +129,10 @@ class SoundSystem {
   // kept in mind and come back when it is on again and they can be heard. A session's end sets it on again.
   void SetWorldEnabled(bool on);
   bool worldEnabled() const { return worldOn_; }
+  // The game's window is minimised: everything is silent and runs on (FA exe 0x8d1bc4..0x8d1c4a: each frame it asks
+  // whether its window is minimised, IsIconic, and when that changes sets every sound engine's "Global" volume to 0 or
+  // back, 0x4d8fc0. READ. A window only not in front goes on sounding.)
+  void SetMinimized(bool minimized) { mixer_.SetMuted(minimized); }
   int worldPlayed() const { return worldPlayed_; }  // the world's sounds that were heard, loops counted when they start
 
   // The language of the voices (AudioSetLanguage): their banks are in /sounds/voice/<language>.
@@ -223,6 +228,7 @@ class SoundSystem {
   };
   struct Bank {
     SoundBankInfo info;
+    int firstCue = 0;  // its cues' numbers among all: this + CueDef::number (never given twice)
     bool ok = false;
     bool voice = false;
   };
@@ -252,6 +258,7 @@ class SoundSystem {
     Bank* bank = nullptr;
     const CueDef* cue = nullptr;
     int taken = -1;
+    int Number() const { return bank->firstCue + cue->number; }
   };
   struct LoopCue {
     std::string bank, cue;
@@ -283,6 +290,9 @@ class SoundSystem {
   std::vector<bool> paused_;
   std::map<std::string, std::unique_ptr<Bank>> banks_;
   std::map<std::string, std::unique_ptr<WaveBank>> waveBanks_;
+  int nextCue_ = 1;             // (Bank::firstCue of the next bank)
+  std::vector<int> beatCues_;   // the cues played at a place since the last SetListener or Update
+  std::vector<int> fullCues_;   // the cues found full while UpdateWorld goes through the running sounds
   std::map<int, std::vector<int>> handles_;  // a playing cue's voices
   uint64_t endedAt_ = 0;  // Mixer::Gone when handles_ was last gone through for cues that have ended
   std::vector<Mixer::Placing> placings_;  // (ApplyGains' own, kept for its memory)
@@ -293,6 +303,11 @@ class SoundSystem {
   std::vector<LoopCue> loopCues_;            // what each of them plays (the same places)
   int banksTaken_ = 0;                       // counted up when sound banks are let go of (CueRef)
   float eye_[3] = {0, 0, 0}, focus_[3] = {0, 0, 0}, right_[3] = {1, 0, 0}, zoom_ = 100;
+  float ear_[3] = {0, 0, 0};  // the listener's place, before its 4 are taken off (SetListener)
+  // MOHO64UI_SOUND_RULES (docs/ui-switches.md), words in one text: "nolimits" plays every copy, as before the cues' own
+  // limits and the once a beat; "listener" hears from straight above the place looked at (see at Heard); "hums" leaves
+  // the hums as the game's files have them (see kHumTrim).
+  bool limitsOn_ = true, listenerAbove_ = false, humsTrimmed_ = true;
   bool listening_ = false;  // SetListener was called: before that nothing of the world is heard
   // The duck (see Duck): its value now (0..1), its ramp (0 still, 1 going down, 2 coming back),
   // the seconds into the ramp, the ramp's length, how many ducking voices hold it, and those voices.
