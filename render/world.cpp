@@ -6824,6 +6824,7 @@ void World::PreparePlants() {
     if (scenery || !model || !model->ok || model->lods.empty()) return;
     const ModelLod& l = model->lods[0];
     if (l.glass || l.shield || l.impact || l.frame || l.nuke || l.fades || l.unlit || l.shell) return;  // (light, not a body)
+    if (l.border) return;  // [edgetrees] (the machinery the map lies in: round it, its bounds the whole map's)
     press(model, row0, row1, row2);
   });
   // [groundfix] the game's wrecks are scenery (left out above), yet a wreck lies on what grows under it: each unit's wreck
@@ -7061,6 +7062,7 @@ void World::Render() {
       if (row0[3] < large[0] - 24 || row2[3] < large[1] - 24 || row0[3] > large[2] + 24 || row2[3] > large[3] + 24) return;  // (no large light reaches it)
       const ModelLod& l = model->lods[0];
       if (l.glass || l.shield || l.impact || l.frame || l.nuke || l.fades || l.unlit || l.shell) return;  // (light, not a body)
+      if (l.border) return;  // [edgetrees]
       const Vec3 lo = model->boundsMin, hi = model->boundsMax;
       const float cx = 0.5f * (lo.x + hi.x), cz = 0.5f * (lo.z + hi.z);
       const Vec3 forward{row0[2], row1[2], row2[2]}, side{row0[0], row1[0], row2[0]};
@@ -7168,6 +7170,7 @@ void World::Render() {
       const size_t discsMost = steadyLamps ? std::numeric_limits<size_t>::max() : 3 * 1024;
       meshes.ForEachAdded([&](const Model* model, const float* row0, const float* row1, const float* row2, const float*, bool scenery) {
         if (scenery || !model || discs.size() >= discsMost) return;
+        if (!model->lods.empty() && model->lods[0].border) return;  // [edgetrees]
         const float x = row0[3], z = row2[3];
         const float scale = std::sqrt(row0[0] * row0[0] + row1[0] * row1[0] + row2[0] * row2[0]);
         if (row1[3] + model->boundsMin.y * scale > GroundHeight(x, z) + 1.5f) return;  // (in the air)
