@@ -6653,7 +6653,7 @@ void World::PrepareAhead() {
              static_cast<double>(used) / 1048576.0, static_cast<double>(budget) / 1048576.0);
     }
   }
-  AheadBegun();  // [spikes]
+  models.wrecksAhead = AheadBegun() && aheadRoom_;  // [spikes] [wreckahead]
   textures.MakeAheadStep(1.0);  // [spikes] (what was made ahead off the frames' thread, finished: about a millisecond at most)
   {  // [spikes] (the kinds made ahead: models made while they take less than a millisecond in all, one at least)
     const auto start = std::chrono::steady_clock::now();
