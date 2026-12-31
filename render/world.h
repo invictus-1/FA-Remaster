@@ -437,7 +437,7 @@ class World {
     bool formation = false;
     uint32_t unit = 0xffffffffu;
   };
-  static constexpr Vec3 kFormationTint{0.85f, 0.85f, 0.85f};
+  static constexpr Vec3 kFormationTint{0.97f, 0.97f, 0.97f};
   std::vector<Ghost> ghosts;
   // [glitches] How a ghost is drawn (Chris's big test, ui's request 41: "when queued it shouldn't show the finished structure
   // only a green outline like a ghost of it"): 1 see-through, as the original's UnitPlace (MeshRenderer::SeeThroughGhost:

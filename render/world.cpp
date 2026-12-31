@@ -3350,9 +3350,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const Quat turn{0, std::sin(g.heading * 0.5f), 0, std::cos(g.heading * 0.5f)};
     // ([ghostfaint] a ghost over its finished building - a builder still has it queued, as the original shows it - drawn a
     // hair larger, so that its surfaces never lie at the building's own depth and flicker against it)
-    // ([formlook] the original look's ground is lighter, and its shader lays white over it at 0.2 where ours starts at 0.12: as strong)
-    const Vec3 tint = g.formation && look == Look::Original ? g.tint * 2.0f : g.tint;
-    meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &tint);
+    meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &g.tint);
     if (ghostLook == 1 || g.formation) meshes.SeeThroughGhost(true);  // [glitches]
   }
   for (const Figure& f : figures) {  // [maptool]

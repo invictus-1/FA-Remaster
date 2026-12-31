@@ -1707,6 +1707,10 @@ float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {
     // taken off it (falling.w is that to the power 0.65, the dimming glowing things get: World's lights.night), where
     // the veil above keeps a share of its glow)
     float ghostNight = look > 0.5 && falling.w > 0 ? pow(falling.w, 1 / 0.65) : 1;
+    // [formsee] A held formation's places (World::kFormationTint, the one ghost near white): near as plain as the original's, which lays
+    // its pale bodies 60 to 80 of 255 over the grass (UnitPlacePS): there for a moment only, while the player aims at them.
+    [branch] if (min(i.tint.r, min(i.tint.g, i.tint.b)) > 0.6)
+      return float4(tint * ((0.6 * (0.3 + 0.7 * saturate(dot(n, sunDirection))) + 0.4 * edge) * ghostNight), saturate(0.55 + 0.4 * edge));
     return float4(tint * ((sunOn * 0.9 + edge * 0.35) * ghostNight), saturate(0.12 + 0.15 * edge));
   }
   // [machinery] a belt's strip of the texture slid along its axis, wrapped within it
