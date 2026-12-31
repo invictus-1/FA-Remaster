@@ -1,7 +1,7 @@
 -- What the original shows and does with the mouse over the world, beside ours (the list "beside the original", 31 December 2026):
 -- 1. the unit panel's numbers (GetRolloverInfo, 0x8421f0): the player's own unit whole; every other army's is a blip: what it is, its
 --    health while it is seen, no kills, -1 for economy, fuel, shield and work, no unit handed over; and the game's own panel takes
---    each of these answers without an error, a remembered building's too;
+--    each of these answers without an error, a remembered building's too; with no focus army (a watcher) every unit is told whole;
 -- 2. the box: while it is drawn the units it would take carry the selected ones' marks (0x864e6c, 0x7fd5c0), nothing is selected yet,
 --    the release takes the same ones; a box once more than 4 pixels wide stays one (0x864e34); its field is dark, its frame two pixels;
 -- 3. with Shift held the build orders' sites are outlined in blue, in a build mode or not (0x86ed8e);
@@ -93,6 +93,19 @@ ForkThread(function()
             and info.energyProduced == -1 and info.massProduced == -1 and info.energyConsumed == -1 and info.massRequested == 0, told(info) .. " " .. tostring(info.energyProduced))
         takes("the enemy's " .. bp, info)
     end
+    -- a watcher (no focus army, as in a replay's "all armies") is told of everybody whole
+    ConExecute("SetFocusArmy -1")
+    WaitSeconds(0.5)
+    check("no focus army", GetFocusArmy() == -1, GetFocusArmy())
+    for id, bp in {[mine] = 'uel0201', [theirs] = 'uel0105', [dome] = 'ueb1201'} do
+        info = hover(id)
+        check("a watcher over " .. bp .. ": told whole", info.entityId == id and info.userUnit ~= nil and info.fuelRatio ~= nil
+            and info.energyProduced ~= nil and info.energyProduced >= 0, told(info) .. " " .. tostring(info.energyProduced))
+        takes("a watcher over " .. bp, info)
+    end
+    ConExecute("SetFocusArmy " .. army - 1)
+    WaitSeconds(0.5)
+    check("the focus army back", GetFocusArmy() == army, GetFocusArmy())
     -- a building seen once: ours beside it dies
     local far = {p[1] + (p[1] > 256 and -75 or 75), p[3] + (p[3] > 256 and -75 or 75)}
     local kept = make(2, 'ueb1201', far[1], far[2], "kept")
