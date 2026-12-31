@@ -91,7 +91,9 @@ class StrategicIcons {
   // `blip`: the unit is known by radar alone: its symbol at any distance, without its detail unless
   // `known` (the army has seen it before and knows what it is).
   // `share`: how much of it shows ([formlook] a unit's place in a held formation: a half).
-  void Add(const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false, float share = 1, int layer = kGround);
+  void Add(const Kind* kind, Vec3 position, Vec3 color, bool selected = false, bool blip = false, bool known = false, float share = 1, int layer = kGround, int under = -1);
+  // [underlay] The picture under a unit's symbol by its name ("icon_objective_primary": <name>_rest.dds), for Add's and Blit's `under`; -1: none.
+  int UnderlayIcon(const std::string& name);
   // [iconzoom] (Chris's second test, 2026-11-04: "drones seem to be faded their icons at certain viewing distance then pop
   // to full color at others") Where a unit at that place stands against its kind's fadeIn, as the original measures it
   // (CWldSession::RenderStrategicIcons 0x85c6a1..0x85c6e0): the width of the world the view spans at the depth (along the
@@ -142,7 +144,7 @@ class StrategicIcons {
   void AddUnder(int icon, Vec3 position, float alpha);
   // The same symbol drawn into plain pixels (0xAARRGGBB rows from the top, `width` x `height`), its
   // middle at (x, y): for pictures made without the graphics card (a minimap).
-  void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false, bool pointedAt = false);
+  void Blit(const Kind* kind, Vec3 color, bool selected, int x, int y, uint32_t* pixels, int width, int height, bool blip = false, bool known = false, bool pointedAt = false, int under = -1);
   // [projicons] The shots seen from far up, as the original's CWldSession::RenderProjectileIcons (0x8621b0) shows them in
   // every world view and on the minimap: a nuke, an antinuke and a shell of the great guns by the symbol its blueprint
   // names (StrategicIconName, a whole path), every other shot as a small square of Display.StrategicIconSize pixels.
@@ -203,6 +205,7 @@ class StrategicIcons {
     uint32_t color;  // 0xAABBGGRR; alpha: how far it has come in
     int priority;
     int layer = 0;  // [iconrules] (Layer)
+    int under = -1;  // [underlay] the picture right under it, in its own colours
   };
   int PictureOf(const Kind* kind, bool selected, bool blip, bool known, bool pointedAt);
   struct Vertex {

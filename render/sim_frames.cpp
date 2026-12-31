@@ -612,6 +612,7 @@ void SimFrames::Beat(const moho::Sim& sim) {
       u.stealthField = has->h[6].exists && has->h[6].enabled ? static_cast<float>(has->h[6].radius) : 0.0f;
     }
     if (of && of->kind == moho::Entity::Kind::Unit) {  // [charge]
+      u.fuelRatio = static_cast<const moho::Unit*>(of)->fuelRatio;  // [fuelbar]
       const std::vector<moho::UnitWeapon*>& guns = static_cast<const moho::Unit*>(of)->weapons;
       const moho::UnitWeapon* const gun = guns.empty() ? nullptr : guns[0];
       if (gun && gun->bp && gun->fireClock > 0) {
@@ -623,7 +624,6 @@ void SimFrames::Beat(const moho::Sim& sim) {
     }
     u.hasShield = v.hasShield;
     u.shieldRatio = v.shieldRatio;
-    u.fuelRatio = v.fuelRatio;  // [fuelbar]
     std::memcpy(u.scrollPrev, v.scrollPrev, sizeof u.scrollPrev);
     std::memcpy(u.scroll, v.scroll, sizeof u.scroll);
     auto posed = e.poseOf.find(v.id);
@@ -660,6 +660,31 @@ void SimFrames::Beat(const moho::Sim& sim) {
       u.boneCount = static_cast<uint32_t>(beat.bones.size()) - u.firstBone;
     }
     beat.units.push_back(u);
+  }
+  // [underlay] (Unit:SetStrategicUnderlay: a campaign's objectives; both lists in the order of the ids)
+  std::vector<std::pair<uint32_t, std::string>> underlays;
+  moho::UnitUnderlays(sim, &underlays);
+  for (const auto& [id, picture] : underlays) {
+    const auto it = std::lower_bound(beat.units.begin(), beat.units.end(), id, [](const FrameUnit& u, uint32_t i) { return u.id < i; });
+    if (it != beat.units.end() && it->id == id) it->underlay = nameOf(picture);
+  }
+  // [fakeblip] A jammer's false blips as the army holds them: a unit known by radar alone, with nothing but its place and its kind;
+  // one the army has seen through is not shown (0x85bb15). Their ids come after every unit's.
+  if (focus > 0) {
+    std::vector<moho::FakeBlipView> fakes;
+    moho::FakeBlipViews(sim, focus, &fakes);
+    std::sort(fakes.begin(), fakes.end(), [](const moho::FakeBlipView& a, const moho::FakeBlipView& b) { return a.id < b.id; });
+    for (const moho::FakeBlipView& v : fakes) {
+      if ((v.recon & moho::kReconKnownFake) != 0 || (v.recon & 7) == 0) continue;
+      FrameUnit u;
+      u.id = v.id;
+      u.recon = static_cast<uint8_t>(v.recon & 7);
+      u.blueprint = nameOf(v.blueprint);
+      std::memcpy(u.position, v.position, sizeof u.position);
+      std::memcpy(u.orientation, v.orientation, sizeof u.orientation);
+      u.layer = static_cast<uint32_t>(v.layer);
+      beat.units.push_back(u);
+    }
   }
   // Whom a script has hidden a thing from (SetVizToFocusPlayer / Allies / Enemies / Neutrals, 2 = 'Never'):
   // is a thing of `army` (from 1; 0: none) hidden from the army the picture is for? With no such army

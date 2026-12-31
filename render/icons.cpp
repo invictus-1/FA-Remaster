@@ -317,31 +317,38 @@ int StrategicIcons::PictureOf(const Kind* kind, bool selected, bool blip, bool k
   return selected && kind->iconSelected >= 0 ? kind->iconSelected : kind->icon;
 }
 
-void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, bool blip, bool known, bool pointedAt) {
-  const int icon = PictureOf(kind, selected, blip, known, pointedAt);
-  if (icon < 0) return;
-  const Rect& r = rects_[static_cast<size_t>(icon)];
-  auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-  const uint32_t army[3] = {byte(color.x), byte(color.y), byte(color.z)};
-  for (int y = 0; y < r.height; ++y) {
-    const int py = cy - r.height / 2 + y;
-    if (py < 0 || py >= height) continue;
-    for (int x = 0; x < r.width; ++x) {
-      const int px = cx - r.width / 2 + x;
-      if (px < 0 || px >= width) continue;
-      const uint8_t* s = &atlasPixels_[(static_cast<size_t>(r.y + y) * kAtlasSize + static_cast<size_t>(r.x + x)) * 4];
-      if (s[3] == 0) continue;
-      // the shader's rule: within half the colour cube's edge of middle grey, the army's colour
-      const float d0 = static_cast<float>(s[0]) / 255.0f - 0.5f, d1 = static_cast<float>(s[1]) / 255.0f - 0.5f, d2 = static_cast<float>(s[2]) / 255.0f - 0.5f;
-      const bool tinted = d0 * d0 + d1 * d1 + d2 * d2 < 0.25f;
-      const uint32_t c[3] = {tinted ? army[0] : s[0], tinted ? army[1] : s[1], tinted ? army[2] : s[2]};
-      uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
-      const uint32_t a = s[3], ia = 255 - a;
-      const uint32_t red = (c[0] * a + ((to >> 16) & 0xff) * ia) / 255, green = (c[1] * a + ((to >> 8) & 0xff) * ia) / 255,
-                     blue = (c[2] * a + (to & 0xff) * ia) / 255;
-      to = 0xff000000u | red << 16 | green << 8 | blue;
+void StrategicIcons::Blit(const Kind* kind, Vec3 color, bool selected, int cx, int cy, uint32_t* pixels, int width, int height, bool blip, bool known, bool pointedAt, int under) {
+  const int symbol = PictureOf(kind, selected, blip, known, pointedAt);
+  if (symbol < 0) return;
+  for (const int icon : {under, symbol}) {  // [underlay]
+    if (icon < 0) continue;
+    const Rect& r = rects_[static_cast<size_t>(icon)];
+    auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    const uint32_t army[3] = {byte(color.x), byte(color.y), byte(color.z)};
+    for (int y = 0; y < r.height; ++y) {
+      const int py = cy - r.height / 2 + y;
+      if (py < 0 || py >= height) continue;
+      for (int x = 0; x < r.width; ++x) {
+        const int px = cx - r.width / 2 + x;
+        if (px < 0 || px >= width) continue;
+        const uint8_t* s = &atlasPixels_[(static_cast<size_t>(r.y + y) * kAtlasSize + static_cast<size_t>(r.x + x)) * 4];
+        if (s[3] == 0) continue;
+        // the shader's rule: within half the colour cube's edge of middle grey, the army's colour
+        const float d0 = static_cast<float>(s[0]) / 255.0f - 0.5f, d1 = static_cast<float>(s[1]) / 255.0f - 0.5f, d2 = static_cast<float>(s[2]) / 255.0f - 0.5f;
+        const bool tinted = icon == symbol && d0 * d0 + d1 * d1 + d2 * d2 < 0.25f;
+        const uint32_t c[3] = {tinted ? army[0] : s[0], tinted ? army[1] : s[1], tinted ? army[2] : s[2]};
+        uint32_t& to = pixels[static_cast<size_t>(py) * static_cast<size_t>(width) + static_cast<size_t>(px)];
+        const uint32_t a = s[3], ia = 255 - a;
+        const uint32_t red = (c[0] * a + ((to >> 16) & 0xff) * ia) / 255, green = (c[1] * a + ((to >> 8) & 0xff) * ia) / 255,
+                       blue = (c[2] * a + (to & 0xff) * ia) / 255;
+        to = 0xff000000u | red << 16 | green << 8 | blue;
+      }
     }
   }
+}
+
+int StrategicIcons::UnderlayIcon(const std::string& name) {
+  return !name.empty() && vfs_->Exists(kIconFolder + name + "_rest.dds") ? Icon(name) : -1;
 }
 
 // --- [projicons], [hitblink] ---
@@ -513,7 +520,7 @@ void StrategicIcons::AddUnder(int icon, Vec3 position, float alpha) {
   under_.push_back({x, y, icon, (static_cast<uint32_t>(std::min(alpha, 1.0f) * 255.0f + 0.5f) << 24) | 0xffffffu, 0});
 }
 
-void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float share, int layer) {
+void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selected, bool blip, bool known, float share, int layer, int under) {
   if (kind->icon < 0) return;
   const int icon = PictureOf(kind, selected, blip, known, layer >= kPointedAt);
   // how far it has come in ([iconzoom] ComeIn: by the zoom, as the original measures it)
@@ -527,7 +534,7 @@ void StrategicIcons::Add(const Kind* kind, Vec3 position, Vec3 color, bool selec
   const float halfW = static_cast<float>(r.width) * pixel_ * 0.5f, halfH = static_cast<float>(r.height) * pixel_ * 0.5f;
   if (x + halfW < 0 || y + halfH < 0 || x - halfW > static_cast<float>(view_.width) || y - halfH > static_cast<float>(view_.height)) return;
   auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-  listed_.push_back({x, y, icon, byte(alpha) << 24 | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x), kind->priority, layer});
+  listed_.push_back({x, y, icon, byte(alpha) << 24 | byte(color.z) << 16 | byte(color.y) << 8 | byte(color.x), kind->priority, layer, under});
 }
 
 // [iconzoom] The original (CWldSession::RenderStrategicIcons): the unit's x and z, the map's elevation there
@@ -587,7 +594,7 @@ void StrategicIcons::Draw() {
   for (uint32_t i = 0; i < listed_.size(); ++i) order_[starts[place(listed_[i])]++] = i;
 
   vertices_.clear();
-  vertices_.reserve((under_.size() + listed_.size() + marks_.size() + shotList_.size() * 2) * 6);
+  vertices_.reserve((under_.size() + listed_.size() * 2 + marks_.size() + shotList_.size() * 2) * 6);
   const float texel = 1.0f / static_cast<float>(kAtlasSize);
   // (what lies under the symbols first, then the symbols; the marks come after them, over them)
   const size_t first = under_.size(), last = first + order_.size();
@@ -602,6 +609,15 @@ void StrategicIcons::Draw() {
     const float u0 = static_cast<float>(r.x) * texel, v0 = static_cast<float>(r.y) * texel;
     const float u1 = static_cast<float>(r.x + r.width) * texel, v1 = static_cast<float>(r.y + r.height) * texel;
     const Vertex a{x0, y0, u0, v0, l.color}, b{x1, y0, u1, v0, l.color}, c{x1, y1, u1, v1, l.color}, d{x0, y1, u0, v1, l.color};
+    if (l.under >= 0) {  // [underlay] (right under its own symbol, over those below it; 2 added to u: its own colours)
+      const Rect& q = rects_[static_cast<size_t>(l.under)];
+      const float w = static_cast<float>(q.width) * pixel_, h = static_cast<float>(q.height) * pixel_;
+      const float qx = std::floor(l.x - w * 0.5f + 0.5f), qy = std::floor(l.y - h * 0.5f + 0.5f);
+      const float s0 = 2 + static_cast<float>(q.x) * texel, t0 = static_cast<float>(q.y) * texel;
+      const float s1 = 2 + static_cast<float>(q.x + q.width) * texel, t1 = static_cast<float>(q.y + q.height) * texel;
+      const Vertex e{qx, qy, s0, t0, l.color}, f{qx + w, qy, s1, t0, l.color}, g{qx + w, qy + h, s1, t1, l.color}, k{qx, qy + h, s0, t1, l.color};
+      for (const Vertex& v : {e, f, g, e, g, k}) vertices_.push_back(v);
+    }
     for (const Vertex& v : {a, b, c, a, c, d}) vertices_.push_back(v);
   }
   // the life bars, over the symbols: a dark frame and the filled part in it

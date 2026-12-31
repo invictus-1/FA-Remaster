@@ -294,6 +294,7 @@ struct WorldPicture::Impl {
     Vec3 color;
     int x, y, order;
     bool selected, blip, known, pointedAt;
+    int under;  // [underlay]
   };
   std::vector<MapIcon> mapIcons;
   std::vector<uint8_t> ringMask;  // [iconrules] (StampRanges)
@@ -3391,10 +3392,11 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       if (blinkedOut || w.WithoutIcon(u, kind, on)) continue;
       const bool chosen = w.selected.count(u.id) != 0, pointedAt = u.id == w.hover;
       m.mapIcons.push_back({kind, color, static_cast<int>(x), static_cast<int>(y), StrategicIcons::LayerOf(kind, u.layer, chosen, pointedAt) * 256 + 255 - kind->priority,
-                            chosen, u.Blip() && !remembered, u.SeenBefore(), pointedAt});
+                            chosen, u.Blip() && !remembered, u.SeenBefore(), pointedAt,
+                            u.underlay && u.underlay < m.frame.blueprints->size() ? w.icons.UnderlayIcon((*m.frame.blueprints)[u.underlay]) : -1});
     }
     std::stable_sort(m.mapIcons.begin(), m.mapIcons.end(), [](const auto& a, const auto& b) { return a.order < b.order; });
-    for (const Impl::MapIcon& i : m.mapIcons) w.icons.Blit(i.kind, i.color, i.selected, i.x, i.y, m.mapPixels.data(), width, height, i.blip, i.known, i.pointedAt);
+    for (const Impl::MapIcon& i : m.mapIcons) w.icons.Blit(i.kind, i.color, i.selected, i.x, i.y, m.mapPixels.data(), width, height, i.blip, i.known, i.pointedAt, i.under);
     if (m.mapWidth && w.icons.ShotsShown(m.mapCamera, m.mapWidth, m.mapHeight)) {  // [projicons] the shots over them (World::Render's rules)
       for (const FrameProjectile& p : m.frame.projectiles) {
         const bool friendly = p.army < 64 && (static_cast<int>(p.army) == w.focusArmy || ((w.alliedArmies >> p.army) & 1) != 0);
