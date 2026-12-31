@@ -1089,12 +1089,14 @@ void InitIntelGrids(Sim& sim, lua_State* L) {
 static void GroundSeenTick(Sim& sim, int a) {
   ArmyIntel& d = IS(sim).armies[static_cast<size_t>(a)];
   if (d.everSeen.empty() || !d.fog || !d.g[0]) return;
-  const Grid& g = *d.g[0];
-  const size_t n = g.c.size();
-  size_t now = 0;
-  for (size_t i = 0; i < n; ++i) now += (g.c[i] & g.seen) != 0;
-  if (now == n) return;
-  for (size_t i = 0; i < n; ++i) d.everSeen[i] |= static_cast<uint8_t>((g.c[i] & g.seen) != 0);
+  const size_t n = d.g[0]->c.size();
+  const uint16_t* c = d.g[0]->c.data();
+  const uint16_t seen = d.g[0]->seen;
+  uint8_t* ever = d.everSeen.data();
+  size_t dark = 0;
+  while (dark < n && (c[dark] & seen)) ++dark;  // (the first place not in sight now)
+  if (dark == n) return;
+  for (size_t i = 0; i < n; ++i) ever[i] = static_cast<uint8_t>(ever[i] | ((c[i] & seen) != 0));
 }
 
 bool GroundSeen(const Sim& sim, int army, int w, int h, std::vector<uint8_t>* out) {  // (sim/sim_view.h)
@@ -1277,7 +1279,10 @@ void ReconBeat(Sim& sim) {
   int n = static_cast<int>(sim.armies().size());
   if (n <= 0) return;
   ReconTick(sim, L, static_cast<int>(sim.tick() % static_cast<uint32_t>(n)));
-  GroundSeenTick(sim, static_cast<int>(sim.tick() % static_cast<uint32_t>(n)));
+  {
+    MOHO_ZONE("recon: the ground ever seen");
+    GroundSeenTick(sim, static_cast<int>(sim.tick() % static_cast<uint32_t>(n)));
+  }
 }
 
 // Entity::UpdateIntel 0x679120 -> CIntel::Update 0x76e4c0 (read): at the entity's current transform (+0xac, the one
