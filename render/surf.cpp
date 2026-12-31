@@ -577,19 +577,23 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
       for (size_t n = 0; n < body.size(); ++n) {
         const size_t at = body[n];
         const int x = static_cast<int>(at % static_cast<size_t>(w)), z = static_cast<int>(at / static_cast<size_t>(w));
-        auto take = [&](bool there, size_t next) {
-          if (there && wet[next] && !seen[next]) seen[next] = 1, body.push_back(next);
-        };
-        take(x > 0, at - 1);
-        take(x + 1 < w, at + 1);
-        take(z > 0, at - static_cast<size_t>(w));
-        take(z + 1 < h, at + static_cast<size_t>(w));
+        // (corner to corner too: on a large map a narrow strait is one cell wide)
+        for (int nz = std::max(z - 1, 0); nz <= std::min(z + 1, h - 1); ++nz)
+          for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, w - 1); ++nx) {
+            const size_t next = static_cast<size_t>(nz) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+            if (wet[next] && !seen[next]) seen[next] = 1, body.push_back(next);
+          }
       }
       if (static_cast<float>(body.size()) * cell * cell < 10000.0f)
         for (size_t at : body) lake[at] = 1;
     }
-    for (size_t i = 0; i < count; ++i)
-      if (!wet[i] && nearWet[i] >= 0) lake[i] = lake[static_cast<size_t>(nearWet[i])];
+    // (as far as 64 units: water past the map's edge goes by the edge, and beyond that it is no part of the pond)
+    for (size_t i = 0; i < count; ++i) {
+      if (wet[i] || nearWet[i] < 0) continue;
+      const int here = static_cast<int>(i), there = static_cast<int>(nearWet[i]);
+      const float dx = static_cast<float>(here % w - there % w) * cell, dz = static_cast<float>(here / w - there / w) * cell;
+      if (dx * dx + dz * dz < 64.0f * 64.0f) lake[i] = lake[static_cast<size_t>(there)];
+    }
   }
   // the texture: distance, depth, steepness, openness (a lake's below 0: surf.h, SurfOpen)
   std::vector<uint16_t> texels(count * 4);
