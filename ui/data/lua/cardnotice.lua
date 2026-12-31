@@ -57,8 +57,9 @@ function Try()
         State.state = 'before'
         return State.state
     end
-    -- (the list of cards is a moment away: the message waits for it, three looks at most)
-    if rawget(_G, 'moho64ui_GraphicsCards') and not moho64ui_GraphicsCards() and State.waited < 3 then
+    -- (the list of cards is a moment away: the message waits for it, ten looks at most, 20 s: with the card busy it once took over six, and
+    -- the message then named the driver where the option would have helped)
+    if rawget(_G, 'moho64ui_GraphicsCards') and not moho64ui_GraphicsCards() and State.waited < 10 then
         State.waited = State.waited + 1
         return State.state
     end
