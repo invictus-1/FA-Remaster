@@ -639,6 +639,13 @@ class World {
   // stencil of vision.fx's CastBoundary boxes); in the modern look with the world beyond the map's edge
   // it is dimmed instead, behind a dark line along the edge, as that world is.
   float playable[4] = {0, 0, 0, 0};
+  // With `unexplored` on: a place the army the picture is for has never had in sight. What only marks a place (the deposits'
+  // icons) stays away from there: on black ground it would tell what lies under it.
+  bool NeverSeen(float x, float z) const {
+    if (!unexplored || !haveMap_ || map.width <= 0 || map.height <= 0) return false;
+    const float u = x / static_cast<float>(map.width), v = z / static_cast<float>(map.height);
+    return !sight.ExploredAt(u, v) && !sight.SeenAt(u, v);
+  }
   bool OutsidePlayable(float x, float z) const {
     return playable[2] > playable[0] && (x < playable[0] || z < playable[1] || x > playable[2] || z > playable[3]);
   }

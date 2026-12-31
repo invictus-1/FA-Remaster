@@ -3105,6 +3105,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const float perUnit = static_cast<float>(std::max(screenHeight_, 1)) / (2 * std::tan(camera.fovY * 0.5f));  // pixels a world unit takes at distance 1
     for (const Decals::Deposit& d : decals.Deposits()) {
       if (OutsidePlayable(d.position.x, d.position.z)) continue;  // (in the dark beyond the part that can be played)
+      if (sightShown && NeverSeen(d.position.x, d.position.z)) continue;
       const float away = Length(d.position - view.eye);
       const int k = 2.5f * perUnit / std::max(away, 1.0f) >= 16.0f * icons.Pixel() ? 1 : 0;
       // ([iconrules] from a view 75 wide at the deposit, both kinds, whole at once: the original's ui_ResourceLODCutoff, 0x862e68)

@@ -3343,7 +3343,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       const float halfW = static_cast<float>(pic.width >> 2) * w.icons.playerScale, halfH = static_cast<float>(pic.height >> 2) * w.icons.playerScale;
       if (halfW <= 0 || halfH <= 0) continue;
       for (const Decals::Deposit& d : w.decals.Deposits()) {
-        if (d.hydrocarbon != (kind == 1) || w.OutsidePlayable(d.position.x, d.position.z)) continue;
+        if (d.hydrocarbon != (kind == 1) || w.OutsidePlayable(d.position.x, d.position.z) || w.NeverSeen(d.position.x, d.position.z)) continue;
         if (1.8f * widthPerDepth * Dot(d.position - eye, back * -1.0f) <= 75) continue;
         float px, py;
         if (!MinimapProject(d.position, &px, &py)) continue;
