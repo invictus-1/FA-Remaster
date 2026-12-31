@@ -231,7 +231,29 @@ ForkThread(function()
             ForkThread(function() WaitSeconds(2.5) gone:Destroy() end)
         end), "Nowhere, Gone, After")
         watching = false
-    end, 70)
+
+        -- an objective's icon that gets its place only after a film scene: the box goes to it once it is there
+        local late, first, final = import("/lua/maui/group.lua").Group(GetFrame(0)), nil, nil
+        check("(the icon has no place yet)", (pcall(late.Top)), false)
+        Announce("Late", late)
+        for i = 1, 2000 do
+            local box
+            GetFrame(0):ApplyFunction(function(c) if c.CloseSoundPlayed ~= nil then box = c end end)
+            if box then
+                first = first or box.time
+                final = box.Top()
+                if box.time > 1.5 and not late.placed then
+                    late.placed = true
+                    for side, at in {Left = 300, Top = 900, Width = 20, Height = 20} do late[side]:Set(at) end
+                end
+            elseif first then
+                break
+            end
+            WaitFrames(1)
+        end
+        check("a goal placed late: the box ends at its place", final ~= nil and final > 600 and final <= 900, true)
+        late:Destroy()
+    end, 80)
 
     part("score arrow", function()
         local Score = import(UI .. "score.lua")
