@@ -8,7 +8,7 @@ function SetupCampaignSession(scenario, difficulty, inFaction, campaignFlowInfo,
 end
 
 -- `/oneAi` beside `/map <name>` (Takumi's "Try in game"): one opponent, not one in every place: our M28 variant with its mod where it
--- is there, else the Remastered AI; without FAF, which both need, the game's own. The civilians stay.
+-- is there, else the game's own (as without FAF). The civilians stay.
 local RemasterStartCommandLineSession = StartCommandLineSession
 function StartCommandLineSession(mapName, isPerfTest)
     if HasCommandLineArg('/oneAi') then
@@ -21,8 +21,8 @@ function StartCommandLineSession(mapName, isPerfTest)
             for _, army in ipairs(session.teamInfo) do
                 local ai = not army.Human and not army.Civilian
                 if ai and not opponent then
-                    army.AIPersonality = m28 and 'm28ai' or plain and 'adaptive' or 'remastered_commander'
-                    army.PlayerName = m28 and 'M28AI' or plain and 'AI' or 'Remastered AI'
+                    army.AIPersonality = m28 and 'm28ai' or 'adaptive'
+                    army.PlayerName = m28 and 'M28AI' or 'AI'
                     army.PlayerColor, army.ArmyColor = 10, 10  -- (the second place's red is too near to the first's)
                 end
                 if not ai or not opponent then table.insert(kept, army) end

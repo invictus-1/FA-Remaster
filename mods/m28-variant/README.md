@@ -157,6 +157,11 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
    to come back on, an engineer or an upgrade with a shield, intel or stealth of its own lost M28's mark "paused" although it
    stayed paused, and nothing ever unpaused it. This one changes how a match plays, with thinking apart and without it.
 
+18. **For FAF 3841** (2026-12-30, `hook/lua/SimObjectives.lua`, `hook/lua/ui/game/orders.lua`). M28 knows a mission's
+   capture objective by a field that FAF's scripts no longer set since version 3841: it is set in the hook now, so that
+   M28 captures such units instead of shooting them. And an external factory that is not finished yet gets no order
+   button, as in FAF 3841.
+
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
 ## How the variant is proven, and what that cannot promise (2026-10-31)

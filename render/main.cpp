@@ -270,6 +270,8 @@
 //           --cloud-zoom-look name=value,... tunes it (CloudZoom's numbers, cloud_zoom.h: band, erode, keep, partErode,
 //           partKeep, partFrom, partTo, near, gain, lumps, powder, fine, fineSize, history, letGo, inside, insideFade,
 //           lift, liftMost)
+// --live "frame:what;frame:what;..."  [edgelive] the player's switches changed while the picture runs: `what` one of beyond,
+//           mirror, machinery (the map's edge: World::worldBeyond, frame, mapSurround), remastered, original (the look)
 // --cam-zoom-path "t:zoom;t:zoom;..."  (cloudzoom) the game's camera zoomed along a path by the run's clock (cloud_zoom.h,
 //           ZoomPath): the zoom as the original's (map units across the view's longer side; 5 nearest, "max" farthest),
 //           the lean and the field of view following it as the original's camera does; heading and point as --cam gives
@@ -1137,6 +1139,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>  // [restart]
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1227,6 +1230,7 @@ struct Options {
   bool timings = false;                 // --timings
   bool marks = false;                   // --marks: how full each fixed room got, printed at the end (marks.h)
   int timingsFrom = 2;                  // --timings-from
+  int loadLook = 0, loadLookTimes = 4;  // [edgelive] --load-look <frames>[,times]: with --load-test (load_test.h)
   int switchLooks = 0, switchTimes = 0;  // [lookswap] --switch-looks <frames>[,times]: clear water and clear streams switched every so many frames, to check a switch in a game
   std::string timingsCsv;               // [rbench] --timings-csv
   std::string logSinkTest;              // [logsink] --log-sink-test
@@ -1541,6 +1545,11 @@ struct Options {
   int cloudSteady = 3;                   // [cloudsmear] --cloud-steady
   float cloudFarPace = 4;                // [cloudpace] --cloud-far-pace
   std::string zoomPath;                 // --cam-zoom-path
+  struct LiveChange {  // [edgelive] --live
+    int frame = 0;
+    std::string what;
+  };
+  std::vector<LiveChange> live;
   int motionView = 0;                   // --motion-view
   bool plantMotion = true;              // [leftover] --no-plant-motion
   bool groundMatt = false;              // [leftover] --ground-matt
@@ -2535,6 +2544,7 @@ bool ParseOptions(int argc, char** argv, Options* o) {
     else if (a == "--mist") o->mist = static_cast<float>(atof(v));
     else if (a == "--focus") o->focus = atoi(v);
     else if (a == "--clear-water") o->clearWater = std::clamp(atoi(v), 0, 15);  // [clearwater]
+    else if (a == "--load-look") sscanf(v, "%d,%d", &o->loadLook, &o->loadLookTimes);  // [edgelive]
     else if (a == "--switch-looks") sscanf(v, "%d,%d", &o->switchLooks, &o->switchTimes);  // [lookswap] (<frames>[,times])
     else if (a == "--clear-stream") o->clearStream = std::clamp(atoi(v), 0, 15);  // [clearstream]
     else if (a == "--mirror-grain") o->mirrorGrain = atoi(v);  // [mirrorgrain]
@@ -2676,6 +2686,13 @@ bool ParseOptions(int argc, char** argv, Options* o) {
       o->cloudZoomLook = v;
     } else if (a == "--beyond-land-look") {  // (beyondland)
       o->beyondLandLook = v;
+    } else if (a == "--live") {  // [edgelive]
+      std::stringstream parts(v);
+      for (std::string part; std::getline(parts, part, ';');) {
+        const size_t colon = part.find(':');
+        if (colon == std::string::npos) return false;
+        o->live.push_back({atoi(part.c_str()), part.substr(colon + 1)});
+      }
     } else if (a == "--cam-zoom-path") {  // (cloudzoom)
       o->zoomPath = v;
     } else if (a == "--cine-path") {
@@ -3034,6 +3051,8 @@ int main(int argc, char** argv) {
     t.prepareSession = opt.loadSessionPrepare;
     t.dayAfterSwap = opt.loadDayAfter;
     t.loadDay = opt.loadDay;
+    t.lookFrames = opt.loadLook, t.lookTimes = opt.loadLookTimes;  // [edgelive]
+    t.cardMemoryMB = opt.cardMemoryMB, t.noRayTracing = opt.noRayTracing;
     t.switchLooks = opt.switchLooks, t.switchTimes = opt.switchTimes;  // [lookswap]
     t.initFile = opt.init;
     t.modUids = opt.modUids;
@@ -5716,6 +5735,19 @@ int main(int argc, char** argv) {
         eyeOverWater(&camera);  // [shorewall]
       }
     }
+    for (const Options::LiveChange& l : opt.live)  // [edgelive]
+      if (l.frame == frameCount) {
+        printf("live: frame %d: %s\n", frameCount, l.what.c_str());
+        if (l.what == "remastered" || l.what == "original") {
+          world.look = l.what == "original" ? Look::Original : Look::Modern;
+        } else if (l.what == "ours" || l.what == "theirs") {  // [unitslive]
+          world.originalUnits = l.what == "theirs";
+        } else {
+          world.frame = l.what == "machinery";
+          world.worldBeyond = !world.frame;
+          world.mapSurround = l.what == "beyond";
+        }
+      }
     if (!zoomPath.keys.empty() && haveMap)  // (cloudzoom) --cam-zoom-path: the zoom, lean and field of view at this time
       zoomPath.Apply(time, static_cast<float>(map.width), static_cast<float>(map.height),
                      static_cast<float>(device->Width()) / static_cast<float>(std::max(device->Height(), 1)), &camera);

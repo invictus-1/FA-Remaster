@@ -51,7 +51,7 @@ bool LoadingDevice::Waiting() const {
   return !jobs_.empty();
 }
 
-double LoadingDevice::Service(double budgetMs) {
+double LoadingDevice::Service(double budgetMs, bool wait) {
   const Clock::time_point start = Clock::now();
   const bool unbounded = budgetMs < 0;
   const Clock::time_point end = start + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(unbounded ? 0 : budgetMs));
@@ -62,8 +62,10 @@ double LoadingDevice::Service(double budgetMs) {
       // (once it has begun: the rest of the budget given to what comes next, as a world opening asks again as soon as it
       // has done its own work between two asks, a few microseconds to a millisecond or two; no one asking for longer than
       // kNextAskMs: nothing will for a while)
-      if (ran == 0 || unbounded) break;
-      const Clock::time_point next = std::min(end, Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(kNextAskMs)));
+      // (`wait`, the loading screen alone: until the budget's end, also for the first: at 60 frames a second one that
+      // comes just after the frame had looked waited 16 ms for the next)
+      if (unbounded || (ran == 0 && !wait)) break;
+      const Clock::time_point next = wait ? end : std::min(end, Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double, std::milli>(kNextAskMs)));
       // (looked for again and again, not waited for: a timed wait on Windows wakes on the system's timer, up to 15.6 ms late)
       while (jobs_.empty() && Clock::now() < next) {
         lock.unlock();

@@ -270,11 +270,7 @@ int RunWindow(const std::function<UserState&()>& current, int width, int height,
     Logf(LogLevel::Error, "moho64ui: cannot open a window");
     return -1;
   }
-  for (const std::string& from : hooks.iconFrom) {
-    if (!window.SetIconFromExe(from)) continue;
-    Logf(LogLevel::Info, "moho64ui: window: its icon is %s's", from.c_str());
-    break;
-  }
+  if (!window.SetOwnIcon()) Logf(LogLevel::Info, "moho64ui: window: the system did not take its icon");
   // The framed window's place into the preferences (Windows.Main.*, DisplayMode::placeKept), and with `previous` its
   // size as the original keeps it for a full screen's way back (Windows.Main.Previous.width / height).
   auto keepPlace = [&](bool previous) {

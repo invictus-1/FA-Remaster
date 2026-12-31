@@ -167,6 +167,12 @@ class Ribbons {
   void ReadBand(const BpValue& v, Kind* kind) const;  // (a beam's own fields, over what the kind has)
   void Push(const Kind* kind, Vec3 start, Vec3 end);   // (this frame's: the band and those laid over it)
   bool Vapour(const Kind& k) const { return contrailVapour && k.trail && k.vapour; }  // [contrailvapour]
+  // [gausstip] A tracer's head swells to 4.3 times its width (LayRun). Not where it would then be wide for the trail's own length:
+  // the game's second Gauss trail (gauss_cannon_polytrail_02) is about a unit long and half a unit wide; swollen, its head was
+  // wider than it is long and its bright middle line stood across the flight (NukemD, issue 15). Such a trail keeps its file's
+  // width. The swollen head's whole width against the way of a shell of the usual 25 units a second in the trail's life: up to a
+  // fifth it reads as a bead at the tip (the game's others in use: 1 to 13 hundredths; that Gauss trail: 1.7).
+  static bool Swells(const Kind& k) { return 2 * 4.3f * k.halfWidth <= 0.2f * 25 * k.life; }
   bool Hot(const Kind& k) const { return tracers && k.hot && (tracersEnergy || !k.energy); }  // [tracerkinds]
   struct Vertex {
     float position[3];

@@ -12,7 +12,8 @@ do). Seven subcommands (publish and fetch at the end):
         install.cfg as the installer would (a test stage); without it the installer writes that file.
         The release program is profile-guided (Chris, 2026-12-17; docs/ui-pgo.md): --profile names the profile made
         for THIS source tree by ui/tools/pgo_record.py (its record <file>.json beside it), and --build adds --pgo-use;
-        a profile that is missing, empty or made from other sources REFUSES the stage. --plain is the one-switch
+        a profile that is missing, empty or made from other sources REFUSES the stage (but for a small mend whose
+        files are all named: --pgo-changed <file,...>, docs/ui-pgo.md rule 2). --plain is the one-switch
         fallback: the plain build (--build makes it --lto), said in the manifest. With --exe and --profile the program's
         stamp must name that profile (its file and key, a --lto build, this commit); with --plain it must name none.
 
@@ -249,7 +250,7 @@ def readme_text(commit, date, made, stamp):
         "-------------",
         "Supreme Commander: Forged Alliance installed on this PC (on Steam). You choose how to play:",
         "  With FAF (Forged Alliance Forever, faforever.com): FAF installed too, and any game or replay opened in",
-        "  it once, so that it has fetched its game files. M28AI, our Remastered AI and FAF's mods need FAF.",
+        "  it once, so that it has fetched its game files. M28AI and FAF's mods need FAF.",
         "  Without FAF: the original game and its own AIs, nothing else to install.",
         "Replays and saved games open only the way they were played. To change the choice, run the installer again;",
         "it is kept in the file install.cfg beside the program, in the line files = faf or files = plain.",
@@ -331,9 +332,12 @@ def write_manifest(stage, commit, date, made, extra):
 
 
 # What the program is compiled from (build_ui.py): a profile is for these as they were. Not the rest of ui/ (tests, Lua,
-# tools, notes): a change there leaves the program's code as it was.
+# tools, notes) and not the setup program (ui/installer, a build of its own: build_ui.py leaves it out): a change there
+# leaves the program's code as it was.
 PGO_SOURCES = ("src", "render", "third_party", ":(glob)ui/**/*.cpp", ":(glob)ui/**/*.h", ":(glob)ui/**/*.inc", ":(glob)ui/**/*.c",
-               "ui/build_ui.py")
+               "ui/build_ui.py", ":(exclude)ui/installer")
+# How many files --pgo-changed may name: a mend after the training, not a new version.
+PGO_CHANGED_MAX = 4
 
 
 def profile_key(path):
@@ -342,10 +346,12 @@ def profile_key(path):
         return hashlib.sha1(f.read()).hexdigest()[:16]
 
 
-def check_profile(path):
+def check_profile(path, named=()):
     """The release's profile (docs/ui-pgo.md): there, not empty, every training run in its record with counts, and
     made from the same sources as this checkout's (its record's commit, git diff over PGO_SOURCES, and no uncommitted
-    change there). Its record (the dict) or a REFUSED stop: an older profile would build silently slower."""
+    change there). Its record (the dict) or a REFUSED stop: an older profile would build silently slower.
+    `named` (--pgo-changed, by hand): the few source files that may differ from the record's commit, exactly those that
+    do, no more and no fewer; they go into the record returned ("changed_since") and the manifest."""
     path = os.path.abspath(path)
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         fail(f"no profile at {path} (or an empty one): record it (docs/ui-pgo.md), or --plain for the plain build")
@@ -367,12 +373,23 @@ def check_profile(path):
     made_from = rec.get("commit", "")
     try:
         git("cat-file", "-e", made_from + "^{commit}")
-        changed = git("diff", "--name-only", made_from, "HEAD", "--", *PGO_SOURCES).split()
+        changed = [n for n in git("diff", "--name-only", "--no-renames", "-z", made_from, "HEAD", "--", *PGO_SOURCES).split("\0") if n]  # (a renamed file: both names)
     except (OSError, subprocess.CalledProcessError):
         fail(f"the profile was made from commit {made_from!r}, which this checkout does not have: record it again")
     # (untracked files too: the build compiles a new source file that git does not know yet)
     dirty = git("status", "--porcelain", "--untracked-files=normal", "--", *PGO_SOURCES).split("\n")
     dirty = [l for l in dirty if l.strip()]
+    named = sorted({n.strip().replace("\\", "/") for n in named if n.strip()})
+    if named and not dirty:
+        unnamed, idle = sorted(set(changed) - set(named)), sorted(set(named) - set(changed))
+        if len(named) > PGO_CHANGED_MAX:
+            fail(f"--pgo-changed names {len(named)} files, {PGO_CHANGED_MAX} at most: record the profile again (docs/ui-pgo.md)")
+        if unnamed or idle:
+            fail("--pgo-changed must name exactly the source files changed since the profile's commit " + made_from[:12] + ": " + "; ".join(
+                [f"changed, not named: {', '.join(unnamed[:6])}{' ...' if len(unnamed) > 6 else ''}"] * bool(unnamed) + [f"named, not changed: {', '.join(idle)}"] * bool(idle)))
+        say(f"the profile {os.path.basename(path)}: {len(runs)} training runs, made {rec.get('made', '?')} from {made_from[:12]}; "
+            f"CHANGED SINCE, by hand: {', '.join(named)}")
+        return {**rec, "changed_since": named}
     if changed or dirty:
         fail(f"the profile is stale: {len(changed)} source file(s) changed since its commit {made_from[:12]} "
              f"({', '.join(changed[:3])}{' ...' if len(changed) > 3 else ''}){' and uncommitted changes' if dirty else ''}: "
@@ -389,7 +406,9 @@ def cmd_program(a):
         fail("give either --exe <built exe> or --build")
     if bool(a.profile) == bool(a.plain):
         fail("give either --profile <file.profdata> (the release: profile-guided, docs/ui-pgo.md) or --plain (the fallback)")
-    profile = check_profile(a.profile) if a.profile else None
+    if a.pgo_changed and not a.profile:
+        fail("--pgo-changed goes with --profile")
+    profile = check_profile(a.profile, a.pgo_changed.split(",") if a.pgo_changed else ()) if a.profile else None
     commit, date = commit_info()
     made = now_text()
     t0 = time.time()
@@ -521,7 +540,8 @@ def cmd_program(a):
             f.write("# written by package.py --faf (a test stage); the installer writes this file for a player\r\nfaf = " + faf + "\r\n")
     n, total = write_manifest(stage, commit, date, made, {"program_stamp": stamp, "pe_subsystem": sub,
         "profile": ({"sha256": profile["sha256"], "key": profile_key(a.profile), "commit": profile.get("commit"), "made": profile.get("made"),
-                     "recipe": profile.get("recipe"), "runs": len(profile["runs"])} if profile else "plain (--plain)")})
+                     "recipe": profile.get("recipe"), "runs": len(profile["runs"]), **({"changed_since": profile["changed_since"]} if "changed_since" in profile else {})}
+                    if profile else "plain (--plain)")})
     say(f"staged {stage}: {n} files, {total / 1e6:.1f} MB, in {time.time() - t0:.1f} s (manifest.json)")
 
 
@@ -2624,6 +2644,8 @@ def main():
     p.add_argument("--build", action="store_true", help="build it first: build_ui.py --lto --gui --out <stage>/../build")
     p.add_argument("--profile", help="the release's profile (.profdata, its record .json beside it: ui/tools/pgo_record.py); "
                    "refused when missing, empty or made from other sources (docs/ui-pgo.md)")
+    p.add_argument("--pgo-changed", metavar="FILES", help=f"with --profile: the source files changed since the profile's commit, comma-separated, {PGO_CHANGED_MAX} at "
+                   "most and exactly those (a small mend after the training; docs/ui-pgo.md, rule 2)")
     p.add_argument("--plain", action="store_true", help="the fallback: the plain --lto build, no profile")
     p.add_argument("--shaders", help="the folder of compiled shaders (shaders_shipped)")
     p.add_argument("--films", help="the main menu's film: a folder holding menu_<2160|1440|1080>.mp4 and .jpg (films/)")

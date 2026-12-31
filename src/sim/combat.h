@@ -298,6 +298,8 @@ Vec3 EntityVelocity(const Entity* e);
 // World transform of a bone in the current pose (rest pose plus this tick's aim rotations);
 // bone -1: the entity itself.
 void BoneWorld(const Entity* e, int bone, Vec3* pos, Quat* rot);
+// One entity hurt by nobody, as the scripts' Damage(nil, its place, it, amount, type) (sim/damage.cpp).
+void DamageOne(Sim& sim, lua_State* L, Entity* target, float amount, const char* type);
 // Whether the blueprint is in a named category (BENIGN, COMMAND, ...).
 bool BpInCategory(Sim& sim, const BlueprintInfo* bp, const char* name);
 // BpInCategory's answer for every blueprint index at once (the same cached vector; the reference stays good for

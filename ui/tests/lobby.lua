@@ -59,6 +59,20 @@ for _, key in {'RemasterDayStart', 'RemasterDayLength', 'RemasterWeather', 'Rema
     local default = option and option.values[option.default]
     check("the option " .. key .. " is in the list with a default", default ~= nil, true)
 end
+do  -- the unit cap past the game's own values, and walls and storages outside it (GitHub issue 15; 2026-12-30)
+    local cap, free, keys = options.UnitCap, options.RemasterFreeCap, {}
+    for i, value in cap.values do keys[i] = type(value) == 'table' and value.key or value end
+    local all = table.concat(keys, " ")
+    check("the unit cap's own values stay, ours follow", string.find(all, "1000 .*2000 3000 4000 5000 6000 7000 8000 9000 10000$") ~= nil or
+        string.find(all, "1000 2000 3000 4000 5000 6000 7000 8000 9000 10000$") ~= nil, true)
+    check("each value once", string.find(all, "10000 .*10000") == nil, true)
+    check("the game's own default stays", keys[cap.default], DiskGetFileInfo('/lua/version.lua') and '1000' or '500')
+    check("a high value says that it needs a strong PC", string.find(cap.values[table.getn(cap.values)].help, "10000 units per player may be in play. High values need a strong PC", 1, true) ~= nil, true)
+    check("walls and storage count unless chosen", free.values[free.default].key .. " " .. free.values[2].key, 'count walls_storage')
+    local at = {}
+    for i, option in import('/lua/ui/lobby/lobbyOptions.lua').globalOpts do at[option.key] = i end
+    check("and stand right after the unit cap", at.RemasterFreeCap - at.UnitCap, 1)
+end
 check("Watch after Defeat is on unless chosen (Chris's pick), Off the original's way", options.RemasterWatchAfterDefeat.values[options.RemasterWatchAfterDefeat.default].key .. " " ..
     options.RemasterWatchAfterDefeat.values[2].key, 'on off')
 check("big groups set off together unless the original's way is chosen", options.RemasterPathWork.values[options.RemasterPathWork.default].key .. " " ..
@@ -116,7 +130,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight, and all of them", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text .. ", " .. items[1].custom.states[9].text, "9 Water, All Sections Open")
-    check("80 rows: Go to Section, 8 headers, 71 options", table.getn(items), 80)
+    check("82 rows: Go to Section, 8 headers, 73 options", table.getn(items), 82)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
@@ -490,6 +504,7 @@ do
     local off, high, ultra = O.RemasterPresetValues(0), O.RemasterPresetValues(3), O.RemasterPresetValues(4)
     check("Off: the original look, the remastered effects off", off.remaster_look .. " " .. off.remaster_effects, "original 0")
     check("High: Atmosphere and Weather Effects on, Ray Tracing not yet", high.remaster_atmosphere .. " " .. high.remaster_weather_effects .. " " .. high.remaster_ray_tracing, "1 1 0")
+    check("no preset names Unit Models or Map Edge", off.remaster_unit_models or off.remaster_map_edge or high.remaster_unit_models or high.remaster_map_edge or ultra.remaster_unit_models or ultra.remaster_map_edge, nil)
     check("Ultra: Ray Tracing where the card can", ultra.remaster_ray_tracing, moho64ui_RayTracingSupported() == false and 0 or 1)
     check("Water Ripples come on with Weather Effects: Medium off, High and Ultra on",
         O.RemasterPresetValues(2).remaster_water_ripples .. " " .. high.remaster_water_ripples .. " " .. ultra.remaster_water_ripples, "0 1 1")
@@ -552,6 +567,18 @@ video.remaster_look.set('remaster_look', 'original', false)
 check("Look Original gives the renderer's original look", moho64ui_Looks().originalLook, true)
 video.remaster_look.set('remaster_look', 'remastered', false)
 check("and back", moho64ui_Looks().originalLook, false)
+-- Unit Models and Map Edge (2026-12-30): ours and the lobby's unless chosen, each with its console word, and no preset sets them
+check("Unit Models: Remastered unless chosen, Map Edge: as the lobby has it", video.remaster_unit_models.default .. " " .. video.remaster_map_edge.default, "remastered lobby")
+video.remaster_unit_models.set('remaster_unit_models', 'original', false)
+check("Unit Models Original", tostring(moho64ui_Looks().originalUnits) .. " " .. tostring(moho64ui_Looks().originalLook), "true false")
+video.remaster_unit_models.set('remaster_unit_models', 'remastered', false)
+check("and back", moho64ui_Looks().originalUnits, false)
+for _, state in video.remaster_map_edge.custom.states do
+    video.remaster_map_edge.set('remaster_map_edge', state.key, false)
+    check("Map Edge " .. state.text, moho64ui_Looks().mapEdge, state.key == 'lobby' and "" or state.key)
+end
+ConExecute("remaster_map_edge no_such_edge")
+check("a word it does not know: the lobby's", moho64ui_Looks().mapEdge, "")
 -- The graphics API: Direct3D 12 unless chosen (Chris's choice), or Vulkan; without Direct3D 12 (not Windows) always
 -- Vulkan. (Which of the two this system must be: ui/tests/graphics_api.lua, told by its case.)
 local d3d12 = moho64ui_HasDirect3D12()

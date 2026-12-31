@@ -606,6 +606,10 @@ void Debris::Watch(const Frame& frame, double clock, const std::function<const M
         const FrameBone& fb = frame.bones[u.firstBone + k];
         if (fb.hidden && fb.bone < d.model->bones.size()) d.hiddenBones.push_back(d.model->bones[fb.bone].name);
       }
+      if (d.model->standsFor >= 0) {  // [standin] (its part is there while the other bone is shown)
+        const std::string &part = d.model->bones[static_cast<size_t>(d.model->standsFor)].name, &other = d.model->bones[static_cast<size_t>(d.model->standsWhile)].name;
+        if (std::find(d.hiddenBones.begin(), d.hiddenBones.end(), other) == d.hiddenBones.end()) std::erase(d.hiddenBones, part);
+      }
     }
     // on the ground (a land unit, a building): with its death's explosion, the flash its script makes on it (seen up to
     // half a second before its death was: the picture's frame and the effects' beat need not be the same), or four
@@ -660,7 +664,9 @@ bool Debris::Replaced(uint32_t unit) const {  // [debrisairsea]
 const Model* Debris::HullFor(uint32_t unit) {  // [debrishull]
   auto it = dying_.find(unit);
   // (only a naval set brings a hull; a dying ship's layer need not say it is on the water any more)
-  return it != dying_.end() && it->second.baked ? baked.HullOf(it->second.unit) : nullptr;
+  if (it == dying_.end() || !it->second.baked) return nullptr;
+  if (!it->second.hullAsked) it->second.hullAsked = true, it->second.hull = baked.HullOf(it->second.unit);
+  return it->second.hull;
 }
 
 std::string Debris::DebrisStyleFor(uint32_t unit, const Dying& d) const {

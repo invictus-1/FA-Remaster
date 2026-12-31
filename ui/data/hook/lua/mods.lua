@@ -5,6 +5,9 @@
 -- played with it (a replay names its mods by uid): it is not selectable, and a player's original M28 among his active
 -- mods is turned into the variant. Without the variant (--m28 original) an active variant is turned into the
 -- original, before FAF's GetSelectedMods would drop it as missing on disk. Any other mod is left as it is.
+-- The variant is switched on once in a profile that has not had it yet: a mod's AIs stand in the lobby's list only while
+-- the mod is active, and a new player would have found the game's old AIs alone. Switched off under Mods, it stays off;
+-- a profile that has other mods on has made its choice, and is left as it is.
 do
     local variantUid = "0d29f3a8-74a8-4458-ad1e-a1609bca6973"
     local function IsOriginal(uid) return type(uid) == 'string' and string.find(uid, "^fnewm028%-") ~= nil end
@@ -21,6 +24,15 @@ do
     local GameGetSelectedMods = GetSelectedMods
     function GetSelectedMods()
         local active = GetPreference('active_mods')
+        if not GetPreference('remaster_m28_offered') and AllMods()[variantUid] then
+            active = type(active) == 'table' and active or {}
+            if next(active) == nil then
+                active[variantUid] = true
+                SetPreference('active_mods', active)
+                LOG("FA Remastered: M28AI (our variant) is switched on, once: the lobby's mods can switch it off")
+            end
+            SetPreference('remaster_m28_offered', true)
+        end
         if type(active) == 'table' then
             local onDisk, original = {}, nil
             for _, mod in AllMods() do

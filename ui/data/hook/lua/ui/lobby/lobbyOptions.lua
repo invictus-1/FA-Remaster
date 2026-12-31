@@ -114,6 +114,30 @@ table.insert(globalOpts, {
     },
 })
 
+-- The unit cap past the game's own values (asked for on GitHub, issue 15; Chris, 2026-12-30): the game's own stay as they
+-- are, with their places (without FAF the player's choice is kept by its place), and so does the default. The simulation
+-- takes the number from the launch's options, where a replay and a saved game keep it.
+-- And beside it: walls and storages outside the cap. The simulation reads the key; only 'walls_storage' changes anything.
+for at, option in globalOpts do
+    if option.key == 'UnitCap' then
+        for cap = 2000, 10000, 1000 do
+            local text = tostring(cap)
+            table.insert(option.values, { text = text, help = string.format(LOC("%s units per player may be in play. High values need a strong PC"), text), key = text })
+        end
+        table.insert(globalOpts, at + 1, {
+            default = 1,
+            label = "Walls and Storage in the Unit Cap",
+            help = "Whether walls and mass and energy storage count toward the unit cap",
+            key = 'RemasterFreeCap',
+            values = {
+                { text = "Count", help = "As in the original game: every wall and storage counts toward the unit cap", key = 'count' },
+                { text = "Do Not Count", help = "Walls and mass and energy storage are free: you can build them even when the unit cap is reached", key = 'walls_storage' },
+            },
+        })
+        break
+    end
+end
+
 -- Without FAF: the original's lobby knows neither a value given by its key alone nor an option without a setting's
 -- name (`pref`: the player's choice is kept under it, by its place in the list, and its help text is looked for by it).
 -- Nor does it read `help`: it looks in the game's list of help texts, for the option by `pref` and for the value chosen by
@@ -131,6 +155,11 @@ if not DiskGetFileInfo('/lua/version.lua') then
                 Tooltips['lob_' .. option.key .. '_' .. value.key] = { title = value.text, description = value.help }
             end
             Tooltips[option.pref] = { title = option.label, description = option.help }
+        elseif option.key == 'UnitCap' then  -- (the game's own; its high values are ours)
+            for _, value in option.values do
+                local tip = 'lob_UnitCap_' .. value.key
+                if not Tooltips[tip] then Tooltips[tip] = { title = value.text, description = value.help } end
+            end
         end
     end
 end

@@ -340,6 +340,39 @@ local looks = {
         },
     },
     {
+        -- (Chris, 2026-12-30: our unit designs or the original's, switched during a match as Look is; no preset sets it)
+        title = "Unit Models",
+        key = 'remaster_unit_models',
+        tip = "The units and buildings as remastered, or as in the original game. During a match the change shows after a moment, on all of them at once. Shot trails, hits, explosions, shields and build effects follow Remastered Effects instead.",
+        type = 'toggle',
+        default = 'remastered',
+        set = Look("remaster_unit_models"),
+        custom = {
+            states = {
+                { text = "Remastered", key = 'remastered' },
+                { text = "Original", key = 'original' },
+            },
+        },
+    },
+    {
+        -- (Chris, 2026-12-30: "the ability to turn on the old mechanical stuff on and off in game"; the lobby's option
+        -- RemasterMapEdge and its words, which stands until the player chooses here; no preset sets it)
+        title = "Map Edge",
+        key = 'remaster_map_edge',
+        tip = "What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes. If the graphics card is short of memory, No Machinery shows the mirrored map.",
+        type = 'toggle',
+        default = 'lobby',
+        set = Look("remaster_map_edge"),
+        custom = {
+            states = {
+                { text = "As in the Lobby", key = 'lobby' },
+                { text = "No Machinery", key = 'beyond' },
+                { text = "Mirrored Map", key = 'mirror' },
+                { text = "Machinery", key = 'frame' },
+            },
+        },
+    },
+    {
         -- (Chris, 2026-10-15: a choice, Direct3D 12 by default; from the next map loaded. Direct3D 12 is Windows'
         -- alone: elsewhere Vulkan is the one state, greyed by the dialog, and the default; a profile's kept d3d12
         -- counts as Vulkan there, keymap.cpp)
@@ -1505,7 +1538,7 @@ end
 -- reach them as ever. A row with `remasterWith` is never shown: the row it names sets it too (nobody would set the two
 -- apart; each keeps its own key, so an older profile's values stay as they are until that row is changed).
 local remasterSections = {  -- [texts]
-    { "Preset", { 'remaster_preset', 'remaster_look' } },
+    { "Preset", { 'remaster_preset', 'remaster_look', 'remaster_unit_models', 'remaster_map_edge' } },
     { "Display & Performance", { 'remaster_frame_rate', 'remaster_upscale', 'remaster_temporal_upscale' },
         { 'remaster_frame_generation', 'remaster_low_latency', 'remaster_graphics_api', 'remaster_graphics_card', 'remaster_texture_streaming', 'remaster_snow_bake' } },
     { "Sky & Light", { 'remaster_atmosphere', 'remaster_soft_shadows', 'remaster_ray_tracing' },
@@ -1534,7 +1567,7 @@ RemasterNeeds = {
 }
 -- Words a player may look for that the row's title has not: the command palette finds the row by them.
 local remasterWords = {
-    remaster_preset = "quality settings fidelity", remaster_look = "original classic", remaster_frame_rate = "fps limit cap vsync",
+    remaster_preset = "quality settings fidelity", remaster_look = "original classic", remaster_unit_models = "original classic design meshes", remaster_map_edge = "outside border frame machinery surround original", remaster_frame_rate = "fps limit cap vsync",
     remaster_low_latency = "input lag delay", remaster_graphics_api = "directx dx12 d3d12", remaster_graphics_card = "gpu",
     remaster_upscale = "resolution fsr fps", remaster_temporal_upscale = "fsr upscaler dlss fps", remaster_frame_generation = "fps fsr",
     remaster_texture_streaming = "vram memory", remaster_atmosphere = "clouds fog sky sun rays volumetric", remaster_soft_shadows = "shadow",

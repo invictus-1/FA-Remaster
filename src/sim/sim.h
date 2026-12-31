@@ -827,12 +827,13 @@ class Sim {
   int orderVersion = 0;
   static constexpr int kSimOrderVersion = 2;
   bool ParallelOrder() const { return order == SimOrder::kParallel; }
-  // The FAF game version whose rules the session plays by (replay.h kGameVersion3839 / 3840; engine-ref/specs/
+  // The FAF game version whose rules the session plays by (replay.h kGameVersion3839 / 3840 / 3841; engine-ref/specs/
   // faf3840.md), decided by Start(SessionDescription) from the header's version line: a replay plays by its own
   // version's rules, a new game by the one its header was made with (replay.h kNewGameVersion). A version this
-  // engine does not know plays by the nearest one it knows. MOHO64_GAME_VERSION=3839 | 3840 overrides it.
+  // engine does not know plays by the nearest one it knows. MOHO64_GAME_VERSION=3839 | 3840 | 3841 overrides it.
   int gameVersion = 3839;
   bool Rules3840() const { return gameVersion >= 3840; }
+  bool Rules3841() const { return gameVersion >= 3841; }
   // The session's mod list as the lobby sent it (a replay's serialized mods): becomes
   // __active_mods in the rules and sim states. Empty: built from the mod uids instead.
   std::string sessionMods;
@@ -869,6 +870,12 @@ class Sim {
   // Ours, a rule of a new game (replay.h ScenarioFastPaths; MOHO64_FAST_PATHS=0 / 1 for a test): the armies' path queues do
   // more work a beat (HPathTables::ArmyWork), so a big group sets off together.
   bool fastPaths = false;
+  // Ours, a choice of the lobby (replay.h ScenarioFreeCap; MOHO64_FREE_CAP=0 / 1 for a test): walls and storages count
+  // nothing against the unit cap.
+  bool freeCap = false;
+  // Two of the simulation's console variables, set by the console's NoDamage and ai_InstaBuild (cheats): no entity loses
+  // health (Entity::AdjustHealth 0x6798aa), and what is begun is finished at once (0x5f7c5c, 0x5f89d6, 0x5fa8eb).
+  bool noDamage = false, instaBuild = false;
   bool DefeatedArmyTakesOrders() const { return ordersAfterDefeat && cheats; }
   // Sim::CheatsEnabled 0x747180: every cheat test of the sim goes through it (the stream's CreateUnit, CreateProp,
   // WarpEntity, ExecuteLuaInSim, a DestroySelf order, a debug command that is not safe; OkayToMessWith when the

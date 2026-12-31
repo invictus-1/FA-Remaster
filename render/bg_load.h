@@ -44,8 +44,8 @@ class LoadingDevice final : public gfx::Device {
   // The frames' thread, between frames (not between a BeginFrame and its EndFrame): what was asked of it, done, for at
   // most `budgetMs` (a call under way is finished; a negative budget: until nothing is waiting). While what it does
   // is followed closely by the next ask (a world opening asks again within some microseconds), it waits for that one
-  // too, within the budget. The milliseconds it took.
-  double Service(double budgetMs);
+  // too, within the budget; `wait`: for any ask, the first too, until the budget is used. The milliseconds it took.
+  double Service(double budgetMs, bool wait = false);
   // Something asked of the frames' thread and not done yet.
   bool Waiting() const;
   // (the frames' thread) The world is drawn from now on: every call goes straight through.

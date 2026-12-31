@@ -143,6 +143,12 @@ class Water {
   bool Load(const MapData* map, std::string* error);
   // Call after the ground and everything else under the surface has been drawn.
   void Draw(const View& view);
+  void PrepareClassic(bool land);  // [edgelive] (the same past the edge of a map with its own sculpted land: its shader made, once)
+  // (`land`: such land is there, or is about to be. ClassicReady: a frame that draws with it waits for nothing.)
+  void HurryClassic() {  // (wanted now, should it have been asked for later)
+    if (classicOutside_ && !device_->PipelineReady(classicOutside_)) device_->HurryPipeline(classicOutside_);
+  }
+  bool ClassicReady() const { return !classicOutside_ || device_->PipelineReady(classicOutside_); }
   // The modern look's water (water.cpp): into a pass that has the scene's colour ONLY, with the
   // picture as it was before the water (`behind`, one sample a pixel) and the scene's depth to read.
   // Without several samples a pixel it draws as Draw does.
@@ -209,7 +215,9 @@ class Water {
   template <class F> void EachBeside(F f);
   void DropBeside();
   void KeepClear();
-  gfx::Pipeline PlainPipeline(std::string* error);  // [edgesea] (the classic look's water)
+  gfx::Pipeline PlainPipeline(std::string* error, bool outside = false);  // ([edgelive] `outside`: past the map's edge by the sculpted land's own heights)
+  gfx::Pipeline classicOutside_;  // [edgelive]
+  bool classicOutsideTried_ = false;  // [edgesea] (the classic look's water)
   gfx::Pipeline modernWinter_[2];  // (winter water: without and with the ripples' field; made the first time wanted)
   bool winterTried_[2] = {false, false};
   gfx::Pipeline modernSurf_[8];  // [surf] (by 1 the ripples' field, 2 winter, [shore] 4 the wet beach; each made the first time wanted)

@@ -82,6 +82,10 @@ bool IsTeleportEffect(const std::string& path) {
 }
 
 // [restart] (effects.h)
+void Effects::ForgetModels() {  // [unitslive]
+  for (auto& [id, e] : effects_) e.model = nullptr;
+}
+
 void Effects::Clear() {
   pending_.clear();
   held_.clear();  // [heldworld]
@@ -608,7 +612,6 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       else if (parameter == "POSITION_Y") e.offset.y = n[0];
       else if (parameter == "POSITION_Z") e.offset.z = n[0];
       else if (e.kind == Kind::Emitter) particles_->SetParam(e.handle, parameter, n[0]), rests_[e.row].farCutoff = 0;  // ([fxfar] its cutoff may be another)
-      // (ResizeEmitterCurve, SetBeamParam: not acted on; the game's scripts call neither)
     } else if (event.name == "SetBeamParam" && !n.empty() && e.kind == Kind::Beam) {
       // (unitsfx) a beam's length or thickness as a script sets it: kept for the real exhausts (exhausts.h), which ease
       // a drive's plume to it; the band itself is drawn as before
@@ -616,6 +619,8 @@ void Effects::Apply(const FrameEffectEvent& event, const Frame& frame) {
       for (char& c : parameter) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
       if (parameter == "LENGTH") e.beamLength = n[0];
       else if (parameter == "THICKNESS") e.beamThickness = n[0];
+    } else if (event.name == "ResizeEmitterCurve" && !n.empty()) {  // (FAF 3841's Emissary shell held in a shield)
+      if (e.kind == Kind::Emitter) particles_->ResizeCurve(e.handle, event.text, n[0]);
     } else if (event.name == "SetEmitterCurveParam" && n.size() >= 2) {
       if (e.kind == Kind::Emitter) {
         particles_->SetCurve(e.handle, event.text, n[0], n[1]);

@@ -717,6 +717,7 @@ int Ribbons::LayRun(const View& view, size_t from, size_t to, std::vector<std::v
         }
         if (!Hot(k)) return k.halfWidth;
         const float pixel = 2 * std::tan(view.fovY * 0.5f) / static_cast<float>(std::max(view.height, 1)) * Length(p - view.eye) * pixelScale;  // (photofix)
+        if (!Swells(k)) return std::max(k.halfWidth, 0.6f * pixel);  // [gausstip]
         // (and a head: over the first twentieth of its length it swells to a bright bead at the shell)
         const float t = std::clamp(age, 0.0f, 1.0f);
         return std::max(k.halfWidth, 0.6f * pixel) * (1.7f - 1.2f * t + 2.6f * std::exp(-t * 45.0f));

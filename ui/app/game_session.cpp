@@ -124,6 +124,7 @@ void WaterLooks(render::World& w, const LookSettings& looks) {
 // Look's grade set too (on a change only: Named sets the grade, the eye and lens keep theirs).
 void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.look = looks.originalLook ? render::Look::Original : render::Look::Modern;  // (the player's "Look")
+  w.originalUnits = looks.originalUnits;  // (the player's "Unit Models"; in a running match shown once the other set is made)
   w.ribbons.tracers = looks.tracers;
   w.ribbons.contrailVapour = looks.contrailVapour;  // (Vapour Contrails: vapour, or the earlier bright trail; render 74a8c0c7)
   w.surroundTreeShadows = looks.outsideShadows;  // (Shadows of Trees Outside the Map; render ffc7877c)
@@ -236,20 +237,23 @@ void SkyAsOpened(render::World& w, const OpenSky& s) {
   w.wet = s.wet, w.snowLying = s.snowLying, w.climate = s.climate;
   w.cinematicHaze = s.cinematicHaze;  // (a replay's cinematic camera: the renderer's own again)
 }
-// A game's sky on its world (GameSession::Sky): the map's edge, and a kind of weather that stays set with the values
-// the renderer's own kinds have (render/weather.cpp, kKinds) and with what that weather has done to the ground by now
-// (weather that changes by itself is the renderer's, by the game's seed and clock: WorldPicture::SetDayAndWeather).
-void SkyOnWorld(render::World& w, const std::string& edge, float startHour, const std::string& kind) {
-  // The map's edge, one of the three looks (the renderer's answer to ui request 20: all three
-  // switches set, as their defaults are neither look; its requests 62 and 71 A: the land beyond is
-  // the map's own sculpted land where the map brings one, Chris's default of 2026-11-10, and
-  // "mirror" the map laid out again mirrored on every map, the look before that. "surround", the
-  // name the sculpted land had as a choice of its own for a day, is read as "beyond").
+// The map's edge on a world, at once or as it opens (GameSession::Sky::edge's words).
+void EdgeOnWorld(render::World& w, const std::string& edge) {
+  // One of the three looks (the renderer's answer to ui request 20: all three switches set, as their defaults are
+  // neither look; its requests 62 and 71 A: the land beyond is the map's own sculpted land where the map brings one,
+  // Chris's default of 2026-11-10, and "mirror" the map laid out again mirrored on every map, the look before that.
+  // "surround", the name the sculpted land had as a choice of its own for a day, is read as "beyond").
   const bool frame = edge == "frame";
   w.worldBeyond = !frame;
   w.frame = frame;
   w.beyondHaze = false;
   w.mapSurround = !frame && edge != "mirror";
+}
+// A game's sky on its world (GameSession::Sky): the map's edge, and a kind of weather that stays set with the values
+// the renderer's own kinds have (render/weather.cpp, kKinds) and with what that weather has done to the ground by now
+// (weather that changes by itself is the renderer's, by the game's seed and clock: WorldPicture::SetDayAndWeather).
+void SkyOnWorld(render::World& w, const std::string& edge, float startHour, const std::string& kind) {
+  EdgeOnWorld(w, edge);
   if (startHour < 0) return;
   struct Kind {
     const char* name;
@@ -903,7 +907,10 @@ struct GameSession::Picture : WorldSource {
     if (!lookApplied || looks.groundDetail != lookNow.groundDetail) picture.SetGroundDetail(looks.groundDetail);  // (request 33)
     if (!lookApplied || looks.frameGeneration != lookNow.frameGeneration) picture.SetFrameGeneration(looks.frameGeneration);  // (34)
     ApplyLens();  // (Cinematic Lens Blur: only while the cinematic camera shows)
-    if (render::World* w = picture.world()) WorldLooks(*w, looks, !lookApplied || looks.photoLook != lookNow.photoLook);
+    if (render::World* w = picture.world()) {
+      WorldLooks(*w, looks, !lookApplied || looks.photoLook != lookNow.photoLook);
+      if (session) EdgeOnWorld(*w, session->EdgeNow());  // (the player's Map Edge, changed in the match)
+    }
     if (!lookApplied || looks.hiddenOutlines != lookNow.hiddenOutlines) picture.SetHiddenOutlines(looks.hiddenOutlines);
     // (Wrecks Appear Once Seen, ours: the renderer's answer to ui request 53)
     if (!lookApplied || looks.wrecksOnceSeen != lookNow.wrecksOnceSeen) picture.SetWrecksOnceSeen(looks.wrecksOnceSeen);
@@ -2173,7 +2180,7 @@ void GameSession::WarmMenuMap(WindowPicture& wp) {
   PictureLooks(wp.picture, looks);
   WorldLooks(*w, looks, true);
   SkyAsOpened(*w, wp.shownSky);
-  SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);
+  SkyOnWorld(*w, EdgeNow(), skyNow_.startHour, skyNow_.weather);
   // (the picture's own day is the flight's evening until now: the game's, as DressGamePicture's; below 0 the map's own light)
   const bool changing = skyNow_.startHour >= 0 && WeatherByItself(skyNow_.weather);
   wp.picture.SetPlanetWeather(changing);
@@ -2751,8 +2758,8 @@ namespace {
 // different game from the first beat. Refused here, LaunchReplaySession answers false and the game's own Replay
 // dialog says so (/lua/ui/dialogs/replay.lua 69, "Unable to launch replay"); the reason goes to the log.
 // The original's own checks before its session begins (VCR_SetupReplaySession 0x8765e0): the file opens (0x87664d);
-// its version line is this exe's own (0x876678-0x8766d7: ours plays 3839 and 3840 and tries any other by 3839's
-// rules with a warning, the engine's rule in Sim::Start, so that is no refusal here); the 13 bytes after it are
+// its version line is this exe's own (0x876678-0x8766d7: ours plays 3839, 3840 and 3841 and tries a newer one by
+// 3841's rules with a warning, the engine's rule in Sim::Start, so that is no refusal here); the 13 bytes after it are
 // "Replay v1.9" and its line end (read at 0x8767a1, compared with the text at 0xdfe640 up to 0x87681d). The map, the lists and the mods are OURS: the original starts
 // such a replay and fails or plays wrong in its load (INFERRED: not read there).
 // Whose game files a replay or a saved game was made with, when they are not the kind played now (Chris, 2026-12-22: with
@@ -4699,6 +4706,14 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
   render::WorldPicture& p = wp.picture;
   // What the map's opening takes from the picture (as Open did): the texture detail, the season, ray tracing's shaders.
   std::function<void(render::World&)> before;
+  // The world of the game before (started over, a saved game loaded in it, or left for this one): nobody sees it any more,
+  // the loading screen is drawn over black. Let go of before the next one opens, not at its swap: two worlds of a large map
+  // do not fit a card of 4 GB. (End waited for its last beat and gave up a photo; a jump back keeps its world: RestartMap.)
+  if (game && wp.shows == Kind::Left && p.LetGoOfWorld()) {
+    Logf(LogLevel::Info, "moho64ui: session: the world of the game before (%s) let go of before the next map opens", wp.shownMap.c_str());
+    wp.shows = Kind::None, wp.shownMap.clear(), wp.shownWith = WindowPicture::OpenedWith{};
+    wp.shownSky = WindowPicture::OpenSky{}, wp.letGo = true;
+  }
   if (game) {
     // The player's looks and the game's sky, so that the map opens for them: the world's own switches on the loading
     // thread before it opens (BeginMap's `before`; the renderer: "use `before` for anything read at open, such as the
@@ -4715,7 +4730,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     const Sky sky = skyNow_;
     before = [looks, sky](render::World& w) {
       WorldLooks(w, looks, true);
-      SkyOnWorld(w, sky.edge, sky.startHour, sky.weather);
+      SkyOnWorld(w, looks.mapEdge.empty() ? sky.edge : looks.mapEdge, sky.startHour, sky.weather);
     };
   } else if (wp.shows == Kind::Game) {
     // (behind a game's world that is over, ServeWindowMap: the menus' lighting bundles held for the map, so that it
@@ -4824,6 +4839,11 @@ void GameSession::ServeWindowMap() {
   }
   if (!windowPicture_) return;  // (made anew and failed)
   WindowPicture& wp = *windowPicture_;
+  // (what a map opening behind may take of this thread in a frame: 12 ms while it is a game's, the loading screen alone
+  // over it, else the 2 it starts with. At 60 frames a second 2 ms made a load of SETONS_R wait 22 s where 4.5 s do at
+  // 160. Given every frame, so that each way out of a load - shown, cancelled, failed - is back at 2 by the next one.)
+  const bool loadingScreen = wp.pending == Kind::Game && wp.shows != Kind::Game;
+  wp.picture.SetLoadBudget(loadingScreen ? 12.0f : 2.0f, loadingScreen);
   if (wp.pending == Kind::None) return;
   ++wp.pendingFrames;
   std::string error;
@@ -5039,6 +5059,8 @@ int GameSession::MenuSeason(const std::string& map) const {
   return static_cast<int>(map == MenuFlight::kMap && Looks().season == 1 ? render::Season::Autumn : render::Season::Summer);
 }
 
+const std::string& GameSession::EdgeNow() const { return Looks().mapEdge.empty() ? skyNow_.edge : Looks().mapEdge; }
+
 uint32_t GameSession::KeptKey() const {
   uint32_t h = 2166136261u;
   auto add = [&h](const void* data, size_t n) {
@@ -5050,6 +5072,7 @@ uint32_t GameSession::KeptKey() const {
                        looks.fidelity, looks.shadows, looks.bloom, looks.photoLook, static_cast<int>(looks.upscale * 100), looks.SceneSamples(),
                        looks.season, looks.clearWater, looks.shipWaves, looks.deepClouds, looks.effectsLight, looks.shallowLight, looks.openSea};
   add(parts, sizeof parts);
+  if (looks.originalUnits) add("units", 5);  // (ours: the key as before it)
   if (looks.lightPrototype != 0) add(&looks.lightPrototype, sizeof looks.lightPrototype);  // (Off: the key as before it)
   return h;
 }
@@ -5869,7 +5892,7 @@ void GameSession::RedressGameWorld(Picture& pic) {
   if (!w) return;
   // (the game's sky and the map's edge, as DressGamePicture's: a map opened behind had them in its `before` too, which
   // the renderer has run again, but a picture of its own and the menu flight's world taken over have them from here)
-  SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);
+  SkyOnWorld(*w, EdgeNow(), skyNow_.startHour, skyNow_.weather);
   // (the player's looks as the picture last had them, the Photographic Look's grade with them: SetScene gives the
   // grade only when it changes, and it has not. The rest it gives again with every scene, as the deposits' icons, but
   // a frame drawn while a beat runs has no scene: all of it here, so that the first frame shown is right.)
@@ -6068,6 +6091,9 @@ void GameSession::PushDeviceState(lua_State* L) {
     lua_pushstring(L, "world");
     lua_newtable(L);
     boolean("originalLook", w->look == render::Look::Original);
+    boolean("originalUnits", w->originalUnits);
+    boolean("unitsChanging", w->UnitsChanging());  // (asked for, the other units not shown yet)
+    boolean("edgeChanging", w->EdgeChanging());    // (the same of the map's edge)
     boolean("legacyCampaign", w->legacyCampaign);  // (the Legacy Campaign Look as this world was opened with it; a recovery keeps it)
     boolean("legacyMap", w->legacyMap);  // (and whether it applied: a campaign map in its own look)
     boolean("tracers", w->ribbons.tracers);
@@ -6184,10 +6210,10 @@ void GameSession::DressGamePicture(Picture& pic) {
   // The picture is the player's: other armies' units show as the player's army knows them.
   pic.picture.SetFocusArmy(sim_->focusArmy + 1);
   pictureFocus_ = sim_->focusArmy;
-  if (render::World* w = pic.picture.world()) SkyOnWorld(*w, skyNow_.edge, skyNow_.startHour, skyNow_.weather);
+  if (render::World* w = pic.picture.world()) SkyOnWorld(*w, EdgeNow(), skyNow_.startHour, skyNow_.weather);
   Logf(LogLevel::Info, "moho64ui: session: the map's edge: %s",
-       skyNow_.edge == "frame" ? "the original's frame of machinery"
-       : skyNow_.edge == "mirror" ? "no machinery, the map laid out again mirrored beyond"
+       EdgeNow() == "frame" ? "the original's frame of machinery"
+       : EdgeNow() == "mirror" ? "no machinery, the map laid out again mirrored beyond"
                                   : "no machinery, the map's own sculpted land beyond (where it has one)");
   // (the console's `weather` is for the match it was asked in: the next one begins with its own; a jump back in a replay
   // is the same match)

@@ -197,6 +197,8 @@ class Debris {
     uint32_t stamp = 0;
     bool thrown = false, air = false, water = false;
     std::vector<std::string> hiddenBones;  // [debriscommander] (its bones hidden as it died: upgrades not built)  // ([debrisairsea] water: died on or in the water)
+    const Model* hull = nullptr;   // [unitslive] (HullFor's, asked once: it stays what it was should the units change while it sinks)
+    bool hullAsked = false;
     bool baked = false;            // [bakeddebris] (its baked set plays: the game's shells near it not drawn)
     std::string unit;              // its blueprint id
     const Model* model = nullptr;  // as drawn

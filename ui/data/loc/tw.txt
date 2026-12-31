@@ -1352,8 +1352,8 @@ tr: 超出顯示卡容量 %s。
 en: Gives the most back: %s
 tr: 可釋出最多：%s
 
-en: It fits the card, but Windows gives the game only %s of it right now: other programs hold the rest. Close them before a large game.
-tr: 顯示卡容量夠用，但 Windows 目前只分配給遊戲 %s：其餘被其他程式佔用。大規模對局前請關閉它們。
+en: It fits the card, but the system gives the game only %s of it right now: other programs hold the rest. Close them before a large game.
+tr: 顯示卡容量夠用，但系統目前只分配給遊戲 %s：其餘被其他程式佔用。大規模對局前請關閉它們。
 
 en: Recommended for this card: %s.
 tr: 此顯示卡推薦：%s。
@@ -2317,3 +2317,36 @@ tr: 清空位置
 
 en: All computer players out. You stay, and closed places stay closed.
 tr: 移除所有電腦玩家。您會留下，已關閉的位置仍保持關閉。
+
+en: Unit Models
+tr: 單位模型
+
+en: The units and buildings as remastered, or as in the original game. During a match the change shows after a moment, on all of them at once. Shot trails, hits, explosions, shields and build effects follow Remastered Effects instead.
+tr: 單位和建築使用重製版外觀，或原版遊戲的外觀。對局中更改後稍等片刻，全部單位會同時變化。彈道尾跡、命中、爆炸、護盾和建造特效則取決於「重製版特效」。
+
+en: As in the Lobby
+tr: 與大廳設定相同
+
+en: What lies round the map, where no unit can go. As in the Lobby keeps what the match was set up with. You can change it during a match too, and in missions and replays. Only the picture changes. If the graphics card is short of memory, No Machinery shows the mirrored map.
+tr: 地圖周圍、單位無法到達之處的樣子。「與大廳設定相同」會保留對局設定時的選擇。對局中也可以更改，任務和重播中同樣可以。只改變畫面。如果顯示卡的可用記憶體不足，「無機械邊框」會顯示鏡像地圖。
+
+en: %s units per player may be in play. High values need a strong PC
+tr: 每位玩家最多可擁有 %s 個部隊。數值較高時需要效能強勁的電腦
+
+en: Walls and Storage in the Unit Cap
+tr: 牆和倉庫計入部隊上限
+
+en: Whether walls and mass and energy storage count toward the unit cap
+tr: 牆以及質量和能源倉庫是否計入部隊上限
+
+en: Count
+tr: 計入
+
+en: As in the original game: every wall and storage counts toward the unit cap
+tr: 與原版遊戲相同：每段牆和每座倉庫都計入部隊上限
+
+en: Do Not Count
+tr: 不計入
+
+en: Walls and mass and energy storage are free: you can build them even when the unit cap is reached
+tr: 牆以及質量和能源倉庫不佔名額：即使達到部隊上限也可以建造

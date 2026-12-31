@@ -173,7 +173,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   `files = plain` (`app/install_config.h`, one reader for the program and the installer; `--files faf|plain` goes before
   it and works without install.cfg). Without FAF the plain Steam game's folder is found (`app/find_game.h`), the files
   are mounted by a list the program makes (`data/plain/init.lua`), and `data/plain` gives our scripts what they miss
-  there (its README.md). M28AI and our Remastered AI need FAF. Replays and saved games of the other kind are refused
+  there (its README.md). M28AI needs FAF (our own AI too, which only the command line's word /ownAi offers for now). Replays and saved games of the other kind are refused
   with whose they are (`GameSession`'s OtherFiles, `data/lua/otherfiles.lua`); mods, keys and the lobby's options are
   kept apart (`tests/plain_names.py`, `plain_windows.lua`, `plain_lobby.lua`, `other_files.lua`).
 - The launcher (ours; Chris, 2026-12-17 and 2026-12-22): `installer/launcher.h`. The setup without its payload, installed
@@ -563,7 +563,11 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   (`remaster_look`: Remastered / Original; Chris's rule that every new look is a player's option,
   the original's way included): the renderer's whole look at once (World::look: lighting, sky,
   water, ground shading, unit shaders, glow, the build look), from the next frame; the effects,
-  tracers, day, weather, map edge and rich ground keep their own options. "Graphics API" in that tab
+  tracers, day, weather, map edge and rich ground keep their own options. "Unit Models" under it (`remaster_unit_models`,
+  Chris, 2026-12-30): the original game's units in place of ours (World::originalUnits), also during a match. "Map Edge"
+  (`remaster_map_edge`: As in the Lobby / No Machinery / Mirrored Map / Machinery): what lies round the map, over the
+  lobby's `RemasterMapEdge` (GameSession::EdgeNow), given to the world every frame, so also during a match, in missions,
+  replays and loaded games. No preset sets either; the simulation hears of neither. "Graphics API" in that tab
   (`remaster_graphics_api`, Chris, 2026-10-15): Direct3D 12 by default, or Vulkan
   (WorldPicture::SetVulkan before Open; the game's picture, the menu's and its background), from
   the next map loaded. Direct3D 12 is Windows' alone: elsewhere the option shows Vulkan as its one choice, and a

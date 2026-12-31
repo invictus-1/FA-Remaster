@@ -438,6 +438,8 @@ Found by the interface track's walks through every Forged Alliance operation (re
 - **Why it is safe:** each part stands in only for the very function it was written for: `Remastered.CodeOf`
   (script/fastlib.cpp) gives a sum of a function's code, and another version of the game's script, or a mod's own,
   gives another sum and runs as it is. A mod that hooks the same functions comes after ours and wraps it.
+  FAF 3841's `OnMotionHorzEventChange` is known by its own sum: it also notes the new state (`HorzMotionState`), and so
+  does ours then.
   The unit's position is still asked for by `GetPosition`: a unit has one position table, and scripts that keep it
   count on each such call bringing it up to date (FAF's commander on its way home, a bomber's later bombs).
 - **What it takes for granted:** the effect groups handed over (a blueprint's, or a list of the unit's own script) and
@@ -725,6 +727,26 @@ Not touched: a retreat has no time limit, so a group that cannot get to its plac
 their way back to the base ask for a transport for ever, as their way has no eye for the enemy; an engineer whose guard is destroyed or gives him up stays noted as guarded.
 
 ## Looked broken, left alone
+
+### 38. Walls and storages outside the unit cap (2026-12-30; a rule of the game, `Options.RemasterFreeCap = "walls_storage"`)
+
+A choice in the skirmish lobby: walls, mass storages and energy storages cost nothing of the army's unit cap. They are built
+at a full cap too, as what costs nothing always is (22), and with this choice given away at one as well. It holds only for a game whose scenario options carry
+the field with that word; without it, or with any other, everything counts as before, so the original's recordings and our
+older games play the same. What a unit costs is settled when it is made. `MOHO64_FREE_CAP=0 / 1` overrides it for a test.
+
+Code: `FreeOfCap`, `CapCostOf`, `ArmyUnitCost` (entities.cpp), `TransferUnit` (transport.cpp).
+
+### 39. The console's `ai_InstaBuild` finishes a unit in its builder's first step (2026-12-30; a cheat)
+
+The original makes the unit whole at once (the flag of its CreateUnit, 0x5f7c6f, 0x5f89e9, 0x5fa903). The unit's script then
+hears that it is finished before its builder's script hears of the start. With FAF's scripts an upgraded structure stayed
+without a collision shape and took no damage for the rest of the game, and a factory held its first unit on its pad for good.
+Ours makes the unit unfinished, as always, and the first step of the work completes it; a factory waits five beats before
+that step, as FAF's script needs them to put the unit on its pad. Whether the original has the same faults with FAF was
+not tried. The cheats are refused in a game without cheats, as the original's are.
+
+Code: `UpdateWorkProgress`, `TickFactoryBuild` (build.cpp).
 
 ### The other weak tables of the sim's scripts (2026-10-21, with 7-10)
 

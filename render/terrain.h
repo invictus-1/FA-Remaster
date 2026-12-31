@@ -264,6 +264,7 @@ class Terrain {
   // (decals lying under water take the same tint).
   gfx::Texture WaterMap() const { return waterMap_; }
   gfx::Texture WaterRamp() const { return waterRamp_; }
+  Vec4 Specular() const { return map_ ? map_->lighting.specular : Vec4{}; }  // [edgelive]
   // [cardcost] The ground's lowest point now (world height; the coarsest nodes' lowest): -1e9 before a map is loaded.
   float Lowest() const {
     if (levels_.empty() || levels_.back().lo.empty()) return -1e9f;

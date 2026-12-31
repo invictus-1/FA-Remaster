@@ -159,6 +159,36 @@ ForkThread(function()
         WaitSeconds(11)
         check("three at once: each had its turn", table.concat({tostring(done[1]), tostring(done[2]), tostring(done[3]), tostring(done[4])}, " "), "1 2 3 nil")
 
+        -- an objective is announced as it is made, before it has its place in the row: the box starts from the middle above
+        -- (the values it asked for could not be worked out), and goes back into the objective when that has its place by then
+        local late, ended, back = import('/lua/maui/group.lua').Group(GetFrame(0)), false, nil
+        late:DisableHitTest()
+        Announce("Without a place", late, nil, function() ended = true end)
+        local seen, good = 0, 0
+        for i = 1, 60 do
+            WaitFrames(1)
+            GetFrame(0):ApplyFunction(function(c)
+                if c.CloseSoundPlayed == nil or not c.time or c.time <= 0 or c.time >= 0.2 then return end
+                seen = seen + 1
+                local known, left, right = pcall(function() return c.Left(), c.Right() end)
+                local middle = GetFrame(0).Width() / 2
+                if known and left <= middle + 1 and right >= middle - 1 then good = good + 1 end
+            end)
+        end
+        check("announced before it has its place: the box comes out of the middle, its place known in every picture", seen > 0 and good == seen, true)
+        late.Left:Set(40) late.Top:Set(300) late.Width:Set(20) late.Height:Set(20)
+        local waited = 0
+        while not ended and waited < 6 do
+            GetFrame(0):ApplyFunction(function(c)
+                if c.CloseSoundPlayed ~= nil and c.time and c.time > 3.5 then back = c.Left() end
+            end)
+            WaitFrames(1)
+            waited = waited + 0.016
+        end
+        check("it ends", ended, true)
+        check("and goes back to the place it got", back ~= nil and back < GetFrame(0).Width() / 2 - 100, true)
+        late:Destroy()
+
         -- what is said, in its order: the texts of the boxes as they come (the largest text of each)
         local Tabs, said, last = import(UI .. "tabs.lua"), {}, nil
         local watching = true
@@ -223,7 +253,7 @@ ForkThread(function()
         end
         check("a goal placed late: the box ends at its place", final ~= nil and final > 600 and final <= 900, true)
         late:Destroy()
-    end, 60)
+    end, 80)
 
     part("score arrow", function()
         local Score = import(UI .. "score.lua")

@@ -222,6 +222,24 @@ void TagTrees(const std::vector<ModelBone>& bones, std::string* bytes, ModelLod*
   }
 }
 
+// [standin] The bones the game's files split a part's over that this model has as one part still (Model::standsFor): only
+// where the model has nothing on the newer bone, so the game's own mesh, and a model made with both, stay as they are.
+void FindStandIn(Model* m) {
+  static const struct {
+    const char *part, *other;
+  } kPairs[] = {{"left_upgrade", "left_upgrade_amplifier"}};  // (the Seraphim commander's arm, FAF 3841)
+  for (const auto& pair : kPairs) {
+    int part = -1, other = -1;
+    for (size_t i = 0; i < m->bones.size() && i < m->boneBoxes.size(); ++i) {
+      const bool holds = m->boneBoxes[i].lo.x <= m->boneBoxes[i].hi.x;
+      if (holds && m->bones[i].name == pair.part) part = static_cast<int>(i);
+      if (!holds && m->bones[i].name == pair.other) other = static_cast<int>(i);
+    }
+    if (part >= 0 && other >= 0 && m->bones[static_cast<size_t>(part)].parent == m->bones[static_cast<size_t>(other)].parent)
+      m->standsFor = part, m->standsWhile = other;
+  }
+}
+
 // `skeleton`: the bones the model's vertices are to follow by index (Model::bones). Where the file
 // lists its own bones in another order, its vertices are renumbered by the bones' names.
 // `trees`: a level of what sways: its trees of a group are told apart first (TagTrees).
@@ -661,13 +679,87 @@ void ModelCache::SetLook(const BlueprintLook& look) {
   }
 }
 
+// [unitslive] (models.h)
+bool ModelCache::There(const std::string& path) const {
+  if (looksOf_) {
+    const std::string n = moho::Vfs::Normalize(path);
+    if (n.compare(0, 9, "/preview/") == 0 || n.compare(0, 17, "/mods/labvisuals/") == 0) return false;
+  }
+  return vfs_->Exists(path);
+}
+
+void ModelCache::TellPlain() {
+  if (!plainUnits_) return;
+  ModelCache& p = *plainUnits_;
+  p.hitShapes = hitShapes, p.wearArt = wearArt;
+  p.readAhead = readAhead && plainOn_, p.shotsAhead = shotsAhead;
+  p.treadDepth = treadDepth, p.lampScale = lampScale;
+}
+
+void ModelCache::AskUnits(bool plain, const std::vector<std::string>& unitIds, const std::vector<std::string>& shots) {
+  if (plain && !plainUnits_) {
+    plainUnits_ = std::make_unique<ModelCache>(device_, vfs_, textures_);
+    plainUnits_->looksOf_ = this;
+  }
+  TellPlain();
+  ModelCache& to = plain ? *plainUnits_ : *this;
+  const bool was = plainOn_;
+  plainOn_ = false;  // (these asked of that cache itself)
+  to.MakeAhead(unitIds);
+  if (shotsAhead)
+    for (const std::string& s : shots) to.AskShot(s, std::string());
+  // (waited for: these alone, and before what else that set still has to make, the kinds that can be built)
+  to.asked_.clear();
+  for (const std::string& id : unitIds) to.asked_.insert(Lower(id));
+  for (const std::string& s : shots) to.asked_.insert(moho::Vfs::Normalize(s));
+  std::stable_partition(to.ahead_.begin(), to.ahead_.end(), [&](const Ahead& a) { return to.asked_.count(a.to) > 0; });
+  plainOn_ = was;
+}
+
+size_t ModelCache::UnitsAsked(bool plain) const {
+  const ModelCache* of = plain ? plainUnits_.get() : this;
+  if (!of) return 0;
+  size_t left = 0;
+  for (const Ahead& a : of->ahead_) left += of->asked_.count(a.to);
+  if (shotsAhead)
+    for (const ShotAhead& s : of->shots_) left += of->asked_.count(s.path);
+  return left;
+}
+
+const Model* ModelCache::UnitIn(bool plain, const std::string& unitId) {
+  const Model* m = nullptr;
+  Within(plain, [&] { m = Unit(unitId); });
+  return m;
+}
+void ModelCache::Within(bool plain, const std::function<void()>& ask) {
+  if (plain && !plainUnits_) return;
+  const bool was = plainOn_;
+  plainOn_ = plain;
+  ask();
+  plainOn_ = was;
+}
+void ModelCache::ShowUnits(bool plain) {
+  if (plain) AskUnits(true, {}, {});  // (it is there)
+  plainOn_ = plain;
+  TellPlain();
+}
+
+// (a unit's or a shot's blueprint, the game's or a mod's: what the second cache answers for)
+static bool OfUnits(const std::string& path) { return path.find("/units/") != std::string::npos || path.find("/projectiles/") != std::string::npos; }
+
 const Model* ModelCache::Unit(const std::string& blueprintId, bool original) {
+  if (ModelCache* shown = original ? nullptr : Shown()) {  // [unitslive]
+    const Model* m = shown->Unit(blueprintId);
+    if (m && m->ok) return m;
+    const Model* own = UnitIn(false, blueprintId);  // (it could not be made: ours, not nothing)
+    return own && own->ok ? own : m;
+  }
   std::string id = Lower(blueprintId);
   const size_t before = models_.size();  // [hitches] (a model made now: what its kind upgrades to read ahead)
   const Model* m = nullptr;
   if (!original) {
-    auto listed = display_.find(id);
-    if (listed != display_.end()) m = FromDisplay(id, id, listed->second, std::string());
+    auto listed = Looks().find(id);
+    if (listed != Looks().end()) m = FromDisplay(id, id, listed->second, std::string());
   }
   if (!m) m = Blueprint(UnitBlueprintPath(id), original);
   if (readAhead && !original && !makingAhead_ && models_.size() != before) ReadAheadUpgrade(id);  // [hitches]
@@ -680,7 +772,7 @@ const std::string& ModelCache::UnitBlueprintPath(const std::string& blueprintId)
   if (known != unitPaths_.end()) return known->second;
   // the game's own units are in /units; a mod's are in its own folder under /mods
   std::string path = "/units/" + id + "/" + id + "_unit.bp";
-  if (!vfs_->Exists(path)) {
+  if (!There(path)) {
     if (!modUnitsListed_) {
       modUnitsListed_ = true;
       for (std::string& found : vfs_->FindFiles("/mods", "*_unit.bp")) {
@@ -695,12 +787,13 @@ const std::string& ModelCache::UnitBlueprintPath(const std::string& blueprintId)
 }
 
 const Model* ModelCache::RemasteredWreck(const std::string& blueprintId) {
+  if (plainOn_ || looksOf_) return nullptr;  // [unitslive]
   const std::string id = Lower(blueprintId);
   const std::string name = "wreck:" + id;
   auto it = models_.find(name);
   if (it != models_.end()) return it->second.get();
   const std::string first = "/preview/" + id + "/" + id + "_wreck_lod0.scm";
-  if (!vfs_->Exists(first)) {
+  if (!There(first)) {
     models_.emplace(name, nullptr);  // (none: asked once)
     return nullptr;
   }
@@ -718,8 +811,8 @@ const Model* ModelCache::RemasteredWreck(const std::string& blueprintId) {
   }
   m->unitWreck = true;  // [scenlod]
   // (it lies in the pose its unit died in: by the size the unit is drawn at, the simulation's word before the file's, as Unit)
-  const auto look = display_.find(id);
-  m->poseScale = look == display_.end() ? scale : look->second.scale > 0 ? look->second.scale : 1;
+  const auto look = Looks().find(id);
+  m->poseScale = look == Looks().end() ? scale : look->second.scale > 0 ? look->second.scale : 1;
   m->scale = 1;  // (its prop gives its size: the unit's UniformScale)
   m->lights.clear();
   for (ModelLod& lod : m->lods) lod.sway = 0;
@@ -729,6 +822,7 @@ const Model* ModelCache::RemasteredWreck(const std::string& blueprintId) {
 // [bakeddebris] (models.h) One level: the chunks' mesh on its own bones (one a chunk, every vertex on its chunk's), each bone's
 // box at rest kept (Model::boneBoxes: how far a chunk reaches from its middle), the unit's finest level's textures and material.
 const Model* ModelCache::DebrisChunks(const std::string& blueprintId, const std::string& meshPath) {
+  if (plainOn_) return nullptr;  // [unitslive]
   const std::string id = Lower(blueprintId);
   const std::string name = "debris:" + id + ":" + moho::Vfs::Normalize(meshPath);
   auto it = models_.find(name);
@@ -791,12 +885,12 @@ const Model* ModelCache::DebrisChunks(const std::string& blueprintId, const std:
   // [debrispile] the unit's remastered wreck's textures (the same texture places), which the chunks take on as they cool
   {
     const std::string preview = "/preview/" + id + "/";
-    const std::string wreck = preview + (vfs_->Exists(preview + "textures/" + id + "_wreck_lab_albedo.dds") ? "textures/" : "") + id + "_wreck_lab_";
-    if (vfs_->Exists(wreck + "albedo.dds")) {
+    const std::string wreck = preview + (There(preview + "textures/" + id + "_wreck_lab_albedo.dds") ? "textures/" : "") + id + "_wreck_lab_";
+    if (There(wreck + "albedo.dds")) {
       lod.burntAlbedo = textures_->Get(wreck + "albedo.dds", like.albedo);
       lod.burntNormals = textures_->Get(wreck + "normal.dds", like.normals);
       lod.burntSpecular = textures_->Get(wreck + "spec.dds", like.specular);
-      lod.burntSecondary = vfs_->Exists(wreck + "ao.dds") ? textures_->Get(wreck + "ao.dds", textures_->White()) : textures_->White();
+      lod.burntSecondary = There(wreck + "ao.dds") ? textures_->Get(wreck + "ao.dds", textures_->White()) : textures_->White();
     }
   }
   m->lods.push_back(std::move(lod));
@@ -809,6 +903,7 @@ const Model* ModelCache::DebrisChunks(const std::string& blueprintId, const std:
 }
 
 const Model* ModelCache::DebrisHull(const std::string& blueprintId, const std::string& meshPath) {  // [debrishull]
+  if (plainOn_) return nullptr;  // [unitslive]
   const std::string id = Lower(blueprintId);
   const std::string name = "debrishull:" + id + ":" + moho::Vfs::Normalize(meshPath);
   auto it = models_.find(name);
@@ -869,8 +964,9 @@ const Model* ModelCache::DebrisHull(const std::string& blueprintId, const std::s
 }
 
 bool ModelCache::Remastered(const std::string& blueprintId) const {
+  if (plainOn_) return false;  // [unitslive]
   const std::string id = Lower(blueprintId);
-  return vfs_->Exists("/preview/" + id + "/" + id + "_lod0.scm") || vfs_->Exists("/mods/labvisuals/textures/" + id + "/" + id + "_lab_albedo.dds");
+  return There("/preview/" + id + "/" + id + "_lod0.scm") || There("/mods/labvisuals/textures/" + id + "/" + id + "_lab_albedo.dds");
 }
 
 const Model* ModelCache::FromDisplay(const std::string& key, const std::string& base, const DisplayEntry& entry, const std::string& faction,
@@ -985,7 +1081,7 @@ const PersonalShieldLook& ModelCache::PersonalShield(const std::string& blueprin
   look.hitOnly = own["HitOnly"].kind == BpValue::Bool && own["HitOnly"].boolean;
   look.capsule = Lower(own["Shell"].StringOr(std::string())) == "capsule";
   const std::string lattice = own["Lattice"].StringOr(std::string());
-  if (!lattice.empty() && vfs_->Exists(lattice)) look.lattice = textures_->Get(lattice);
+  if (!lattice.empty() && There(lattice)) look.lattice = textures_->Get(lattice);
   const BpValue& size = own["ShellSize"];
   if (size.IsTable() && size.items.size() >= 3) {
     look.sized = true;
@@ -1184,10 +1280,11 @@ std::string ShotBase(const std::string& path) {
 }  // namespace
 
 const Model* ModelCache::ShotByUnit(const std::string& blueprintPath, const std::string& unit) {
+  if (plainOn_) return nullptr;  // [unitslive] (a shell of ours)
   const std::string path = moho::Vfs::Normalize(blueprintPath);
   const std::string base = ShotBase(path);
   const std::string own = base + "/by_unit/" + Lower(unit);
-  if (unit.empty() || !vfs_->Exists("/preview/" + own + "/" + base + "_lod0.scm")) return nullptr;
+  if (unit.empty() || !There("/preview/" + own + "/" + base + "_lod0.scm")) return nullptr;
   const std::string key = path + "#by_unit#" + Lower(unit);
   auto it = models_.find(key);
   if (it != models_.end()) return it->second.get();
@@ -1210,7 +1307,7 @@ std::string ModelCache::ShotEffectByUnit(const std::string& blueprintPath, const
                            named.substr(named.rfind('/'));
   auto there = byUnitFiles_.find(file);
   if (there == byUnitFiles_.end()) {
-    there = byUnitFiles_.emplace(file, vfs_->Exists(file)).first;
+    there = byUnitFiles_.emplace(file, There(file)).first;
     if (there->second) printf("render: %s drawn %s's way (by_unit)\n", file.c_str(), Lower(unit).c_str());
   }
   if (there->second) return file;
@@ -1228,7 +1325,7 @@ std::string ModelCache::EmitterByUnit(const std::string& effect, const std::stri
   const std::string file = std::string(kRemasteredEffects) + named.substr(0, slash + 1) + "by_unit/" + Lower(unit) + named.substr(slash);
   auto there = byUnitFiles_.find(file);
   if (there == byUnitFiles_.end()) {
-    there = byUnitFiles_.emplace(file, vfs_->Exists(file)).first;
+    there = byUnitFiles_.emplace(file, There(file)).first;
     if (there->second) printf("render: %s played %s's way (by_unit)\n", named.c_str(), Lower(unit).c_str());
   }
   if (there->second) return file;
@@ -1241,13 +1338,14 @@ std::string ModelCache::EmitterByUnit(const std::string& effect, const std::stri
 }
 
 std::string ModelCache::DrawnOnly(const std::string& normalized) const {  // [mapprops] (models.h)
-  if (normalized.compare(0, 6, "/maps/") != 0 || vfs_->Exists(normalized)) return normalized;
+  if (normalized.compare(0, 6, "/maps/") != 0 || There(normalized)) return normalized;
   std::string own = std::string(kRemasteredMaps) + normalized.substr(5);
-  return vfs_->Exists(own) ? own : normalized;
+  return There(own) ? own : normalized;
 }
 
 const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool original, const std::string& faction, bool effect) {
   std::string path = moho::Vfs::Normalize(blueprintPath);
+  if (plainOn_ && !original && OfUnits(path)) return Shown()->Blueprint(path, false, faction, effect);  // [unitslive]
   // "/units/uel0201/uel0201_unit.bp": the files beside it are named after the blueprint file
   const size_t slash = path.rfind('/');
   const std::string dir = path.substr(0, slash + 1);
@@ -1255,8 +1353,8 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
   const size_t under = base.rfind('_');
   base = under == std::string::npos ? base.substr(0, base.rfind('.')) : base.substr(0, under);
   if (!original) {
-    auto listed = display_.find(path);
-    if (listed != display_.end()) return FromDisplay(path, base, listed->second, faction, effect);
+    auto listed = Looks().find(path);
+    if (listed != Looks().end()) return FromDisplay(path, base, listed->second, faction, effect);
   }
   const std::string key = original ? path + "#original" : (faction.empty() ? path : path + "#" + faction) + (effect ? "#effect" : "");
   auto it = models_.find(key);
@@ -1269,12 +1367,18 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
   const std::string from = DrawnOnly(path);
   if (!ReadSources(from, &sources, &m->scale, &error, &named)) {
     if (!error.empty()) fprintf(stderr, "render: model %s: %s\n", path.c_str(), error.c_str());
+    // [nomesh] A unit's blueprint that was read and names no mesh has nothing to show: FAF 3841's helper ZXA0003, which every
+    // mobile factory and carrier carries (it had a hidden mesh before). One with a mesh file of its own all the same (the
+    // game's or ours) keeps the box: that is a file not used, not a unit without a body.
+    if (error.empty() && named.empty() && path.size() > 8 && path.compare(path.size() - 8, 8, "_unit.bp") == 0 &&
+        !vfs_->Exists(dir + base + "_lod0.scm") && !vfs_->Exists("/preview/" + base + "/" + base + "_lod0.scm"))
+      m->nothing = true;
     // (a blueprint that names a mesh blueprint instead of holding its mesh: the debris a dying unit
     // throws, "/meshes/projectiles/debris_misc_04_mesh"; that one's levels, at this blueprint's scale)
     if (!named.empty()) {
       named = moho::Vfs::Normalize(named);
       if (named.size() < 3 || named.compare(named.size() - 3, 3, ".bp") != 0) named += ".bp";
-      if (named != path && vfs_->Exists(DrawnOnly(named))) {
+      if (named != path && There(DrawnOnly(named))) {
         const float scale = m->scale;
         const Model* of = Blueprint(named, original, faction, effect);
         if (of->ok) {
@@ -1293,7 +1397,7 @@ const Model* ModelCache::Blueprint(const std::string& blueprintPath, bool origin
   Build(m, path, base, sources, original, false, faction, effect);  // ([mapprops] by its given path: its prop look is found by that)
   // [spikes] (what it was made from, for the simulation's look of it that names the same: FromDisplay. Not where the lab's
   // LabVisuals textures stand in for the finest level's, which a look from the simulation does not take)
-  if (!original && faction.empty() && !effect && m->ok && !vfs_->Exists("/mods/labvisuals/textures/" + base + "/" + base + "_lab_albedo.dds"))
+  if (!original && faction.empty() && !effect && m->ok && !There("/mods/labvisuals/textures/" + base + "/" + base + "_lab_albedo.dds"))
     builtFrom_[path] = {sources, m->scale};
   // [plants] (the game's trees: Model::simTree)
   if (auto text = vfs_->ReadFile(from)) {
@@ -1373,9 +1477,9 @@ bool ModelCache::ReadSources(const std::string& path, std::vector<LodSource>* so
       // (only for a blueprint read from there: a map's own blueprint takes nothing of it)
       if (!drawnOnly || at.empty()) return at;
       const std::string low = moho::Vfs::Normalize(at);
-      if (low.compare(0, 6, "/maps/") == 0 && !vfs_->Exists(low)) {
+      if (low.compare(0, 6, "/maps/") == 0 && !There(low)) {
         const std::string own = std::string(kRemasteredMaps) + low.substr(5);
-        if (vfs_->Exists(own)) at = own;
+        if (There(own)) at = own;
       }
       return at;
     };
@@ -1394,6 +1498,7 @@ bool ModelCache::ReadSources(const std::string& path, std::vector<LodSource>* so
 }
 
 void ModelCache::Prefetch(const std::vector<std::string>& unitIds) {
+  if (ModelCache* shown = Shown()) return shown->Prefetch(unitIds);  // [unitslive]
   std::vector<std::string> files;
   for (const std::string& unitId : unitIds) {
     const std::vector<std::string> own = UnitFiles(unitId);  // [hitches] (the list, as before, in UnitFiles)
@@ -1407,8 +1512,8 @@ std::vector<std::string> ModelCache::UnitFiles(const std::string& unitId) {
   std::vector<std::string> files;
   const std::string id = Lower(unitId);
   std::vector<LodSource> sources;
-  auto listed = display_.find(id);
-  if (listed != display_.end()) {
+  auto listed = Looks().find(id);
+  if (listed != Looks().end()) {
     if (models_.count("display:" + id)) return files;
     sources = listed->second.lods;
   } else {
@@ -1418,7 +1523,7 @@ std::vector<std::string> ModelCache::UnitFiles(const std::string& unitId) {
     std::string error;
     if (!ReadSources(path, &sources, &scale, &error)) return files;
   }
-  FilesOf(id, std::string(), std::move(sources), listed != display_.end(), &files);
+  FilesOf(id, std::string(), std::move(sources), listed != Looks().end(), &files);
   return files;
 }
 
@@ -1428,7 +1533,7 @@ void ModelCache::FilesOf(const std::string& id, const std::string& stem, std::ve
   // mesh it draws; of the blueprint's only the skeleton's mesh and the textures nothing of ours stands in for)
   const BuildPlan plan = PlanBuild(id, std::move(sources), false, stem);
   std::string lab = plan.previewed ? OwnLab(plan) : merged ? std::string() : "/mods/labvisuals/textures/" + id + "/" + id + "_lab_";
-  if (!lab.empty() && !vfs_->Exists(lab + "albedo.dds")) lab.clear();
+  if (!lab.empty() && !There(lab + "albedo.dds")) lab.clear();
   if (!plan.skeletonMesh.empty()) files.push_back(plan.skeletonMesh);
   for (size_t i = 0; i < plan.sources.size(); ++i) {
     if (!plan.sources[i].mesh.empty()) files.push_back(plan.sources[i].mesh);
@@ -1437,7 +1542,7 @@ void ModelCache::FilesOf(const std::string& id, const std::string& stem, std::ve
   if (!lab.empty())
     for (const char* kind : {"albedo", "normal", "spec", "ao"}) files.push_back(lab + kind + ".dds");
   for (const char* end : {"_build.dds", "_lod0_build.bin"})  // [serabuild]
-    if (plan.previewed && vfs_->Exists(plan.preview + plan.file + end)) files.push_back(plan.preview + plan.file + end);
+    if (plan.previewed && There(plan.preview + plan.file + end)) files.push_back(plan.preview + plan.file + end);
   if (wearArt && plan.previewed && !lab.empty())  // [grime] (its wear art, where Build takes it)
     for (const char* kind : {"masks", "damage_albedo", "damage_normal"}) files.push_back(lab + kind + ".dds");
 }
@@ -1449,7 +1554,7 @@ void ModelCache::AskShot(const std::string& blueprint, const std::string& unit) 
   if (path.compare(0, 9, "/effects/") == 0) return;  // (an effect's entity: World asks for it as one, another model than Blueprint's)
   if (shotsAsked_.insert(path).second) shots_.push_back({path, std::string(), {}, {}});
   const std::string base = ShotBase(path);
-  if (!unit.empty() && vfs_->Exists("/preview/" + base + "/by_unit/" + unit + "/" + base + "_lod0.scm") && shotsAsked_.insert(path + "#" + unit).second)
+  if (!unit.empty() && There("/preview/" + base + "/by_unit/" + unit + "/" + base + "_lod0.scm") && shotsAsked_.insert(path + "#" + unit).second)
     shots_.push_back({path, unit, {}, {}});
 }
 
@@ -1464,8 +1569,8 @@ bool ModelCache::ShotStep() {
     }
     if (!s.asked) {
       std::vector<LodSource> sources;
-      const auto listed = display_.find(s.path);
-      const bool merged = s.unit.empty() && listed != display_.end();
+      const auto listed = Looks().find(s.path);
+      const bool merged = s.unit.empty() && listed != Looks().end();
       if (merged) {
         sources = listed->second.lods;
       } else {
@@ -1483,7 +1588,7 @@ bool ModelCache::ShotStep() {
       for (const std::string& f : files) {
         const std::string n = moho::Vfs::Normalize(f);
         std::vector<std::string>& to = n.size() > 4 && n.compare(n.size() - 4, 4, ".dds") == 0 ? s.textures : s.others;
-        if (n.empty() || std::find(to.begin(), to.end(), n) != to.end() || !vfs_->Exists(n)) continue;
+        if (n.empty() || std::find(to.begin(), to.end(), n) != to.end() || !There(n)) continue;
         to.push_back(n);
       }
       textures_->MakeAhead(s.textures);
@@ -1508,13 +1613,13 @@ bool ModelCache::ShotStep() {
 
 // [ownskins] (models.h)
 std::string ModelCache::OwnLab(const BuildPlan& plan) const {
-  return plan.preview + (vfs_->Exists(plan.preview + "textures/" + plan.file + "_lab_albedo.dds") ? "textures/" : "") + plan.file + "_lab_";
+  return plan.preview + (There(plan.preview + "textures/" + plan.file + "_lab_albedo.dds") ? "textures/" : "") + plan.file + "_lab_";
 }
 
 void ModelCache::NamedTextures(const LodSource& s, const std::string& lab, std::vector<std::string>* out) const {
   const std::pair<const std::string*, const char*> all[] = {{&s.albedo, "albedo.dds"}, {&s.normals, "normal.dds"}, {&s.specular, "spec.dds"}, {&s.secondary, nullptr}};
   for (const auto& [name, ours] : all)  // (the second one, its occlusion: never the blueprint's beside a remastered set)
-    if (!name->empty() && (lab.empty() || (ours && !vfs_->Exists(lab + ours)))) out->push_back(*name);
+    if (!name->empty() && (lab.empty() || (ours && !There(lab + ours)))) out->push_back(*name);
 }
 
 const Model* ModelCache::UnitTogether(const std::string& blueprintId) {  // [freshkinds]
@@ -1523,17 +1628,19 @@ const Model* ModelCache::UnitTogether(const std::string& blueprintId) {  // [fre
 }
 
 void ModelCache::PrefetchNew(std::vector<std::string> unitIds) {  // [remkinds]
+  if (ModelCache* shown = Shown()) return shown->PrefetchNew(std::move(unitIds));  // [unitslive]
   std::erase_if(unitIds, [&](const std::string& id) { return UnitMade(id); });
   if (!unitIds.empty()) Prefetch(unitIds);
 }
 
 bool ModelCache::UnitMade(const std::string& unitId) {
   const std::string id = Lower(unitId);
-  return display_.count(id) ? models_.count("display:" + id) > 0 : models_.count(UnitBlueprintPath(id)) > 0;
+  return Looks().count(id) ? models_.count("display:" + id) > 0 : models_.count(UnitBlueprintPath(id)) > 0;
 }
 
 // [hitches] (ReadAheadUpgrade: the kind's blueprint read on the textures' thread; AheadStep goes on from there)
 void ModelCache::ReadAheadUpgrade(const std::string& unitId) {
+  if (ModelCache* shown = Shown()) return shown->ReadAheadUpgrade(unitId);  // [unitslive]
   const std::string id = Lower(unitId);
   if (id.empty() || std::find(aheadSeen_.begin(), aheadSeen_.end(), id) != aheadSeen_.end()) return;
   aheadSeen_.push_back(id);
@@ -1546,6 +1653,7 @@ void ModelCache::ReadAheadUpgrade(const std::string& unitId) {
 
 // [spikes] (MakeAhead: each kind straight to its files, stage 1)
 void ModelCache::MakeAhead(const std::vector<std::string>& unitIds) {
+  if (ModelCache* shown = Shown()) return shown->MakeAhead(unitIds);  // [unitslive]
   for (const std::string& unitId : unitIds) {
     const std::string id = Lower(unitId);
     if (id.empty() || UnitMade(id)) continue;
@@ -1566,18 +1674,18 @@ void ModelCache::AskFiles(Ahead* a) {
   const std::string& id = a->to;
   std::vector<std::string> listed = UnitFiles(id);
   const std::string preview = "/preview/" + id + "/";
-  a->wreck = !listed.empty() && !models_.count("wreck:" + id) && vfs_->Exists(preview + id + "_wreck_lod0.scm");
+  a->wreck = !listed.empty() && !models_.count("wreck:" + id) && There(preview + id + "_wreck_lod0.scm");
   if (a->wreck) {
-    for (int i = 0; i < 8 && vfs_->Exists(preview + id + "_wreck_lod" + std::to_string(i) + ".scm"); ++i)
+    for (int i = 0; i < 8 && There(preview + id + "_wreck_lod" + std::to_string(i) + ".scm"); ++i)
       listed.push_back(preview + id + "_wreck_lod" + std::to_string(i) + ".scm");
     for (const char* kind : {"albedo", "normal", "spec", "ao"})
-      listed.push_back(preview + (vfs_->Exists(preview + "textures/" + id + "_wreck_lab_albedo.dds") ? "textures/" : "") + id + "_wreck_lab_" + kind + ".dds");
+      listed.push_back(preview + (There(preview + "textures/" + id + "_wreck_lab_albedo.dds") ? "textures/" : "") + id + "_wreck_lab_" + kind + ".dds");
   }
   std::vector<std::string> textures, others;
   for (std::string& f : listed) {
     const std::string n = moho::Vfs::Normalize(f);
     if (n.empty() || std::find(textures.begin(), textures.end(), n) != textures.end() || std::find(others.begin(), others.end(), n) != others.end()) continue;
-    if (!vfs_->Exists(n)) continue;
+    if (!There(n)) continue;
     (n.size() > 4 && n.compare(n.size() - 4, 4, ".dds") == 0 ? textures : others).push_back(n);
   }
   textures_->MakeAhead(textures);
@@ -1591,8 +1699,8 @@ void ModelCache::AskFiles(Ahead* a) {
   job.what = id;
   job.base = id;
   job.hitShapes = hitShapes;
-  auto look = display_.find(id);
-  if (look != display_.end()) {
+  auto look = Looks().find(id);
+  if (look != Looks().end()) {
     job.sources = look->second.lods;
   } else {
     job.blueprint = UnitBlueprintPath(id);
@@ -1798,6 +1906,7 @@ void ModelCache::WriteForCheck(FILE* out) const {
     for (const ModelLod& l : m.lods) fprintf(out, " [%u %u %d %a]", l.indexCount, l.vertexCount, l.scrolling, l.treadDepth);
     fprintf(out, "\n");
   }
+  if (plainUnits_) fprintf(out, "the game's own units:\n"), plainUnits_->WriteForCheck(out);  // [unitslive]
 }
 
 ModelCache::~ModelCache() {
@@ -1884,7 +1993,7 @@ std::optional<std::string> ModelCache::SideFile(const std::string& path) {
       return text;
     }
   }
-  return vfs_->Exists(path) ? vfs_->ReadFile(path) : std::nullopt;
+  return There(path) ? vfs_->ReadFile(path) : std::nullopt;
 }
 
 bool ModelCache::TakeOwnBones(const std::string& finest, std::vector<ModelBone>* out) {
@@ -1972,10 +2081,10 @@ void ModelCache::MeshesWork(const MeshJob& job) {
       sources[0].mesh = job.first;
       // (the textures its blueprint names that the wreck has none of its own for: made ahead too)
       std::string lab = "/preview/" + job.base + "/textures/" + job.stem + "_lab_";
-      if (!vfs_->Exists(lab + "albedo.dds")) lab = "/preview/" + job.base + "/" + job.stem + "_lab_";
-      if (!vfs_->Exists(lab + "albedo.dds")) lab.clear();
+      if (!There(lab + "albedo.dds")) lab = "/preview/" + job.base + "/" + job.stem + "_lab_";
+      if (!There(lab + "albedo.dds")) lab.clear();
       for (const LodSource& s : sources) NamedTextures(s, lab, &wreckTextures);
-      std::erase_if(wreckTextures, [&](const std::string& f) { return !vfs_->Exists(f); });
+      std::erase_if(wreckTextures, [&](const std::string& f) { return !There(f); });
     } else if (!listed) {
       sources.clear();
     }
@@ -1988,7 +2097,7 @@ void ModelCache::MeshesWork(const MeshJob& job) {
   std::vector<ModelBone> own;  // [sidefiles]
   bool ownRead = false;
   if (plan.previewed && job.stem.empty() && !bones.empty() && !plan.sources.empty() &&  // [machinery]
-      vfs_->Exists(plan.preview + plan.file + "_machinery.json"))
+      There(plan.preview + plan.file + "_machinery.json"))
     if (std::optional<std::string> finest = read(plan.sources[0].mesh)) {
       ReadScmBones(*finest, &own);
       ownRead = true;
@@ -1996,7 +2105,7 @@ void ModelCache::MeshesWork(const MeshJob& job) {
     }
   // [sidefiles] the small files beside it Build reads, read here: no frame waits for the disk for them
   std::vector<std::pair<std::string, std::optional<std::string>>> side;
-  for (const std::string& path : SideFilesOf(plan, job.base, job.stem)) side.emplace_back(path, vfs_->Exists(path) ? vfs_->ReadFile(path) : std::nullopt);
+  for (const std::string& path : SideFilesOf(plan, job.base, job.stem)) side.emplace_back(path, There(path) ? vfs_->ReadFile(path) : std::nullopt);
   const bool unit = job.stem.empty() && (job.what.find('/') == std::string::npos ||
                                          (job.what.size() > 8 && job.what.compare(job.what.size() - 8, 8, "_unit.bp") == 0));
   bool firstSways = false, shaped = false;
@@ -2018,7 +2127,7 @@ void ModelCache::MeshesWork(const MeshJob& job) {
       scm->missing = true;
     } else {
       const std::string platesPath = plan.previewed && unit && first ? PlatesFile(s.mesh) : std::string();  // [serabuild]
-      const std::optional<std::string> plates = !platesPath.empty() && vfs_->Exists(platesPath) ? read(platesPath) : std::nullopt;
+      const std::optional<std::string> plates = !platesPath.empty() && There(platesPath) ? read(platesPath) : std::nullopt;
       scm->ok = LoadScm(device_, *file, bones, &scm->lod, first ? &scm->boundsMin : nullptr, first ? &scm->boundsMax : nullptr, &scm->error,
                         first ? &scm->boneBoxes : nullptr, shape ? &scm->hitShape : nullptr, most, sways, spots ? &scm->paintSpots : nullptr,
                         scm.get(), first && unit ? &scm->deckHeight : nullptr,
@@ -2068,7 +2177,7 @@ void ModelCache::AstraMeshes(std::vector<LodSource>* sources) const {
       asked = true;
       all = astraSetons && astraSetons->on();
       for (const char* n : kNames)
-        for (int l = 0; all && l < 4; ++l) all = vfs_->Exists(hers(std::string(n) + "_lod" + std::to_string(l) + ".scm"));
+        for (int l = 0; all && l < 4; ++l) all = There(hers(std::string(n) + "_lod" + std::to_string(l) + ".scm"));
     }
     if (all) s.mesh = hers(name);
   }
@@ -2085,19 +2194,19 @@ ModelCache::BuildPlan ModelCache::PlanBuild(const std::string& base, std::vector
   p.skeletonMesh = sources.empty() ? std::string() : sources[0].mesh;
   p.own = base;
   // ([byunit] a unit's own version of a shell, base "<id>/by_unit/<unit>", is its folder's or none: ShotByUnit asks only then)
-  if (!original && base.find('/') == std::string::npos && !vfs_->Exists("/preview/" + base + "/" + base + "_lod0.scm") &&
+  if (!original && base.find('/') == std::string::npos && !There("/preview/" + base + "/" + base + "_lod0.scm") &&
       !p.skeletonMesh.empty()) {
     std::string mesh = Lower(p.skeletonMesh.substr(p.skeletonMesh.rfind('/') + 1));
     const size_t lod = mesh.rfind("_lod0.scm");
     mesh = lod != std::string::npos ? mesh.substr(0, lod) : mesh.substr(0, mesh.rfind('.'));
-    if (!mesh.empty() && mesh != base && vfs_->Exists("/preview/" + mesh + "/" + mesh + "_lod0.scm")) p.own = mesh;
+    if (!mesh.empty() && mesh != base && There("/preview/" + mesh + "/" + mesh + "_lod0.scm")) p.own = mesh;
   }
   p.preview = "/preview/" + p.own + "/";
   p.file = stem.empty() ? p.own : stem;  // (the files' own name in the folder: a wreck's is "<id>_wreck")
-  p.previewed = !original && vfs_->Exists(p.preview + p.file + "_lod0.scm");
+  p.previewed = !original && There(p.preview + p.file + "_lod0.scm");
   if (p.previewed) {
     size_t count = 1;
-    while (count < 8 && vfs_->Exists(p.preview + p.file + "_lod" + std::to_string(count) + ".scm")) ++count;
+    while (count < 8 && There(p.preview + p.file + "_lod" + std::to_string(count) + ".scm")) ++count;
     sources.resize(count, sources.empty() ? LodSource{} : sources.back());
     for (size_t i = 0; i < count; ++i) sources[i].mesh = p.preview + p.file + "_lod" + std::to_string(i) + ".scm";
   }
@@ -2105,7 +2214,16 @@ ModelCache::BuildPlan ModelCache::PlanBuild(const std::string& base, std::vector
   return p;
 }
 
-bool ModelCache::AheadStep() {
+bool ModelCache::AheadStep() {  // [unitslive] (both sets': the one not shown is being made for the switch)
+  const bool other = plainUnits_ && plainUnits_->AheadOwn();
+  const bool was = plainOn_;
+  plainOn_ = false;  // (this one's own are made by this one)
+  const bool own = AheadOwn();
+  plainOn_ = was;
+  return own || other;
+}
+
+bool ModelCache::AheadOwn() {
   auto dds = [](const std::string& f) { return f.size() > 4 && f.compare(f.size() - 4, 4, ".dds") == 0; };
   for (size_t k = 0; k < ahead_.size();) {
     Ahead& a = ahead_[k];
@@ -2185,35 +2303,81 @@ bool ModelCache::AheadStep() {
     }
     ++k;
   }
+  if (!kinds_.empty() && KindStep()) return true;  // [edgelive]
   return shotsAhead && !shots_.empty() && ShotStep();  // [shotahead] (after the units' own; those asked for wait while there is no room)
+}
+
+void ModelCache::KindFiles(const std::string& path, std::vector<std::string>* files) {
+  std::vector<LodSource> sources;
+  std::string base = path.substr(path.rfind('/') + 1);
+  const size_t under = base.rfind('_');
+  base = under == std::string::npos ? base.substr(0, base.rfind('.')) : base.substr(0, under);
+  auto listed = Looks().find(path);
+  if (listed != Looks().end()) {
+    sources = listed->second.lods;
+  } else {
+    float scale = 1;
+    std::string error;
+    if (!ReadSources(DrawnOnly(path), &sources, &scale, &error)) return;  // [mapprops]
+    // (the lab's LabVisuals textures for the finest level, as Build looks for them)
+    for (const char* kind : {"albedo", "normal", "spec", "ao"})
+      files->push_back("/mods/labvisuals/textures/" + base + "/" + base + "_lab_" + kind + ".dds");
+  }
+  AstraMeshes(&sources);  // [setonsv123] (the meshes Build will read)
+  for (const LodSource& s : sources)
+    for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary})
+      if (!f->empty()) files->push_back(*f);
 }
 
 void ModelCache::PrefetchBlueprints(const std::vector<std::string>& blueprintPaths) {
   std::vector<std::string> files;
   for (const std::string& given : blueprintPaths) {
     const std::string path = moho::Vfs::Normalize(given);
-    if (models_.count(path)) continue;
-    std::vector<LodSource> sources;
-    std::string base = path.substr(path.rfind('/') + 1);
-    const size_t under = base.rfind('_');
-    base = under == std::string::npos ? base.substr(0, base.rfind('.')) : base.substr(0, under);
-    auto listed = display_.find(path);
-    if (listed != display_.end()) {
-      sources = listed->second.lods;
-    } else {
-      float scale = 1;
-      std::string error;
-      if (!ReadSources(DrawnOnly(path), &sources, &scale, &error)) continue;  // [mapprops]
-      // (the lab's LabVisuals textures for the finest level, as Build looks for them)
-      for (const char* kind : {"albedo", "normal", "spec", "ao"})
-        files.push_back("/mods/labvisuals/textures/" + base + "/" + base + "_lab_" + kind + ".dds");
-    }
-    AstraMeshes(&sources);  // [setonsv123] (the meshes Build will read)
-    for (const LodSource& s : sources)
-      for (const std::string* f : {&s.mesh, &s.albedo, &s.normals, &s.specular, &s.secondary})
-        if (!f->empty()) files.push_back(*f);
+    if (!models_.count(path)) KindFiles(path, &files);
   }
   textures_->Fetch(files);
+}
+
+void ModelCache::AskKinds(const std::vector<std::string>& blueprintPaths) {
+  for (const std::string& given : blueprintPaths) {
+    const std::string path = moho::Vfs::Normalize(given);
+    if (!models_.count(path)) kinds_.push_back({path, std::string(), {}, {}});
+  }
+}
+
+bool ModelCache::KindStep() {
+  for (size_t k = 0; k < kinds_.size(); ++k) {
+    ShotAhead& s = kinds_[k];
+    const std::string path = s.path;
+    auto drop = [&] { kinds_.erase(kinds_.begin() + static_cast<std::ptrdiff_t>(k)); };
+    if (models_.count(path)) {  // (made for something else meanwhile)
+      drop();
+      return true;
+    }
+    if (!s.asked) {
+      std::vector<std::string> files;
+      KindFiles(path, &files);
+      for (const std::string& f : files) {
+        const std::string n = moho::Vfs::Normalize(f);
+        std::vector<std::string>& to = n.size() > 4 && n.compare(n.size() - 4, 4, ".dds") == 0 ? s.textures : s.others;
+        if (n.empty() || std::find(to.begin(), to.end(), n) != to.end() || !vfs_->Exists(n)) continue;
+        to.push_back(n);
+      }
+      textures_->MakeAhead(s.textures);
+      textures_->FetchLater(s.others);
+      s.asked = true;
+      return true;
+    }
+    bool all = true;
+    for (const std::string& f : s.textures) all = all && !textures_->Ahead(f);
+    for (const std::string& f : s.others) all = all && textures_->Arrived(f) != 0;
+    if (!all) continue;
+    drop();
+    HitchLog::Scope note("model made ahead, a kind of scenery:", path);
+    Blueprint(path);
+    return true;
+  }
+  return false;
 }
 
 // A list of lights (docs/render-unit-lights.md) put on a model. `mesh`: its finest remastered mesh ("": none), for [lightbones].
@@ -2446,7 +2610,7 @@ bool ModelCache::ReloadLights(const std::string& blueprintId, const std::string*
   if (!made->ok || from == lightsFrom_.end()) return *why = "that unit's model cannot have lights", false;
   std::optional<std::string> own;
   if (!text) {
-    own = vfs_->Exists(from->second.file) ? vfs_->ReadFile(from->second.file) : std::nullopt;
+    own = There(from->second.file) ? vfs_->ReadFile(from->second.file) : std::nullopt;
     if (own) text = &*own;
   }
   Model* m = const_cast<Model*>(made);  // (this cache's own)
@@ -2468,7 +2632,7 @@ const std::vector<std::string>* ModelCache::LightBones(const Model* model) const
 
 std::string ModelCache::LightsText(const std::string& blueprintId) {
   const auto from = lightsFrom_.find(Unit(blueprintId));
-  if (from == lightsFrom_.end() || !vfs_->Exists(from->second.file)) return {};
+  if (from == lightsFrom_.end() || !There(from->second.file)) return {};
   return vfs_->ReadFile(from->second.file).value_or(std::string());
 }
 
@@ -2559,7 +2723,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
   sources = std::move(plan.sources);
   // [machinery] a remastered factory's parts: their bones after the skeleton's (made ahead too: TakeBones gives them),
   // and how they move
-  if (previewed && stem.empty() && !m->bones.empty() && !sources.empty() && vfs_->Exists(preview + file + "_machinery.json")) {
+  if (previewed && stem.empty() && !m->bones.empty() && !sources.empty() && There(preview + file + "_machinery.json")) {
     std::vector<ModelBone> ownBones;  // [sidefiles] (read ahead on the meshes' thread, else read here)
     if (TakeOwnBones(sources[0].mesh, &ownBones)) {
       AppendOwnBonesFrom(ownBones, &m->bones);
@@ -2654,7 +2818,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       }
       out->texture = name[0] == '/' ? name : preview + name;
       out->width = w, out->length = l;
-      if (!vfs_->Exists(out->texture)) {
+      if (!There(out->texture)) {
         fprintf(stderr, "render: %s: %s's picture %s is not there (not used)\n", printsFile.c_str(), kind, out->texture.c_str());
         *out = Model::Print{};
       }
@@ -2739,6 +2903,11 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       if (kind == "nukeemp" || kind == "outercloud") lod.nukeShell = {1.0f, -0.008f, 180.0f};
       if (kind == "nukequantum") lod.nukeShell = {0.5f, -0.006f, 150.0f};
       if (kind == "cloud") lod.nukeShell = {1.0f, 0.0f, 180.0f};
+    } else if (kind == "sonancefade") {  // [motes] a mote of light: its texture as it is, added; thinned by its own number
+      lod.blend = lod.glass = lod.mote = true;
+      lod.teamMask = false;
+      lod.nuke = 2;  // (drawn as a shell of cloud that does not slide, whose age thins it)
+      lod.nukeShell = {1.0f, 0.0f, 0.0f};
     } else if (kind == "alphafade") {  // a see-through slab that fades with its age: the UEF's build slices, its teleport box
       lod.blend = lod.glass = lod.fades = true;
       lod.teamMask = false;
@@ -2807,7 +2976,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       }
       auto mesh = s.mesh == skeletonMesh ? skeletonFile : textures_->ReadFile(s.mesh);
       there = mesh.has_value();
-      const std::optional<std::string> plates = !platesPath.empty() && vfs_->Exists(platesPath) ? textures_->ReadFile(platesPath) : std::nullopt;
+      const std::optional<std::string> plates = !platesPath.empty() && There(platesPath) ? textures_->ReadFile(platesPath) : std::nullopt;
       loaded = mesh && LoadScm(device_, *mesh, m->bones, &lod, first ? &m->boundsMin : nullptr, first ? &m->boundsMax : nullptr, &error,
                                first ? &m->boneBoxes : nullptr, shape, most, sways, unit && first ? &m->paintSpots : nullptr, later ? &none : nullptr,
                                unit && first ? &m->deckHeight : nullptr,  // ([hull sit] a unit's deck)
@@ -2852,13 +3021,13 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
           const std::string n = moho::Vfs::Normalize(name);
           const size_t slash = n.rfind('/');
           const std::string mine = std::string(kRemasteredEffects) + n.substr(0, slash + 1) + faction + n.substr(slash);
-          if (vfs_->Exists(mine)) ours = mine;
+          if (There(mine)) ours = mine;
         }
         if (ours.empty()) ours = EffectFile(*vfs_, name, true);
         if (remastered) *remastered = ours != name;
         name = ours;
       }
-      if (name.empty() || (!(named && !merged) && !vfs_->Exists(name))) return fallback;
+      if (name.empty() || (!(named && !merged) && !There(name))) return fallback;
       if (used) *used = name;
       return make ? textures_->Get(name, fallback) : fallback;
     };
@@ -2868,7 +3037,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     std::string lab;
     if (previewed) lab = OwnLab(plan);
     else if (!merged && !original && i == 0) lab = "/mods/labvisuals/textures/" + base + "/" + base + "_lab_";
-    const bool ours = !lab.empty() && vfs_->Exists(lab + "albedo.dds");
+    const bool ours = !lab.empty() && There(lab + "albedo.dds");
     // [ownskins] (one of them that can be made: the blueprint's own texture, which it is drawn in place of, is not made then.
     // It was, for every remastered unit: up to 12 MB a unit on the card, drawn only where the game's own model of it is shown
     // too, which gets them itself)
@@ -2876,15 +3045,16 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
     lod.albedo = lab1("albedo.dds"), lod.normals = lab1("normal.dds"), lod.specular = lab1("spec.dds");
     const gfx::Texture named = texture(s.albedo, s.albedoNamed, textures_->White(), &lod.remasteredEffect, nullptr, !lod.albedo);
     if (!lod.albedo) lod.albedo = named;
-    if (!lod.normals) lod.normals = texture(s.normals, s.normalsNamed, textures_->FlatNormal());
+    if (!lod.normals) lod.normals = lod.mote ? textures_->White() : texture(s.normals, s.normalsNamed, textures_->FlatNormal());
     std::string specularFile;  // (debris: where a unit's paint glows, Model::paintMaterial)
     if (!lod.specular) lod.specular = texture(s.specular, s.specularNamed, gfx::Texture{}, nullptr, &specularFile);  // (none: black, or see plainMaterial below)
     if (!ours) lod.secondary = texture(s.secondary, s.secondaryNamed, textures_->White());
+    if (first) FindStandIn(m);  // [standin]
     lod.labPbr = kind == "labpbr" || kind == "labpbralpha";
     lod.ownScenery = lod.labPbr && !ours && !unit;
     if (ours) {
-      specularFile = vfs_->Exists(lab + "spec.dds") ? lab + "spec.dds" : specularFile;
-      lod.secondary = vfs_->Exists(lab + "ao.dds") ? textures_->Get(lab + "ao.dds", textures_->White()) : textures_->White();
+      specularFile = There(lab + "spec.dds") ? lab + "spec.dds" : specularFile;
+      lod.secondary = There(lab + "ao.dds") ? textures_->Get(lab + "ao.dds", textures_->White()) : textures_->White();
       lod.labPbr = true;
       lod.shaderName = "LabPBR";
     }
@@ -2894,7 +3064,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
       const bool tried = std::find(wearArtTrial.begin(), wearArtTrial.end(), own) != wearArtTrial.end();
       auto art = [&](const char* named, const std::string& trialName) {
         const std::string trial = "/wear-art/" + own + "/" + trialName;
-        return tried && vfs_->Exists(trial) ? trial : vfs_->Exists(lab + named) ? lab + named : std::string();
+        return tried && There(trial) ? trial : There(lab + named) ? lab + named : std::string();
       };
       const std::string masks = art("masks.dds", "masks/" + file + "_ao_masks.dds");
       const std::string damage = art("damage_albedo.dds", "damage/" + file + "_damage_albedo.dds");
@@ -2911,7 +3081,7 @@ void ModelCache::Build(Model* m, const std::string& what, const std::string& bas
         printf("render: %s: wear art%s%s\n", what.c_str(), lod.wearMasks ? ", masks " : "", lod.wearMasks ? masks.c_str() : "");
     }
     // [serabuild] its build picture, for every level (they share their textures' layout)
-    if (previewed && unit && lod.labPbr && lod.faction == 3 && vfs_->Exists(plan.preview + file + "_build.dds")) {
+    if (previewed && unit && lod.labPbr && lod.faction == 3 && There(plan.preview + file + "_build.dds")) {
       lod.buildMap = textures_->Get(plan.preview + file + "_build.dds", gfx::Texture{});
       const Vec3 size = m->boundsMax - m->boundsMin;
       lod.buildReach = 0.1f * std::max({size.x, size.y, size.z});

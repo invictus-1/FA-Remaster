@@ -822,6 +822,18 @@ static bool EmptyFolder(const std::wstring& dir, const std::wstring& but = {}) {
 
 // The name under which this program's own file is put aside where a recovery replaces it while it runs (RecoverWork).
 const wchar_t kOldSelf[] = L".fa-setup-old.exe";
+// Whether a file is the setup's own program, of any version: what an uninstaller leaves behind, since it cannot delete itself
+// while it runs. Known by the original file name in its version information.
+static bool OwnProgram(const std::wstring& p) {
+    const PathFacts f = LookAtPath(p);
+    std::string b;
+    if (!f.exists || f.dir || f.reparse || f.size < 4096 || !ReadSmallFile(p, b, 8u << 20) || b.compare(0, 2, "MZ") != 0) return false;
+    const wchar_t name[] = L"OriginalFilename\0FARemasteredSetup.exe";  // (the key and its value, as the resource holds them)
+    return b.find(std::string((const char*)name, sizeof name)) != std::string::npos;
+}
+// The names it has in an install.
+static bool OwnProgramName(const std::wstring& n) { return Lower(n) == L"uninstall.exe" || Lower(n) == Lower(kLauncherName); }
+
 // The work folder's marker while it is being written (WriteSmallFile): alone in the folder, the run ended right there.
 static std::wstring MarkerBegun() { return std::wstring(kWorkMarker) + L".fa-setup-new"; }
 
@@ -846,6 +858,8 @@ TargetState LookAtTarget(const std::wstring& target) {
             // (an empty one, or one whose marker was being written: the power went there; it is cleared with the run)
             if (Lower(n) == L".fa-setup-work" && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && EmptyFolder(p, MarkerBegun())) continue;
             if (Lower(n) == kOldSelf && !(fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) continue;
+            // (the uninstaller of an earlier install, left behind by its own removal)
+            if (OwnProgramName(n) && OwnProgram(p)) continue;
             // (the player's own files an earlier install put aside: they stay after its removal, and do not stand in the way)
             if (Lower(n) + L"/" == Widen(kYours) && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
             if (Lower(n) == L"packs" && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
@@ -947,6 +961,9 @@ Known ReadKnown(const std::wstring& target) {
         if (IsFile(Join(target, L"manifest.json")) || IsFile(Join(target, L"setup.json")))
             Log("%s holds a manifest.json or setup.json without the setup's marker: not an install of FA Remastered, nothing of it is touched",
                 Narrow(target).c_str());
+        // (an uninstaller left behind by its own removal: ours to replace, though no install is here any more)
+        for (const wchar_t* n : {L"uninstall.exe", kLauncherName})
+            if (OwnProgram(Join(target, n))) AddKnown(k, Narrow(n), "setup");
         return k;
     }
     k.any = true;
@@ -2582,7 +2599,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
                 std::wstring was = ShortcutTarget(s);
                 if (!IsInside(FullPath(was), target)) Log("shortcut %s taken over: it started %s", Narrow(s).c_str(), Narrow(was).c_str());
             }
-            if (!MakeShortcut(s, exe, target)) { Log("shortcut not made: %s", Narrow(s).c_str()); continue; }
+            if (!MakeShortcut(s, exe, target, starter, Lower(s) == alone ? 1 : 0)) { Log("shortcut not made: %s", Narrow(s).c_str()); continue; }
             res.shortcuts.push_back(s);
             if (std::none_of(recorded.begin(), recorded.end(), [&](const std::wstring& r) { return Lower(r) == Lower(s); })) recorded.push_back(s);
             WriteSmallFile(Join(target, L"setup.json"), SetupRecord(says, FullPath(opt.faf), own, recorded, registry));
@@ -2734,7 +2751,6 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     }
     const bool never = begun && !LookAtPath(record).exists;
     if (never) {
-        r.self_delete = SelfMoved();
         r.removed += taken;
         Log("uninstall: the install here had never been finished, and was taken away");
     }
@@ -2794,7 +2810,8 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
             continue;
         }
         for (std::wstring d = Parent(p); IsInside(d, target) && Lower(d) != Lower(target); d = Parent(d)) dirs.insert(d);
-        if (Lower(FullPath(p)) == self) { r.self_delete = true; continue; }
+        // (where a recovery had to move this program aside, the file at its old place is another one, and goes)
+        if (Lower(FullPath(p)) == self && !SelfMoved()) { r.stays = LeafName(p); continue; }
         if (!IsFile(p)) { ++r.missing; continue; }
         SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL);
         if (DeleteFileW(p.c_str())) ++r.removed;
@@ -2802,7 +2819,6 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
     }
     if (!stuck.empty()) {
         for (auto it = dirs.rbegin(); it != dirs.rend(); ++it) RemoveDirectoryW(it->c_str());  // (the empty ones)
-        r.self_delete = false;  // (uninstall.exe stays too, for the next try)
         return fail(std::to_string(stuck.size()) + " file(s) are held by another program, the first " + stuck[0] +
                     ". Close FA Remastered (or wait a moment, if a virus scanner is at work) and remove it again: the rest goes then.");
     }
@@ -2926,47 +2942,20 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
         }
     }
     lock.Release();  // (its file goes with it, so that the emptied folder can go too)
-    if (!r.self_delete) RemoveDirectoryW(target.c_str());
+    ClearOldSelf(target);
+    if (SelfMoved() && IsFile(Join(target, kOldSelf))) {
+        r.stays = kOldSelf;
+    } else if (r.stays.empty() && Lower(FullPath(Parent(ExePath()))) == Lower(target) && IsFile(ExePath())) {
+        r.stays = LeafName(ExePath());  // (started from here under another name, or one moved aside by an earlier run)
+    }
+    if (!r.stays.empty()) SetFileAttributesW(Join(target, r.stays).c_str(), FILE_ATTRIBUTE_NORMAL);  // (to be seen, for it is the player's to delete)
+    if (r.stays.empty()) RemoveDirectoryW(target.c_str());
+    else Log("uninstall: %s stays in the folder: a program that runs cannot delete itself", Narrow(r.stays).c_str());
     Log("uninstall: %llu removed, %llu already missing, %llu file(s) not ours left, %llu record entr%s ignored%s", (unsigned long long)r.removed,
         (unsigned long long)r.missing, (unsigned long long)r.left, (unsigned long long)r.ignored, r.ignored == 1 ? "y" : "ies",
         r.settings_note.empty() ? "" : ("; the settings folder was kept: " + r.settings_note).c_str());
     prog.phase = 5;
     return r;
-}
-
-void ScheduleSelfDelete(const std::wstring& exe, const std::wstring& folder) {
-    wchar_t sys[MAX_PATH];
-    GetSystemDirectoryW(sys, MAX_PATH);
-    // ping waits about two seconds (so that this process has exited), then the exe goes and the folder, if empty. A virus
-    // scanner may still hold the exe right after it ran: it is tried again each second, sixty times at most (a full PC, 12-23: twenty were too few).
-    // The paths never appear in the command line: they travel as two environment variables of the child, read with
-    // cmd's delayed expansion (/v:on, !NAME!), which takes place after the line is parsed, so that no character of a
-    // path (%, &, ^, !, spaces, parentheses) can be read as cmd syntax.
-    std::wstring cmd = L"\"" + Join(sys, L"cmd.exe") + L"\" /d /v:on /c ping -n 3 127.0.0.1 >nul & for /l %i in (1,1,60) do @(if exist \"!FAR_SETUP_EXE!\" (del /f /q \"!FAR_SETUP_EXE!\" & if exist \"!FAR_SETUP_EXE!\" ping -n 2 127.0.0.1 >nul)) & del /f /q /a \"!FAR_SETUP_OLD!\" & rmdir \"!FAR_SETUP_DIR!\"";
-    std::vector<std::wstring> vars;
-    if (wchar_t* block = GetEnvironmentStringsW()) {
-        for (const wchar_t* p = block; *p; p += wcslen(p) + 1)
-            if (_wcsnicmp(p, L"FAR_SETUP_", 10) != 0) vars.emplace_back(p);
-        FreeEnvironmentStringsW(block);
-    }
-    vars.push_back(L"FAR_SETUP_EXE=" + exe);
-    vars.push_back(L"FAR_SETUP_DIR=" + folder);
-    vars.push_back(L"FAR_SETUP_OLD=" + Join(folder, kOldSelf));  // (where this program had to move aside itself)
-    // (an environment block is kept sorted, case-insensitively, as Windows expects)
-    std::sort(vars.begin(), vars.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
-    std::wstring env;
-    for (auto& v : vars) env.append(v).push_back(L'\0');
-    env.push_back(L'\0');
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    PROCESS_INFORMATION pi{};
-    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, env.data(), sys, &si, &pi)) {
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        Log("self-delete scheduled for %s", Narrow(exe).c_str());
-    } else {
-        Log("self-delete could not be scheduled (error %lu)", GetLastError());
-    }
 }
 
 std::wstring UninstallEntryLocation() {
@@ -3013,13 +3002,13 @@ std::wstring ShortcutTarget(const std::wstring& lnk) {
     return out;
 }
 
-bool MakeShortcut(const std::wstring& lnk, const std::wstring& exe, const std::wstring& workdir) {
+bool MakeShortcut(const std::wstring& lnk, const std::wstring& exe, const std::wstring& workdir, const std::wstring& icon, int which) {
     IShellLinkW* sl = nullptr;
     HRESULT hr = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&sl));
     if (FAILED(hr)) { Log("shortcut: the shell link object could not be made (0x%08lx)", (unsigned long)hr); return false; }
     sl->SetPath(exe.c_str());
     sl->SetWorkingDirectory(workdir.c_str());
-    sl->SetIconLocation(exe.c_str(), 0);
+    sl->SetIconLocation(icon.c_str(), which);
     sl->SetDescription(L"FA Remastered");
     IPersistFile* pf = nullptr;
     hr = sl->QueryInterface(IID_PPV_ARGS(&pf));

@@ -9,8 +9,8 @@ Both also write <folder>/FARemasteredSetup-test.exe: the same program compiled w
 _TEST_PAUSE variables), without payload, for test_setup.py only. The release exe has none of them. Never ship it.
 
 The program: C++20, Win32 + Direct2D + DirectWrite + WIC + COM shell interfaces, the repository's zlib (inflate only),
-statically linked, GUI subsystem, a manifest asking for no administrator rights and per-monitor DPI awareness, and an
-icon drawn by make_icon.py.
+statically linked, GUI subsystem, a manifest asking for no administrator rights and per-monitor DPI awareness, and two
+icons, launcher.ico and game.ico (make_icon.py).
 
 --payload <stage>: the staged program folder (FA Remastered.exe, data/, ..., manifest.json). Its manifest.json is checked
 against the folder first (every file named is there with its size and SHA-256, and the folder holds nothing else), then
@@ -26,6 +26,7 @@ UI = os.path.dirname(HERE)
 ROOT = os.path.dirname(UI)
 ZLIB = os.path.join(ROOT, "third_party", "zlib")
 TARGET = "x86_64-windows-gnu"
+VERSION = "1.0.0.0"  # the version information's; the release it belongs to (v1.0)
 # Only DLLs of Windows' KnownDLLs list are imported (and the CRT's API sets, which Windows 10 always takes from
 # System32): d2d1, dwrite, dwmapi, bcrypt and winhttp are loaded from System32 at the start (sysdll.cpp), so that a
 # same-named DLL beside the setup in a Downloads folder is never loaded.
@@ -89,12 +90,13 @@ def compile_all(out, jobs, debug, test_hooks=False):
 
 
 def make_rc(objdir):
-    ico = os.path.join(objdir, "setup.ico")
-    maker = os.path.join(HERE, "make_icon.py")
-    if not os.path.exists(ico) or os.path.getmtime(ico) < os.path.getmtime(maker):
-        subprocess.run([sys.executable, "-X", "utf8", maker, ico], check=True)
-    date = git("log", "-1", "--format=%cs") or time.strftime("%Y-%m-%d")
-    y, m, d = (int(x) for x in date.split("-"))
+    for name in ("launcher.ico", "game.ico"):  # (made by make_icon.py)
+        ico = open(os.path.join(HERE, name), "rb").read()
+        copy = os.path.join(objdir, name)
+        if not os.path.exists(copy) or open(copy, "rb").read() != ico:
+            with open(copy, "wb") as f:
+                f.write(ico)
+    version = VERSION.replace(".", ",")
     # zig's resource compiler takes paths relative to the .rc file (an absolute one is a BadPathName): the manifest
     # is copied beside it.
     man = open(os.path.join(HERE, "setup.manifest"), "rb").read()
@@ -103,12 +105,13 @@ def make_rc(objdir):
         with open(man_copy, "wb") as f:
             f.write(man)
     rc = os.path.join(objdir, "setup.rc")
-    text = f"""// Written by build_setup.py: the icon, the manifest and the version information.
-1 ICON "setup.ico"
+    text = f"""// Written by build_setup.py: the icons (the program's own; the game's, which its shortcut shows), the manifest and the version information.
+1 ICON "launcher.ico"
+2 ICON "game.ico"
 1 24 "setup.manifest"
 1 VERSIONINFO
-FILEVERSION {y},{m},{d},0
-PRODUCTVERSION {y},{m},{d},0
+FILEVERSION {version}
+PRODUCTVERSION {version}
 FILEOS 0x40004
 FILETYPE 1
 BEGIN
@@ -117,11 +120,13 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "FA Remastered"
-      VALUE "FileDescription", "FA Remastered Setup"
-      VALUE "FileVersion", "{date}"
+      VALUE "FileDescription", "FA Remastered: setup, launcher and uninstaller"
+      VALUE "FileVersion", "{VERSION}"
+      VALUE "InternalName", "FARemasteredSetup"
       VALUE "ProductName", "FA Remastered"
-      VALUE "ProductVersion", "{date}"
+      VALUE "ProductVersion", "{VERSION}"
       VALUE "OriginalFilename", "FARemasteredSetup.exe"
+      VALUE "Comments", "https://github.com/invictus-1/FA-Remaster"
       VALUE "LegalCopyright", "MIT License"
     END
   END
@@ -135,6 +140,28 @@ END
         with open(rc, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
     return rc
+
+
+def set_build_time(path):
+    """The time of the build in the program's header and its debug entry: the linker writes a hash there, which reads as
+    a date in another century. (The header's checksum stays 0, "none": the installed launcher is the first part of the
+    setup file, and no sum would be right for both.)"""
+    with open(path, "rb") as f:
+        b = bytearray(f.read())
+    pe = struct.unpack_from("<I", b, 0x3C)[0]
+    if b[:2] != b"MZ" or b[pe:pe + 4] != b"PE\0\0" or struct.unpack_from("<H", b, pe + 24)[0] != 0x20B:
+        sys.exit(f"build_setup: {path} is not a 64-bit program")
+    now = struct.pack("<I", int(time.time()))
+    b[pe + 8:pe + 12] = now
+    rva, size = struct.unpack_from("<II", b, pe + 24 + 112 + 6 * 8)  # the debug directory
+    sections = pe + 24 + struct.unpack_from("<H", b, pe + 20)[0]
+    for i in range(struct.unpack_from("<H", b, pe + 6)[0]):
+        vsize, va, rsize, raw = struct.unpack_from("<IIII", b, sections + 40 * i + 8)
+        if size and va <= rva < va + max(vsize, rsize):
+            for at in range(raw + rva - va, raw + rva - va + size, 28):
+                b[at + 4:at + 8] = now
+    with open(path, "wb") as f:
+        f.write(b)
 
 
 def sha256_of(path):
@@ -244,6 +271,7 @@ def main():
             sys.exit("build_setup: link failed\n" + r.stderr)
         if r.stderr.strip():
             sys.stderr.write(r.stderr)
+        set_build_time(base)
         return objdir, base
 
     # Two programs from one source: the release (FARemasteredSetup.exe) with no test switch at all, and the test build

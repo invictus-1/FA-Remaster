@@ -80,6 +80,19 @@ Detail, and the presets) drive the new renderer and mean what they say.
   the pose its unit died in).
 - Off by default: **Season**, autumn on maps that have one.
 
+**Added for the first release:**
+
+- **Unit Models**, in the Remastered tab: every unit and building *Remastered* (default) or as **in the original game**. In a match
+  the change shows after a moment, on all of them at once, and only for you.
+- **Changed in the middle of a match:** Look, Unit Models, Map Edge and nearly every other option change without a new game. FSR 3 and the graphics API still wait for the next one.
+- **Map Edge** is in the Options menu too, in the Remastered tab: *As in the Lobby* (default) keeps what the match was set
+  up with, the others change it for you alone, also in missions and replays.
+- In the lobby, a **unit cap** of 2,000 to 10,000 beside the game's own values. High values need a strong PC.
+- In the lobby, **Walls and Storage in the Unit Cap**: they count, **as in the original** (default), or they are free and
+  can be built at a full cap.
+- **Cheats**, in a game with cheats switched on, typed into the console as in the original: among them `SallyShears` (the
+  whole map in sight), `ai_InstaBuild` (built at once), `NoDamage`, `KillAll` and `DestroyAll`.
+
 **At night** the battle lights itself: shots in flight and weapons' beams light the ground and the
 units around them (they do by day too, where it shows less), and hot tracers stand out against the
 dark. Remastered units carry lamps (headlights, floodlights, beacons, windows) that come on from dusk
@@ -105,8 +118,9 @@ of their own. The UEF
 and Cybran also have remade shots and hits, the Aeon and Seraphim remade effects and a build-up look of their own.
 Fine points are still being worked on.
 
-The models, the remade effects and the remade maps are not in this repository. They come with the first release. An
-early look: [pictures](pictures.md).
+The models, the remade effects and the remade maps are not in this repository. They come with the
+[release](https://github.com/invictus-1/FA-Remaster/releases): the setup downloads the parts you pick. Pictures:
+[pictures.md](pictures.md).
 
 ## Simulation (`src/`)
 
@@ -206,9 +220,8 @@ of threads are checked after every change. Numbers: [docs/benchmarks.md](benchma
 
 ### Our own AI
 
-A new AI written for this engine (in Lua, with a few native helpers), offered in the lobby as
-**Remastered AI** at four levels, with a small settings dialog (personality, aggression, economy,
-teacher mode). It reads the map into zones and chokepoints, rates every unit from its blueprint (mods
+A new AI written for this engine (in Lua, with a few native helpers). It isn't ready yet, so the lobby doesn't offer
+it in 1.0; use M28AI for now. It has four levels and settings for personality, aggression, economy and a teacher mode. It reads the map into zones and chokepoints, rates every unit from its blueprint (mods
 included), estimates battles, scouts, expands, reclaims, and plays with fair vision; cheating is only
 a named option. In test games on Seton's Clutch (16 a set, each compared with the same game before a change) it now wins
 24 of 32 against FAF's two AIs. M28 still wins all 16 against it: its navy is too small and its commander
@@ -277,23 +290,22 @@ unchanged. Details: [ui/README.md](../ui/README.md); what is left and in which o
 
 ## Platforms
 
-**Windows (x64)** is the platform in daily use, and the only one the game has been played on.
+**Windows (x64)** is the platform in daily use.
 
 **Processor:** any 64-bit processor from about 2009 on (Intel Nehalem, AMD Bulldozer or newer). The
 program is built for the `x86-64-v2` level (SSE4.2, POPCNT) and will not start on older ones.
 
-We have only ever played it on one PC (a 16-core processor and a high-end graphics card at 3840 x 2160).
-How it runs on an ordinary machine is not known yet; a test on a mid-range PC is planned before anything
-is called ready for others.
+It has been played on two Windows PCs: a 16-core processor with a high-end graphics card at 3840 x 2160, and a Ryzen 5 3600
+with a GTX 1080 at 1920 x 1080 (a steady 60 frames a second with FSR 3 at Balanced in a match, just under 50 without it). Slower PCs
+are untested: the game measures your card and picks the settings.
 
-**Linux: a port is underway** (since 20 December 2026). On a real Linux PC (Zorin OS 18, GTX 1050 Ti) the code
-builds, a test game between two AIs plays out exactly as on Windows, and the main menu, short games, saving and
-loading work in a window, on X11 and on Wayland. Known fault: full screen gets stuck at about 1 start in 32. Not
-tried there yet: an AMD or Intel graphics card, another system than Zorin, long games. A download for players is
-being made (it will need glibc 2.38: Ubuntu 24.04, Fedora 39, Debian 13 or newer) and has no date yet.
+**Linux: a first test version** (since December 2026). On a real Linux PC (Zorin OS 18, GTX 1050 Ti and Intel graphics) the
+code builds, a test game between AIs plays out exactly as on Windows, and matches, saving and loading, full screen, sound and
+the campaign's first missions work, with FAF and without it. It needs glibc 2.38 (Ubuntu 24.04, Fedora 39, Debian 13 or newer).
+Not tried yet: an AMD graphics card and other systems than Zorin.
 
 **macOS: support exists in parts.** Nobody working on the project has a Mac yet, so we have not tested it on
-one. Read this as "may work, expect problems". A proper Mac version is planned after the first Windows release.
+one. Read this as "may work, expect problems". A proper Mac version may follow later, once there is a Mac to test it on.
 
 - **A Mac player's report** (December 2026, [pull request #17](https://github.com/invictus-1/FA-Remaster/pull/17),
   by axisrow, who also found and fixed what kept the game from building there): on a 14-inch MacBook Pro with an M5 chip and 24 GB the game

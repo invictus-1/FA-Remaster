@@ -1012,6 +1012,10 @@ bool FogOfWarOn(const Sim& sim) {
   return false;
 }
 
+void ToggleFogOfWar(Sim& sim) {
+  for (ArmyIntel& d : IS(sim).armies) d.fog = !(d.fog && d.g[0]);  // (0x64bbb4..0x64bbc3; ReconSetFogOfWar 0x5c08f0: the flag alone)
+}
+
 uint32_t ReconOfEntity(const Sim& sim, int a, const Entity* e) {
   const auto& armies = sim.armies();
   if (!e || a < 0 || static_cast<size_t>(a) >= armies.size() || a >= kReconArmies) return 0;

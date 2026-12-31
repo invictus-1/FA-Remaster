@@ -124,8 +124,8 @@ ForkThread(function()
     local lines = nil
     if grid then _, lines = grid:GetScrollValues('Vert') end
     -- (Chris, 2026-12-25: "so that its easier to find things") closed at first: Go to Section, 8 headers and the 23 rows most
-    -- players look for, of the tab's 80; every row is made all the same
-    check("32 rows on the page, of the tab's 80", tostring(lines) .. " " .. table.getn(O.options.remaster.items), "32 80")
+    -- players look for, of the tab's 82; every row is made all the same
+    check("34 rows on the page, of the tab's 82", tostring(lines) .. " " .. table.getn(O.options.remaster.items), "34 82")
     local unmade = {}
     for _, item in O.options.remaster.items do
         if item.type ~= 'header' and not item.control then table.insert(unmade, item.key) end
@@ -154,7 +154,7 @@ ForkThread(function()
     Press(Opener("Water"))
     _, lines = grid:GetDimensions()
     check("a click in the middle of the button opens it: ten more, the button closes it again", lines .. " " .. Opener("Water").label:GetText() .. " " ..
-        Line(grid, 'remaster_shore_soak') - Line(grid, "Water"), "42 Fewer 11")
+        Line(grid, 'remaster_shore_soak') - Line(grid, "Water"), "44 Fewer 11")
     -- a row that does nothing while another is off is grey
     local plainColour = Row('remaster_clear_water')._label._color and Row('remaster_clear_water')._label._color() or nil
     local function Colour(key) local l = Row(key)._label return l._color and l._color() or nil end
@@ -174,7 +174,7 @@ ForkThread(function()
     Choose('remaster_weather_effects', 1)
     Press(Opener("Water"))
     _, lines = grid:GetDimensions()
-    check("closed again", lines .. " " .. Opener("Water").label:GetText(), "32 10 more")
+    check("closed again", lines .. " " .. Opener("Water").label:GetText(), "34 10 more")
     -- the rows joined: what is chosen goes to both keys
     for main, other in { remaster_unit_detail = 'remaster_fine_metal', remaster_gateway = 'remaster_warpin_colours' } do
         Choose(main, 0)
@@ -374,7 +374,7 @@ ForkThread(function()
     check("Units & Readability likewise", TopRow(grid) .. " " .. tostring(Line(grid, 'remaster_guide') ~= nil), Line(grid, "Units & Readability") .. " true")
     Choose('remaster_goto_section', 9)
     _, lines = grid:GetDimensions()
-    check("All Sections Open: every row but the two joined ones, from the top", lines .. " " .. TopRow(grid), "78 1")
+    check("All Sections Open: every row but the two joined ones, from the top", lines .. " " .. TopRow(grid), "80 1")
     Choose('remaster_goto_section', 8)
     local _, _, vmin, vmax = grid:GetScrollValues('Vert')
     local picture = Line(grid, "Picture & Camera")

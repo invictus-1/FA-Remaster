@@ -20,8 +20,6 @@ struct GuiArgs {
 };
 
 int RunGui(const GuiArgs& args);
-// Whether the window's uninstall removed an install and its uninstall.exe is to go too (after RunGui returns).
-bool GuiRemovedOwnInstall();
 // Draws every page and state offscreen into `folder` (960x600 and 1920x1200 PNGs, plus a transition strip);
 // returns kExitOk or kExitShotFailed. `films`: a folder with the menu film's still, behind the launcher's pages.
 int RunShots(const std::wstring& folder, const std::wstring& films);

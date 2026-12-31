@@ -154,6 +154,7 @@ struct ModelLod {
   // where it is hit, its textures sliding over it by its age
   int impact = 0;
   int unlit = 0;
+  bool mote = false;  // [motes] "SonanceFade": a glowing mote whose drawn size also says how far it has faded in (World::DrawProjectiles)
   // A personal shield's shell round a unit (ModelCache::ShieldShell): nothing but round its hits, where its
   // lattice (the albedo) lights up.
   bool shell = false;
@@ -219,7 +220,7 @@ struct FineMesh {
 
 struct Model {
   bool ok = false;
-  bool nothing = false;  // [zerosize] nothing to draw by its blueprint (size 0), and no file is missing: no box in its place either
+  bool nothing = false;  // [zerosize] nothing to draw by its blueprint (size 0, or [nomesh] no mesh named), and no file is missing: no box in its place either
   bool scrolls = false;  // one of its levels' treads scroll (ModelLod::scrolling)
   // [treadpace] what the simulation's two scroll amounts are multiplied by for this model (a remastered unit's
   // <file>_treads.bp, Treads { Pace = n }; 1: as they are). The amounts go by the unit's own blueprint (how far each
@@ -252,6 +253,10 @@ struct Model {
     Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
   };
   std::vector<BoneBox> boneBoxes;
+  // [standin] Two of its bones, or -1: `standsFor` holds a part of this model, `standsWhile` none, and the part is drawn
+  // while either is shown (a game file may split one part into two that this model still has as one: FAF 3841's Seraphim
+  // commander, whose amplifier upgrade shows a bone of its own now). MeshRenderer::BuildRows, Debris.
+  int standsFor = -1, standsWhile = -1;
   // Its triangles at rest, for where a hit lies on it (unit_wear.h; made while ModelCache::hitShapes is set); null: none.
   std::shared_ptr<const HitShape> hitShape;
   // (debris, debris.h) A unit's: a few places its finest level's paint lies on its texture, spread over its surface by
@@ -351,6 +356,10 @@ class ModelCache {
   void PrefetchNew(std::vector<std::string> unitIds);
   // The same for blueprint files (a map's props: "/env/evergreen/props/rocks/rock01_prop.bp").
   void PrefetchBlueprints(const std::vector<std::string>& blueprintPaths);
+  // [edgelive] The same kinds made beside a running match (AheadStep: their files read and unpacked on the threads, then a
+  // model or two a frame): the scenery of land the player chooses in the match. KindsAsked: how many are still to come.
+  void AskKinds(const std::vector<std::string>& blueprintPaths);
+  size_t KindsAsked() const { return kinds_.size(); }
   // [hitches] The next tier made ahead: a unit kind that has just appeared (`unitId`) whose blueprint names what it
   // upgrades to (General.UpgradesTo: a T1 factory's T2) has that model made before the upgrade asks for it, without a
   // frame waiting for it: the blueprint and then the model's files read on the textures' own thread (FetchLater), its
@@ -390,6 +399,20 @@ class ModelCache {
   bool readAhead = false;  // [hitches] (set by the world each frame: World::readAhead; each unit model made asks ReadAheadUpgrade)
   // Is there a remastered model or material for this unit (a --preview folder, the lab's LabVisuals mod)?
   bool Remastered(const std::string& blueprintId) const;
+  // [unitslive] The units, their wrecks and their shots as the game's own instead of ours, changed in a running match
+  // (World::originalUnits): a second cache beside this one, for which none of our unit files is there - what it makes is what
+  // this one makes of a start without --remasters - and which answers in its place for units and shots while UnitsPlain().
+  // Scenery and the effects' own meshes are this one's either way. Models are never let go of: the set not shown stays on the
+  // card, its textures as small as Texture Streaming makes them.
+  // AskUnits: these units (their wrecks with them) and shots of the other set, made beside the frames as those made ahead are;
+  // each asked for once. UnitsAsked: how many are still being made. ShowUnits: from here on the other set answers.
+  bool UnitsPlain() const { return plainOn_; }
+  void AskUnits(bool plain, const std::vector<std::string>& unitIds, const std::vector<std::string>& shots);
+  size_t UnitsAsked(bool plain) const;
+  void ShowUnits(bool plain);
+  const Model* UnitIn(bool plain, const std::string& unitId);  // (that set's, whichever is shown)
+  void Within(bool plain, const std::function<void()>& ask);   // (what it asks answered as if that set were shown)
+  void TellPlain();  // (the second one's settings as this one's: once this one's are set, on the frames' thread)
   // The model of any blueprint file with a Display.Mesh ("/env/evergreen/props/rocks/rock01_prop.bp"),
   // or of a mesh blueprint file itself ("/meshes/game/map-border_squ_uef_mesh.bp").
   // `faction` ("uef", "aeon", "cybran", "seraphim"): in the remastered look an effect's textures are read
@@ -506,6 +529,13 @@ class ModelCache {
   std::string OriginalTexture(const Model* m, bool normals) const;             // [lines] a game's own model's finest albedo (or normal map) file ("": not one)
 
  private:
+  // [unitslive]
+  std::unique_ptr<ModelCache> plainUnits_;  // (made the first time it is asked for)
+  const ModelCache* looksOf_ = nullptr;     // (in the second one: whose looks from the simulation it reads)
+  bool plainOn_ = false;                    // (the second one answers for units and shots)
+  ModelCache* Shown() const { return plainOn_ ? plainUnits_.get() : nullptr; }  // (asked on the workers too: nothing is changed here)
+  bool AheadOwn();
+  bool There(const std::string& path) const;  // (is that file there - for the second one none of ours for units is)
   struct LodSource {
     float cutoff = 1e9f;
     bool scrolling = false;  // Scrolling
@@ -579,6 +609,7 @@ class ModelCache {
   void Build(Model* m, const std::string& what, const std::string& base, std::vector<LodSource> sources, bool original, bool merged,
              const std::string& faction = std::string(), bool effect = false, const std::string& stem = std::string());
   std::unordered_map<std::string, DisplayEntry> display_;  // by unit id, or by a prop's blueprint path
+  const std::unordered_map<std::string, DisplayEntry>& Looks() const { return looksOf_ ? looksOf_->display_ : display_; }  // [unitslive]
   // [hitches] A unit's model's files (its levels' meshes and textures, the remastered ones too: Prefetch's list); whether
   // that model is made already
   std::vector<std::string> UnitFiles(const std::string& unitId);
@@ -609,6 +640,9 @@ class ModelCache {
   std::unordered_set<std::string> shotsAsked_;
   void AskShot(const std::string& blueprint, const std::string& unit);
   bool ShotStep();  // (at most one asked for or made; true when a model was made)
+  std::vector<ShotAhead> kinds_;  // [edgelive] (AskKinds)
+  bool KindStep();                // (as ShotStep)
+  void KindFiles(const std::string& path, std::vector<std::string>* files);  // (the files a blueprint's model is made of)
   void FilesOf(const std::string& base, const std::string& stem, std::vector<LodSource> sources, bool merged, std::vector<std::string>* files) const;
   void FinishAhead(size_t k);  // [spikes] (ahead_[k] done with: erased, what was made for it let go of)
   // [spikes] (FromDisplay) the levels and scale a model from a blueprint file was made from, by its path
@@ -644,6 +678,7 @@ class ModelCache {
   bool ReadLights(Model* m, const std::string& text, const std::string& file, const std::string& mesh, std::vector<std::string>* bones);
   static bool SameSources(const std::vector<LodSource>& a, const std::vector<LodSource>& b);
   std::vector<Ahead> ahead_;
+  std::unordered_set<std::string> asked_;  // [unitslive] (AskUnits' kinds and shots, the last time)
   std::vector<std::string> aheadSeen_;  // (the kinds asked about, each once)
   bool makingAhead_ = false;
   gfx::Device* device_;

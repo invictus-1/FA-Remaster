@@ -8,6 +8,13 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2026-12-30", lines = {
+        "New: switch between the remastered units and the original game's whenever you like, during a match too. Options > Remastered > Unit Models.",
+        "New: choose what lies round the map at any time: our own land, the map mirrored, or the original's machinery. Options > Remastered > Map Edge. As in the Lobby leaves it as the match was set up.",
+        "The unit cap goes up to 10,000 in the lobby. High values need a strong PC. And walls and storage can be left out of the cap: Walls and Storage in the Unit Cap. Both asked for by NukemD, thank you!",
+        "With cheats on, more of the original's console commands work, such as SallyShears, NoDamage and ai_InstaBuild.",
+        "With FAF, new players find M28AI ready to play against: its computer players stand first in the list. You can switch it off under Mods.",
+    } },
     { date = "2026-12-29", lines = {
         "You can choose the weather yourself during a game: open the console and type weather rain, or storm, snow, fog or clear. Weather auto brings the match's own back. Only you see it, and nothing in the game changes.",
         "You can choose the time of day during a game too: open the console and type timeofday dusk, or dawn, day, night, or an hour such as 18.5. Timeofday auto brings the match's own back. It works together with the weather, and only you see it.",
@@ -88,7 +95,7 @@ Entries = {
     } },
     { date = "2026-12-23", lines = {
         "The open sea looks alive: gusts of wind run over it, smooth streaks lie between them, and light comes through the wave crests. The earlier sea: Options > Remastered > Open Sea, Off.",
-        "An installed FA Remastered now starts from a launcher of its own: Play, updates (it looks for them, and downloads only when you say so), the parts you want, a check that mends damaged files, and a way back to the version before.",
+        "On Windows, an installed FA Remastered now starts from a launcher of its own: Play, updates (it looks for them, and downloads only when you say so), the parts you want, a check that mends damaged files, and a way back to the version before.",
         "On a PC whose picture comes from the processor's own graphics, the very first start now begins at the Low preset, which is about four times as fast there. Options > Remastered has more, if your PC can do it.",
         "An order for a very large group is given at once: the click no longer holds the picture up.",
         "A replay or a saved game whose map or mods are not installed, or only in another version, is no longer started into a different game: a message says which one is missing.",
@@ -98,7 +105,7 @@ Entries = {
         "Fixed: when a mistake in a mod kept a game's screen from starting at all, it stayed empty with no way out. Now the main menu comes back and says so.",
     } },
     { date = "2026-12-22", lines = {
-        "FA Remastered now plays without FAF too: the Steam game alone is enough. The installer asks which you want. M28AI, the Remastered AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",
+        "FA Remastered now plays without FAF too: the Steam game alone is enough. On Windows, the installer asks which you want. M28AI and FAF's mods need FAF, and replays and saved games open only the way they were played.",
         "Sound that fits the place: shots and explosions echo off the hills around them, long in a valley and short on open land, and what sounds under water is dull. To have it as in the original: Options > Sound > Echo of the Place, Off.",
         "New looks: clouds with real shape and depth, fires and shots that light what stands around them, and light on a shallow sea floor that follows the waves. Each has a row under Options > Remastered.",
         "What the Aeon build now takes shape from bright liquid that climbs its outline and hardens into plates: in blue, or in gold, under Options > Remastered > Aeon Construction.",

@@ -119,6 +119,14 @@ do
     -- ui/tests/lobby_aislots.lua nor lobby_secondvisit.lua)
     local RemasterGameGetAIPlayerData = GetAIPlayerData
     function GetAIPlayerData(name, AIPersonality, slot)
+        local offered = rawget(import('/lua/ui/lobby/aitypes.lua'), 'RemasterOfferedAI')
+        if offered then
+            local asked = AIPersonality
+            AIPersonality, name = offered(AIPersonality, name)
+            if asked ~= AIPersonality then
+                LOG("FA Remastered lobby: slot " .. tostring(slot) .. ": " .. tostring(asked) .. " is not offered here: " .. AIPersonality)
+            end
+        end
         local data = RemasterGameGetAIPlayerData(name, AIPersonality, slot)
         local old = SlotOptions(slot)
         if IsOurs(AIPersonality) then
@@ -247,6 +255,50 @@ do
         combo:SetTitleText(ShownName(combo, playerInfo))
         if combo._titleColor then combo._text:SetColor(combo._titleColor) end
         import('/lua/ui/game/tooltip.lua').AddComboTooltip(combo, tooltips)
+    end
+
+    -- The lists with AIs' names as wide as their longest name (Chris, 2026-12-30: names ran out under the scroll bar):
+    -- the slots' and "Choose AI for autofilling". A list that is too narrow grows to the right over what lies beside it;
+    -- the closed box, and a list whose names all fit, stay as the game makes them. (Only a list with a scroll bar: in a
+    -- short one the game's own click handler takes a click past the box's right end for one beside the list, and closes it.)
+    local function Fit(combo)
+        local list, drop = combo._list, combo._dropdown
+        local count = list:GetItemCount()
+        if not combo.RemasterListWidth then
+            combo.RemasterListWidth = { extra = import('/lua/lazyvar.lua').Create(0) }
+            local extra = combo.RemasterListWidth.extra
+            local margin = combo.Right() - drop.Right() + combo.Width() - drop.Width()
+            drop.Width:Set(function() return combo.Width() - margin + extra() end)
+            drop.Right:Set(function() return combo.Right() + extra() end)
+        end
+        local extra = combo.RemasterListWidth.extra
+        extra:Set(0)
+        local need = 0
+        for i = 0, count - 1 do need = math.max(need, list:GetStringAdvance(list:GetItem(i) or "")) end
+        local room = (combo._scrollbar and combo._scrollbar.Left() or list.Right()) - list.Left()
+        local more = math.ceil(need + import('/lua/maui/layouthelpers.lua').ScaleNumber(8) - room)
+        if more > 0 and combo._scrollbar then
+            extra:Set(math.max(0, math.min(more, GetFrame(0).Right() - combo.Right())))
+        end
+    end
+    local function KeepFitted(combo)
+        if not combo or not combo._dropdown or not combo._list then return end
+        local add = combo.AddItems
+        combo.AddItems = function(self, ...)
+            add(self, unpack(arg))
+            local ok, why = pcall(Fit, self)
+            if not ok then WARN("FA Remastered: a list of the lobby could not be made wider: " .. tostring(why)) end
+        end
+        local ok, why = pcall(Fit, combo)
+        if not ok then WARN("FA Remastered: a list of the lobby could not be made wider: " .. tostring(why)) end
+    end
+    local RemasterGameCreateUI = CreateUI
+    function CreateUI(...)
+        RemasterGameCreateUI(unpack(arg))
+        local GUI = LobbyLocal('GUI')
+        if not GUI then return end
+        KeepFitted(GUI.AIFillCombo)
+        for _, slot in GUI.slots or {} do KeepFitted(slot.name) end
     end
 end
 

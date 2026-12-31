@@ -24,7 +24,11 @@ later if its benefits are legit then yeah lets do it").
    from other sources than the checkout's: the program's sources (src, render, third_party, the C and C++ files below
    ui/ and ui/build_ui.py; not ui/'s tests, Lua or notes) changed since the record's commit, or changed or new and not
    yet committed. With `--exe` the program's stamp must name that profile (its file and key), a `--lto` build at this
-   commit; a training build is refused. Nothing builds silently slower.
+   commit; a training build is refused. Nothing builds silently slower. The setup program (ui/installer) is a build of its
+   own and does not count. One exception, named by hand: `--pgo-changed render/x.cpp,render/y.cpp` for a small mend after the
+   training, exactly the files that changed (four at most, all committed); the compiler drops the counts of the functions
+   that no longer fit and keeps the others. The names stand in the manifest (`profile`, `changed_since`), and rule 1 is
+   shown again for that program, its speed measured beside the one of the training's commit.
 3. **One switch back.** `package.py program --plain` stages the plain program (`--build` makes it `--lto`); the manifest says which
    (`profile`: its sha256, commit and runs, or "plain").
 4. **Another processor too.** The numbers are measured again on the release test PC (Ryzen 3600, GTX 1080) before the

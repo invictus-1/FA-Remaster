@@ -5,6 +5,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -298,16 +299,12 @@ bool BeyondLand::Set(const std::string& list, std::string* why) {
 }
 
 void BeyondLand::Forget(const MapData& map, const std::string& path) {
-  made_ = paletteMade_ = false;
-  indexCount_ = 0;
-  if (device_) {
-    for (gfx::Buffer* b : {&vertices_, &indices_})
-      if (*b) device_->Destroy(*b);
-    for (gfx::Texture* t : {&heights_, &palette_})
-      if (*t) device_->Destroy(*t);
-  }
-  vertices_ = indices_ = {};
-  heights_ = palette_ = {};
+  if (making_.valid()) making_.get();  // [edgelive] (its thread reads what is read below; what it made let go of)
+  LetGo(&land_), LetGo(&other_);
+  madeTries_ = 0;
+  paletteMade_ = false;
+  if (device_ && palette_) device_->Destroy(palette_);
+  palette_ = {};
   read_ = map.width > 0 && map.height > 0 && !map.heights.empty();
   if (!read_) return;
   const float W = static_cast<float>(map.width), H = static_cast<float>(map.height);
@@ -428,20 +425,23 @@ bool BeyondLand::MakePipelines() {
   return true;
 }
 
+void BeyondLand::PalettePass() {
+  if (paletteTried_) return;
+  paletteTried_ = true;
+  gfx::ComputeDesc cd;
+  cd.name = "the land beyond the map: the map's colours";
+  const std::string palette = std::string(kViewShaderBlock) + kPalette;
+  cd.source = palette;
+  std::string error;
+  palettePass_ = device_->CreateCompute(cd, &error);
+  if (!palettePass_) fprintf(stderr, "render: the land beyond the map takes plain colours: %s\n", error.c_str());
+}
+
 gfx::Texture BeyondLand::Palette(gfx::Device* device, Terrain& terrain) {
   if (paletteMade_ || !read_) return palette_;
   paletteMade_ = true;  // (once: it dispatches)
   device_ = device;
-  if (!paletteTried_) {
-    paletteTried_ = true;
-    gfx::ComputeDesc cd;
-    cd.name = "the land beyond the map: the map's colours";
-    const std::string palette = std::string(kViewShaderBlock) + kPalette;
-    cd.source = palette;
-    std::string error;
-    palettePass_ = device_->CreateCompute(cd, &error);
-    if (!palettePass_) fprintf(stderr, "render: the land beyond the map takes plain colours: %s\n", error.c_str());
-  }
+  PalettePass();
   if (!palettePass_) return {};
   const gfx::Texture colours = terrain.GroundColours();
   if (colours) {
@@ -467,38 +467,89 @@ gfx::Texture BeyondLand::Palette(gfx::Device* device, Terrain& terrain) {
   return palette_;
 }
 
+void BeyondLand::PreparePipelines(gfx::Device* device) {
+  if (tried_) return;
+  device_ = device;
+  tried_ = true;
+  failed_ = !MakePipelines();
+  if (!failed_) PalettePass();
+}
+
+bool BeyondLand::PipelinesReady(gfx::Device* device) {
+  device->BeginBackgroundPipelines();
+  PreparePipelines(device);
+  device->EndBackgroundPipelines();
+  bool ready = true;
+  for (gfx::Pipeline p : {pipeline_, palettePass_})
+    if (p && !device->PipelineReady(p)) device->HurryPipeline(p), ready = false;
+  return ready;
+}
+
 void BeyondLand::Prepare(gfx::Device* device, bool on, Terrain& terrain) {
   now_ = false;
   if (!on || failed_ || !read_ || terrain.beyondReach <= 0) return;
   device_ = device;
-  if (!tried_) {
-    tried_ = true;
-    failed_ = !MakePipelines();
-    if (failed_) return;
+  PreparePipelines(device);
+  if (failed_) return;
+  // (the ground beyond the edge now goes out another distance: the map's sculpted surround on or off, surround.h)
+  if (land_.reach != terrain.beyondReach) std::swap(land_, other_);
+  if (land_.reach != terrain.beyondReach && !mayWait) {  // [edgelive] (the player's "Look" changed while it is being made)
+    if (!Ready(device, terrain.beyondReach)) return;
+    if (land_.reach != terrain.beyondReach) std::swap(land_, other_);
   }
-  if (made_ && madeReach_ != terrain.beyondReach) {
-    // (the ground beyond the edge now goes out another distance: the map's sculpted surround on or off, surround.h)
-    for (gfx::Buffer* b : {&vertices_, &indices_})
-      if (*b) device_->Destroy(*b);
-    if (heights_) device_->Destroy(heights_);
-    vertices_ = indices_ = {};
-    heights_ = {};
-    indexCount_ = 0;
-    made_ = false;
+  if (land_.reach != terrain.beyondReach) {
+    if (!making_.valid() || makingReach_ != terrain.beyondReach) {
+      LetGo(&land_);
+      land_ = Make(terrain.beyondReach, true);
+    } else {  // (wanted at once after all: waited for)
+      LetGo(&land_);
+      land_ = making_.get();
+    }
+    Finish(&land_);
   }
-  if (!made_) {
-    Make(terrain.beyondReach);
-    madeReach_ = terrain.beyondReach;
-    made_ = true;
+  if (land_.heights) Palette(device, terrain);
+  now_ = land_.indexCount > 0;
+}
+
+bool BeyondLand::Ready(gfx::Device* device, float reach) {
+  if (failed_ || !read_ || reach <= 0 || land_.reach == reach || other_.reach == reach) return true;
+  device_ = device;
+  if (!making_.valid()) {
+    makingReach_ = reach;
+    making_ = std::async(std::launch::async, [this, reach] { return Make(reach, false); });
+    return false;
   }
-  if (heights_) Palette(device, terrain);
-  now_ = indexCount_ > 0;
+  if (making_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+  LetGo(&other_);
+  other_ = making_.get();
+  Finish(&other_);
+  return other_.reach == reach;  // (another reach was asked for meanwhile: that one next)
+}
+
+void BeyondLand::Finish(Land* land) {
+  if (land->madeVertices) land->vertices = device_->FinishBuffer(std::move(land->madeVertices));
+  if (land->madeIndices) land->indices = device_->FinishBuffer(std::move(land->madeIndices));
+  if (land->madeHeights) land->heights = device_->FinishTexture(std::move(land->madeHeights));
+  if (land->indexCount == 0 || (land->vertices && land->indices && land->heights)) return;  // (nothing to draw, or all there)
+  land->indexCount = 0;
+  if (++madeTries_ < 3) land->reach = 0;  // (made again)
+}
+
+void BeyondLand::LetGo(Land* land) {
+  if (device_) {
+    if (land->vertices) device_->Destroy(land->vertices);
+    if (land->indices) device_->Destroy(land->indices);
+    if (land->heights) device_->Destroy(land->heights);
+  }
+  *land = Land{};
 }
 
 // The land far off, made for the map read (Forget) the first time it is wanted: the ring's points (on the workers),
 // which way land lies from what the map's edges hold, their normals, and the triangles that are above the sea.
-void BeyondLand::Make(float reach) {
+BeyondLand::Land BeyondLand::Make(float reach, bool workers) const {
   const auto started = std::chrono::steady_clock::now();
+  Land made;
+  made.reach = reach;
   const float W = mapSize_[0], H = mapSize_[1];
   const float size = std::max(W, H);
   // (the land's features as large as the map's, within reason: round a small map they are not toys, round a huge one
@@ -507,9 +558,9 @@ void BeyondLand::Make(float reach) {
   const uint32_t seed = seed_;
   const std::array<float, kDirections>& landward = landward_;
   const std::array<float, kDirections>& highness = highness_;
-  start_ = reach + std::max(begin, 0.0f) * size;
-  inner_ = std::min(W, H) * 0.5f + start_;
-  outer_ = std::max(inner_ * 1.5f, std::sqrt(W * W + H * H) * 0.5f + std::max(end, begin + 0.5f) * size);
+  const float start_ = made.start = reach + std::max(begin, 0.0f) * size;
+  const float inner_ = made.inner = std::min(W, H) * 0.5f + start_;
+  const float outer_ = made.outer = std::max(inner_ * 1.5f, std::sqrt(W * W + H * H) * 0.5f + std::max(end, begin + 0.5f) * size);
 
   float landAround = 0;  // (how much of the map's edges is land, all round)
   for (float l : landward) landAround += l;
@@ -517,13 +568,13 @@ void BeyondLand::Make(float reach) {
 
   // The ring's points: `round_` round, `rings_` out, each ring a little farther than the one before (the same share),
   // so that they lie about as far apart round as out, closer together near the map.
-  round_ = 768;
-  rings_ = 160;
+  const int round_ = made.round = 768;
+  const int rings_ = made.rings = 160;
   const float logRatio = std::log(outer_ / inner_);
   std::vector<float> height(static_cast<size_t>(round_) * static_cast<size_t>(rings_));
   std::vector<float> landShare(height.size()), rock(height.size());
   const float islandShare = std::max(islands, 0.0f);
-  Jobs::Shared().Run(rings_, [&](int i) {
+  const std::function<void(int)> ring = [&](int i) {
     const float r = inner_ * std::exp(logRatio * static_cast<float>(i) / static_cast<float>(rings_ - 1));
     const float outward = static_cast<float>(i) / static_cast<float>(rings_ - 1);
     for (int a = 0; a < round_; ++a) {
@@ -575,7 +626,10 @@ void BeyondLand::Make(float reach) {
       landShare[n] = inland;
       rock[n] = rocky;
     }
-  });
+  };
+  if (workers) Jobs::Shared().Run(rings_, ring);
+  else
+    for (int i = 0; i < rings_; ++i) ring(i);
 
   // the points, with their normals from their neighbours round and out
   auto place = [&](int a, int i) {
@@ -608,49 +662,49 @@ void BeyondLand::Make(float reach) {
       highestMade = std::max(highestMade, most);
       for (uint32_t c : {q[0], q[2], q[1], q[1], q[2], q[3]}) list.push_back(c);
     }
-  top_ = std::max(highestMade - sea_, 1.0f);
-  indexCount_ = static_cast<uint32_t>(list.size());
+  made.top = std::max(highestMade - sea_, 1.0f);
+  const uint32_t indexCount_ = made.indexCount = static_cast<uint32_t>(list.size());
   if (!list.empty()) {
     gfx::BufferDesc vb;
     vb.stride = sizeof(LandVertex);
     vb.size = static_cast<uint32_t>(points.size() * sizeof(LandVertex));
     vb.data = points.data();
-    vertices_ = device_->CreateBuffer(vb);
+    made.madeVertices = device_->PrepareBuffer(vb);
     gfx::BufferDesc ib;
     ib.kind = gfx::BufferKind::Index;
     ib.stride = 4;
     ib.size = static_cast<uint32_t>(list.size() * sizeof(uint32_t));
     ib.data = list.data();
-    indices_ = device_->CreateBuffer(ib);
+    made.madeIndices = device_->PrepareBuffer(ib);
     gfx::TextureDesc td;
     td.width = round_;
     td.height = rings_;
     td.format = gfx::Format::R32F;
     td.data = height.data();
     td.dataSize = height.size() * sizeof(float);
-    heights_ = device_->CreateTexture(td);
-    if (!vertices_ || !indices_ || !heights_) indexCount_ = 0;
+    made.madeHeights = device_->PrepareTexture(td);
   }
   printf("render: the land far off: %u triangles, from %.0f to %.0f world units round the map's middle, the map's edges %.0f%% land "
          "(made in %.0f ms)\n",
          indexCount_ / 3, inner_, outer_, 100 * landAround,
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+  return made;
 }
 
 void BeyondLand::Draw(const View& view) {
-  if (!now_ || !indexCount_) return;
+  if (!now_ || !land_.indexCount) return;
   LandConstants c = {};
   c.ring[0] = middle_[0];
   c.ring[1] = middle_[1];
-  c.ring[2] = inner_;
-  c.ring[3] = std::log(outer_ / inner_);
-  c.grid[0] = static_cast<float>(round_);
-  c.grid[1] = static_cast<float>(rings_);
+  c.ring[2] = land_.inner;
+  c.ring[3] = std::log(land_.outer / land_.inner);
+  c.grid[0] = static_cast<float>(land_.round);
+  c.grid[1] = static_cast<float>(land_.rings);
   c.grid[2] = sea_;
-  c.grid[3] = top_;
+  c.grid[3] = land_.top;
   c.look[0] = HazeNow();  // ([hazeamt])
   c.look[1] = std::max(mountains, 1.0f) * snowline;
-  c.look[2] = start_;
+  c.look[2] = land_.start;
   c.look[3] = 0.15f * std::max(mapSize_[0], mapSize_[1]);
   c.more[0] = std::max(softness, 1e-3f);
   c.more[1] = palette_ && paletteMade_ ? 1.0f : 0.0f;
@@ -659,11 +713,11 @@ void BeyondLand::Draw(const View& view) {
   device_->SetPipeline(pipeline_);
   device_->SetConstants(0, &view.constants, sizeof view.constants);
   device_->SetConstants(1, &c, sizeof c);
-  device_->SetTexture(0, heights_);
-  device_->SetTexture(1, palette_ ? palette_ : heights_);
-  device_->SetVertexBuffer(vertices_);
-  device_->SetIndexBuffer(indices_);
-  device_->DrawIndexed(indexCount_);
+  device_->SetTexture(0, land_.heights);
+  device_->SetTexture(1, palette_ ? palette_ : land_.heights);
+  device_->SetVertexBuffer(land_.vertices);
+  device_->SetIndexBuffer(land_.indices);
+  device_->DrawIndexed(land_.indexCount);
 }
 
 }  // namespace render
