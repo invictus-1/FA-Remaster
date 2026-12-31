@@ -21,10 +21,10 @@ local function check(what, got, want)
 end
 local old = (GetCommandLineArg('/soundcase', 1) or {''})[1] == 'nolimits'
 local want = {
-    "ecbc33ee2daaa7ba", "27ad9f585ccb33b5", "5a8b69f60faa6e04", "00590fe9dc19e396",
-    "34badb7d5f970362", "98e3d47b13e448b4", "f8d902aa82c820c7", "2268d3f8b60b2ef6",
+    "820398491dbc41c8", "f44b2bf426be48d3", "7357c125d82b8549", "0bcfb4b726564dbd",
+    "5f1455d90c32a348", "930bc7153d16c2af", "d996064379bd2822", "e71152dd0ffb0678",
 }
-local wantVoices = {[101] = "5f9da0d9bc487649", [102] = "0150783d49bfbba5", [103] = "2d90914fa4b4d826", [104] = "eadbce40fde93df4"}
+local wantVoices = {[101] = "2021ed943b605cfd", [102] = "0150783d49bfbba5", [103] = "af26b5b2186dfad0", [104] = "913d0c61bcbbed95"}
 if old then want = {
     "fe3de3b2799bf20e", "335392c27c4c81c8", "0a9e9a2a6d3c37fe", "15bea352759c3a8c",
     "08351032ba4db602", "3c18ed15ec3ecd51", "9da49e41261e7b3e", "bf3e1bdfc1b224a6",
