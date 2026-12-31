@@ -77,9 +77,28 @@ ForkThread(function()
         at = at or places[pick.id]
         moho64ui_MouseMove(at[1], at[2])
         WaitSeconds(0.3)
-        check("the mouse finds it", moho64ui_HoveredUnit() == pick.id, moho64ui_HoveredUnit())
         local info = GetRolloverInfo() or {}
+        check("the mouse finds it", info.blueprintId ~= nil, tostring(info.blueprintId))
         check("the panel says unknown and no health", info.blueprintId == "unknown" and info.health == nil and info.userUnit == nil, tostring(info.blueprintId) .. " " .. tostring(info.health))
+        -- and the jammer itself, as unknown as they are: nothing differs that a script can ask
+        local function asked(id)
+            local u, h = GetUnitById(id), GetRolloverInfo() or {}
+            local keys = {}
+            for k in h do table.insert(keys, tostring(k)) end
+            table.sort(keys)
+            return "hovered " .. tostring(moho64ui_HoveredUnit()) .. ", most health " .. (u and u:GetMaxHealth() or "-") .. ", health " .. (u and u:GetHealth() or "-") ..
+                ", told " .. table.concat(keys, " ") .. ", name " .. tostring(h.blueprintId)
+        end
+        local false1, real = asked(pick.id)
+        if own then
+            local o = view:Project(own:GetPosition())
+            moho64ui_MouseMove(o[1], o[2])
+            WaitSeconds(0.3)
+            real = asked(jammer)
+            moho64ui_MouseMove(at[1], at[2])
+            WaitSeconds(0.3)
+        end
+        check("the jammer itself tells the same", false1 == real, tostring(false1) .. " / " .. tostring(real))
         check("the right click is an attack", view:GetRightMouseButtonOrder() == "RULEUCC_Attack", view:GetRightMouseButtonOrder())
         issued = {}
         moho64ui_MouseButton("Right", true, at[1], at[2])
@@ -94,7 +113,7 @@ ForkThread(function()
     -- seen through: eyes of ours among them
     for i = 0, 3 do make(army, 'uea0101', ex + math.cos(i * 1.57) * 12, ez + math.sin(i * 1.57) * 12, "eyes" .. i) end
     WaitSeconds(3)
-    check("seen through, they are gone", table.getn(moho64ui_FalseBlips()) < table.getn(fakes), table.getn(moho64ui_FalseBlips()) .. " of " .. table.getn(fakes))
+    check("seen through, they are gone", table.getn(moho64ui_FalseBlips()) == 0, table.getn(moho64ui_FalseBlips()) .. " of " .. table.getn(fakes))
     LOG("TEST done: " .. failed .. " failed")
     ExitGame()
 end)

@@ -6861,12 +6861,14 @@ void RefreshUserUnits(lua_State* L) {
     FakeBlipViews(*sim, sim->focusArmy + 1, &store.fakesHere);
     const SimBlueprints* const bps = SimBlueprints::From(L);
     for (const FakeBlipView& f : store.fakesHere) {
-      if (f.recon & kReconKnownFake) continue;
+      // (nor one that no radar holds at the moment: it has no icon either, and its place moves on with its jammer's)
+      if ((f.recon & kReconKnownFake) || !(f.recon & (kReconRadar | kReconSonar | kReconOmni | kReconSeenNow))) continue;
       UnitView v;
       v.id = f.id, v.blueprint = f.blueprint, v.army = f.army, v.layer = f.layer, v.recon = f.recon;
       std::memcpy(v.position, f.position, sizeof v.position);
       std::memcpy(v.orientation, f.orientation, sizeof v.orientation);
       if (const BlueprintInfo* bp = bps ? bps->Find(f.blueprint) : nullptr) v.categoryIndex = bp->entityIndex;
+      if (const Entity* blip = sim->FindEntityById(f.id)) v.health = blip->health, v.maxHealth = blip->maxHealth;  // (its jammer's)
       views.push_back(std::move(v));
     }
   }
@@ -7101,10 +7103,14 @@ void RegisterUserUnitBindings(lua_State* L) {
   lua_register(L, "moho64ui_ReclaimableAt", l_ReclaimableAtForTests);
   lua_register(L, "moho64ui_FalseBlips", l_FalseBlipsForTests);
   // moho64ui_HoveredUnit() -> the entity id (its text) of the unit under the mouse, of any army, or nil. For the ring of
-  // pings: GetRolloverInfo names no unit of another army.
+  // pings: GetRolloverInfo names no unit of another army. Nil for a blip never made out: a jammer's false one has an id of
+  // another kind than a unit's.
   lua_register(L, "moho64ui_HoveredUnit", [](lua_State* L) -> int {
     const uint32_t under = UnitUnderMouse(L);
     if (under == 0xffffffffu) return 0;
+    UnitStore& store = Store(L);
+    auto it = store.units.find(under);
+    if (it == store.units.end() || IsFalseBlip(under) || !(ReconBitsOf(L, it->second.get()) & (kReconSeenNow | kReconSeenEver))) return 0;
     lua_pushstring(L, std::to_string(under).c_str());
     return 1;
   });

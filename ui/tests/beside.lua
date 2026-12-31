@@ -118,9 +118,10 @@ ForkThread(function()
     local far
     for i = 0, 15 do  -- (on dry land, 80 from the commander: the map's water stands lower than his feet)
         local fx, fz = p[1] + 80 * math.cos(i * 0.39), p[3] + 80 * math.sin(i * 0.39)
-        if not far and tonumber(ask('OrdersHeight', {"far", fx, fz}, "height_far")) > p[2] - 0.6 then far = {fx, fz} end
+        if not far and (tonumber(ask('OrdersHeight', {"far", fx, fz}, "height_far")) or "") or 0) > p[2] - 0.6 then far = {fx, fz} end
     end
     check("dry land for a building seen once", far ~= nil, far and far[1] .. " " .. far[2])
+    far = far or {p[1] + 80, p[3]}
     local kept = make(2, 'ueb1201', far[1], far[2], "kept")
     make(army, 'uel0105', far[1] + 6, far[2] + 6, "scout")
     WaitSeconds(2)
