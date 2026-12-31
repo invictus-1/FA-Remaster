@@ -145,6 +145,14 @@ ForkThread(function()
     check("(a box drawn small again is no click)", table.getn(GetSelectedUnits() or {}) <= 1, table.getn(GetSelectedUnits() or {}))
     SelectUnits(nil)
 
+    -- the key for "the same kind": every one on the map, not only those on the screen (0x866083)
+    SelectUnits({GetUnitById(tanks[1])})
+    look(p[1] + 60, p[3] - 60, 40)
+    ConExecute("UI_ExpandCurrentSelection")
+    WaitSeconds(0.2)
+    check("the same kind: every one, also off the screen", table.getn(GetSelectedUnits() or {}) == 4, table.getn(GetSelectedUnits() or {}))
+    SelectUnits(nil)
+
     -- 3. Shift: the build orders' sites, nothing selected, no build mode
     local builder = make(army, 'uel0105', p[1] + 20, p[3] - 20, "builder")
     WaitSeconds(1)

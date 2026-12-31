@@ -4197,17 +4197,10 @@ void ExpandCurrentSelection(lua_State* L) {
   const int focusArmy = FocusArmyNow(L);
   UnitStore& store = Store(L);
   std::vector<UserUnit*> now = store.selection, asked;
-  std::vector<uint32_t> ids;
-  if (UnitsOnScreen(L, &ids)) {
-    std::sort(ids.begin(), ids.end());
-    for (uint32_t id : ids) {
-      auto it = store.units.find(id);
-      if (it != store.units.end()) asked.push_back(it->second.get());
-    }
-  } else {
-    for (auto& [id, u] : store.units)
-      if (PlaceInCameraView(L, u->view.position)) asked.push_back(u.get());
-  }
+  // (every unit of the map, in id order: READ 2026-12-31, 0x866083 is the call UI_SelectByCategory makes without +inview;
+  // the camera it is handed is only asked for, 0x866044. The game's own text for the key says "in view".)
+  for (auto& [id, u] : store.units) asked.push_back(u.get());
+  std::sort(asked.begin(), asked.end(), [](const UserUnit* a, const UserUnit* b) { return a->view.id < b->view.id; });
   for (UserUnit* u : asked) {
     if (u->gone || u->view.dead || !u->view.selectable || u->view.army != focusArmy + 1) continue;
     if (InCategory(L, u, "WALL") || std::find(now.begin(), now.end(), u) != now.end()) continue;
