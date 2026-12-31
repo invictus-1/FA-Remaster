@@ -23,9 +23,9 @@ local function up() return Advice.Controls.box and not IsDestroyed(Advice.Contro
 
 ForkThread(function()
     WaitSeconds(6)
-    -- (the message waits for the list of cards, three looks at most: longer where the card is busy)
+    -- (the message waits for the list of cards, ten looks at most: longer where the card is busy)
     local waited = 6
-    while turn ~= 5 and turn ~= 7 and Notice.State.state == 'off' and waited < 16 do
+    while turn ~= 5 and turn ~= 7 and Notice.State.state == 'off' and waited < 32 do
         WaitSeconds(0.5)
         waited = waited + 0.5
     end
