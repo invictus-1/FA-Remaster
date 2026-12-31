@@ -420,7 +420,7 @@ const float kHumWithin = 40.0f, kHumEnds = 50.0f;
 // The place given to the listener here is the camera's EYE. The original's is another (the call that hands it over,
 // CUserSoundManager::Frame 0x8ab7ee..0x8ab869, READ 2026-12-31): straight above the place the camera looks at, as high
 // over it as the camera's zoom, however the camera leans. That way is MOHO64UI_SOUND_RULES=listener, off until it is
-// heard: close and leaning it is louder than the eye's, from far out softer. (For some hours of 2026-10-13 this took the place the camera
+// heard; how much louder or softer it makes the world is not measured. (For some hours of 2026-10-13 this took the place the camera
 // looks at instead: wrong, the camera's height then made no difference, and Chris heard at
 // once that it does in the original.)
 float SoundSystem::Heard(const std::vector<uint32_t>& curves, const float position[3], float* left, float* right) const {
