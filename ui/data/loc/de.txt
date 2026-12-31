@@ -2325,8 +2325,8 @@ tr: Alle Computergegner heraus. Sie bleiben, und geschlossene Plätze bleiben zu
 en: Unit Models
 tr: Einheitenmodelle
 
-en: The remastered units, or the original game's. You can change it during a match too. Only the picture changes.
-tr: Die Remastered-Einheiten oder die des Originalspiels. Lässt sich auch während einer Partie ändern. Nur das Bild ändert sich.
+en: The units and buildings as remastered, or as in the original game. During a match the change shows after a moment, on all of them at once. Shot trails, hits, explosions, shields and build effects follow Remastered Effects instead.
+tr: Einheiten und Gebäude im Remaster oder wie im Originalspiel. Während einer Partie erscheint die Änderung nach einem Moment, bei allen zugleich. Schussspuren, Treffer, Explosionen, Schilde und Baueffekte folgen stattdessen den Remastered-Effekten.
 
 en: As in the Lobby
 tr: Wie in der Lobby

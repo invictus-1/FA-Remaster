@@ -118,23 +118,13 @@ void WaterLooks(render::World& w, const LookSettings& looks) {
   w.streams.clear = looks.clearStreams ? 15 : 0;
   w.water.ripples.shipWaves = looks.shipWaves;
 }
-// The original game's units or ours (the player's "Unit Models"), for a renderer that has the switch.
-template <class W>
-void UnitModels(W& w, bool original) {
-  if constexpr (requires { w.originalUnits = original; }) w.originalUnits = original;
-}
-template <class W>
-bool OriginalUnits(const W& w) {
-  if constexpr (requires { w.originalUnits; }) return w.originalUnits;
-  else return false;
-}
 // The player's looks that are the world's own switches (the Options menu's Remastered tab), on `w`: each frame on the
 // world shown (Picture::SetScene), and on a game's world before it opens behind the window's picture (BeginWindowMap's
 // `before`: what its opening and its unseen first frames make is then made for them). `photoLook`: the Photographic
 // Look's grade set too (on a change only: Named sets the grade, the eye and lens keep theirs).
 void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
   w.look = looks.originalLook ? render::Look::Original : render::Look::Modern;  // (the player's "Look")
-  UnitModels(w, looks.originalUnits);
+  w.originalUnits = looks.originalUnits;  // (the player's "Unit Models"; in a running match shown once the other set is made)
   w.ribbons.tracers = looks.tracers;
   w.ribbons.contrailVapour = looks.contrailVapour;  // (Vapour Contrails: vapour, or the earlier bright trail; render 74a8c0c7)
   w.surroundTreeShadows = looks.outsideShadows;  // (Shadows of Trees Outside the Map; render ffc7877c)
@@ -2768,8 +2758,8 @@ namespace {
 // different game from the first beat. Refused here, LaunchReplaySession answers false and the game's own Replay
 // dialog says so (/lua/ui/dialogs/replay.lua 69, "Unable to launch replay"); the reason goes to the log.
 // The original's own checks before its session begins (VCR_SetupReplaySession 0x8765e0): the file opens (0x87664d);
-// its version line is this exe's own (0x876678-0x8766d7: ours plays 3839 and 3840 and tries any other by 3839's
-// rules with a warning, the engine's rule in Sim::Start, so that is no refusal here); the 13 bytes after it are
+// its version line is this exe's own (0x876678-0x8766d7: ours plays 3839, 3840 and 3841 and tries a newer one by
+// 3841's rules with a warning, the engine's rule in Sim::Start, so that is no refusal here); the 13 bytes after it are
 // "Replay v1.9" and its line end (read at 0x8767a1, compared with the text at 0xdfe640 up to 0x87681d). The map, the lists and the mods are OURS: the original starts
 // such a replay and fails or plays wrong in its load (INFERRED: not read there).
 // Whose game files a replay or a saved game was made with, when they are not the kind played now (Chris, 2026-12-22: with
@@ -6101,7 +6091,9 @@ void GameSession::PushDeviceState(lua_State* L) {
     lua_pushstring(L, "world");
     lua_newtable(L);
     boolean("originalLook", w->look == render::Look::Original);
-    boolean("originalUnits", OriginalUnits(*w));
+    boolean("originalUnits", w->originalUnits);
+    boolean("unitsChanging", w->UnitsChanging());  // (asked for, the other units not shown yet)
+    boolean("edgeChanging", w->EdgeChanging());    // (the same of the map's edge)
     boolean("legacyCampaign", w->legacyCampaign);  // (the Legacy Campaign Look as this world was opened with it; a recovery keeps it)
     boolean("legacyMap", w->legacyMap);  // (and whether it applied: a campaign map in its own look)
     boolean("tracers", w->ribbons.tracers);

@@ -5736,6 +5736,8 @@ int main(int argc, char** argv) {
         printf("live: frame %d: %s\n", frameCount, l.what.c_str());
         if (l.what == "remastered" || l.what == "original") {
           world.look = l.what == "original" ? Look::Original : Look::Modern;
+        } else if (l.what == "ours" || l.what == "theirs") {  // [unitslive]
+          world.originalUnits = l.what == "theirs";
         } else {
           world.frame = l.what == "machinery";
           world.worldBeyond = !world.frame;

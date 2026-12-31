@@ -2,32 +2,38 @@
 -- the entire game"): in a big running battle, in a real window, each option of the Video and the Remastered tab is set to each of its
 -- values and back, and the longest time between two frames after the switch is taken; the slow ones a second time (what was read is kept).
 --   moho64ui --stage setup --window --size 2560x1440 --session <a big match> --fast-forward <beat> --game-lua ui/tests/options_smooth.lua
---            --prefs <a copy, no frame limit> --frames 20000000 --log out.log [-- /only <pattern>] [/slow <ms>] [/zoom <zoom>] [/watch <seconds>]
+--            --prefs <a copy, no frame limit> --frames 20000000 --log out.log [-- /only <pattern>] [/slow <ms>] [/zoom <zoom>] [/watch <seconds>] [/from <beat>]
 -- Lines: "SMOOTH base ...", "SMOOTH <pass> <key> <from> -> <to>: longest <ms> ms after <s> s, <n> frames over 50 ms, <ms> ms lost, set itself <ms> ms".
 local O = import('/lua/options/options.lua')
 local Prefs = import('/lua/user/prefs.lua')
 local function Arg(name, other) return (GetCommandLineArg(name, 1) or {})[1] or other end
-local only, slow, watch = Arg("/only"), tonumber(Arg("/slow", "60")), tonumber(Arg("/watch", "2.5"))
-local leave = {primary_adapter = true, secondary_adapter = true, selectedlanguage = true, remaster_graphics_api = true, remaster_graphics_card = true,
+local only, slow, watch = Arg("/only"), tonumber(Arg("/slow", "60")), tonumber(Arg("/watch", "1.5"))
+local leave = {primary_adapter = true, lock_fullscreen_cursor_to_window = true, secondary_adapter = true, selectedlanguage = true, remaster_graphics_api = true, remaster_graphics_card = true,
     remaster_frame_rate = true, vsync = true}
 local now = moho64ui_WallSeconds
--- the frames of the next `seconds`: the longest, when it came, how many over 50 ms, what they took beyond 50 ms together, how many in all
-local function Frames(seconds, from)
+-- the frames of the next `seconds` (longer while long ones still come, eight seconds at most): the longest, when it came, how many over 50 ms, what they took beyond 50 ms together, how many in all
+-- (`world`: until what was asked of the world shows too, a minute at most, and `seconds` after that; when it showed: the last answer)
+local function Pending() local w = (moho64ui_DeviceState() or {}).world or {} return w.unitsChanging or w.edgeChanging end
+local function Frames(seconds, from, world)
     local start, last = from or now(), from or now()
-    local longest, at, over, lost, n = 0, 0, 0, 0, 0
+    local shown = start
+    local longest, at, over, lost, n, late = 0, 0, 0, 0, 0, start
     repeat
         WaitFrames(1)
         local t = now()
         local ms = (t - last) * 1000
         n = n + 1
         if ms > longest then longest, at = ms, t - start end
-        if ms > 50 then over, lost = over + 1, lost + ms - 50 end
+        if ms > 50 then over, lost, late = over + 1, lost + ms - 50, t end
         last = t
-    until last - start >= seconds
-    return longest, at, over, lost, n
+        if world and shown - start < 60 and Pending() then shown = t end
+    until last - shown >= seconds and (last - late > 0.7 or last - shown > 8)
+    return longest, at, over, lost, n, shown - start
 end
 ForkThread(function()
     WaitSeconds(3)
+    local ahead = tonumber(Arg("/from", "0"))  -- (the beat the fast-forward ends at)
+    while GameTick() < ahead + 20 do WaitFrames(1) end
     local cam = GetCamera("WorldCamera")
     local x, z = tonumber(Arg("/atx")), tonumber(Arg("/atz"))
     if not x then  -- (where the player's commander stands, unless told)
@@ -47,6 +53,7 @@ ForkThread(function()
     end
     local slowOnes = {}
     local function Walk(item, pass)
+        local seconds = pass == 1 and watch or watch * 2.5  -- (what comes late is this switch's, not the next one's)
         local own = (Prefs.GetFromCurrentProfile('options') or {})[item.key]
         if own == nil then own = item.default end
         local values, custom = {}, item.custom or {}
@@ -66,9 +73,9 @@ ForkThread(function()
                 end
             end
             local set = (now() - from) * 1000
-            local longest, at, over, lost = Frames(watch, from)
-            LOG(string.format("SMOOTH %d %s %s -> %s: longest %.0f ms after %.2f s, %d frames over 50 ms, %.0f ms lost, set itself %.0f ms",
-                pass, item.key, tostring(was), tostring(value), longest, at, over, lost, set))
+            local longest, at, over, lost, _, shown = Frames(seconds, from, true)
+            LOG(string.format("SMOOTH %d %s %s -> %s: longest %.0f ms after %.2f s, %d frames over 50 ms, %.0f ms lost, set itself %.0f ms, shown after %.2f s",
+                pass, item.key, tostring(was), tostring(value), longest, at, over, lost, set, shown))
             if longest > worst then worst = longest end
             was = value
         end

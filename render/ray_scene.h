@@ -252,7 +252,11 @@ class RayScene {
   // [session] A model's structure (its coarsest solid level's, as Build takes it) made now, ahead of the frame that first
   // has it (World::MakeSessionModels: on a map's loading thread, where the driver's sizing of it is done off the frames'
   // thread, gfx.h DescribeGeometry); Build takes it from here the first time it sees that level. Not while Build runs.
-  void PrepareModel(const Model* model);
+  // [unitslive] (`whole`: its colours and triangles too, by the next Builds, a few models each: all done once Prepared)
+  void PrepareModel(const Model* model, bool whole = false);
+  bool Prepared() const { return prepared_.empty(); }
+  // [unitslive] No more than this for levels seen the first time in one frame, the others from the next on (0: all at once).
+  float makeMs = 0;
   // [cardcost] The scene refitted where only where things stand has changed since the frame before (gfx.h, RefitScene):
   // the models' own structures are kept already; the scene over them is then refitted in place instead of built again,
   // and built again at least every `refitEvery` frames (a refitted tree serves the rays the worse the more has moved).
@@ -303,6 +307,7 @@ class RayScene {
   };
   std::vector<NewTable> newTables_;
   std::vector<const ModelLod*> recolour_;  // [proplooks]
+  std::vector<const ModelLod*> prepared_;  // [unitslive] (PrepareModel's, not worked out yet)
   void Average(const ModelLod& lod, uint32_t colour);
   gfx::Structure scene_, ground_, water_;
   gfx::Buffer groundVertices_, groundIndices_, waterVertices_;

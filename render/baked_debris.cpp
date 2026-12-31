@@ -67,6 +67,7 @@ std::vector<std::vector<Vec3>> ChunkPoints(const std::string& file, const std::v
 }  // namespace
 
 BakedDebris::Set* BakedDebris::SetOf(const std::string& unitId) {
+  if (models && models->UnitsPlain()) return nullptr;  // [unitslive] (the parts of our models)
   const std::string id = Lower(unitId);
   auto it = sets_.find(id);
   if (it != sets_.end()) return it->second.get();
@@ -420,7 +421,8 @@ void BakedDebris::MatchWrecks(double clock) {
   for (auto it = wrecks_.begin(); it != wrecks_.end();) it = it->second.frame != frame_ || !it->second.set ? wrecks_.erase(it) : std::next(it);
   deaths_.erase(std::remove_if(deaths_.begin(), deaths_.end(),
                                [&](const std::unique_ptr<Death>& d) {
-                                 const bool gone = d->prop && !wrecks_.count(d->prop);
+                                 const auto w = wrecks_.find(d->prop);
+                                 const bool gone = d->prop && (w == wrecks_.end() || w->second.set != d->set);
                                  if (gone) Drop(*d);
                                  return gone;
                                }),
@@ -499,6 +501,13 @@ void BakedDebris::Update(double clock, Vec3 eye, MeshRenderer* meshes) {
     deaths_.clear();
   }
   clock_ = clock;
+  if (models && models->UnitsPlain()) {  // [unitslive] (the game's own units are drawn: the piles that lie wait unseen, what flew is over)
+    for (size_t k = 0; k < deaths_.size();)
+      if (deaths_[k]->prop) ++k;
+      else Drop(*deaths_[k]), deaths_.erase(deaths_.begin() + static_cast<std::ptrdiff_t>(k));
+    ++frame_;
+    return;
+  }
   MatchWrecks(clock);  // [debrispile]
   ++frame_;
   auto ground = [&](float x, float z) { return groundHeight ? groundHeight(x, z) : 0.0f; };
@@ -632,7 +641,7 @@ void BakedDebris::Update(double clock, Vec3 eye, MeshRenderer* meshes) {
 }
 
 void BakedDebris::ForEachHot(const std::function<void(Vec3, float, float, float, uint32_t)>& f) const {
-  if (!hot || clock_ < 0) return;
+  if (!hot || clock_ < 0 || (models && models->UnitsPlain())) return;
   for (const auto& d : deaths_) {
     const float age = static_cast<float>(clock_ - d->heatFrom);  // ([debrispile] heatFrom)
     const float seconds = std::min(heat ? heat->WreckSeconds(d->radius) : 55.0f, d->sea ? 2.5f : 1e9f);  // ([debrisairsea])

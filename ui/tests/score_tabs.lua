@@ -312,7 +312,11 @@ ForkThread(function()
     WaitSeconds(3)
     check("the button 'Mass in': its title", title(), LOC("<LOC SCORE_0082>Total Mass Produced"))
     checkGraph("the mass produced", {"resources", "massin", "total"}, mark)
-    local combo = hotstats.combo_graph
+    -- (FAF keeps the graphs' list in a global of its module until 3840, from 3841 on in a local: found on the screen then)
+    local combo = rawget(hotstats, 'combo_graph') or nil
+    if not combo then GetFrame(0):ApplyFunction(function(c)
+        if not combo and not IsDestroyed(c) and c._list and c._list.GetItemCount and c._list:GetItemCount() > 5 then combo = c end
+    end) end
     check("the list of graphs", combo ~= nil and combo._list ~= nil, true)
     if combo and combo._list then
         mark = table.getn(texts) + 1
