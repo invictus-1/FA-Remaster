@@ -73,15 +73,69 @@ ForkThread(function()
     if black then check("and black on the minimap", dot < 14, dot) else check("and dim on the minimap", dot > 20, dot) end
     check("round the commander there is light", near > 25, near)
     if black then check("ground never seen is black", away < 8, away) else check("ground never seen is dim, not black", away > 12, away) end
+    -- what stands on black ground is not told: deposits and what can be reclaimed there
+    local function deposits() local n = 0 for _ in GetDepositsAroundPoint(size[1] / 2, size[2] / 2, 3000, 0) do n = n + 1 end return n end
+    local function reclaims(at)
+        local n = 0
+        for x = -10, 10 do for z = -10, 10 do if moho64ui_CanReclaimAt(at[1] + x * 6, at[3] + z * 6, 3) then n = n + 1 end end end
+        return n
+    end
+    local known = deposits()
+    if start then
+        SelectUnits({start})
+        WaitSeconds(0.3)
+        local here, there = reclaims(p), reclaims(far)
+        check("something to reclaim is near the commander", here > 0, here)
+        if black then check("nothing to reclaim is told on black ground", there == 0, there) else check("and far away too", there > 0, there) end
+    end
     ConExecute("SetFocusArmy -1")
     WaitSeconds(1)
     local watched = bright(far)
     check("a watcher without an army sees it", watched > 25, watched)
+    local all = deposits()
+    if black then check("the army knows few of the deposits, a watcher all", known > 0 and known < all / 2, known .. " of " .. all)
+    else check("the army knows every deposit", known == all, known .. " of " .. all) end
     ConExecute("SetFocusArmy 0")
     WaitSeconds(1)
     local again = bright(far)
     check("back with the army it is as before", math.abs(again - away) < 6, again)
+    -- ground once seen stays known: after the commander has gone, for a watcher who comes back, and in the saved game
+    if Arg("/load") then
+        local was = GetPreference("black_ground_was")
+        local b = bright(was)
+        check("in the loaded game the ground left behind is still known", b > 9, b)
+    end
     if Arg("/save") then
+        SelectUnits({start})
+        WaitSeconds(0.3)
+        cam:SnapTo(p, nil, 250)
+        WaitSeconds(1)
+        local to = view:Project({p[1] + (far[1] > p[1] and 70 or -70), p[2], p[3]})  -- (a right click, as a player gives a move)
+        moho64ui_MouseMove(to[1], to[2])
+        WaitSeconds(0.2)
+        moho64ui_MouseButton("Right", true, to[1], to[2])
+        moho64ui_MouseButton("Right", false, to[1], to[2])
+        WaitSeconds(0.4)
+        check("the commander is sent away", (start:GetCommandQueue() or {})[1] ~= nil, table.getn(start:GetCommandQueue() or {}))
+        ConExecute("WLD_GameSpeed 10")
+        for i = 1, 600 do
+            WaitSeconds(0.1)
+            if VDist2(start:GetPosition()[1], start:GetPosition()[3], p[1], p[3]) > 45 then break end
+        end
+        ConExecute("WLD_GameSpeed 0")
+        WaitSeconds(1)
+        local b = bright(p)
+        check("the commander is away and his first place is dim, not black", b > 9 and b < near * 0.75, b)
+        ConExecute("SetFocusArmy 1")
+        WaitSeconds(1)
+        b = bright(p)
+        check("another army does not know it", b < 8, b)
+        ConExecute("SetFocusArmy 0")
+        WaitSeconds(1)
+        b = bright(p)
+        check("back with the army it is known", b > 9, b)
+        SetPreference("black_ground_was", {p[1], p[2], p[3]})
+        SavePreferences()
         import("/lua/ui/game/gamemain.lua").QuickSave(Arg("/save"))
         local written
         for i = 1, 200 do

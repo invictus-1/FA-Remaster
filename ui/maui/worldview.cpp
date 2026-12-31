@@ -2123,6 +2123,7 @@ class WorldView : public Control {
     for (const UserState::DepositCopy& d : user->depositsCopy) {
       if (d.type != type) continue;
       const int cx = d.x0 + (d.x1 - d.x0) / 2, cz = d.z0 + (d.z1 - d.z0) / 2;
+      if (!user->GroundSeenAt(static_cast<float>(cx), static_cast<float>(cz))) continue;  // (black ground tells nothing)
       const int dx = cellX - cx, dz = cellZ - cz;
       const float dist = static_cast<float>(std::sqrt(static_cast<double>(dx * dx + dz * dz)));
       if (!(dist < best) || dist > reach) continue;
@@ -3389,7 +3390,7 @@ int l_GetDepositsAroundPoint(lua_State* L) {
     if (type != 0 && d.type != type) continue;
     const float dx = static_cast<float>(d.x0 + d.x1) * 0.5f - x, dz = static_cast<float>(d.z0 + d.z1) * 0.5f - z;
     const float d2 = dx * dx + dz * dz;
-    if (d2 > r2) continue;
+    if (d2 > r2 || !UserState::From(L)->GroundSeenAt(static_cast<float>(d.x0 + d.x1) * 0.5f, static_cast<float>(d.z0 + d.z1) * 0.5f)) continue;
     lua_pushnumber(L, ++n);
     lua_newtable(L);
     const std::pair<const char*, float> fields[] = {{"X1", static_cast<float>(d.x0)}, {"Z1", static_cast<float>(d.z0)},

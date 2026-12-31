@@ -961,6 +961,11 @@ void UserState::CopyFromSimulation() {
   armySourcesCopy.clear();
   for (const auto& a : sim->armies()) armySourcesCopy.push_back(a->sources);
   // (the deposits: the map's script makes them at the start, CreateResourceDeposit; a script may add more)
+  if (const int focus = sim->focusArmy; focus != groundSeenFocus || sim->tick() < groundSeenTick || sim->tick() >= groundSeenTick + 5) {
+    groundSeenFocus = focus, groundSeenTick = sim->tick();
+    if (focus < 0 || !sim->map() || !GroundSeen(*sim, focus + 1, kGroundCells, kGroundCells, &groundSeen)) groundSeen.clear();
+    else groundSeenW = static_cast<float>(sim->map()->width()), groundSeenH = static_cast<float>(sim->map()->height());
+  }
   if (depositsCopy.size() != sim->deposits.size()) {
     depositsCopy.clear();
     for (const ResourceDeposit& d : sim->deposits) depositsCopy.push_back({d.x0, d.z0, d.x1, d.z1, d.type});

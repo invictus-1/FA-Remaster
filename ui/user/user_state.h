@@ -453,6 +453,20 @@ class UserState {
     int x0 = 0, z0 = 0, x1 = 0, z1 = 0, type = 0;
   };
   std::vector<DepositCopy> depositsCopy;
+  // The lobby's Fog of War "Black until Seen" (ours; the engine's GroundSeen): which cells of a kGroundCells square grid over the map the
+  // focus army or an ally has ever had in sight, renewed every half second and with the army the view is for. Empty in every
+  // other match and for a watcher without an army: then all of it counts as seen. What stands on the black ground is not told: no
+  // reclaim label or cursor there, and an extractor's preview does not jump to a deposit there.
+  static constexpr int kGroundCells = 256;
+  std::vector<uint8_t> groundSeen;
+  int groundSeenFocus = -1;
+  uint32_t groundSeenTick = 0;
+  float groundSeenW = 0, groundSeenH = 0;
+  bool GroundSeenAt(float x, float z) const {
+    if (groundSeen.empty()) return true;
+    const int cx = static_cast<int>(x / groundSeenW * kGroundCells), cz = static_cast<int>(z / groundSeenH * kGroundCells);
+    return cx < 0 || cz < 0 || cx >= kGroundCells || cz >= kGroundCells || groundSeen[static_cast<size_t>(cz) * kGroundCells + static_cast<size_t>(cx)] != 0;
+  }
   bool hasWaterCopy = false;
   float waterElevationCopy = 0;
   // The session's state the scripts ask of it (copied with the others, so that asking never waits for a beat): the
