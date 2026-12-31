@@ -150,6 +150,13 @@ class SimFrames {
   std::vector<float> sightJob_, sightShare_;
   std::vector<uint8_t> sightWork_, sightEver_;
   int sightEverOf_ = 0;
+  // [seenkept] only with the lobby option FogOfWar "unexplored": what the game itself has kept of the ground sightGivenOf_ and its
+  // allies have ever seen (moho::GroundSeen), for TakeSight to join to sightEver_; empty: none waits
+  std::vector<uint8_t> sightGiven_;
+  int sightGivenOf_ = 0;
+  // (the simulation's thread alone: for which army it was asked last, and at which beat)
+  int groundAskedOf_ = 0;
+  uint32_t groundAskedAt_ = 0;
   bool sightNew_ = false, sightWasOn_ = false;
   std::vector<FrameEffectEvent> effectEvents_;  // not yet taken
   std::vector<FramePropEvent> propEvents_;      // not yet taken
