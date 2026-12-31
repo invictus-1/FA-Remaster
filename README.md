@@ -6,6 +6,15 @@ simulation that uses more than one core. For solo play, with your own copy of th
 
 <p align="center"><img src="docs/images/showcase/intro.webp" alt="The original game slides over into FA Remastered in three scenes: a battle, a walker at the beach, a march at night" width="100%"></p>
 
+> [!CAUTION]
+> # First release: expect bugs
+> **It is very playable, but it is not finished and not bug free.** It works well on the PCs I could test, which doesn't mean it
+> works well on yours. You may run into crashes, visual glitches or low frame rates, above all on an older or weaker PC.
+>
+> **If you spot something, please report it:** *Report a Problem* in the main menu (or Ctrl+F1) puts one zip on your desktop,
+> ready for an [issue](https://github.com/invictus-1/FA-Remaster/issues). A screenshot helps a lot with visual issues. Every report makes the
+> next version better.
+
 | | |
 |---|---|
 | ![Where the stream runs into the sea, gunships on patrol](docs/images/showcase/34_stream_beach.jpg) | ![UEF against Cybran on the land bridge: a Monkeylord under fire, a shield behind it](docs/images/showcase/33_battle_land_bridge.jpg) |
@@ -26,13 +35,31 @@ The same units, orders and camera in both. FA Remastered runs with its Ultra pre
 
 > [!WARNING]
 > ## This GitHub page is the only official source
-> **I work solo. There is no official installer or website yet.** If you find FA Remastered anywhere
-> else, it isn't from me, so be careful what you install.
+> **I work solo, and the installer is only here, under [Releases](https://github.com/invictus-1/FA-Remaster/releases).** There is
+> no website. If you find FA Remastered anywhere else, it isn't from me, so be careful what you install.
+
+## Download
+
+You need **Supreme Commander: Forged Alliance** (Steam) on your PC, started once. FAF is optional.
+
+1. Get `FARemasteredSetup.exe` from the [newest release](https://github.com/invictus-1/FA-Remaster/releases/latest) and start it.
+   It isn't signed yet, so Windows may say it doesn't know the program: *More info*, then *Run anyway*.
+2. Pick what you want: factions, maps, texture sizes. The setup downloads only that.
+3. Start it from the desktop icon. **The first start and the first match are slow, once:** the game prepares its
+   pictures on your PC.
+
+| | |
+|---|---|
+| **Space** | about 17 GB with everything in standard textures, about 48 GB with FAF's units, the full textures and the Ultra ground; the download is about 9 GB or 28 GB |
+| **Graphics** | Direct3D 12 or Vulkan. The game measures your card and picks the settings. 8 GB of graphics memory or more is best; with 4 GB, big battles can get slow |
+| **Your own game** | is only read, never changed. Your saves and settings live in their own folder |
+| **Updates** | the launcher looks for them and asks before it downloads anything |
+
+The download holds none of the original game's files; what the game needs of them it takes from your own copy.
+Something wrong? **Report a Problem** in the main menu (or Ctrl+F1) puts one zip on your desktop, ready for an
+[issue](https://github.com/invictus-1/FA-Remaster/issues).
 
 ## Where it stands
-
-**There is no download yet.** An installer comes with the first release; until then you can
-[build it from source](#build).
 
 | | |
 |---|---|
@@ -40,12 +67,13 @@ The same units, orders and camera in both. FA Remastered runs with its Ultra pre
 | **Same game as the original** | 16 test replays play out identically to their last beat, 22 high-level FAF games over their first 18 minutes |
 | **Remastered units** | **All four factions:** every unit and building you can build in the original game, and their wrecks |
 | **Remastered maps** | Seton's Clutch, with new mountains and cliffs, and two bigger versions of it: 20 km and 40 km |
-| **Coming with the first release** | The remastered models and maps, the installer, our faster version of M28AI |
-| **In work** | More speed, and a long hunt for bugs, with and without FAF |
-| **Platform** | Windows comes first. **The Linux port plays** and is being made ready for others to try; a Mac version is planned. [Where they stand](docs/details.md#platforms) |
+| **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): from three teams on, each team thinks on a core of its own |
+| **Next** | The original's own maps remastered, then fixes |
+| **Platform** | Windows comes first. **The Linux port plays** and is being made ready for others to try; a Mac version may follow later. [Where they stand](docs/details.md#platforms) |
 
 The campaign has been finished by test scripts on every difficulty with every faction, but not yet played through by
-hand. So far the game has only been played on one fast PC and, for a short while, on an old Linux laptop. Expect rough edges.
+hand. So far the game has only been played on one fast PC, on an older one (Ryzen 5 3600, GTX 1080) and, for a short while,
+on an old Linux laptop. Expect rough edges.
 
 ## What's new
 
@@ -54,19 +82,21 @@ hand. So far the game has only been played on one fast PC and, for a short while
 - **Light:** lamps on units, shots that light the battle at night, ray tracing, FSR 3 upscaling.
 - **Units:** remastered models for all four factions that stay close to the originals, with working treads and turrets,
   lamps and fine detail up close. Aeon and Seraphim buildings take shape in a glow of their own.
-- **Playing:** a replay timeline with bookmarks, a second screen, a follow camera, saved games, bug reports with
-  one key.
+- **Playing:** a replay timeline with bookmarks, a second screen, a follow camera, saved games, a unit cap of up to
+  10,000, the original's best-known cheats, bug reports with one key.
 - **Takumi:** our own [map and unit texture tool](render/maptool/README.md), in a first version.
 
 **It's your choice.** Nearly every new look has its own switch, there are presets, and one option called Look brings
-the original's lighting and water back. None of it changes how the game plays.
+the original's lighting and water back, another called Unit Models its units. Most of it switches in the middle of a match, the land beyond the map's edge
+included. None of it changes how the game plays.
 
 <details>
 <summary><b>Where to find the options</b></summary>
 
 - **Options > Remastered:** a preset at the top, then display and performance, sky and light, ground and weather,
   water, effects and battle, units, picture and camera.
-- **In the lobby:** time of day, length of a day, weather, what lies beyond the map's edge, and the simulation's order.
+- **In the lobby:** time of day, length of a day, weather, what lies beyond the map's edge, the simulation's order, the
+  unit cap, and whether walls and storage count toward it.
 - **Remastered maps** stand beside the originals in the map list, so both are there.
 
 Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and-how-to-switch-it).
@@ -74,28 +104,33 @@ Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and
 
 ## Speed
 
-The optimisation is still going on. The full numbers, from the original game to ours, come here when it's done.
-So far, on a 16-core PC:
+The same replay in all three: a 35-minute game against seven M28AIs on Seton's Clutch, with FAF's files. How fast each can run it on a
+16-core PC, where 1x is the game's normal speed:
+
+| Minute of the game | The original | FA Remastered, original look | FA Remastered, Ultra |
+|---|---|---|---|
+| 4 to 8 | 7.8x | **11.0x** (1.4 times as fast) | **8.8x** (1.1 times) |
+| 8 to 16 | 5.5x | **7.5x** (1.4 times) | **5.8x** (1.1 times) |
+| 16 to 24 | 3.0x | **4.9x** (1.6 times) | **3.5x** (1.2 times) |
+| 24 to 32 | 1.8x | **3.4x** (1.9 times) | **2.6x** (1.4 times) |
+| 32 to 35 | 1.3x | **2.9x** (2.2 times) | **2.2x** (1.7 times) |
+
+*Original look* is our preset *Off* with the game's own models, so it's our engine alone against the original one. *Ultra* is
+everything we have, with ray tracing and the remastered units. Ultra drew about 113 pictures a second meanwhile, the original
+look about 126 (1080p, RTX 4090). And it's 64-bit, so a long, big game no longer runs into the original's 4 GB memory limit.
+
+(Measured on 30 December 2026, one run after the other within the same half hour. On a quieter day the original reached 8.5x in
+minute 4 to 8, and ours on Ultra 10.1x.)
+
+The bigger the battle, the bigger the gap. Against our own engine in early December 2026 (measured on 11 and 12
+December; the release is faster still):
 
 | | Before | Now |
 |---|---|---|
 | A two-hour game with eight M28 AIs, one step of the simulation | 64.9 ms | 50.5 ms |
-| 16,000 units on screen at 1440p | 51 fps | 74 fps |
+| A battle of 16,000 units at 1440p, about 12,000 of them in the picture | 51 fps | 74 fps |
 | The longest hitch when a new kind of unit first appears | 22 ms | 2 ms |
 
-*Before* is our own engine in early December 2026.
-
-**Against the original**, the same replay of a big game against seven AIs, both as fast as they can go (27 December 2026):
-
-| Minute of the game | FA Remastered against the original |
-|---|---|
-| 4 to 16 | about 10 % slower |
-| 16 to 20 | about even |
-| 20 to 28 | 1.2 to 1.3 times as fast |
-| 28 to 35 | 1.5 to 1.6 times as fast |
-
-The early minutes only matter when you speed the game up: at normal speed both have plenty to spare there. We know
-where that time goes, and it's the next thing on the list.
 Every step: [docs/engine-optimisation-progress.md](docs/engine-optimisation-progress.md).
 
 ## About this project
@@ -115,7 +150,7 @@ short video helps a lot.
 ## Build
 
 You need your own copy of Forged Alliance, on Steam for example. FAF is your choice (since 22 December 2026): with
-it you also get M28AI, our Remastered AI and FAF's mods; without it, the original game and its own AIs.
+it you also get M28AI and FAF's mods; without it, the original game and its own AIs.
 
 You need [Python 3](https://www.python.org/downloads/) and [Git](https://git-scm.com/downloads). The compiler
 is Zig 0.16.0, which comes as a Python package; no Visual Studio and no Windows SDK. In a terminal:
@@ -178,6 +213,10 @@ requests usually won't be merged, but I do read them, and a good idea may make i
 FA Remastered is MIT licensed (see `LICENSE`): use it, change it, build on it. It is an independent reimplementation
 with no code or data from the original game; the game's files are loaded from your own installation.
 
+**Our own work on the remastered models, textures and maps is free for everyone, for any use.** The units' designs and names
+and the game itself belong to their owners. The ground, plants and some effects are made with free (CC0) material, and some
+plants with TreeGen Studio (MIT); each map's `LICENCES.json` lists its sources.
+
 <details>
 <summary><b>Third-party code and its licences</b></summary>
 
@@ -232,5 +271,7 @@ Supreme Commander and Forged Alliance are trademarks of their owners.
 - maudlin27, for M28AI, the opponent most of the tests are played against.
 - axisrow, for the Mac fixes and the detailed bug reports.
 - SimonSchick, for the rest of the no-rush rule and for finding faults in games without FAF.
+- Poly Haven, ambientCG, Kenney, Unity Labs and the BlenderKit artists Richard Robert and Felipe Severo, for free textures
+  and effects; SamG-Coder and contributors, for TreeGen Studio.
 - The authors of Lua, zlib, mimalloc, FidelityFX Super Resolution, the Vulkan headers, the
   DirectX Shader Compiler, pl_mpeg, SDL, stb and the Tracy Profiler.
