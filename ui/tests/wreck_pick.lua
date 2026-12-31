@@ -77,8 +77,21 @@ ForkThread(function()
     ExecLuaInSim('dofile', 'ui/tests/orders_sim.lua')
     WaitSeconds(0.5)
     local wrecks = {}
-    for _, t in {{'uel0201', 14, 14, 0.25}, {'uel0401', -24, 12, 2.5}} do
-        local w = ask('OrdersWreck', {army, t[1], p[1] + t[2], p[3] + t[3]}, "wreck")
+    local function bare(x, z)  -- (nothing else to reclaim for 12 map units to both sides)
+        for d = -12, 12, 3 do
+            if moho64ui_ReclaimableAt(x + d, z, 3) then return false end
+        end
+        return true
+    end
+    for _, id in {'uel0201', 'uel0401'} do
+        local t = {id}
+        for i = 0, 200 do  -- (round the commander, from 10 units out)
+            local x, z = p[1] + math.cos(i * 0.7) * (10 + i * 0.2), p[3] + math.sin(i * 0.7) * (10 + i * 0.2)
+            if bare(x, z) then t[2], t[3] = x, z break end
+        end
+        check("bare ground for " .. id, t[2] ~= nil, tostring(t[2]) .. " " .. tostring(t[3]))
+        t[4] = __blueprints[id].SizeX * 0.5
+        local w = ask('OrdersWreck', {army, t[1], t[2] or p[1], t[3] or p[3]}, "wreck")
         check("a wreck of " .. t[1], table.getn(w) == 5, table.concat(w, " "))
         if table.getn(w) == 5 then
             local at = {tonumber(w[2]), tonumber(w[5]), tonumber(w[3])}
