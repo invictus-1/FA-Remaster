@@ -730,6 +730,7 @@ int l_SetOrientation(lua_State* L) {
     lua_pop(L, 1);
   }
   e->orientation = {v[0], v[1], v[2], v[3]};
+  S(L)->NotePropTouched(e);  // (the sync point's reclaim copy holds its turn)
   if (e->kind == Entity::Kind::Unit) {  // the motion's facing follows (it re-derives the orientation when placed)
     Unit* u = static_cast<Unit*>(e);
     const Quat& q = e->orientation;

@@ -755,39 +755,32 @@ bool ReclaimableAt(const ReclaimSnapshot& snap, const float at[3], float within,
   if (out) PutEntry(snap, *best, out);
   return true;
 }
-void ReclaimablesNear(const ReclaimSnapshot& snap, const float at[3], float within, std::vector<ReclaimableView>* out,
-                      uint32_t armyMask) {
+bool ReclaimableOnRay(const ReclaimSnapshot& snap, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask) {
   SimFpScope fp;
-  out->clear();
-  if (!snap.table) return;
+  if (!snap.table) return false;
   const CellTable& t = *snap.table;
-  within = within > 0 ? within : 0.0f;
-  const float reach = within + 16.0f;  // (as ReclaimableAt's; the cells of the copy are 8 x 8)
-  if (at[0] + reach < 0 || at[2] + reach < 0) return;
-  const int cx0 = std::max(0, static_cast<int>(at[0] - reach) >> 3), cz0 = std::max(0, static_cast<int>(at[2] - reach) >> 3);
-  const int cx1 = std::min(t.gw - 1, static_cast<int>(at[0] + reach) >> 3), cz1 = std::min(t.gh - 1, static_cast<int>(at[2] + reach) >> 3);
-  std::vector<std::pair<float, const ReclaimEntry*>> found;
+  float lo[2], hi[2], bestOff = 0;
+  ray.Area(lo, hi);
+  if (!(hi[0] >= 0 && hi[1] >= 0)) return false;
+  auto cell = [](float at, int cells) { return static_cast<int>(std::clamp(at, 0.0f, cells * 8.0f - 1)) >> 3; };  // (8 x 8 each)
+  const int cx0 = cell(lo[0], t.gw), cz0 = cell(lo[1], t.gh), cx1 = cell(hi[0], t.gw), cz1 = cell(hi[1], t.gh);
+  const ReclaimEntry* best = nullptr;
   for (int cz = cz0; cz <= cz1; ++cz)
     for (int cx = cx0; cx <= cx1; ++cx) {
+      if (!ray.Near(cx * 8.0f + 4, cz * 8.0f + 4, ReclaimRay::kReach + 5.7f)) continue;  // (half a cell's diagonal)
       const Cell* c = t.At(cx, cz);
       if (!c) continue;
       for (const ReclaimEntry& p : *c) {
         if (armyMask && !(p.armies & armyMask)) continue;
-        const float ex = std::max(0.0f, std::fabs(at[0] - p.centre[0]) - p.sx * 0.5f);
-        const float ez = std::max(0.0f, std::fabs(at[2] - p.centre[2]) - p.sz * 0.5f);
-        const float edge = std::sqrt(ex * ex + ez * ez);
-        if (edge <= within) found.emplace_back(edge, &p);
+        const float place[3] = {p.x, p.y, p.z};
+        float off;
+        if (!ray.Near(p.x, p.z, ReclaimRay::kReach) || !ray.Meets(p.centre, p.half, p.turn, place, &off)) continue;
+        if (best && (off > bestOff || (off == bestOff && p.id > best->id))) continue;
+        best = &p, bestOff = off;
       }
     }
-  std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first < b.first : a.second->seq < b.second->seq; });
-  for (const auto& f : found) PutEntry(snap, *f.second, &out->emplace_back());
-}
-bool ReclaimableOnRay(const ReclaimSnapshot& snap, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask) {
-  float at[3], within;
-  std::vector<ReclaimableView> nearby;
-  ray.Search(at, &within);
-  ReclaimablesNear(snap, at, within, &nearby, armyMask);
-  return ray.Take(nearby, out);
+  if (best && out) PutEntry(snap, *best, out);
+  return best != nullptr;
 }
 uint32_t SnapshotTick(const ReclaimSnapshot& snap) { return snap.tick; }
 

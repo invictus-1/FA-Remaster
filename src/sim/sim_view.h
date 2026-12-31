@@ -716,17 +716,17 @@ struct ReclaimableView {
   float centre[3] = {0, 0, 0}, half[3] = {0, 0, 0}, turn[4] = {0, 0, 0, 1};
 };
 bool ReclaimableAt(Sim& sim, const float at[3], float within, ReclaimableView* out, uint32_t armyMask = 0);
-// Every reclaimable prop whose box lies within `within` of the place (same rules, same mask), nearest first; mass and
-// energy are -1. For a pick that weighs the boxes on the screen (the original's UpdateSelection 0x86f520).
-void ReclaimablesNear(Sim& sim, const float at[3], float within, std::vector<ReclaimableView>* out, uint32_t armyMask = 0);
-// The one of them the mouse points at (ui request, 2026-12-31): the ray from `eye` along `dir` (length 1) comes within
+// The reclaimable prop the mouse points at (ui request, 2026-12-31; same rules and mask, mass and energy -1): the ray from `eye` along `dir` (length 1) comes within
 // `spread` times its distance (the reach in pixels times a pixel's size at distance 1) of the turned box, not beyond
 // `farthest` (the ground under the mouse and a margin). Of several the original takes the one whose place lies nearest the
 // mouse on the screen (0x86fcbd..0x86fd44): the least distance of its position from the ray over its distance along it.
 struct ReclaimRay {
   float eye[3], dir[3], spread, farthest;
-  void Search(float at[3], float* within) const;  // where ReclaimablesNear has to look
-  bool Take(const std::vector<ReclaimableView>& nearby, ReclaimableView* out) const;
+  // (looked for along the whole ray, not round its end: a wreck at a cliff's edge stands far before the low ground behind it)
+  static constexpr float kReach = 16.0f;                // no prop's box reaches farther from its place
+  void Area(float lo[2], float hi[2]) const;            // the map's rectangle to look in
+  bool Near(float x, float z, float around) const;      // seen from above: within `around` (and the spread) of the ray
+  bool Meets(const float centre[3], const float half[3], const float turn[4], const float place[3], float* off) const;
 };
 bool ReclaimableOnRay(Sim& sim, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask = 0);
 // The box of a prop for these: the script's own collision shape where it gave one (a wreck: SetPropCollision, the
