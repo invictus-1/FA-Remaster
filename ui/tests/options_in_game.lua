@@ -28,7 +28,8 @@ AddConsoleOutputReciever(function(text) table.insert(heard, text) end)
 local function Photo(key, value)
     heard = {}
     ConExecute("remaster_photo")
-    for i = 1, 3000 do
+    local since = GetSystemTimeSeconds()  -- (by the clock: 3000 frames without a window are 0.3 s, and a slow drive once took 0.4 s for a file)
+    while GetSystemTimeSeconds() - since < 30 do
         for _, line in heard do
             local _, _, name = string.find(line, "Photo saved: (.+) %(%d+x%d+%)$")  -- (the plain game has no string.match)
             if name then LOG("PHOTO " .. name .. " " .. key .. " " .. tostring(value)) return true end
