@@ -2274,6 +2274,7 @@ class World {
   // more is asked for ahead, and what would have been is made at its first use, as before. True where the card does not say.
   bool aheadRoom_ = true;
   bool aheadRoomTold_ = true;  // [aheadroom] (as the log last said it)
+  bool wreckRoom_ = true;      // [wreckahead] the same for the wrecks of kinds already there, within a gigabyte of 70 %: the units come first
   int streamRoomFrames_ = 0;   // [texstream] (TextureCache::StreamStep: whether the card is short of room, looked at every 30 frames)
   bool streamShort_ = false;
   int aheadRoomFrames_ = 0;

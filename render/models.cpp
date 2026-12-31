@@ -765,7 +765,7 @@ const Model* ModelCache::Unit(const std::string& blueprintId, bool original) {
   if (readAhead && !original && !makingAhead_ && models_.size() != before) {
     ReadAheadUpgrade(id);  // [hitches]
     // [wreckahead] A kind made as it was wanted (what stands there as a game opens or is loaded, among them) had its wreck made in
-    // the frame its first one died. It is drawn already: its wreck made ahead tells the player nothing new.
+    // the frame its first one died. Nothing is shown or said of it: a player learns nothing.
     wreckLater_.push_back(id);
   }
   return m;
