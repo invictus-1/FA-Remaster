@@ -22,6 +22,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "core/log.h"
@@ -198,6 +199,7 @@ struct UnitStore : UserState::Extra {
   bool reclaimAnswer = false;
   bool reporting = false;  // inside OnSelectionChanged
   std::map<std::string, float> iconFrom;  // (IconFrom's answers, by blueprint)
+  std::unordered_map<std::string, int> selectionPriority;  // (SelectionPriorityOf's, the same)
   // The unit kinds of the avatars' lists (FocusKinds): entity indexes, sorted; and an avatar kind's rank.
   bool kindsRead = false;
   std::vector<int> avatarKinds, engineerKinds, factoryKinds;
@@ -4202,7 +4204,7 @@ void ExpandCurrentSelection(lua_State* L) {
   for (auto& [id, u] : store.units) asked.push_back(u.get());
   std::sort(asked.begin(), asked.end(), [](const UserUnit* a, const UserUnit* b) { return a->view.id < b->view.id; });
   for (UserUnit* u : asked) {
-    if (u->gone || u->view.dead || !u->view.selectable || u->view.army != focusArmy + 1) continue;
+    if (!IsSelectable(L, u) || u->view.army != focusArmy + 1) continue;  // (none being built or aboard: that call's test)
     if (InCategory(L, u, "WALL") || std::find(now.begin(), now.end(), u) != now.end()) continue;
     bool kind = false;
     for (UserUnit* s : store.selection) kind = kind || s->view.blueprint == u->view.blueprint;
@@ -4214,7 +4216,9 @@ void ExpandCurrentSelection(lua_State* L) {
 // A unit kind's rank in a selection by box (the blueprints' General.SelectionPriority: 1 the
 // fighting units, 3 engineers and commanders, 5 buildings; 1 where a blueprint says nothing).
 int SelectionPriorityOf(lua_State* L, const UserUnit* u) {
-  int priority = 1;
+  auto [it, fresh] = Store(L).selectionPriority.try_emplace(u->view.blueprint, 1);  // (asked every frame of a box's drag)
+  if (!fresh) return it->second;
+  int& priority = it->second;
   PushBlueprint(L, u->view.blueprint);
   if (lua_istable(L, -1)) {
     lua_pushstring(L, "General");
@@ -4353,9 +4357,10 @@ void ClickSelect(lua_State* L, uint32_t unit, bool shift, bool ctrl, bool alt) {
 static std::vector<UserUnit*> TakenByBox(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
   Sim* const sim = nullptr;  // (BeingUpgraded reads the views only)
   std::vector<UserUnit*> in;
+  std::unordered_set<uint32_t> seen;
   for (uint32_t id : ids) {
     UserUnit* u = LiveUnit(L, id);
-    if (u && CanSelectUnit(L, u) && std::find(in.begin(), in.end(), u) == in.end()) in.push_back(u);
+    if (u && seen.insert(id).second && CanSelectUnit(L, u)) in.push_back(u);
   }
   if (shift) return in;
   int best = 1 << 30;
@@ -7052,6 +7057,14 @@ void RegisterUserUnitBindings(lua_State* L) {
   lua_register(L, "moho64ui_UnitBuilt", l_UnitBuiltForTests);
   SetGlobal(L, "GetRolloverInfo", l_GetRolloverInfo);
   lua_register(L, "moho64ui_ReclaimableAt", l_ReclaimableAtForTests);
+  // moho64ui_HoveredUnit() -> the entity id (its text) of the unit under the mouse, of any army, or nil. For the ring of
+  // pings: GetRolloverInfo names no unit of another army.
+  lua_register(L, "moho64ui_HoveredUnit", [](lua_State* L) -> int {
+    const uint32_t under = UnitUnderMouse(L);
+    if (under == 0xffffffffu) return 0;
+    lua_pushstring(L, std::to_string(under).c_str());
+    return 1;
+  });
   lua_register(L, "moho64ui_WrecksOnceSeen", l_WrecksOnceSeen);
   lua_register(L, "moho64ui_PropSeen", l_PropSeen);
   lua_register(L, "moho64ui_PropSeenBy", l_PropSeenByForTests);

@@ -1390,7 +1390,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   `UI_SelectByCategory [+add] [+nearest] [+idle] [+inview] [+goto] [+excludeengineers] <category
   words>` (0x866a30; Ctrl-B engineers, Ctrl-X everything, Ctrl-A / Ctrl-S / Ctrl-L air, naval and
   land units without engineers, H the nearest factory, ...) and `UI_ExpandCurrentSelection`
-  (0x866970; Ctrl-Z: the units in view of the kinds that are selected). Not read: how `+idle
+  (0x866970; Ctrl-Z: the units on the whole map of the kinds that are selected). Not read: how `+idle
   +goto` steps the camera from one idle unit to the next (0x865590); ours goes to the one found. So a
   game now opens as the original does: the game's script sends the camera to the commander in
   one second and selects it. The camera's scripted moves (2026-10-16, for the campaign's

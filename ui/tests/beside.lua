@@ -40,6 +40,9 @@ local function marked(id)
     return false
 end
 
+-- (an older program has no such question: the panel's answer then)
+local hovered = rawget(_G, 'moho64ui_HoveredUnit') or function() return (GetRolloverInfo() or {}).entityId end
+
 ForkThread(function()
     WaitSeconds(6)
     local view = import("/lua/ui/game/worldview.lua").viewLeft
@@ -78,13 +81,17 @@ ForkThread(function()
     -- 1. the panel's numbers
     local x, z = p[1], p[3] + 14
     local mine = make(army, 'uel0201', x - 6, z, "mine")
-    local theirs = make(2, 'uel0105', x + 6, z, "theirs")       -- (an engineer: it does not shoot)
-    local dome = make(2, 'ueb1201', x + 12, z + 8, "dome")      -- (a power generator: it makes energy)
+    -- (the enemy's away from the commander and the tank, who would shoot them: an engineer of ours sees them there)
+    local ex = p[1] + (p[1] > 256 and -50 or 50)
+    local theirs = make(2, 'uel0105', ex, z, "theirs")       -- (an engineer: it does not shoot)
+    local dome = make(2, 'ueb1201', ex + 6, z + 8, "dome")   -- (a power generator: it makes energy)
+    make(army, 'uel0105', ex + 6, z + 2, "eyes")
     WaitSeconds(1.5)
     look(x, z, 60)
     local info = hover(mine)
     check("the own tank is told whole", info.entityId == mine and info.userUnit ~= nil and info.health ~= nil and info.fuelRatio ~= nil, told(info))
     takes("the own tank", info)
+    look(ex, z + 4, 60)
     for id, bp in {[theirs] = 'uel0105', [dome] = 'ueb1201'} do
         info = hover(id)
         check("the enemy's " .. bp .. ": what it is and its health", info.blueprintId == bp and (info.health or 0) > 0 and info.maxHealth ~= nil, told(info))
@@ -92,12 +99,13 @@ ForkThread(function()
         check("the enemy's " .. bp .. ": no live number", info.kills == 0 and info.fuelRatio == -1 and info.shieldRatio == -1 and info.workProgress == -1
             and info.energyProduced == -1 and info.massProduced == -1 and info.energyConsumed == -1 and info.massRequested == 0, told(info) .. " " .. tostring(info.energyProduced))
         takes("the enemy's " .. bp, info)
+        check("the enemy's " .. bp .. ": the pings' own question names it", hovered() == id, hovered())
     end
     -- a watcher (no focus army, as in a replay's "all armies") is told of everybody whole
     ConExecute("SetFocusArmy -1")
     WaitSeconds(0.5)
     check("no focus army", GetFocusArmy() == -1, GetFocusArmy())
-    for id, bp in {[mine] = 'uel0201', [theirs] = 'uel0105', [dome] = 'ueb1201'} do
+    for id, bp in {[theirs] = 'uel0105', [dome] = 'ueb1201'} do
         info = hover(id)
         check("a watcher over " .. bp .. ": told whole", info.entityId == id and info.userUnit ~= nil and info.fuelRatio ~= nil
             and info.energyProduced ~= nil and info.energyProduced >= 0, told(info) .. " " .. tostring(info.energyProduced))
@@ -144,18 +152,38 @@ ForkThread(function()
     WaitSeconds(0.3)
     check("the release takes the same three", table.getn(GetSelectedUnits() or {}) == 3, table.getn(GetSelectedUnits() or {}))
     SelectUnits(nil)
-    -- out and back to where it began: still a box, of nothing, not a click on what is there
-    local s = view:Project(GetUnitById(tanks[2]):GetPosition())
-    moho64ui_MouseMove(s[1], s[2])
-    WaitFrames(1)
-    moho64ui_MouseButton("Left", true, s[1], s[2])
-    moho64ui_MouseMove(s[1] + 30, s[2] + 200)
-    WaitFrames(1)
-    moho64ui_MouseMove(s[1] + 2, s[2] + 60)
-    WaitFrames(1)
-    moho64ui_MouseButton("Left", false, s[1] + 2, s[2] + 60)
-    WaitSeconds(0.2)
-    check("(a box drawn small again is no click)", table.getn(GetSelectedUnits() or {}) <= 1, table.getn(GetSelectedUnits() or {}))
+    -- out and back to where it began, a little beside a tank: a click there takes the tank (the player's pixels round its body),
+    -- the box, once drawn, stays one and takes nothing
+    look(x + 6, z, 40)
+    local s = view:Project(GetUnitById(tanks[3]):GetPosition())
+    local beside
+    for d = 0, 80 do
+        moho64ui_MouseMove(s[1] + d, s[2])
+        WaitFrames(2)
+        if hovered() ~= tanks[3] then break end
+        beside = s[1] + d - 3
+    end
+    check("the mouse finds the tank from beside it", beside ~= nil and beside > s[1], beside and beside - s[1])
+    local function press(wander)
+        SelectUnits(nil)
+        moho64ui_MouseMove(beside, s[2])
+        WaitSeconds(0.6)  -- (no double click with the last one)
+        moho64ui_MouseButton("Left", true, beside, s[2])
+        if wander then
+            moho64ui_MouseMove(beside + 30, s[2] + 30)
+            WaitFrames(1)
+            moho64ui_MouseMove(beside + 2, s[2] + 2)
+            WaitFrames(1)
+            moho64ui_MouseButton("Left", false, beside + 2, s[2] + 2)
+        else
+            moho64ui_MouseButton("Left", false, beside, s[2])
+        end
+        WaitSeconds(0.2)
+        return table.getn(GetSelectedUnits() or {})
+    end
+    local plain, wandered = press(false), press(true)
+    check("a click beside the tank takes it", plain == 1, plain)
+    check("a box drawn out and back there is no click", wandered == 0, wandered)
     SelectUnits(nil)
 
     -- the key for "the same kind": every one on the map, not only those on the screen (0x866083)
@@ -164,6 +192,16 @@ ForkThread(function()
     ConExecute("UI_ExpandCurrentSelection")
     WaitSeconds(0.2)
     check("the same kind: every one, also off the screen", table.getn(GetSelectedUnits() or {}) == 4, table.getn(GetSelectedUnits() or {}))
+    SelectUnits(nil)
+    -- (but nothing that is still being built)
+    local power = make(army, 'ueb1101', p[1] + 24, p[3] + 20, "power")
+    local half = ask('OrdersHalfBuilt', {army, p[1] + 34, p[3] + 20, 'ueb1101'}, "halfbuilt")
+    WaitSeconds(0.5)
+    SelectUnits({GetUnitById(power)})
+    ConExecute("UI_ExpandCurrentSelection")
+    WaitSeconds(0.2)
+    check("one still being built stays out", half ~= nil and half ~= "none" and table.getn(GetSelectedUnits() or {}) == 1,
+        table.getn(GetSelectedUnits() or {}) .. ", half built " .. tostring(half))
     SelectUnits(nil)
 
     -- 3. Shift: the build orders' sites, nothing selected, no build mode

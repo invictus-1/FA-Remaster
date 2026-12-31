@@ -27,6 +27,12 @@ Pings = {
     { intent = 'defend', label = 'Defend', look = 'move' },
     { intent = 'assist', label = 'Assist', look = 'move' },
 }
+-- The entity id of the unit the mouse is on, whosever it is (GetRolloverInfo names the player's own alone, as the original's).
+local function Hovered(info)
+    local hovered = rawget(_G, 'moho64ui_HoveredUnit')
+    if hovered then return hovered() end
+    return info and info.entityId or nil
+end
 local lookColor = { attack = 'ffff5a4a', move = 'ff5aa0ff', alert = 'ffffd040' }
 local wedgeColor, wedgeLit, wedgeEdge = 'cc101c22', 'ee26424c', 'ff8fb0b8'
 local radius, deadZone, wedgeW, wedgeH = 118, 32, 156, 34
@@ -147,7 +153,7 @@ function Open(keyCode)
         x = Within(mouse[1], frame.Left() + needX, frame.Right() - needX),
         y = Within(mouse[2], frame.Top() + needY, frame.Bottom() - needY),
         mx = mouse[1], my = mouse[2],
-        place = place, target = info and info.entityId or nil, keyCode = keyCode,
+        place = place, target = Hovered(info), keyCode = keyCode,
     }
 
     local cover = Group(frame)

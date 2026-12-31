@@ -1442,8 +1442,8 @@ uint32_t PointedUnit(lua_State* L, uint32_t picked, const std::vector<uint32_t>&
                      const PointProjector& project);
 // The console commands the game's key map binds its selection keys to (user_units.cpp):
 // UI_SelectByCategory [+add] [+nearest] [+idle] [+inview] [+goto] [+excludeengineers] <category
-// words> (FA exe 0x866a30) and UI_ExpandCurrentSelection (0x866970: the player's units in view
-// of the kinds that are selected join the selection; no walls, no building being upgraded).
+// words> (FA exe 0x866a30) and UI_ExpandCurrentSelection (0x866970: the player's units, on the
+// whole map, of the kinds that are selected join the selection; no walls, no building being upgraded).
 void SelectByCategoryCommand(lua_State* L, const std::string& arguments);
 void ExpandCurrentSelection(lua_State* L);
 // For the world's picture: the selected units' entity ids.

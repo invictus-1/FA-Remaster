@@ -22,6 +22,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "core/hostfs.h"
@@ -1120,7 +1121,7 @@ class WorldView : public Control {
   std::vector<OrderEta> orderEtas_;
   // The buildings being placed under the mouse as the scene was last made (for tests: moho64ui_BuildGhosts).
   std::vector<WorldGhost> placingGhosts_;
-  // The build orders' sites outlined in blue while a building is being placed, as the scene was last made (for tests:
+  // The build orders' sites outlined in blue while a building is being placed or Shift is held, as the scene was last made (for tests:
   // moho64ui_BuildGhosts' second answer).
   std::vector<WorldGhost> skirtSites_;
   // Every building ghost handed to the picture with the scene as it was last made, and the frame it was made in (for
@@ -1790,9 +1791,11 @@ class WorldView : public Control {
       target.SetClip(r);
       target.FillRect({x0, y0, x1, y1}, 0x30000000u);
       const uint32_t frame = 0xa0ffffffu;
-      target.FillRect({x0 - 1, y0 - 1, x1 + 1, y0 + 1}, frame);
-      target.FillRect({x0 - 1, y1 - 1, x1 + 1, y1 + 1}, frame);
-      if (y1 - y0 > 2) {
+      if (x1 - x0 < 2 || y1 - y0 < 2) {  // (too thin for a field: the frame's sides would lie over one another)
+        target.FillRect({x0 - 1, y0 - 1, x1 + 1, y1 + 1}, frame);
+      } else {
+        target.FillRect({x0 - 1, y0 - 1, x1 + 1, y0 + 1}, frame);
+        target.FillRect({x0 - 1, y1 - 1, x1 + 1, y1 + 1}, frame);
         target.FillRect({x0 - 1, y0 + 1, x0 + 1, y1 - 1}, frame);
         target.FillRect({x1 - 1, y0 + 1, x1 + 1, y1 - 1}, frame);
       }
@@ -2559,8 +2562,9 @@ class WorldView : public Control {
     SrcUnitsIn(source, std::min(pressX_, dragX_) - r.x0, std::min(pressY_, dragY_) - r.y0, std::max(pressX_, dragX_) - r.x0,
                std::max(pressY_, dragY_) - r.y0, &ids);
     BoxTakes(L, ids, shift, &takes);
+    const std::unordered_set<uint32_t> there(selection->begin(), selection->end());
     for (uint32_t id : takes)
-      if (std::find(selection->begin(), selection->end(), id) == selection->end()) selection->push_back(id);
+      if (!there.count(id)) selection->push_back(id);
   }
 
   // The units in a rectangle of the screen: the picture's answer. (Without a picture: the units
