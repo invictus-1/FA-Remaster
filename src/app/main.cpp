@@ -2129,6 +2129,32 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
                std::chrono::duration<double, std::milli>(t1 - t0).count(), std::chrono::duration<double, std::milli>(t2 - t1).count());
         }
     }
+    // MOHO64_DEBUG_GROUNDSEEN=<n>: GroundSeen (the lobby option FogOfWar "unexplored") against a count of its own: every beat's
+    // ReconGrid of every army joined up here. "never in sight" must be 0: a place GroundSeen names that no beat saw; "not
+    // yet" are places seen only in the beats between two of the army's turns. Said at every 600th beat.
+    static const int gsCells = getenv("MOHO64_DEBUG_GROUNDSEEN") ? std::atoi(getenv("MOHO64_DEBUG_GROUNDSEEN")) : 0;
+    if (gsCells > 0 && sim.map()) {
+      static std::vector<std::vector<uint8_t>> own;
+      own.resize(sim.armies().size());
+      std::vector<uint8_t> grid, seen;
+      for (size_t a = 0; a < own.size(); ++a) {
+        const int army = static_cast<int>(a) + 1;
+        ReconGrid(sim, army, gsCells, gsCells, &grid);
+        size_t now = 0;
+        for (uint8_t g : grid) now += (g & kReconSeenNow) != 0;
+        own[a].resize(grid.size(), 0);
+        if (now < grid.size())
+          for (size_t i = 0; i < grid.size(); ++i) own[a][i] |= (grid[i] & kReconSeenNow) != 0;
+        if (sim.tick() % 600) continue;
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool kept = GroundSeen(sim, army, gsCells, gsCells, &seen);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        size_t both = 0, never = 0, notYet = 0;
+        for (size_t i = 0; i < seen.size() && i < own[a].size(); ++i) both += seen[i] && own[a][i], never += seen[i] && !own[a][i], notYet += !seen[i] && own[a][i];
+        Logf(LogLevel::Info, "groundseen: tick %u army %d: %s, %zu cells of %zu seen now, %zu ever, %zu never in sight, %zu not yet; %.3f ms",
+             sim.tick(), army, kept ? "kept" : "not kept", now, grid.size(), both, never, notYet, ms);
+      }
+    }
     takeView();
     if (o.view) {  // the live frame's extras: the most seen at one beat, and one sample of each
       std::vector<UnitPose> poses;

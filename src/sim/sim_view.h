@@ -542,6 +542,11 @@ uint32_t ReconAt(const Sim& sim, int army, const float position[3], int water = 
 // (z + 0.5) * map height / h) in floats: the same bits as w x h calls of it (render REQUESTS 38), faster. *out
 // holds w * h values, row z after row z, x from 0 within a row; empty without a map or for w or h below 1.
 void ReconGrid(const Sim& sim, int army, int w, int h, std::vector<uint8_t>* out, int water = 0);
+// The lobby option FogOfWar "unexplored" (ground never seen stays black): which cells of the same grid the army or one of its
+// allies of now has had in sight at some time in this game, 1 or 0. False, and *out empty, in every other game. Kept for every
+// army from the first beat (renewed once in as many beats as there are armies) and in a saved game, so a host may ask at
+// any time: at the start, after a load, and when the picture goes over to another army.
+bool GroundSeen(const Sim& sim, int army, int w, int h, std::vector<uint8_t>* out);
 // Of an entity. A unit of the army or of an ally: radar, sonar, omni and seen, all set. Another army's unit:
 // the flags the army's recon holds on it (its blip), which is what the simulation's own weapons and scripts go
 // by; they are renewed when the army's recon runs (armies take turns, one a beat), so they can be a few beats

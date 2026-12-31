@@ -88,6 +88,9 @@ struct PointCells {
 struct ArmyIntel {
   std::unique_ptr<Grid> g[8];
   bool fog = true;
+  // Only with the option FogOfWar "unexplored" (else empty): 1 for each cell of g[0] the army has had in sight at some time,
+  // stored as Grid::c is. For the picture alone (GroundSeen): nothing of the game reads it.
+  std::vector<uint8_t> everSeen;
 };
 }  // namespace
 
@@ -1059,6 +1062,7 @@ void InitIntelGrids(Sim& sim, lua_State* L) {
   int opts = lu::Sub(L, si, "Options");
   std::string f = lu::Str(L, opts, "FogOfWar", "explored");
   if (f == "none") fog = false;
+  const bool unexplored = f == "unexplored";
   lua_settop(L, top);
   const TerrainMap* m = sim.map();
   int mw = m ? m->width() : 1024, mh = m ? m->height() : 1024;
@@ -1075,7 +1079,51 @@ void InitIntelGrids(Sim& sim, lua_State* L) {
       if (sim.fixes) g->seen = 0xFFFF;
       ai.g[i] = std::move(g);
     }
+    if (unexplored && ai.g[0]) ai.everSeen.assign(ai.g[0]->c.size(), 0);
   }
+}
+
+// What the army sees now joins what it has seen (ArmyIntel::everSeen; one army a beat, as ReconTick). A look at the WHOLE map
+// does not count: that is a script's doing, not exploring (the M28 AI gives its commanders one at the start); nor does a
+// fog taken off by the console.
+static void GroundSeenTick(Sim& sim, int a) {
+  ArmyIntel& d = IS(sim).armies[static_cast<size_t>(a)];
+  if (d.everSeen.empty() || !d.fog || !d.g[0]) return;
+  const size_t n = d.g[0]->c.size();
+  const uint16_t* c = d.g[0]->c.data();
+  const uint16_t seen = d.g[0]->seen;
+  uint8_t* ever = d.everSeen.data();
+  size_t dark = 0, i0 = 0;  // (a circle over the whole map can leave a corner's cells out: its radius is cut to whole cells)
+  for (; i0 < n && dark <= n / 256; ++i0) dark += (c[i0] & seen) == 0;
+  if (dark <= n / 256) return;
+  for (size_t i = 0; i < n; ++i) ever[i] = static_cast<uint8_t>(ever[i] | ((c[i] & seen) != 0));
+}
+
+bool GroundSeen(const Sim& sim, int army, int w, int h, std::vector<uint8_t>* out) {  // (sim/sim_view.h)
+  out->clear();
+  const TerrainMap* m = sim.map();
+  const auto& armies = sim.armies();
+  const std::vector<ArmyIntel>& dbs = IS(sim).armies;
+  if (!m || w < 1 || h < 1 || army < 1 || static_cast<size_t>(army) > armies.size() || static_cast<size_t>(army) > dbs.size() ||
+      dbs[static_cast<size_t>(army) - 1].everSeen.empty())
+    return false;
+  const Army* us = armies[static_cast<size_t>(army) - 1].get();
+  out->assign(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+  for (size_t j = 0; j < armies.size() && j < dbs.size(); ++j) {  // (the army and its allies of now, as its sight is)
+    const ArmyIntel& d = dbs[j];
+    if (d.everSeen.empty() || !d.g[0] || (armies[j].get() != us && combat::Relation(armies[j].get(), us) != 2)) continue;
+    const Grid& g = *d.g[0];
+    for (int z = 0; z < h; ++z) {
+      const int cz = g.Cell((static_cast<float>(z) + 0.5f) * static_cast<float>(m->height()) / static_cast<float>(h));
+      if (cz < 0 || cz >= g.H) continue;
+      uint8_t* row = out->data() + static_cast<size_t>(z) * static_cast<size_t>(w);
+      for (int x = 0; x < w; ++x) {
+        const int cx = g.Cell((static_cast<float>(x) + 0.5f) * static_cast<float>(m->width()) / static_cast<float>(w));
+        if (cx >= 0 && cx < g.W) row[x] |= d.everSeen[static_cast<size_t>(cx) * static_cast<size_t>(g.H) + static_cast<size_t>(cz)];
+      }
+    }
+  }
+  return true;
 }
 
 void CreateUnitIntel(Sim& sim, lua_State* L, Unit* u) {
@@ -1231,6 +1279,10 @@ void ReconBeat(Sim& sim) {
   int n = static_cast<int>(sim.armies().size());
   if (n <= 0) return;
   ReconTick(sim, L, static_cast<int>(sim.tick() % static_cast<uint32_t>(n)));
+  {
+    MOHO_ZONE("recon: the ground ever seen");
+    GroundSeenTick(sim, static_cast<int>(sim.tick() % static_cast<uint32_t>(n)));
+  }
 }
 
 // Entity::UpdateIntel 0x679120 -> CIntel::Update 0x76e4c0 (read): at the entity's current transform (+0xac, the one
