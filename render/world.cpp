@@ -2442,7 +2442,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     c.softShadows[3] = 1.6f;
   }
   // the world beyond the map's edge: six tenths of the map's shorter side out, then lost in the distance
-  if (!extraView && !sidePicture) StepUnits();  // [unitslive]
+  if (!extraView && !sidePicture && (!photo || kindsSeen_.empty())) StepUnits();  // [unitslive] (never between the parts of a photo)
   StepEdge();  // [edgelive] (the surround read ahead as the map opened: taken before anything of the frame looks at it)
   surroundEarly_ = false;
   c.planetWater[3] = planet.glare;  // [planet] (in the map's own light too)
@@ -3670,6 +3670,9 @@ void World::StepUnits() {
     return;
   }
   if (haveMap_ && readAhead && !kindsSeen_.empty()) {
+    // (the ray tracing scene is built each frame: only then does what is prepared for it get done. Ray tracing switched on
+    // after the map opened is drawn from the next map on, kNoRayShaders)
+    const bool raysDrawn = rayView || ((rayReflections || rayLightShadows) && RayShadersOn() && look == Look::Modern);
     // (asked again for what was first seen while the others were being made)
     const size_t of = kindsSeen_.size() + shotsSeen_.size();
     if (!unitsAsked_ || unitsAskedPlain_ != originalUnits || (of != unitsAskedOf_ && models.UnitsAsked(originalUnits) == 0)) {
@@ -3684,7 +3687,7 @@ void World::StepUnits() {
         }
       ModelNeeds();
       models.AskUnits(originalUnits, {kinds.begin(), kinds.end()}, {shotsSeen_.begin(), shotsSeen_.end()});
-      if ((rayReflections || rayLightShadows) && look == Look::Modern && RaysReady()) unitsRayed_.assign(kinds.begin(), kinds.end());
+      if (raysDrawn && RaysReady()) unitsRayed_.assign(kinds.begin(), kinds.end());
     }
     if (const size_t left = models.UnitsAsked(originalUnits)) {
       unitsStill_ = left == unitsLeft_ ? unitsStill_ + 1 : 0;
@@ -3705,7 +3708,7 @@ void World::StepUnits() {
         if (!unitsRayed_.empty() && wreck && wreck->ok) rays.PrepareModel(wreck, true);
       });
     }
-    if (!unitsRayed_.empty() && !rays.Prepared() && (rayReflections || rayLightShadows) && look == Look::Modern && ++unitsPads_ < 1200) return;
+    if (!unitsRayed_.empty() && !rays.Prepared() && raysDrawn && ++unitsPads_ < 1200) return;
     if (!originalUnits && TarmacsWanted() && !decals.TarmacsReady() && ++unitsPads_ < 1200) return;
   }
   unitsAsked_ = false;
@@ -3715,7 +3718,6 @@ void World::StepUnits() {
   models.ShowUnits(originalUnits);
   unitsLater_.assign(kindsAhead_.begin(), kindsAhead_.end());
   if (haveMap_ && !kindsSeen_.empty()) rays.makeMs = 4, unitsRaysFew_ = 120;  // (what was not made before it: laid over the next frames)
-  for (auto& [id, r] : remembered_) r.wearKept = false;
   // what was looked up by the units' and shots' names, and what holds a model of theirs
   unitModels_.clear();
   unitKinds_.clear();

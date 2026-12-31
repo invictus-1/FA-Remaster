@@ -506,7 +506,16 @@ void BakedDebris::Update(double clock, Vec3 eye, MeshRenderer* meshes) {
       if (deaths_[k]->prop) ++k;
       else Drop(*deaths_[k]), deaths_.erase(deaths_.begin() + static_cast<std::ptrdiff_t>(k));
     ++frame_;
+    wasPlain_ = true;
     return;
+  }
+  if (wasPlain_) {  // (a wreck may have gone meanwhile, and its number to another of its kind elsewhere)
+    wasPlain_ = false;
+    for (size_t k = 0; k < deaths_.size();) {
+      const auto w = wrecks_.find(deaths_[k]->prop);
+      if (w == wrecks_.end() || std::hypot(w->second.at.x - deaths_[k]->at.x, w->second.at.z - deaths_[k]->at.z) <= deaths_[k]->radius * 1.5f + 2.0f) ++k;
+      else Drop(*deaths_[k]), deaths_.erase(deaths_.begin() + static_cast<std::ptrdiff_t>(k));
+    }
   }
   MatchWrecks(clock);  // [debrispile]
   ++frame_;
