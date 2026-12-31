@@ -427,6 +427,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     decals.waterLevel = map.water.present ? map.water.elevation : -1e9f;
     decals.SetGround(terrain.HeightTexture(), terrain.HeightUnit(), static_cast<float>(map.width), static_cast<float>(map.height));  // [steep]
     decals.groundHeight = [this](float x, float z) { return map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height))); };
+    decals.neverSeen = [this](float x, float z) { return sightShown && NeverSeen(x, z); };  // (not on the minimap's ground: that picture is kept)
     // [iconzoom] (the symbols come in by the zoom of the ground or the water under a unit, as the original's)
     icons.groundHeight = [this](float x, float z) {
       const float h = map.Height(Clamp(x, 0, static_cast<float>(map.width)), Clamp(z, 0, static_cast<float>(map.height)));

@@ -3254,6 +3254,7 @@ int main(int argc, char** argv) {
       // shaders: original-look (its Remastered Preset at level 0: the player's Look "Original") and fidelity-low (its
       // Video tab at Low: plain ground, no ambient shadowing, no shadows, no bloom), as its game sets them (WorldLooks)
       if (World* pw = picture.world(); pw && opt.settings.find("original-look") != std::string::npos) pw->look = Look::Original;
+      if (opt.unexplored) picture.SetUnexplored(true);  // (--unexplored: the picture's too, its minimap with it)
       if (World* pw = picture.world(); pw && opt.settings.find("fidelity-low") != std::string::npos) {
         pw->terrain.richGround = false;
         pw->ao.strength = 0;
