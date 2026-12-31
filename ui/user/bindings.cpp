@@ -249,7 +249,7 @@ void RemoveTestHelpers(lua_State* L) {
       "moho64ui_BuildGhosts", "moho64ui_CameraLodScale", "moho64ui_CameraShake", "moho64ui_CameraStep",
       "moho64ui_CanReclaimAt", "moho64ui_CineCamera", "moho64ui_ConsolePostFromThread", "moho64ui_ControlAt",
       "moho64ui_Cursor", "moho64ui_Describe", "moho64ui_DeviceState", "moho64ui_DragState", "moho64ui_EconomyMarks",
-      "moho64ui_EdgeScroll", "moho64ui_Events", "moho64ui_GameMomentsCaptureForTests", "moho64ui_HandedGhosts",
+      "moho64ui_EdgeScroll", "moho64ui_Events", "moho64ui_FalseBlips", "moho64ui_GameMomentsCaptureForTests", "moho64ui_HandedGhosts",
       "moho64ui_IconColors", "moho64ui_InterfacePng", "moho64ui_Key", "moho64ui_KeyMapAction", "moho64ui_LifeBars",
       "moho64ui_ListFiles", "moho64ui_LongFrameCollectionForTests", "moho64ui_LongFrameLimitForTests",
       "moho64ui_Looks", "moho64ui_MapBorders", "moho64ui_MenuFlight", "moho64ui_ModelColors", "moho64ui_MouseButton",

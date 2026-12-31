@@ -325,6 +325,7 @@ struct UnitStore : UserState::Extra {
   // The units' views RefreshUserUnits asks the simulation for itself when no views taken on the beats' thread are
   // there for this sync (ReadyUnitViews): kept, so that the engine's fill reuses their memory from sync to sync.
   std::vector<UnitView> viewsHere;
+  std::vector<FakeBlipView> fakesHere;  // (the same for the jammers' false blips)
   // MOHO64UI_VIEWS_CHECK=1 (RefreshUserUnits): its counts, said in the log every 1,000 syncs and at the end.
   struct ViewsCheck {
     uint64_t readySyncs = 0, hereSyncs = 0, views = 0, viewMismatches = 0, sameNaN = 0, recons = 0, reconMismatches = 0, outOfOrder = 0;
@@ -6553,6 +6554,8 @@ bool Builds(lua_State* L, UnitStore& store, const std::string& blueprint) {
 // with 150 units, that is ~3 ms a beat with 4,000): a unit nobody asked lately has a copy from at most
 // (units / kCopyRound) syncs back when it is first asked during a beat, this sync's from the next sync on. Between
 // beats (no beat running) StateOf and RestrictionsOf read the simulation as before when their copy is older.
+// (a jammer's false blip, FakeBlipViews: the family of its id)
+bool IsFalseBlip(uint32_t id) { return id >> 28 == 3; }
 const uint64_t kWarmSyncs = 50;
 const size_t kCopyRound = 300;
 // `ready`: the states read on the beats' thread for this sync (nullptr: none), in which the units asked for lie by
@@ -6590,6 +6593,10 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store, int viewsReconA
   if (next) next->clear();
   auto warm = [&](const UserUnit* u, uint64_t sync) { return sync - u->askedSync <= kWarmSyncs || sync - u->restrictedAskedSync <= kWarmSyncs; };
   for (auto& [id, u] : store.units) {
+    if (IsFalseBlip(id)) {  // (it has no state to ask for)
+      u->reconCopy = u->view.recon, u->stateSync = u->stateHas = now;
+      continue;
+    }
     // (as ReconOf was asked: none for an observer)
     u->reconCopy = focus < 0 ? 0xf : reconInViews ? u->view.recon : ReconOf(sim, focus + 1, id);
     const bool picked = !selected.empty() && selected.count(u.get());
@@ -6614,6 +6621,7 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store, int viewsReconA
     const uint32_t id = it->first;
     UserUnit* u = it->second.get();
     ++it;
+    if (IsFalseBlip(id)) continue;
     if (std::binary_search(next->begin(), next->begin() + static_cast<std::ptrdiff_t>(kept), ReadyUnitViews::Asked{id, false},
                            [](const ReadyUnitViews::Asked& a, const ReadyUnitViews::Asked& b) { return a.id < b.id; }))
       continue;
@@ -6828,6 +6836,23 @@ void RefreshUserUnits(lua_State* L) {
   std::vector<ReadyUnitViews::State>* states = useReady ? &ready->states : nullptr;
   if (check) CheckViews(*sim, store, views, reconArmy, useReady, states);
   CategorySets(*sim, store.categorySets.size(), &store.categorySets);  // (only the new ones: the table only grows)
+  // The false blips the focus army holds of enemy jammers, behind the units (their ids lie above every unit's): to the
+  // interface a blip like any other (READ 2026-12-31: every unit not of the focus army reaches the original's interface as
+  // a blip, 0x5bee40, and nothing tells a false one apart) until the army knows it for one: then it has no icon (0x85bb15)
+  // and the mouse does not find it (0x86fa19).
+  if (sim->focusArmy >= 0) {
+    FakeBlipViews(*sim, sim->focusArmy + 1, &store.fakesHere);
+    const SimBlueprints* const bps = SimBlueprints::From(L);
+    for (const FakeBlipView& f : store.fakesHere) {
+      if (f.recon & kReconKnownFake) continue;
+      UnitView v;
+      v.id = f.id, v.blueprint = f.blueprint, v.army = f.army, v.layer = f.layer, v.recon = f.recon;
+      std::memcpy(v.position, f.position, sizeof v.position);
+      std::memcpy(v.orientation, f.orientation, sizeof v.orientation);
+      if (const BlueprintInfo* bp = bps ? bps->Find(f.blueprint) : nullptr) v.categoryIndex = bp->entityIndex;
+      views.push_back(std::move(v));
+    }
+  }
   // (A unit without a view is gone: marked in the walk below as it is passed by; before it only when the views are out
   // of order.)
   bool rising = true;
@@ -7057,6 +7082,20 @@ void RegisterUserUnitBindings(lua_State* L) {
   lua_register(L, "moho64ui_UnitBuilt", l_UnitBuiltForTests);
   SetGlobal(L, "GetRolloverInfo", l_GetRolloverInfo);
   lua_register(L, "moho64ui_ReclaimableAt", l_ReclaimableAtForTests);
+  // moho64ui_FalseBlips() -> the false blips the interface has now, {id, x, y, z} each (for tests).
+  lua_register(L, "moho64ui_FalseBlips", [](lua_State* L) -> int {
+    lua_newtable(L);
+    int n = 0;
+    for (const auto& [id, u] : Store(L).units) {
+      if (id >> 28 != 3 || u->gone) continue;
+      lua_newtable(L);
+      lua_pushstring(L, std::to_string(id).c_str());
+      lua_rawseti(L, -2, 1);
+      for (int i = 0; i < 3; ++i) lua_pushnumber(L, u->view.position[i]), lua_rawseti(L, -2, i + 2);
+      lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+  });
   // moho64ui_HoveredUnit() -> the entity id (its text) of the unit under the mouse, of any army, or nil. For the ring of
   // pings: GetRolloverInfo names no unit of another army.
   lua_register(L, "moho64ui_HoveredUnit", [](lua_State* L) -> int {
