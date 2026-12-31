@@ -71,17 +71,20 @@ function OrdersCliff(a)
     local px, pz, dir, drop = a[1], a[2], a[3], a[4]
     local w, h = GetMapSize()
     local best, bestD, low
-    for x = 20, w - 20, 2 do
-        for z = 20, h - 20 do
-            local d = (x - px) * (x - px) + (z - pz) * (z - pz)
-            if not bestD or d < bestD then
-                local y = GetTerrainHeight(x, z)
-                local far = GetSurfaceHeight(x, z + 5 * dir)
-                if y - far > drop and y >= GetSurfaceHeight(x, z) and math.abs(GetTerrainHeight(x, z + dir) - y) < 0.4
-                    and math.abs(GetTerrainHeight(x, z - 2 * dir) - y) < 0.4 and math.abs(GetTerrainHeight(x + 1, z) - y) < 0.4
-                    and math.abs(GetTerrainHeight(x - 1, z) - y) < 0.4 and y - GetSurfaceHeight(x, z + 9 * dir) > drop
-                    and y - GetSurfaceHeight(x, z + 14 * dir) > drop then
-                    best, bestD, low = {x, z}, d, y - far
+    for _, t in {{0.4, 5}, {0.8, 7}, {1.5, 9}} do  -- (how level the place is, how far on it is that much lower: the best there is)
+        if not best then
+            for x = 20, w - 20, 2 do
+                for z = 20, h - 20 do
+                    local d = (x - px) * (x - px) + (z - pz) * (z - pz)
+                    if not bestD or d < bestD then
+                        local y = GetTerrainHeight(x, z)
+                        local far = GetSurfaceHeight(x, z + t[2] * dir)
+                        if y - far > drop and y >= GetSurfaceHeight(x, z) and math.abs(GetTerrainHeight(x, z + dir) - y) < t[1]
+                            and math.abs(GetTerrainHeight(x, z - dir) - y) < t[1] and math.abs(GetTerrainHeight(x + 1, z) - y) < t[1]
+                            and math.abs(GetTerrainHeight(x - 1, z) - y) < t[1] and y - GetSurfaceHeight(x, z + 14 * dir) > drop then
+                            best, bestD, low = {x, z}, d, y - far
+                        end
+                    end
                 end
             end
         end
@@ -91,7 +94,7 @@ end
 
 function OrdersWreck(a)
     local x, y, z = ground(a[3], a[4])
-    local u = CreateUnitHPR(a[2], a[1], x, y, z, a[5] or 0, 0, 0)
+    local u = CreateUnitHPR(a[2], a[1], x, y, z, 0, a[5] or 0, 0)  -- (pitch, heading, roll, as a map's Orientation)
     ForkThread(function()
         WaitTicks(2)
         u:Kill()
