@@ -7,7 +7,9 @@
 --                                             energy storage and energy for the army (GiveStorage / GiveResource);
 --                                             answers "economy <energy stored> <mass stored>"
 --   OrdersMake({army, bp, x, z, key})         a finished unit (CreateUnitHPR); answers "<key> <id>"
---   OrdersWreck({army, bp, x, z})             a unit of that army killed where it stands; when its wreck lies there:
+--   OrdersCliff({x, z, dir, drop})            the place nearest x, z that is level, with ground lower by `drop` and more a few units
+--                                             on, towards z + dir: "cliff <x> <z> <how much lower>" or "cliff none"
+--   OrdersWreck({army, bp, x, z[, heading]})  a unit of that army killed where it stands; when its wreck lies there:
 --                                             "wreck <id> <x> <z> <mass>"
 --   OrdersTree({x, z, r})                     the tree nearest the place within r: "tree <id> <x> <z> <mass> <energy>"
 --   OrdersHalfBuilt({army, x, z, bp[, engineer, how much]})         an engineer of the army begins the structure bp there; once it is about a
@@ -24,6 +26,7 @@
 --   OrdersHeight({key, x, z})                 "height_<key> <the surface's height there (water's surface over water)>"
 --   OrdersBeacons(army)                      the army's ferry beacons: "beacons <id>:<bp>:<x>:<y>:<z> ..." or "beacons none"
 --   OrdersWhere(id)                           "where_<id> <x> <z> <attached: 1/0>"
+--   OrdersStore({carrier, aircraft})          the aircraft put into the carrier's store: "stored_<aircraft id> <attached: 1/0>"
 local made = {}
 local launches = {}
 
@@ -44,6 +47,11 @@ function OrdersEconomy(a)
     end)
 end
 
+function OrdersStore(a)
+    local carrier, craft = GetEntityById(a[1]), GetEntityById(a[2])
+    carrier:AddUnitToStorage(craft)
+    say("stored_" .. a[2], craft:IsUnitState('Attached') and 1 or 0)
+end
 function OrdersMake(a)
     local x, y, z = ground(a[3], a[4])
     local u = CreateUnitHPR(a[2], a[1], x, y, z, 0, 0, 0)
@@ -65,9 +73,34 @@ local function isTree(v)
 end
 local function worth(v, what) return tostring(v["Max" .. what .. "Reclaim"] or v[what .. "Reclaim"]) end
 
+function OrdersCliff(a)
+    local px, pz, dir, drop = a[1], a[2], a[3], a[4]
+    local w, h = GetMapSize()
+    local best, bestD, low
+    for _, t in {{0.4, 5}, {0.8, 7}, {1.5, 9}} do  -- (how level the place is, how far on it is that much lower: the best there is)
+        if not best then
+            for x = 20, w - 20, 2 do
+                for z = 20, h - 20 do
+                    local d = (x - px) * (x - px) + (z - pz) * (z - pz)
+                    if not bestD or d < bestD then
+                        local y = GetTerrainHeight(x, z)
+                        local far = GetSurfaceHeight(x, z + t[2] * dir)
+                        if y - far > drop and y >= GetSurfaceHeight(x, z) and math.abs(GetTerrainHeight(x, z + dir) - y) < t[1]
+                            and math.abs(GetTerrainHeight(x, z - dir) - y) < t[1] and math.abs(GetTerrainHeight(x + 1, z) - y) < t[1]
+                            and math.abs(GetTerrainHeight(x - 1, z) - y) < t[1] and y - GetSurfaceHeight(x, z + 14 * dir) > drop then
+                            best, bestD, low = {x, z}, d, y - far
+                        end
+                    end
+                end
+            end
+        end
+    end
+    say("cliff", best and best[1] .. " " .. best[2] .. " " .. low or "none")
+end
+
 function OrdersWreck(a)
     local x, y, z = ground(a[3], a[4])
-    local u = CreateUnitHPR(a[2], a[1], x, y, z, 0, 0, 0)
+    local u = CreateUnitHPR(a[2], a[1], x, y, z, 0, a[5] or 0, 0)  -- (pitch, heading, roll, as a map's Orientation)
     ForkThread(function()
         WaitTicks(2)
         u:Kill()

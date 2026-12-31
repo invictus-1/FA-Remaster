@@ -69,12 +69,20 @@ struct CueDef {
   std::string name;
   std::vector<int> sounds;   // indices into SoundBankInfo::sounds
   std::vector<int> weights;  // for the pick among them
+  // The cue's own limit: how many copies of it sound at a time (255: no limit; a simple cue has no such field), and
+  // what a full one does with a new copy (what the numbers do: SoundSystem::PlayCue).
+  enum Full { NotPlayed = 0, Waits = 1, Oldest = 2, Quietest = 3, LeastPriority = 4 };
+  int limit = 255;
+  int full = NotPlayed;
+  int fadeInMs = 0, fadeOutMs = 0;  // of the new copy and of the one whose place it takes
+  int number = 0;                   // its place among its bank's cues
 };
 struct SoundBankInfo {
   std::string name;
   std::vector<std::string> waveBanks;
   std::vector<SoundDef> sounds;
   std::map<std::string, CueDef> cues;  // by lower-case name
+  int cueCount = 0;                    // (CueDef::number is below it)
 };
 bool ParseSoundBank(const uint8_t* data, size_t size, SoundBankInfo* out, std::string* error);
 

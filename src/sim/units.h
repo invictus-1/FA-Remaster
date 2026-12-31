@@ -377,6 +377,7 @@ class Unit : public Entity {
   // Unit:SetCustomName and the info pair CustomName (unit+0x2cc, set whole by Unit::SetCustomName 0x6a4a50, vt+0x68); "": none.
   // Only shown (UnitStateView::customName): nothing in the simulation reads it.
   std::string customName;
+  std::string strategicUnderlay;  // Unit:SetStrategicUnderlay's icon, shown only (StrategicUnderlays, sim/sim_view.h)
   Vec3 rallyPoint;
   bool hasRallyPoint = false;
   struct BuildTask* task = nullptr;   // the build-like command it is carrying out
@@ -594,7 +595,7 @@ class Prop : public Entity {
   bool snapSeen = false, snapIn = false;
   uint32_t snapSeq = 0;
   int snapCell = -1;
-  float snapAt[5] = {0, 0, 0, 0, 0};  // x, y, z, box x, box z
+  float snapAt[15] = {};  // x, y, z, box x, box z; the box's centre, half sizes and turn (sim_view.h PropBox)
   uint32_t snapArmies = 0xffffffffu;  // the armies its entry says have seen it (Sim::collectPropsSeen; PropSeenBy)
 };
 

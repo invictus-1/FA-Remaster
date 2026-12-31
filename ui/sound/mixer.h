@@ -93,8 +93,8 @@ class Mixer {
   // `pitch` a factor on its speed, `loops` how often it plays again (-1: without end),
   // `delayMs` how long after its start it begins to sound. Returns its number (never 0).
   // `sound`: the first voice of the same sound (a sound of several tracks is several voices; 0: this voice is its
-  // sound's first, or only, one). A category's limit counts sounds.
-  int Add(std::shared_ptr<WaveData> wave, float gain, float pitch, int loops, int category, int delayMs, int sound = 0);
+  // sound's first, or only, one). A category's limit counts sounds. `cue`: whose copy it is (0: nobody asks: CountOfCue).
+  int Add(std::shared_ptr<WaveData> wave, float gain, float pitch, int loops, int category, int delayMs, int sound = 0, int cue = 0);
   void Start(int voice);
   // A voice's curves by time (TimeCurves); set before it is started.
   void SetTimeCurves(int voice, std::shared_ptr<const TimeCurves> curves);
@@ -141,6 +141,11 @@ class Mixer {
   // a category's sounds, not on their tracks), and the oldest of them (its first voice's number; 0: none). Those
   // being stopped are not counted. `voices`: how many voices those sounds are.
   int CountOf(int category, int* oldest, int* voices = nullptr);
+  // How many copies of a cue sound (started, not being stopped), and the one that makes room for a new copy: the
+  // oldest, or with `quietest` the softest now (its first voice's number; 0: none).
+  int CountOfCue(int cue, bool quietest, int* goes);
+  // All silent, or as before (over a hundredth of a second, so that nothing clicks), from any thread: the sounds run on.
+  void SetMuted(bool muted) { muted_ = muted; }
 
   // The loudness and the pause of each category, as the sound system worked them out.
   void SetCategories(const std::vector<float>& gains, const std::vector<bool>& paused);
@@ -156,6 +161,7 @@ class Mixer {
   struct Voice {
     int id = 0, category = 0;
     int sound = 0;  // its sound's first voice (its own number when it is that)
+    int cue = 0;    // the cue it is a copy of (Add)
     std::shared_ptr<WaveData> wave;
     double position = 0, step = 1;  // in the wave's frames
     float gain = 1;
@@ -192,6 +198,8 @@ class Mixer {
   int nextId_ = 1;
   int64_t framesMixed_ = 0;
   float limit_ = 1;  // below 1 while the sum of the sounds would go over the top
+  std::atomic<bool> muted_{false};
+  float heard_ = 1;  // (on its way to 0 while muted, back to 1)
 };
 
 }  // namespace moho::ui::sound

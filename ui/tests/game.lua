@@ -324,7 +324,9 @@ local function run()
         -- a game without fog of war: the enemy across the map is seen, and the mouse is told of it
         check("over an enemy it attacks", view:GetRightMouseButtonOrder(), "RULEUCC_Attack")
         local info = GetRolloverInfo()
-        check("the info under the mouse is the enemy commander's", info ~= nil and info.entityId, "1048576")
+        -- (another army's unit is a blip to the interface: what it is and whose, no unit handed over)
+        check("the info under the mouse is the enemy commander's", info ~= nil and info.armyIndex, 1)
+        check("and it names no unit", info ~= nil and info.entityId == nil and info.userUnit == nil, true)
         -- the mouse pointer: the world view's script chooses it every frame while the mouse is over it
         pointer = moho64ui_Cursor()
         check("the pointer over an enemy is the attack pointer", string.find(pointer or "", "/cursors/attack", 1, true) ~= nil, true)

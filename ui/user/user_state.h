@@ -348,6 +348,7 @@ class UserState {
   // list, one 0xAARRGGBB per army counted from 0 (0: none given); IconColorsForWorld resolves them.
   bool teamColors = false;
   std::vector<uint32_t> teamColorTable;
+  uint32_t unidentifiedColor = 0;  // UnidentifiedColorForWorld's, 0 until it is read
   // The camera the cinematic camera took over from (the main world view's, by name) while it is on; empty while it
   // is off (worldview.cpp: CineCameraCommand, and the input that hands the camera back).
   std::string cineCamera;
@@ -425,6 +426,7 @@ class UserState {
   // (armyMask: 0 every prop; else a wreck none of those armies has seen is passed over: the option "Wrecks appear
   // only once seen", LookSettings::wrecksOnceSeen)
   bool Reclaimable(const float at[3], float within, ReclaimableView* out, uint32_t armyMask = 0);
+  bool Reclaimable(const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask = 0);
   // What the scripts ask of the simulation every frame, copied when a beat's sync comes (the
   // simulation is idle then), so that asking never waits for a beat: the focus army's economy
   // (EconomyTotals of sim/sim_view.h, its twelve numbers in order). session_bindings.cpp.
@@ -1118,8 +1120,8 @@ struct LookSettings {
   // are: which is which is INFERRED). Here off leaves them all out, as the cinematics' switch does.
   bool iconsDrawn = true;
   bool bloom = true;
-  // ren_MinimapRanges (FAF 3840: the minimap's range rings drawn only while on, Cartographic::Render 0x7d19ff): kept
-  // for the scripts that set it; our minimap draws no range rings (the renderer, ui request 44), so it changes nothing.
+  // ren_MinimapRanges (FAF 3840: the minimap's range rings drawn only while on, Cartographic::Render 0x7d19ff): given to
+  // the picture, whose minimap draws the rings since 31 December 2026 (WorldPicture::minimapRanges).
   bool minimapRanges = true;
   float bloomIntensity = 1.5f;
   // ui_SelectTolerance (FAF's world view sets it from the options' Selection Threshold, 10 / 10 /
@@ -1414,8 +1416,11 @@ std::string RightClickOrder(lua_State* L, uint32_t under);
 // selected units get a Reclaim order naming it; false when nothing reclaimable is there or the
 // selection holds no unit that can reclaim.
 bool IssueReclaimAtPlace(lua_State* L, const float at[3], float within, bool clear);
-// The same question without the order: would a reclaim there take something? (For the cursor.)
+// The same question without the order: would a reclaim there take something? (For tests.)
 bool CanReclaimAtPlace(lua_State* L, const float at[3], float within);
+// Both for what the mouse's ray meets (ReclaimableOnRay): the right click and its cursor.
+bool IssueReclaimOnRay(lua_State* L, const ReclaimRay& ray, bool clear);
+bool CanReclaimOnRay(lua_State* L, const ReclaimRay& ray);
 // Select the player's own units among these entity ids that the mouse may select; with `add` they
 // join the selection instead of replacing it.
 void SelectUnitsById(lua_State* L, const std::vector<uint32_t>& ids, bool add);
@@ -1425,6 +1430,8 @@ void SelectUnitsById(lua_State* L, const std::vector<uint32_t>& ids, bool add);
 // the one the picture finds (a unit on a factory's pad or on a transport: the parent).
 void ClickSelect(lua_State* L, uint32_t unit, bool shift, bool ctrl, bool alt = false);
 void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift);
+// Of the units in a box those it would take now (the same rules), for the marks while it is being drawn.
+void BoxTakes(lua_State* L, const std::vector<uint32_t>& ids, bool shift, std::vector<uint32_t>* out);
 bool DoubleClickSelect(lua_State* L, uint32_t unit, const std::vector<uint32_t>& inView);
 uint32_t HoverOf(lua_State* L, uint32_t picked);
 // The unit the mouse points at as the original chooses it (UpdateSelection 0x86f520): of the picture's own pick
@@ -1436,8 +1443,8 @@ uint32_t PointedUnit(lua_State* L, uint32_t picked, const std::vector<uint32_t>&
                      const PointProjector& project);
 // The console commands the game's key map binds its selection keys to (user_units.cpp):
 // UI_SelectByCategory [+add] [+nearest] [+idle] [+inview] [+goto] [+excludeengineers] <category
-// words> (FA exe 0x866a30) and UI_ExpandCurrentSelection (0x866970: the player's units in view
-// of the kinds that are selected join the selection; no walls, no building being upgraded).
+// words> (FA exe 0x866a30) and UI_ExpandCurrentSelection (0x866970: the player's units, on the
+// whole map, of the kinds that are selected join the selection; no walls, no building being upgraded).
 void SelectByCategoryCommand(lua_State* L, const std::string& arguments);
 void ExpandCurrentSelection(lua_State* L);
 // For the world's picture: the selected units' entity ids.
@@ -1635,6 +1642,7 @@ bool UnitPlace(lua_State* L, uint32_t id, float position[3], float orientation[4
 // The strategic icons' colours by army counted from 0 while TeamColorMode is on and there is a focus
 // army, else while Colour Vision is on (its palette's); empty: the armies' own colours (session_bindings.cpp).
 void IconColorsForWorld(lua_State* L, std::vector<uint32_t>* out);
+uint32_t UnidentifiedColorForWorld(lua_State* L);  // (the icons of blips never made out; session_bindings.cpp)
 // The armies' colours on the units themselves for the picture (Colour Vision's palette, or empty: the game's own).
 void ArmyColorsForWorld(lua_State* L, std::vector<uint32_t>* out);
 // The player asks for the game to pause or to go on (user_units.cpp): written into the orders

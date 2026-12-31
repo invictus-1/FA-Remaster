@@ -22,6 +22,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include "core/hostfs.h"
@@ -1120,12 +1121,15 @@ class WorldView : public Control {
   std::vector<OrderEta> orderEtas_;
   // The buildings being placed under the mouse as the scene was last made (for tests: moho64ui_BuildGhosts).
   std::vector<WorldGhost> placingGhosts_;
-  // The build orders' sites outlined in blue while a building is being placed, as the scene was last made (for tests:
+  // The build orders' sites outlined in blue while a building is being placed or Shift is held, as the scene was last made (for tests:
   // moho64ui_BuildGhosts' second answer).
   std::vector<WorldGhost> skirtSites_;
   // Every building ghost handed to the picture with the scene as it was last made, and the frame it was made in (for
   // tests: moho64ui_HandedGhosts).
   std::vector<WorldGhost> handedGhosts_;
+  std::vector<uint32_t> handedSelection_;
+  uint32_t handedHover_ = 0xffffffffu;
+  int handedHoverKind_ = 0;
   uint32_t handedFrame_ = 0;
 
   // The camera's farthest zoom and its field of view go by the shape of the view that shows it.
@@ -1218,10 +1222,11 @@ class WorldView : public Control {
     const bool shiftHeld = KeyIsDown(L, kKeyShift) && !user->photoMode.open;
     std::vector<WorldGhost> ordered, queued;
     SelectionForWorld(L, &scene.selection, &ordered, shiftHeld, &queued);
+    // While a box is being drawn the units it would take have the selected ones' marks already (the drag's move
+    // 0x864e6c gathers them at every step, the marks' drawing 0x7fd5c0 goes over them after the selection).
+    for (const WorldView* v : views)
+      if (v->selecting_ && v->boxed_ && v->pixels_) v->BoxPreview(L, source, KeyIsDown(L, kKeyShift), &scene.selection);
     lap("(the picture's scene: the selection)");
-    if (hasSim && !queued.empty()) {
-      for (const WorldGhost& site : queued) SiteOutline(L, site, 0xff10d010u, &scene.lines);
-    }
     scene.borders = user->mapBorders;
     scene.lifeBars = LifeBarsShown(L);
     scene.lifeBarsOnEnemies = user->lifeBarsOnEnemies;
@@ -1235,10 +1240,10 @@ class WorldView : public Control {
     if (hovered && hovered->highlight && pixels_ && Looks().selectTolerance >= 0) {
       Rect hr;
       hovered->GetRect(&hr.x0, &hr.y0, &hr.x1, &hr.y1);
-      uint32_t under = hovered->SrcPointedAt(L, source, mouse.mouseX - hr.x0, mouse.mouseY - hr.y0);
-      int kind = under != 0xffffffffu ? HoverKindOf(L, under) : 0;
-      if (kind) scene.hover = under, scene.hoverKind = kind;
-      rollover = HoverOf(L, under);
+      // (a unit on its factory's pad gives its place to the factory, for the mark too: 0x86fe6d)
+      rollover = HoverOf(L, hovered->SrcPointedAt(L, source, mouse.mouseX - hr.x0, mouse.mouseY - hr.y0));
+      const int kind = rollover != 0xffffffffu ? HoverKindOf(L, rollover) : 0;
+      if (kind) scene.hover = rollover, scene.hoverKind = kind;
     }
     // The order lines of every unit whose orders the interface holds while Shift is held, and the
     // marks at their waypoints: the original's command graph (user_units.cpp), the unit under the
@@ -1255,19 +1260,20 @@ class WorldView : public Control {
     // While a building is being placed the site of every building order the interface holds shows the outline of the
     // ground it takes, so that the new one can be set against it: the original's DrawAllUnitSkirts (0x85ad80: a
     // rectangle of the blueprint's skirt in 0xc00080ff round each BuildMobile order of the session's command table, the
-    // focus army's; called from the world view's drawing at 0x853e9a in a build mode unless Shift is held; user_units.cpp
+    // focus army's; called from the world view's drawing at 0x853e9a in a build mode; user_units.cpp
     // BuildOrderSitesForWorld). Standing buildings get none, nor any other army's orders (Chris, 2026-10-25: enemies'
     // were shown through the fog of war when ours outlined every standing building).
-    // With Shift held too: read at 0x853e73 the original skips its call while key 0x132 (Shift)
-    // is down, and so did this at first; but Chris, 2026-10-13, queuing buildings with Shift
-    // held: "Pressing shift hides the building outlines when I'm trying to queue more buildings
-    // it shouldn't do this", and the original does show them to him then. His word on what the
-    // original shows goes before my reading of one jump (what the routine called next, 0x854b70,
-    // draws while Shift is down is not read).
+    // And whenever Shift is held, in a build mode or not (READ 2026-12-31: with the order lines, 0x86ed8e; the jump over
+    // the call at 0x853e73 while Shift is down only keeps them from being drawn twice. Chris had said so on 2026-10-13:
+    // "Pressing shift hides the building outlines when I'm trying to queue more buildings it shouldn't do this").
     skirtSites_.clear();
-    if (building) {
+    if (building || (hasSim && shiftHeld)) {
       BuildOrderSitesForWorld(L, &skirtSites_);
       for (const WorldGhost& g : skirtSites_) SiteOutline(L, g, 0xc00080ffu, &scene.lines);
+    }
+    if (hasSim)  // (the selected units' own over the blue: green, as in Chris's pictures, above)
+      for (const WorldGhost& site : queued) SiteOutline(L, site, 0xff10d010u, &scene.lines);
+    if (building) {
       // and round the buildings ordered and not begun, the guide's green (the original draws
       // its green over the blue for a building that is still someone's order)
       for (const WorldGhost& g : ordered) SiteOutline(L, g, 0xff10d010u, &scene.lines);
@@ -1396,6 +1402,7 @@ class WorldView : public Control {
     WorldMeshesForWorld(L, &scene.meshes);
     UserDecalsForWorld(L, &scene.decals);
     IconColorsForWorld(L, &scene.iconColors);
+    scene.unidentifiedColor = UnidentifiedColorForWorld(L);
     ArmyColorsForWorld(L, &scene.armyColors);
     std::copy(UserState::From(L)->playableRect, UserState::From(L)->playableRect + 4, scene.playableRect);
     if (Camera* jumped = GetCameraObject(L, cameraName)) scene.cameraCut = jumped->cut, jumped->cut = false;
@@ -1407,6 +1414,7 @@ class WorldView : public Control {
         held && held->rightHeld_ && held->rightOrder_ != "Invalid" && held->RightHeldLong(L))
       HeldFormationForWorld(L, held->rightAt_, held->rightHeading_, &scene.ghosts);
     handedGhosts_ = scene.ghosts, handedFrame_ = user->frame();  // (for tests: moho64ui_HandedGhosts)
+    handedSelection_ = scene.selection, handedHover_ = scene.hover, handedHoverKind_ = scene.hoverKind;
     source->SetScene(scene);
     lap("(the picture's scene: SetScene)");
     pixels_ = source->Draw(cam, drawW, drawH);
@@ -1757,7 +1765,7 @@ class WorldView : public Control {
         target.DrawPixels(pixels, pw, ph, static_cast<int>(r.x0), static_cast<int>(r.y0));
         minimapW_ = w, minimapH_ = h;
       }
-      for (const Outline& o : outlines) DrawMainViewOutline(L, target, r, o.corners);
+      for (const Outline& o : outlines) DrawMainViewOutline(L, target, r, o.corners, Head() > 0 ? 0xffff0000u : 0xffffff00u);
       return;
     }
     // ([head2] a world view of the second head without the renderer's second window has no picture: only the box of a
@@ -1772,20 +1780,26 @@ class WorldView : public Control {
       else target.DrawPixels(pixels_, compositeW_, compositeH_, static_cast<int>(r.x0), static_cast<int>(r.y0));
     }
     if (picture && !UserState::From(L)->photoMode.open) {  // (none of the interface's texts over the world in the photo mode)
-      DrawOrderEtas(L, target, r);
       DrawCustomNames(L, target, r);
       DrawEconomyOverlay(L, target, r);
+      DrawOrderEtas(L, target, r);  // (the last: 0x86ef29, after the names of 0x85b6e0 and the economy of 0x858d80)
     }
-    // The box of a selection being drawn with the mouse: a thin frame from the press to the
-    // pointer. (First version of its look: one pixel, white; the original's is not measured.)
-    if (selecting_ && (std::fabs(dragX_ - pressX_) > 4 || std::fabs(dragY_ - pressY_) > 4)) {
+    // The box of a selection being drawn with the mouse, from the press to the pointer (0x865050): a dark field, and a
+    // frame of two pixels, one out and one in, not quite white.
+    if (selecting_ && boxed_) {
       const float x0 = std::floor(std::min(pressX_, dragX_)), x1 = std::floor(std::max(pressX_, dragX_));
       const float y0 = std::floor(std::min(pressY_, dragY_)), y1 = std::floor(std::max(pressY_, dragY_));
       target.SetClip(r);
-      target.FillRect({x0, y0, x1 + 1, y0 + 1}, 0xffffffffu);
-      target.FillRect({x0, y1, x1 + 1, y1 + 1}, 0xffffffffu);
-      target.FillRect({x0, y0, x0 + 1, y1 + 1}, 0xffffffffu);
-      target.FillRect({x1, y0, x1 + 1, y1 + 1}, 0xffffffffu);
+      target.FillRect({x0, y0, x1, y1}, 0x30000000u);
+      const uint32_t frame = 0xa0ffffffu;
+      if (x1 - x0 < 2 || y1 - y0 < 2) {  // (too thin for a field: the frame's sides would lie over one another)
+        target.FillRect({x0 - 1, y0 - 1, x1 + 1, y1 + 1}, frame);
+      } else {
+        target.FillRect({x0 - 1, y0 - 1, x1 + 1, y0 + 1}, frame);
+        target.FillRect({x0 - 1, y1 - 1, x1 + 1, y1 + 1}, frame);
+        target.FillRect({x0 - 1, y0 + 1, x0 + 1, y1 - 1}, frame);
+        target.FillRect({x1 - 1, y0 + 1, x1 + 1, y1 - 1}, frame);
+      }
       target.ClearClip();
     }
     // (The marks of the orders' waypoints are the picture's now: WorldScene::orderMarks.)
@@ -1806,7 +1820,8 @@ class WorldView : public Control {
       if (!main->SrcGroundAt(source, corners[i][0], corners[i][1], world[i])) return false;
     return true;
   }
-  void DrawMainViewOutline(lua_State* L, DrawTarget& target, const Rect& map, const float world[4][3]) {
+  // Yellow on the first screen, red on the second (the techniques TYellow and TRed, 0x7f98e5).
+  void DrawMainViewOutline(lua_State* L, DrawTarget& target, const Rect& map, const float world[4][3], uint32_t color) {
     WorldSource* source = UserState::From(L)->config().world;
     float at[4][2];
     for (int i = 0; i < 4; ++i) {
@@ -1822,7 +1837,7 @@ class WorldView : public Control {
       for (int k = 0; k <= steps; ++k) {
         const float t = static_cast<float>(k) / static_cast<float>(steps);
         const float x = std::floor(a[0] + (b[0] - a[0]) * t), y = std::floor(a[1] + (b[1] - a[1]) * t);
-        target.FillRect({x, y, x + 1, y + 1}, 0xffffffffu);
+        target.FillRect({x, y, x + 1, y + 1}, color);
       }
     }
     target.ClearClip();
@@ -1889,6 +1904,7 @@ class WorldView : public Control {
   bool cameraDrag_ = false, miniDrag_ = false;
   // A selection by box under way: from the press to where the mouse is now (drawn as a frame).
   bool selecting_ = false;
+  bool boxed_ = false;  // the pointer has been more than 4 pixels from the press: a box, and it stays one (0x864e34)
   float dragX_ = 0, dragY_ = 0;
   float lastX_ = 0, lastY_ = 0;
   // Turning with Space held: the mouse's moves turn the camera (see HandleEvent).
@@ -1942,6 +1958,8 @@ class WorldView : public Control {
   std::string leftOrder_;
   uint32_t leftUnder_ = 0xffffffffu, leftHovered_ = 0xffffffffu;
   float leftAt_[3] = {0, 0, 0}, leftX_ = 0, leftY_ = 0;
+  ReclaimRay leftRay_{}, rightRay_{};  // (the press's own: the camera may have moved by the release)
+  bool leftRayed_ = false, rightRayed_ = false;
   // The kept left order given (0x870310 -> SCommandModeData::HandleEvent 0x81fcd0); `dbl`: a double click.
   bool IssueLeftOrder(lua_State* L, bool dbl) {
     const std::string& order = leftOrder_;
@@ -1969,7 +1987,10 @@ class WorldView : public Control {
     }
     // Reclaim by its button on what is not a unit: the tree, rock or wreck nearest the click,
     // with more room than a right click gets (the player has said what is meant).
-    if (order == "Reclaim" && !miniMap && IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, 14)), clear)) return true;
+    if (order == "Reclaim" && !miniMap) {
+      if (leftRayed_ && IssueReclaimOnRay(L, leftRay_, clear)) return true;
+      if (IssueReclaimAtPlace(L, leftAt_, std::max(1.0f, MapUnitsOf(L, std::max(14.0f, Looks().selectTolerance))), clear)) return true;
+    }
     return IssueToSelection(L, order, leftAt_[0], leftAt_[1], leftAt_[2], clear);
   }
   // Where a place of the world is on the screen by the picture last drawn, and how many map units a pixel is
@@ -2261,7 +2282,7 @@ class WorldView : public Control {
       TargetLocation(main, world);
       return;
     }
-    if (selecting_) dragX_ = e.x, dragY_ = e.y;
+    if (selecting_) dragX_ = e.x, dragY_ = e.y, boxed_ = boxed_ || std::hypot(e.x - pressX_, e.y - pressY_) > 4;  // (0xdfe5ac)
     if (!cameraDrag_) return;
     Rect r;
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
@@ -2366,11 +2387,9 @@ class WorldView : public Control {
     }
     if ((order == "CallTransport" || order == "Transport") && IssueTransportOrderAt(L, order, under, clear)) return true;
     // A tree, a rock or a wreck right under the cursor with no unit there, and the selection can
-    // reclaim: the click reclaims it (below). (As players know it from the original; its code for what
-    // is under the cursor beside units is not read. The cursor must be ON it, within a few pixels: a
-    // click beside a tree stays a move.) Held long or not: the hold's rest is asked of only for Attack, Guard, Move and
+    // reclaim: the click reclaims it (below), as near as PropRay says. Held long or not: the hold's rest is asked of only for Attack, Guard, Move and
     // Patrol (HandleEvent 0x81fcd0 reads the formation's +0x5c at 0x81fe59, 0x82013f, 0x820755 and 0x8209d3 alone).
-    const bool reclaims = under == 0xffffffffu && !miniMap && CanReclaimAtPlace(L, rightAt_, MapUnitsOf(L, 4));
+    const bool reclaims = under == 0xffffffffu && rightRayed_ && CanReclaimOnRay(L, rightRay_);
     // A Move on a waypoint of the selection's moves: they become a patrol instead (0x8207c2; user_units.cpp).
     if (order == "Move" && !reclaims && ConvertMovesToPatrol(L, rightHovered_, rightX_, rightY_)) return true;
     // With Alt held, a right click that would be a move is FAF's attack-move: an AggressiveMove, as FAF's program sends
@@ -2392,7 +2411,7 @@ class WorldView : public Control {
         if (IssueToSelectionAt(L, order, under, clear, rightCtrl_, held, heading)) return true;
       }
     }
-    if (reclaims && IssueReclaimAtPlace(L, rightAt_, MapUnitsOf(L, 4), clear)) return true;
+    if (reclaims && IssueReclaimOnRay(L, rightRay_, clear)) return true;
     return IssueFormationOrder(L, "Move", rightAt_[0], rightAt_[1], rightAt_[2], 0xffffffffu, clear, rightCtrl_, held, heading);
   }
   std::string buildName_;
@@ -2526,14 +2545,27 @@ class WorldView : public Control {
     }
     std::vector<uint32_t> ids;
     selecting_ = false;
-    // A click while the mouse stayed within 4 pixels of where the button went down (0xdfe5ac),
+    // A click while the mouse has stayed within 4 pixels of where the button went down (0xdfe5ac),
     // else a box; the keys held as the button comes up (the release's own event).
-    if (std::fabs(e.x - pressX_) <= 4 && std::fabs(e.y - pressY_) <= 4) {  // (0xdfe5ac: a drag beyond 4.0)
+    if (!boxed_ && std::hypot(e.x - pressX_, e.y - pressY_) <= 4) {
       ClickSelect(L, UnitUnder(L, e.x, e.y), e.shift, e.ctrl, e.alt);
       return;
     }
     UnitsInScreenRect(L, std::min(pressX_, e.x), std::min(pressY_, e.y), std::max(pressX_, e.x), std::max(pressY_, e.y), &ids);
     BoxSelect(L, ids, e.shift);
+  }
+
+  // The units the box being drawn would take now, joined to `selection` where they are not in it.
+  void BoxPreview(lua_State* L, WorldSource* source, bool shift, std::vector<uint32_t>* selection) const {
+    Rect r;
+    GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
+    std::vector<uint32_t> ids, takes;
+    SrcUnitsIn(source, std::min(pressX_, dragX_) - r.x0, std::min(pressY_, dragY_) - r.y0, std::max(pressX_, dragX_) - r.x0,
+               std::max(pressY_, dragY_) - r.y0, &ids);
+    BoxTakes(L, ids, shift, &takes);
+    const std::unordered_set<uint32_t> there(selection->begin(), selection->end());
+    for (uint32_t id : takes)
+      if (!there.count(id)) selection->push_back(id);
   }
 
   // The units in a rectangle of the screen: the picture's answer. (Without a picture: the units
@@ -2574,12 +2606,48 @@ class WorldView : public Control {
   }
 
   // So many pixels of the view, in map units at the place the camera looks at.
-  float MapUnitsOf(lua_State* L, int pixels) {
+  float MapUnitsOf(lua_State* L, float pixels) {
     Rect r;
     GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
     Camera* c = GetCameraObject(L, cameraName);
     const float width = std::max(1.0f, static_cast<float>(r.x1 - r.x0));
-    return c ? c->zoom * static_cast<float>(pixels) / width : 0;
+    return c ? c->zoom * pixels / width : 0;
+  }
+
+  // The mouse's ray for a tree, a rock or a wreck (the right click and the cursor); false: none answers. `world`: the ground there.
+  // READ 2026-12-31 (UpdateSelection 0x86f520): the original has one pick for units and for these: the square of
+  // ui_SelectTolerance pixels each way round the mouse (the player's own number with FAF's script, whose ignore mode sets
+  // it below 0), these only up to a zoom of 150 (0xe4f988; farther out units alone, 0x86f766). It was 4 pixels, always.
+  static constexpr float kPropsTo = 150;
+  bool PropRay(lua_State* L, const float world[3], ReclaimRay* ray) {
+    const float tolerance = Looks().selectTolerance;
+    const Camera* c = GetCameraObject(L, cameraName);
+    if (miniMap || tolerance < 0 || !c || c->zoom > kPropsTo) return false;
+    return RayTo(L, world, tolerance, ray);
+  }
+  // The ray from the camera to the place under the mouse, with a reach of so many pixels.
+  bool RayTo(lua_State* L, const float world[3], float pixels, ReclaimRay* ray) {
+    Rect r;
+    GetRect(&r.x0, &r.y0, &r.x1, &r.y1);
+    const WorldCamera cam = PictureCameraFor(L);
+    const float sp = std::sin(cam.pitch), cp = std::cos(cam.pitch);
+    const float back[3] = {std::sin(cam.heading) * cp, sp, std::cos(cam.heading) * cp};
+    float length = 0;
+    for (int i = 0; i < 3; ++i) ray->eye[i] = cam.target[i] + back[i] * cam.distance, ray->dir[i] = world[i] - ray->eye[i], length += ray->dir[i] * ray->dir[i];
+    length = std::sqrt(length);
+    if (!(length > 1e-3f) || r.y1 <= r.y0) return false;
+    for (float& d : ray->dir) d /= length;
+    ray->spread = 2.0f * std::tan(cam.fovY * 0.5f) / (r.y1 - r.y0) * pixels;
+    // (the place under the mouse is the water's surface over water, and a wreck lies on the bed: on to the bed, 64 at most)
+    const auto& ground = UserState::From(L)->config().groundHeight;
+    ray->farthest = length;
+    for (int i = 0; ground && i < 64; ++i) {
+      const float t = ray->farthest;
+      if (ray->eye[1] + ray->dir[1] * t <= ground(ray->eye[0] + ray->dir[0] * t, ray->eye[2] + ray->dir[2] * t) + 0.1f) break;
+      ray->farthest += 1;
+    }
+    ray->farthest += 2;  // (a wreck a little in the ground)
+    return true;
   }
 
   // Events: the script first, as for every control. Then the world view's own part, of which this
@@ -2626,6 +2694,9 @@ class WorldView : public Control {
     // with the graph held and a waypoint hovered whose order a selected unit carries (0x8706c6), a Move or FormMove,
     // and 0x81dd00 saying yes; and shows the tip of what a click there does, or stops it (UpdateWaypointTips).
     UpdateWaypointTips(L, e);
+    // Every movement of the mouse moves the place a zoom under way goes towards (0x870aef -> the camera's 0x7a8240).
+    if (e.type == EventType::MouseMotion && !miniMap)
+      if (Camera* c = GetCameraObject(L, cameraName)) c->anchorX = e.x, c->anchorY = e.y;
     if (e.type == EventType::MouseMotion && !miniMap) {
       // With Space held the mouse turns the camera, from near only (a zoom under 125) as in the
       // original (0x870970); letting Space go lets it swing back.
@@ -2717,6 +2788,7 @@ class WorldView : public Control {
       rightHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81f59b: the action's +0x58)
       rightX_ = e.x, rightY_ = e.y;
       for (int i = 0; i < 3; ++i) rightAt_[i] = rightLast_[i] = world[i];
+      rightRayed_ = PropRay(L, world, &rightRay_);
       rightHeading_ = HeldFormationHeading(L, rightAt_, rightOrder_ == "Attack" ? under : 0xffffffffu, rightShift_);
       rightSince_ = UserState::From(L)->clockNow();
       if (miniMap) return IssueRightClick(L);  // (the minimap: at once, no formation to turn)
@@ -2779,6 +2851,7 @@ class WorldView : public Control {
       leftOrder_ = name.substr(8);
       leftUnder_ = miniMap ? 0xffffffffu : UnitUnder(L, e.x, e.y);
       for (int i = 0; i < 3; ++i) leftAt_[i] = world[i];
+      leftRayed_ = PropRay(L, world, &leftRay_);
       leftShift_ = e.shift, leftCtrl_ = e.ctrl;
       leftHovered_ = miniMap ? 0xffffffffu : HoveredWaypoint(L);  // (0x81fbeb: the action's +0x58)
       leftX_ = e.x, leftY_ = e.y;
@@ -2811,7 +2884,7 @@ class WorldView : public Control {
     }
     pressX_ = e.x, pressY_ = e.y;
     UserState::From(L)->ui().PostEngineDragger(L, this, e.keyCode);
-    selecting_ = true, dragX_ = e.x, dragY_ = e.y;
+    selecting_ = true, boxed_ = false, dragX_ = e.x, dragY_ = e.y;
     return true;
   }
 };
@@ -2962,10 +3035,10 @@ int l_ViewRightMouseButtonOrder(lua_State* L) {
     // (over a tree, a rock or a wreck that the selection can reclaim, the click reclaims it:
     // the same test as the click's own, so the cursor says what the click will do)
     float world[3];
-    if (under == 0xffffffffu && !order.empty() && !v->miniMap) {
+    if (ReclaimRay ray; under == 0xffffffffu && !order.empty() && !v->miniMap) {
       v->Unproject(L, ui.mouseX, ui.mouseY, world);
       lap("(GetRightMouseButtonOrder: the ground under the mouse)");
-      if (CanReclaimAtPlace(L, world, v->MapUnitsOf(L, 4))) order = "RULEUCC_Reclaim";
+      if (v->PropRay(L, world, &ray) && CanReclaimOnRay(L, ray)) order = "RULEUCC_Reclaim";
       lap("(GetRightMouseButtonOrder: something to reclaim there)");
     }
   }
@@ -3432,7 +3505,8 @@ int l_BuildGhostsForTests(lua_State* L) {
 }
 // moho64ui_HandedGhosts(): not an engine function of the original. The host's own for tests: every building ghost the
 // main view handed to the picture with its scene as last made (WorldScene::ghosts: the cursor's and the ordered sites'),
-// {{blueprint =, x =, y =, z =, free =, placing =, formation = (a held formation's: the unit's id)}, ...}; and second the frame that scene was made in.
+// {{blueprint =, x =, y =, z =, free =, placing =, formation = (a held formation's: the unit's id)}, ...}; second the frame that scene was made in; third
+// the marks round units it was handed: {selected = {id, ...}, hover = id or nil, kind = 1 own or ally's, 2 enemy's, 3 neutral}.
 int l_HandedGhostsForTests(lua_State* L) {
   WorldView* v = MainView(UserState::From(L)->ui().GetFrame(0));
   lua_newtable(L);
@@ -3466,7 +3540,24 @@ int l_HandedGhostsForTests(lua_State* L) {
     lua_rawseti(L, -2, ++n);
   }
   lua_pushnumber(L, v->handedFrame_);
-  return 2;
+  lua_newtable(L);
+  lua_pushstring(L, "selected");
+  lua_newtable(L);
+  n = 0;
+  for (uint32_t id : v->handedSelection_) {
+    lua_pushstring(L, std::to_string(id).c_str());
+    lua_rawseti(L, -2, ++n);
+  }
+  lua_rawset(L, -3);
+  if (v->handedHoverKind_) {
+    lua_pushstring(L, "hover");
+    lua_pushstring(L, std::to_string(v->handedHover_).c_str());
+    lua_rawset(L, -3);
+    lua_pushstring(L, "kind");
+    lua_pushnumber(L, v->handedHoverKind_);
+    lua_rawset(L, -3);
+  }
+  return 3;
 }
 // moho64ui_MapBorders() -> the list as it stands (for tests)
 int l_MapBorders(lua_State* L) {

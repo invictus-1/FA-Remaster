@@ -77,7 +77,7 @@ void Mixer::EraseIf(Pred pred) {
   voices_.erase(keep, voices_.end());
 }
 
-int Mixer::Add(std::shared_ptr<WaveData> wave, float gain, float pitch, int loops, int category, int delayMs, int sound) {
+int Mixer::Add(std::shared_ptr<WaveData> wave, float gain, float pitch, int loops, int category, int delayMs, int sound, int cue) {
   if (!wave || wave->frames <= 0 || wave->channels < 1) return 0;
   Voice v;
   v.wave = std::move(wave);
@@ -85,6 +85,7 @@ int Mixer::Add(std::shared_ptr<WaveData> wave, float gain, float pitch, int loop
   v.step = static_cast<double>(v.wave->rate) / kRate * std::max(0.05f, pitch);
   v.loops = loops;
   v.category = category;
+  v.cue = cue;
   v.delay = static_cast<int64_t>(delayMs) * kRate / 1000;
   std::lock_guard<std::mutex> lock(mutex_);
   v.id = nextId_++;
@@ -251,6 +252,21 @@ int Mixer::CountOf(int category, int* oldest, int* voices) {
   return n;
 }
 
+int Mixer::CountOfCue(int cue, bool quietest, int* goes) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  int n = 0, last = 0;
+  float least = 0;
+  if (goes) *goes = 0;
+  for (const Voice& v : voices_) {
+    if (v.cue != cue || v.sound == last || !v.started || v.fadeStep > 0 || v.releasing >= 0) continue;
+    last = v.sound;
+    const float loud = v.gain * std::max(v.left, v.right);
+    if (goes && (n == 0 || (quietest && loud < least))) *goes = v.sound, least = loud;
+    ++n;
+  }
+  return n;
+}
+
 int Mixer::Voices() {
   std::lock_guard<std::mutex> lock(mutex_);
   return static_cast<int>(voices_.size());
@@ -289,8 +305,17 @@ void Mixer::SetCategories(const std::vector<float>& gains, const std::vector<boo
 
 void Mixer::Mix(int16_t* out, int frames) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (!place_.Active()) return MixPiece(out, frames);
-  for (int at = 0; at < frames; at += PlaceMixer::kMost) MixPiece(out + at * 2, std::min(int{PlaceMixer::kMost}, frames - at));
+  if (!place_.Active()) MixPiece(out, frames);
+  else
+    for (int at = 0; at < frames; at += PlaceMixer::kMost) MixPiece(out + at * 2, std::min(int{PlaceMixer::kMost}, frames - at));
+  const bool muted = muted_;
+  if (!muted && heard_ >= 1) return;
+  const float step = muted ? -100.0f / kRate : 100.0f / kRate;
+  for (int i = 0; i < frames; ++i) {
+    heard_ = std::max(0.0f, std::min(1.0f, heard_ + step));
+    out[i * 2] = static_cast<int16_t>(out[i * 2] * heard_);
+    out[i * 2 + 1] = static_cast<int16_t>(out[i * 2 + 1] * heard_);
+  }
 }
 
 void Mixer::MixPiece(int16_t* out, int frames) {

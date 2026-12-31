@@ -826,8 +826,11 @@ class WorldPicture {
   void SetUserDecals(const std::vector<UserDecal>& decals);
   // The strategic icons' colours by army (from 0, as the armies' own colours are), 0xAARRGGBB, in place of
   // the armies' own: the game's "team colour" button (TeamColorMode). Only the icons change (the minimap's
-  // too); the models keep their army's colour; a blip not yet known stays grey. Empty: the armies' own.
+  // too); the models keep their army's colour; a blip never seen has SetUnidentifiedColor's. Empty: the armies' own.
   void SetIconColors(const std::vector<uint32_t>& argbByArmy);
+  // The symbol's colour of a unit known by radar or sonar alone and never seen, 0xAARRGGBB (GameColors.lua's
+  // UnidentifiedColor), in the world and on the minimap. FF808080 until it is called. Any time; from the next frame.
+  void SetUnidentifiedColor(uint32_t argb);
   // The armies' colours as the player sees them (by army from 0, 0xAARRGGBB), in place of the game's own: the
   // interface's "Colour Vision" (colours for colour-blind players). Everything the picture colours by army takes them:
   // the models' team colour, their lamps and glow, their death debris, the minimap's units. The simulation and the
@@ -956,6 +959,9 @@ class WorldPicture {
   // [minimapframe] May come between LifeBarAnchors and the Draw after it (the interface's order): when the ground is drawn
   // anew, the frame LifeBarAnchors began is ended unseen and that Draw prepares its own (the anchors given stay right).
   const std::vector<uint32_t>& DrawMinimap(int width, int height, bool resourceIcons = true);
+  // [iconrules] The range rings (SetRanges) on the minimap too, under its fog, its deposits and its icons, as the original draws them
+  // (0x7d1a2c, while FAF's ren_MinimapRanges is on, as it is at first).
+  bool minimapRanges = true;
   // [spikes] (measurements only: the viewer's --minimap-test) the minimap's ground drawn anew the old way, into the window
   // resized to the minimap's size and back, instead of into the device's picture of its own (SetPhotoWindow). Off.
   bool minimapByResize = false;

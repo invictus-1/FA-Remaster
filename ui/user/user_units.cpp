@@ -22,6 +22,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "core/log.h"
@@ -191,13 +192,14 @@ struct UnitStore : UserState::Extra {
   int rolloverRef = LUA_NOREF;
   uint32_t rolloverId = 0;
   bool rolloverKnown = false;
-  // CanReclaimAtPlace's last question and answer (see there).
+  // CanReclaimOnRay's last question and answer (see there).
   uint32_t reclaimTick = 0xffffffffu;
   std::vector<UserUnit*> reclaimFor;
-  float reclaimAt[3] = {0, 0, 0}, reclaimWithin = -1;
+  ReclaimRay reclaimRay{};
   bool reclaimAnswer = false;
   bool reporting = false;  // inside OnSelectionChanged
   std::map<std::string, float> iconFrom;  // (IconFrom's answers, by blueprint)
+  std::unordered_map<std::string, int> selectionPriority;  // (SelectionPriorityOf's, the same)
   // The unit kinds of the avatars' lists (FocusKinds): entity indexes, sorted; and an avatar kind's rank.
   bool kindsRead = false;
   std::vector<int> avatarKinds, engineerKinds, factoryKinds;
@@ -323,6 +325,7 @@ struct UnitStore : UserState::Extra {
   // The units' views RefreshUserUnits asks the simulation for itself when no views taken on the beats' thread are
   // there for this sync (ReadyUnitViews): kept, so that the engine's fill reuses their memory from sync to sync.
   std::vector<UnitView> viewsHere;
+  std::vector<FakeBlipView> fakesHere;  // (the same for the jammers' false blips)
   // MOHO64UI_VIEWS_CHECK=1 (RefreshUserUnits): its counts, said in the log every 1,000 syncs and at the end.
   struct ViewsCheck {
     uint64_t readySyncs = 0, hereSyncs = 0, views = 0, viewMismatches = 0, sameNaN = 0, recons = 0, reconMismatches = 0, outOfOrder = 0;
@@ -2291,6 +2294,8 @@ int HoverKindOf(lua_State* L, uint32_t entity) {
   std::vector<ArmyView> asked;
   for (const ArmyView& v : ArmiesNow(L, &asked))
     if (v.index == u->view.army && army >= 1 && army <= static_cast<int>(v.alliance.size())) stance = v.alliance[static_cast<size_t>(army - 1)];
+  // (an enemy known by radar or sonar alone, never made out, has no mark: its size would tell what it is; 0x7fd43e)
+  if (stance == 0 && !(ReconBitsOf(L, u) & (kReconSeenNow | kReconSeenEver))) return 0;
   return stance == 2 ? 1 : stance == 0 ? 2 : 3;
 }
 
@@ -2389,7 +2394,7 @@ uint32_t WrecksViewMask(lua_State* L) {
 }
 // The reclaimable thing at a place, if the selection holds a unit of the player's that can reclaim.
 // (The props are the running simulation's: asked only when the selection can reclaim; the rest from the copies.)
-bool ReclaimTargetAt(lua_State* L, const float at[3], float within, ReclaimableView* prop) {
+bool SelectionReclaims(lua_State* L) {
   if (!UserState::From(L)->HasSim()) return false;
   UnitStore& store = Store(L);
   const uint32_t kReclaim = 0x100000;
@@ -2397,7 +2402,10 @@ bool ReclaimTargetAt(lua_State* L, const float at[3], float within, ReclaimableV
   uint32_t caps = 0;
   for (UserUnit* u : store.selection)
     if (!u->gone && !u->view.dead && u->view.army == focusArmy + 1) caps |= u->view.commandCaps;
-  if (!(caps & kReclaim)) return false;
+  return (caps & kReclaim) != 0;
+}
+bool ReclaimTargetAt(lua_State* L, const float at[3], float within, ReclaimableView* prop) {
+  if (!SelectionReclaims(L)) return false;
   // (the sync point's copy: no wait for a beat; a wreck the view's army has not seen is passed over: the option)
   return UserState::From(L)->Reclaimable(at, within, prop, WrecksViewMask(L));
 }
@@ -2409,18 +2417,25 @@ bool IssueReclaimAtPlace(lua_State* L, const float at[3], float within, bool cle
   return IssueOrder(L, "Reclaim", prop.position[0], prop.position[1], prop.position[2], prop.id, clear, std::string());
 }
 bool CanReclaimAtPlace(lua_State* L, const float at[3], float within) {
+  ReclaimableView prop;
+  return ReclaimTargetAt(L, at, within, &prop);
+}
+bool IssueReclaimOnRay(lua_State* L, const ReclaimRay& ray, bool clear) {
+  ReclaimableView prop;
+  if (!SelectionReclaims(L) || !UserState::From(L)->Reclaimable(ray, &prop, WrecksViewMask(L))) return false;
+  return IssueOrder(L, "Reclaim", prop.position[0], prop.position[1], prop.position[2], prop.id, clear, std::string());
+}
+bool CanReclaimOnRay(lua_State* L, const ReclaimRay& ray) {
   // (Asked by the cursor's script again and again with the mouse still: the answer is kept while
-  // the place, the reach, the selection and the beat are the same. ReclaimableAt looks at every
-  // prop near the place: about a millisecond in a forest.)
+  // the ray, the selection and the beat are the same. It looks at every prop near the place: about
+  // a millisecond in a forest.)
   UnitStore& store = Store(L);
   const uint32_t tick = TickNow(L);
-  if (store.reclaimTick == tick && store.reclaimFor == store.selection && store.reclaimAt[0] == at[0] &&
-      store.reclaimAt[2] == at[2] && store.reclaimWithin == within)
+  if (store.reclaimTick == tick && store.reclaimFor == store.selection && std::memcmp(&store.reclaimRay, &ray, sizeof ray) == 0)
     return store.reclaimAnswer;
   ReclaimableView prop;
-  store.reclaimAnswer = ReclaimTargetAt(L, at, within, &prop);
-  store.reclaimTick = tick, store.reclaimFor = store.selection, store.reclaimWithin = within;
-  store.reclaimAt[0] = at[0], store.reclaimAt[1] = at[1], store.reclaimAt[2] = at[2];
+  store.reclaimAnswer = SelectionReclaims(L) && UserState::From(L)->Reclaimable(ray, &prop, WrecksViewMask(L));
+  store.reclaimTick = tick, store.reclaimFor = store.selection, store.reclaimRay = ray;
   return store.reclaimAnswer;
 }
 
@@ -2463,7 +2478,24 @@ int l_CanReclaimAtForTests(lua_State* L) {
   return 1;
 }
 
-// moho64ui_ReclaimableAt(x, z, within) -> nil, or {id, idText, blueprint, x, z, mass, energy} of the
+// moho64ui_FalseBlips() -> the false blips the interface has now, {id, x, y, z} each (for tests).
+int l_FalseBlipsForTests(lua_State* L) {
+  lua_newtable(L);
+  int n = 0;
+  for (const auto& [id, u] : Store(L).units) {
+    if (id >> 28 != 3 || u->gone) continue;
+    lua_newtable(L);
+    lua_pushstring(L, std::to_string(id).c_str());
+    lua_rawseti(L, -2, 1);
+    for (int i = 0; i < 3; ++i) {
+      lua_pushnumber(L, u->view.position[i]);
+      lua_rawseti(L, -2, i + 2);
+    }
+    lua_rawseti(L, -2, ++n);
+  }
+  return 1;
+}
+// moho64ui_ReclaimableAt(x, z, within) -> nil, or {id, idText, blueprint, x, z, mass, energy, halfX, halfY, halfZ} of the
 // tree, rock or wreck the simulation finds there: the host's own function for tests.
 int l_ReclaimableAtForTests(lua_State* L) {
   Sim* sim = TheSim(L);
@@ -2480,6 +2512,7 @@ int l_ReclaimableAtForTests(lua_State* L) {
     lua_rawset(L, -3);
   };
   number("id", prop.id), number("x", prop.position[0]), number("z", prop.position[2]), number("mass", prop.mass), number("energy", prop.energy);
+  number("halfX", prop.half[0]), number("halfY", prop.half[1]), number("halfZ", prop.half[2]);
   lua_pushstring(L, "blueprint");
   lua_pushstring(L, prop.blueprint.c_str());
   lua_rawset(L, -3);
@@ -3710,7 +3743,12 @@ int l_GetStatNow(lua_State* L) {
 // - `focus`, the same table for what else it works on;
 // - `focusProp` for a prop (0x842770: blueprintId, fractionComplete): not built, no script of the game asks for it;
 // - `guarded`, the same table for the unit it guards.
+void PushBlipRollover(lua_State* L, UserUnit* u, uint32_t recon);
 void PushRollover(lua_State* L, UserUnit* u, bool withFocus) {
+  // A unit that is not the focus army's own is a recon blip to the interface (Unit::IsUserUnit 0x6abc30 compares the
+  // unit's army with the focus army; with no focus army, for a watcher, every unit is told whole): READ 2026-12-31.
+  if (const int focusArmy = FocusArmyNow(L); focusArmy >= 0 && u->view.army != focusArmy + 1)
+    return PushBlipRollover(L, u, ReconBitsOf(L, u));
   UnitStateView s;
   StateOf(L, u, &s);
   lua_newtable(L);
@@ -3826,64 +3864,48 @@ int l_GetRolloverInfo(lua_State* L) {
   store.rolloverId = under, store.rolloverKnown = true;
   return results;
 }
+// The same table for a recon blip, that is for every unit of another army, the allies' too (0x8421f0: an entity id with
+// 0x30000000 in its highest four bits, 0x842287). What it is, once it has been made out (recon byte +0x3e0 & 0x10,
+// 0x84221a); its health while it is seen (& 8, 0x842258); then no live number at all: no kills, nothing asked for and
+// nothing in a silo, and -1 for the economy's consumed and produced and for the ratios of fuel, shield and work (0x842556
+// .. 0x842631). Neither userUnit nor entityId; whose it is and a custom name follow as for a unit. The -1 matters: the
+// game's panel reckons a fuel time wherever the ratio is above -1, and a building has none to reckon with.
+// Never made out (radar or sonar alone; 0x8426f0): whose it is, and "unknown" for what.
+// INFERRED: the blip's focus (+0x218 / +0x210 at 0x8429eb, 0x842a44) is none, so no `focus` / `focusUpgrade`.
+void PushBlipRollover(lua_State* L, UserUnit* u, uint32_t recon) {
+  lua_newtable(L);
+  auto num = [&](const char* key, lua_Number v) {
+    lua_pushstring(L, key);
+    lua_pushnumber(L, v);
+    lua_rawset(L, -3);
+  };
+  auto str = [&](const char* key, const std::string& v) {
+    lua_pushstring(L, key);
+    lua_pushstring(L, v.c_str());
+    lua_rawset(L, -3);
+  };
+  const bool made = (recon & (kReconSeenNow | kReconSeenEver)) != 0;
+  str("blueprintId", made ? u->view.blueprint : "unknown");
+  num("armyIndex", u->view.army - 1);
+  str("teamColor", ArmyColorOf(L, u->view.army));
+  if (!made) return;
+  if (recon & kReconSeenNow) num("health", u->view.health), num("maxHealth", u->view.maxHealth);
+  for (const char* key : {"kills", "energyRequested", "massRequested", "tacticalSiloBuildCount", "tacticalSiloStorageCount",
+                          "tacticalSiloMaxStorageCount", "nukeSiloBuildCount", "nukeSiloStorageCount", "nukeSiloMaxStorageCount"})
+    num(key, 0);
+  for (const char* key : {"energyConsumed", "massConsumed", "energyProduced", "massProduced", "fuelRatio", "shieldRatio", "workProgress"})
+    num(key, -1);
+  if (!u->customName.empty()) str("customName", u->customName);
+}
 int RolloverInfoNow(lua_State* L, uint32_t under) {  // (under: the unit under the mouse, worked out once by the caller)
   UnitStore& store = Store(L);
   auto it = store.units.find(under);
   if (it == store.units.end() || it->second->gone || it->second->view.dead) return 0;
   UserUnit* u = it->second.get();
-  uint32_t recon = ReconBitsOf(L, u);
+  const uint32_t recon = ReconBitsOf(L, u);
   if (recon == 0) return 0;
-  if (!(recon & kReconSeenNow) && (recon & kReconSeenEver)) {
-    // A unit seen once and not now (a remembered enemy structure under the fog; READ 2026-11-03, the unit table
-    // 0x8421f0): what the original hovers then is the army's recon blip of it, which knows its blueprint (the table's
-    // recon byte +0x3e0 has 0x10, 0x84221a: blueprintId) but is not seen now (no 0x8 at 0x842258: no health nor
-    // maxHealth), and whose entity id is a blip's (+0x44 & 0xf0000000 == 0x30000000, 0x842287): every number is 0
-    // (0x842556 .. 0x842631: kills, the economy, the silos, fuelRatio, shieldRatio, workProgress), and neither
-    // userUnit nor entityId is set; armyIndex, teamColor and a custom name follow as for a unit. Nothing live: the
-    // game's panel shows its name, its owner and its type line (Chris's reference picture). INFERRED: the blip's focus
-    // (+0x218 / +0x210 at 0x8429eb, 0x842a44) is none, so no `focus` / `focusUpgrade`.
-    lua_newtable(L);
-    auto num = [&](const char* key, lua_Number v) {
-      lua_pushstring(L, key);
-      lua_pushnumber(L, v);
-      lua_rawset(L, -3);
-    };
-    lua_pushstring(L, "blueprintId");
-    lua_pushstring(L, u->view.blueprint.c_str());
-    lua_rawset(L, -3);
-    for (const char* key : {"kills", "energyConsumed", "massConsumed", "energyRequested", "massRequested", "energyProduced",
-                            "massProduced", "tacticalSiloBuildCount", "tacticalSiloStorageCount", "tacticalSiloMaxStorageCount",
-                            "nukeSiloBuildCount", "nukeSiloStorageCount", "nukeSiloMaxStorageCount", "fuelRatio", "shieldRatio",
-                            "workProgress"})
-      num(key, 0);
-    num("armyIndex", u->view.army - 1);
-    lua_pushstring(L, "teamColor");
-    lua_pushstring(L, ArmyColorOf(L, u->view.army).c_str());
-    lua_rawset(L, -3);
-    if (!u->customName.empty()) {
-      lua_pushstring(L, "customName");
-      lua_pushstring(L, u->customName.c_str());
-      lua_rawset(L, -3);
-    }
-    return 1;
-  }
-  if (!(recon & kReconSeenNow)) {
-    // A blip never seen (radar or sonar alone): the player is told whose it is, not what it is. (The
-    // original's table for an entity without a blueprint, 0x8426f0: blueprintId "unknown",
-    // teamColor, armyIndex; reached when the recon byte +0x3e0 has no 0x10, 0x842221.)
-    lua_newtable(L);
-    lua_pushstring(L, "blueprintId");
-    lua_pushstring(L, "unknown");
-    lua_rawset(L, -3);
-    lua_pushstring(L, "teamColor");
-    lua_pushstring(L, ArmyColorOf(L, u->view.army).c_str());
-    lua_rawset(L, -3);
-    lua_pushstring(L, "armyIndex");
-    lua_pushnumber(L, u->view.army - 1);
-    lua_rawset(L, -3);
-    return 1;
-  }
-  PushRollover(L, u, true);
+  if (recon & kReconSeenNow) PushRollover(L, u, true);
+  else PushBlipRollover(L, u, recon);
   return 1;
 }
 
@@ -4195,19 +4217,12 @@ void ExpandCurrentSelection(lua_State* L) {
   const int focusArmy = FocusArmyNow(L);
   UnitStore& store = Store(L);
   std::vector<UserUnit*> now = store.selection, asked;
-  std::vector<uint32_t> ids;
-  if (UnitsOnScreen(L, &ids)) {
-    std::sort(ids.begin(), ids.end());
-    for (uint32_t id : ids) {
-      auto it = store.units.find(id);
-      if (it != store.units.end()) asked.push_back(it->second.get());
-    }
-  } else {
-    for (auto& [id, u] : store.units)
-      if (PlaceInCameraView(L, u->view.position)) asked.push_back(u.get());
-  }
+  // (every unit of the map, in id order: READ 2026-12-31, 0x866083 is the call UI_SelectByCategory makes without +inview;
+  // the camera it is handed is only asked for, 0x866044. The game's own text for the key says "in view".)
+  for (auto& [id, u] : store.units) asked.push_back(u.get());
+  std::sort(asked.begin(), asked.end(), [](const UserUnit* a, const UserUnit* b) { return a->view.id < b->view.id; });
   for (UserUnit* u : asked) {
-    if (u->gone || u->view.dead || !u->view.selectable || u->view.army != focusArmy + 1) continue;
+    if (!IsSelectable(L, u) || u->view.army != focusArmy + 1) continue;  // (none being built or aboard: that call's test)
     if (InCategory(L, u, "WALL") || std::find(now.begin(), now.end(), u) != now.end()) continue;
     bool kind = false;
     for (UserUnit* s : store.selection) kind = kind || s->view.blueprint == u->view.blueprint;
@@ -4219,7 +4234,9 @@ void ExpandCurrentSelection(lua_State* L) {
 // A unit kind's rank in a selection by box (the blueprints' General.SelectionPriority: 1 the
 // fighting units, 3 engineers and commanders, 5 buildings; 1 where a blueprint says nothing).
 int SelectionPriorityOf(lua_State* L, const UserUnit* u) {
-  int priority = 1;
+  auto [it, fresh] = Store(L).selectionPriority.try_emplace(u->view.blueprint, 1);  // (asked every frame of a box's drag)
+  if (!fresh) return it->second;
+  int& priority = it->second;
   PushBlueprint(L, u->view.blueprint);
   if (lua_istable(L, -1)) {
     lua_pushstring(L, "General");
@@ -4355,14 +4372,36 @@ void ClickSelect(lua_State* L, uint32_t unit, bool shift, bool ctrl, bool alt) {
 // they leave it. Without: a building being upgraded is passed over, and of the rest only those of
 // the best (lowest) General.SelectionPriority are the selection (FAF's patch 0x12914d1: a unit being
 // built with LOWSELECTPRIO counts as 6); none: the selection is cleared.
-void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
-  if (!UserState::From(L)->HasSim()) return;
+static std::vector<UserUnit*> TakenByBox(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
   Sim* const sim = nullptr;  // (BeingUpgraded reads the views only)
   std::vector<UserUnit*> in;
+  std::unordered_set<uint32_t> seen;
   for (uint32_t id : ids) {
     UserUnit* u = LiveUnit(L, id);
-    if (u && CanSelectUnit(L, u) && std::find(in.begin(), in.end(), u) == in.end()) in.push_back(u);
+    if (u && seen.insert(id).second && CanSelectUnit(L, u)) in.push_back(u);
   }
+  if (shift) return in;
+  int best = 1 << 30;
+  std::vector<std::pair<UserUnit*, int>> ranked;
+  for (UserUnit* u : in) {
+    if (BeingUpgraded(L, sim, u)) continue;
+    int priority = std::max(1, SelectionPriorityOf(L, u));
+    if (u->view.beingBuilt && InCategory(L, u, "LOWSELECTPRIO")) priority = 6;
+    ranked.push_back({u, priority});
+    best = std::min(best, priority);
+  }
+  std::vector<UserUnit*> chosen;
+  for (const auto& [u, priority] : ranked)
+    if (priority == best) chosen.push_back(u);
+  return chosen;
+}
+void BoxTakes(lua_State* L, const std::vector<uint32_t>& ids, bool shift, std::vector<uint32_t>* out) {
+  if (!UserState::From(L)->HasSim()) return;
+  for (const UserUnit* u : TakenByBox(L, ids, shift)) out->push_back(u->view.id);
+}
+void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
+  if (!UserState::From(L)->HasSim()) return;
+  const std::vector<UserUnit*> in = TakenByBox(L, ids, shift);
   std::vector<UserUnit*> now = Store(L).selection;
   if (shift) {
     bool all = true;
@@ -4376,19 +4415,7 @@ void BoxSelect(lua_State* L, const std::vector<uint32_t>& ids, bool shift) {
     SetSelection(L, now);
     return;
   }
-  int best = 1 << 30;
-  std::vector<std::pair<UserUnit*, int>> ranked;
-  for (UserUnit* u : in) {
-    if (BeingUpgraded(L, sim, u)) continue;
-    int priority = std::max(1, SelectionPriorityOf(L, u));
-    if (u->view.beingBuilt && InCategory(L, u, "LOWSELECTPRIO")) priority = 6;
-    ranked.push_back({u, priority});
-    best = std::min(best, priority);
-  }
-  std::vector<UserUnit*> chosen;
-  for (const auto& [u, priority] : ranked)
-    if (priority == best) chosen.push_back(u);
-  SetSelection(L, chosen);
+  SetSelection(L, in);
 }
 
 // A double click (HandleDoubleClickSelection 0x865e20) on one of the player's units: the units in
@@ -6544,6 +6571,8 @@ bool Builds(lua_State* L, UnitStore& store, const std::string& blueprint) {
 // with 150 units, that is ~3 ms a beat with 4,000): a unit nobody asked lately has a copy from at most
 // (units / kCopyRound) syncs back when it is first asked during a beat, this sync's from the next sync on. Between
 // beats (no beat running) StateOf and RestrictionsOf read the simulation as before when their copy is older.
+// (a jammer's false blip, FakeBlipViews: the family of its id)
+bool IsFalseBlip(uint32_t id) { return id >> 28 == 3; }
 const uint64_t kWarmSyncs = 50;
 const size_t kCopyRound = 300;
 // `ready`: the states read on the beats' thread for this sync (nullptr: none), in which the units asked for lie by
@@ -6581,6 +6610,10 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store, int viewsReconA
   if (next) next->clear();
   auto warm = [&](const UserUnit* u, uint64_t sync) { return sync - u->askedSync <= kWarmSyncs || sync - u->restrictedAskedSync <= kWarmSyncs; };
   for (auto& [id, u] : store.units) {
+    if (IsFalseBlip(id)) {  // (it has no state to ask for)
+      u->reconCopy = u->view.recon, u->stateSync = u->stateHas = now;
+      continue;
+    }
     // (as ReconOf was asked: none for an observer)
     u->reconCopy = focus < 0 ? 0xf : reconInViews ? u->view.recon : ReconOf(sim, focus + 1, id);
     const bool picked = !selected.empty() && selected.count(u.get());
@@ -6605,6 +6638,7 @@ void RefreshUnitCopies(lua_State* L, Sim& sim, UnitStore& store, int viewsReconA
     const uint32_t id = it->first;
     UserUnit* u = it->second.get();
     ++it;
+    if (IsFalseBlip(id)) continue;
     if (std::binary_search(next->begin(), next->begin() + static_cast<std::ptrdiff_t>(kept), ReadyUnitViews::Asked{id, false},
                            [](const ReadyUnitViews::Asked& a, const ReadyUnitViews::Asked& b) { return a.id < b.id; }))
       continue;
@@ -6819,6 +6853,25 @@ void RefreshUserUnits(lua_State* L) {
   std::vector<ReadyUnitViews::State>* states = useReady ? &ready->states : nullptr;
   if (check) CheckViews(*sim, store, views, reconArmy, useReady, states);
   CategorySets(*sim, store.categorySets.size(), &store.categorySets);  // (only the new ones: the table only grows)
+  // The false blips the focus army holds of enemy jammers, behind the units (their ids lie above every unit's): to the
+  // interface a blip like any other (READ 2026-12-31: every unit not of the focus army reaches the original's interface as
+  // a blip, 0x5bee40, and nothing tells a false one apart) until the army knows it for one: then it has no icon (0x85bb15)
+  // and the mouse does not find it (0x86fa19).
+  if (sim->focusArmy >= 0) {
+    FakeBlipViews(*sim, sim->focusArmy + 1, &store.fakesHere);
+    const SimBlueprints* const bps = SimBlueprints::From(L);
+    for (const FakeBlipView& f : store.fakesHere) {
+      // (nor one that no radar holds at the moment: it has no icon either, and its place moves on with its jammer's)
+      if ((f.recon & kReconKnownFake) || !(f.recon & (kReconRadar | kReconSonar | kReconOmni | kReconSeenNow))) continue;
+      UnitView v;
+      v.id = f.id, v.blueprint = f.blueprint, v.army = f.army, v.layer = f.layer, v.recon = f.recon;
+      std::memcpy(v.position, f.position, sizeof v.position);
+      std::memcpy(v.orientation, f.orientation, sizeof v.orientation);
+      if (const BlueprintInfo* bp = bps ? bps->Find(f.blueprint) : nullptr) v.categoryIndex = bp->entityIndex;
+      if (const Entity* blip = sim->FindEntityById(f.id)) v.health = blip->health, v.maxHealth = blip->maxHealth;  // (its jammer's)
+      views.push_back(std::move(v));
+    }
+  }
   // (A unit without a view is gone: marked in the walk below as it is passed by; before it only when the views are out
   // of order.)
   bool rising = true;
@@ -7048,6 +7101,18 @@ void RegisterUserUnitBindings(lua_State* L) {
   lua_register(L, "moho64ui_UnitBuilt", l_UnitBuiltForTests);
   SetGlobal(L, "GetRolloverInfo", l_GetRolloverInfo);
   lua_register(L, "moho64ui_ReclaimableAt", l_ReclaimableAtForTests);
+  lua_register(L, "moho64ui_FalseBlips", l_FalseBlipsForTests);
+  // moho64ui_HoveredUnit() -> the entity id (its text) of the unit under the mouse, of any army, or nil. For the ring of
+  // pings: GetRolloverInfo names no unit of another army. Nil for a blip never made out: a jammer's false one has an id of
+  // another kind than a unit's.
+  lua_register(L, "moho64ui_HoveredUnit", [](lua_State* L) -> int {
+    const uint32_t under = UnitUnderMouse(L);
+    UnitStore& store = Store(L);
+    auto it = store.units.find(under);
+    if (it == store.units.end() || IsFalseBlip(under) || !(ReconBitsOf(L, it->second.get()) & (kReconSeenNow | kReconSeenEver))) lua_pushnil(L);
+    else lua_pushstring(L, std::to_string(under).c_str());
+    return 1;
+  });
   lua_register(L, "moho64ui_WrecksOnceSeen", l_WrecksOnceSeen);
   lua_register(L, "moho64ui_PropSeen", l_PropSeen);
   lua_register(L, "moho64ui_PropSeenBy", l_PropSeenByForTests);

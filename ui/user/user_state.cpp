@@ -399,6 +399,12 @@ bool UserState::Reclaimable(const float at[3], float within, ReclaimableView* ou
   Sim* sim = LiveSim("the reclaimable prop (before the first copy)");
   return sim && moho::ReclaimableAt(*sim, at, within, out, armyMask);
 }
+bool UserState::Reclaimable(const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask) {
+  if (!config_.liveSim) return false;
+  if (auto snap = config_.liveSim->snapshots().Reclaim()) return moho::ReclaimableOnRay(*snap, ray, out, armyMask);
+  Sim* sim = LiveSim("the reclaimable prop under the mouse (before the first copy)");
+  return sim && moho::ReclaimableOnRay(*sim, ray, out, armyMask);
+}
 
 UserState* UserState::From(lua_State* L) { return static_cast<UserState*>(lua_getextra(L, 1)); }
 

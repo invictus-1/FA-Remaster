@@ -38,6 +38,10 @@ struct FrameUnit {
   uint32_t layer = 0;                   // 1 land, 2 seabed, 4 sub, 8 water, 0x10 air, 0x20 orbit
   bool dead = false;
   bool beingBuilt = false;
+  bool stunned = false;                    // [stunmark] a stun of its runs (Unit:SetStunned)
+  bool hangs = false;                      // [iconrules] it hangs on another unit (docked, loaded, stored)
+  uint32_t underlay = 0;                   // [underlay] the picture under its symbol, a campaign objective's ring (its name's index into Frame::blueprints; 0: none)
+  uint32_t hangsOn = 0xffffffffu;          // the blueprint of what it hangs on (index into Frame::blueprints; 0xffffffff: none, or not a unit)
   uint32_t hitTick = 0;  // [hitblink] the last beat its health was below the beat before's (0: never; SimFrames)
   // How far its work is (a build, an upgrade, an enhancement), 0..1; 0: none. And whether the
   // player has paused it.
@@ -55,6 +59,7 @@ struct FrameUnit {
   // it is down or switched off).
   bool hasShield = false;
   float shieldRatio = 0;
+  float fuelRatio = -1;  // [fuelbar] how much of its fuel is left, 0..1; -1: it uses none (or nothing says it, a recording)
   bool paused = false;
   // ([pausemark] ui request 42) its toggles: those it has (RULEUTC_ bits, as scripts changed them) and their state (bit n set:
   // toggle n on; the engine's UnitView::scriptBits). The original marks an allied unit with a toggle switched off as paused.
@@ -66,7 +71,7 @@ struct FrameUnit {
   // off now (0: none)
   uint8_t intelOn = 0;
   float stealthField = 0;
-  bool ToggledOff() const { return ((toggleCaps & 1) != 0 && (scriptBits & 1) == 0) || (scriptBits & toggleCaps & 0x174) != 0; }
+  bool ToggledOff() const { return ((toggleCaps & 1) != 0 && (scriptBits & 1) == 0) || (scriptBits & toggleCaps & 0x17c) != 0; }
   // Its treads' scroll (the engine's UnitView::scrollPrev / scroll: the two amounts before and after this
   // beat's step, unwrapped; [0] the tread on its +x side, [1] the -x side), and at the moment drawn
   // (BlendUnits: the newer beat's step from scrollPrev to scroll, as the original's renderer blends it).

@@ -572,6 +572,11 @@ void SimFrames::Beat(const moho::Sim& sim) {
       sightWasOn_ = false;
     }
   }
+  // [iconrules] (what a unit hangs on; the views are in the order of the ids)
+  const auto byId = [&](uint32_t id) -> const moho::UnitView* {
+    const auto it = std::lower_bound(e.views.begin(), e.views.end(), id, [](const moho::UnitView& v, uint32_t i) { return v.id < i; });
+    return it != e.views.end() && it->id == id ? &*it : nullptr;
+  };
   for (const moho::UnitView& v : e.views) {
     FrameUnit u;
     u.id = v.id;
@@ -586,6 +591,10 @@ void SimFrames::Beat(const moho::Sim& sim) {
     u.dead = v.dead;
     u.layer = static_cast<uint32_t>(v.layer);  // (the same bits: a dying aircraft's or ship's debris, a submerged hull's wear)
     u.beingBuilt = v.beingBuilt;
+    if (v.attached && v.parent != 0xffffffffu) {  // [iconrules]
+      u.hangs = true;
+      if (const moho::UnitView* on = byId(v.parent)) u.hangsOn = nameOf(on->blueprint);
+    }
     u.workProgress = v.workProgress;
     if (v.workProgress > 0 && v.workProgress < 1) u.atWork = AtWork(sim, v);  // [silobar]
     u.paused = v.paused;
@@ -600,6 +609,8 @@ void SimFrames::Beat(const moho::Sim& sim) {
       u.stealthField = has->h[6].exists && has->h[6].enabled ? static_cast<float>(has->h[6].radius) : 0.0f;
     }
     if (of && of->kind == moho::Entity::Kind::Unit) {  // [charge]
+      u.fuelRatio = static_cast<const moho::Unit*>(of)->fuelRatio;  // [fuelbar]
+      u.stunned = static_cast<const moho::Unit*>(of)->stunned > 0;  // [stunmark]
       const std::vector<moho::UnitWeapon*>& guns = static_cast<const moho::Unit*>(of)->weapons;
       const moho::UnitWeapon* const gun = guns.empty() ? nullptr : guns[0];
       if (gun && gun->bp && gun->fireClock > 0) {
@@ -647,6 +658,31 @@ void SimFrames::Beat(const moho::Sim& sim) {
       u.boneCount = static_cast<uint32_t>(beat.bones.size()) - u.firstBone;
     }
     beat.units.push_back(u);
+  }
+  // [underlay] (Unit:SetStrategicUnderlay: a campaign's objectives; both lists in the order of the ids)
+  std::vector<std::pair<uint32_t, std::string>> underlays;
+  moho::UnitUnderlays(sim, &underlays);
+  for (const auto& [id, picture] : underlays) {
+    const auto it = std::lower_bound(beat.units.begin(), beat.units.end(), id, [](const FrameUnit& u, uint32_t i) { return u.id < i; });
+    if (it != beat.units.end() && it->id == id) it->underlay = nameOf(picture);
+  }
+  // [fakeblip] A jammer's false blips as the army holds them: a unit known by radar alone, with nothing but its place and its kind;
+  // one the army has seen through is not shown (0x85bb15). Their ids come after every unit's.
+  if (focus > 0) {
+    std::vector<moho::FakeBlipView> fakes;
+    moho::FakeBlipViews(sim, focus, &fakes);
+    std::sort(fakes.begin(), fakes.end(), [](const moho::FakeBlipView& a, const moho::FakeBlipView& b) { return a.id < b.id; });
+    for (const moho::FakeBlipView& v : fakes) {
+      if ((v.recon & moho::kReconKnownFake) != 0 || (v.recon & 7) == 0) continue;
+      FrameUnit u;
+      u.id = v.id;
+      u.recon = static_cast<uint8_t>(v.recon & 7);
+      u.blueprint = nameOf(v.blueprint);
+      std::memcpy(u.position, v.position, sizeof u.position);
+      std::memcpy(u.orientation, v.orientation, sizeof u.orientation);
+      u.layer = static_cast<uint32_t>(v.layer);
+      beat.units.push_back(u);
+    }
   }
   // Whom a script has hidden a thing from (SetVizToFocusPlayer / Allies / Enemies / Neutrals, 2 = 'Never'):
   // is a thing of `army` (from 1; 0: none) hidden from the army the picture is for? With no such army

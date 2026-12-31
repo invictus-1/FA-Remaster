@@ -2104,6 +2104,9 @@ int main(int argc, char** argv) {
                            if (session.Loading()) ++loadingDrawn;
                            timed("(host: the sounds)", [&] {
                              listen();
+#ifdef _WIN32
+                             sounds.SetMinimized(session.window && IsIconic(static_cast<HWND>(session.window)));
+#endif
                              sounds.SetRemastered(ui::Looks().remasteredSounds);
                              sounds.SetPlace(ui::Looks().placeEcho);
                              sounds.Update(static_cast<float>(seconds));

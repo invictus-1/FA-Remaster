@@ -289,6 +289,16 @@ struct WorldPicture::Impl {
   WorldPicture::Stats stats;  // LastStats
   // the minimap: the ground as drawn once, the camera it was drawn with, and the picture handed out
   std::vector<uint32_t> mapGround, mapPixels;
+  struct MapIcon {  // [iconrules] a unit's symbol on the minimap
+    const StrategicIcons::Kind* kind;
+    Vec3 color;
+    int x, y, order;
+    bool selected, blip, known, pointedAt;
+    int under;  // [underlay]
+    bool paused, stunned;  // [stunmark] (its marks)
+  };
+  std::vector<MapIcon> mapIcons;
+  std::vector<uint8_t> ringMask;  // [iconrules] (StampRanges)
   float mapHour = -100, mapWeather = -100;  // the light the ground was drawn in
   // [weather] The ground drawn anew and left on the card (Device::CaptureLater): taken from it at a later call, the ground
   // drawn before shown until then. Drawn anew as the hour and the weather move, the minimap waited for the card each time
@@ -2990,6 +3000,10 @@ void WorldPicture::SetIconColors(const std::vector<uint32_t>& argbByArmy) {
     out.push_back({static_cast<float>((c >> 16) & 0xff) / 255.0f, static_cast<float>((c >> 8) & 0xff) / 255.0f, static_cast<float>(c & 0xff) / 255.0f});
 }
 
+void WorldPicture::SetUnidentifiedColor(uint32_t argb) {
+  if (impl_->world) impl_->world->unidentifiedColor = {static_cast<float>((argb >> 16) & 0xff) / 255.0f, static_cast<float>((argb >> 8) & 0xff) / 255.0f, static_cast<float>(argb & 0xff) / 255.0f};
+}
+
 void WorldPicture::SetArmyColors(const std::vector<uint32_t>& argbByArmy) {
   std::vector<Vec3>& out = impl_->armyColorsOverride;
   out.clear();
@@ -3100,6 +3114,53 @@ void WorldPicture::Impl::GroundFromCapture(int width, int height) {
     lifted[v] = static_cast<uint8_t>(std::min(255.0f, 255.0f * std::pow(std::min(static_cast<float>(v) * gain / 255.0f, 1.0f), 0.8f)) + 0.5f);
   for (size_t i = 0; i < count; ++i, p += 4)
     mapGround[i] = 0xff000000u | static_cast<uint32_t>(lifted[p[0]]) << 16 | static_cast<uint32_t>(lifted[p[1]]) << 8 | lifted[p[2]];
+}
+
+// [iconrules] The range rings on the minimap's pixels, as Ranges draws them in the world: of each group the outline of all its rings together
+// (every ring, the hole its inner radius cuts left out, once whole and once smaller all round by the line's thickness, here that of the
+// farthest zoom and never under a pixel). x0..y1: where the map's corners lie in the picture; mapWide, mapHigh: its size in the world.
+static void StampRanges(const Ranges& ranges, float x0, float y0, float x1, float y1, float mapWide, float mapHigh, int width, int height,
+                        std::vector<uint8_t>* mask, uint32_t* pixels) {
+  if (!ranges.Any() || x1 <= x0 || y1 <= y0 || mapWide <= 0 || mapHigh <= 0) return;
+  const float sx = (x1 - x0) / mapWide, sy = (y1 - y0) / mapHigh;
+  for (const RangeGroup& g : ranges.groups) {
+    if (g.rings.empty()) continue;
+    mask->assign(static_cast<size_t>(width) * static_cast<size_t>(height), 0);
+    int first = height, last = -1;  // (the rows any of them reaches)
+    const auto band = [&](float cx, float cy, float radius, float hole, uint8_t bit) {  // (in pixels)
+      if (!(radius > 0) || radius <= hole) return;
+      const int from = std::max(0, static_cast<int>(std::ceil(std::max(cy - radius - 0.5f, -1.0f)))), to = std::min(height - 1, static_cast<int>(std::floor(std::min(cy + radius - 0.5f, static_cast<float>(height)))));
+      first = std::min(first, from), last = std::max(last, to);
+      for (int y = from; y <= to; ++y) {
+        const float dy = static_cast<float>(y) + 0.5f - cy, half = std::sqrt(std::max(radius * radius - dy * dy, 0.0f));
+        const int a = static_cast<int>(std::ceil(std::clamp(cx - half - 0.5f, 0.0f, static_cast<float>(width)))), b = static_cast<int>(std::floor(std::clamp(cx + half - 0.5f, -1.0f, static_cast<float>(width - 1))));
+        uint8_t* const row = mask->data() + static_cast<size_t>(y) * static_cast<size_t>(width);
+        if (hole > std::fabs(dy)) {
+          const float in = std::sqrt(hole * hole - dy * dy);
+          const int c = static_cast<int>(std::ceil(std::clamp(cx - in - 0.5f, 0.0f, static_cast<float>(width)))), d = static_cast<int>(std::floor(std::clamp(cx + in - 0.5f, -1.0f, static_cast<float>(width - 1))));
+          for (int x = a; x < std::min(c, b + 1); ++x) row[x] |= bit;
+          for (int x = std::max(d + 1, a); x <= b; ++x) row[x] |= bit;
+        } else {
+          for (int x = a; x <= b; ++x) row[x] |= bit;
+        }
+      }
+    };
+    const float outer = std::max(g.outerFar * sx, 1.0f), inner = std::max(g.innerFar * sx, 1.0f);
+    for (const RangeRing& r : g.rings) {
+      const float cx = x0 + r.centre.x * sx, cy = y0 + r.centre.z * sy, whole = r.radius * sx, hole = r.innerRadius * sx;
+      band(cx, cy, whole, hole, 1);
+      band(cx, cy, whole - outer, hole > 0 ? hole + inner : 0, 2);
+    }
+    const uint32_t color = 0xff000000u | (g.color & 0xffffffu);
+    // (on the map alone: about one that is not square lies an empty margin)
+    first = std::max(first, static_cast<int>(std::floor(y0))), last = std::min(last, static_cast<int>(std::ceil(y1)) - 1);
+    const int left = std::max(0, static_cast<int>(std::floor(x0))), right = std::min(width, static_cast<int>(std::ceil(x1)));
+    for (int y = first; y <= last; ++y)
+      for (int x = left; x < right; ++x) {
+        const uint8_t in = (*mask)[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
+        if (in == 1) pixels[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = color;
+      }
+  }
 }
 
 const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bool resourceIcons) {
@@ -3217,6 +3278,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
     else m.GroundFromCapture(width, height);
   }
   m.mapPixels = m.mapGround;
+  if (minimapRanges && m.mapWidth == width && m.mapHeight == height) StampRanges(w.ranges, m.mapX0, m.mapY0, m.mapX1, m.mapY1, static_cast<float>(w.map.width), static_cast<float>(w.map.height), width, height, &m.ringMask, m.mapPixels.data());  // [iconrules]
   // what the focus army does not see is darker, but less so than in the main picture: 11/16 of its
   // light (7/8 under radar or sonar), so the whole map stays readable from the first second
   if (!m.seen.empty() && m.seenCells > 0 && m.mapX1 != m.mapX0 && m.mapY1 != m.mapY0) {
@@ -3315,6 +3377,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
   }
   // every unit's icon on it
   if (m.frame.blueprints) {
+    m.mapIcons.clear();  // [iconrules] (gathered first: which lies over which, as in the main view)
     for (const FrameUnit& u : m.frame.units) {
       const std::string& blueprint = (*m.frame.blueprints)[u.blueprint];
       if (blueprint.empty()) continue;
@@ -3327,9 +3390,23 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
       if (!MinimapProject({u.position[0], u.position[1], u.position[2]}, &x, &y)) continue;
       const Vec3 own = m.armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : m.armyColors[u.Army() % m.armyColors.size()];
       const bool unknownBlip = u.Blip() && !remembered && !u.SeenBefore();
-      const Vec3 color = unknownBlip ? own : w.IconColor(u.Army(), own);  // (the team colour button's, where it is on)
+      const Vec3 color = unknownBlip ? w.unidentifiedColor : w.IconColor(u.Army(), own);  // ([greyblip]; the team colour button's, where it is on)
       const bool blinkedOut = u.hitTick != 0 && w.focusArmy >= 0 && static_cast<int>(u.Army()) == w.focusArmy && w.icons.BlinkedOut(u.hitTick, m.frame.tick, m.frame.blend);  // [hitblink]
-      if (!blinkedOut) w.icons.Blit(kind, color, w.selected.count(u.id) != 0, static_cast<int>(x), static_cast<int>(y), m.mapPixels.data(), width, height, u.Blip() && !remembered, u.SeenBefore());
+      const StrategicIcons::Kind* const on = u.hangsOn < m.frame.blueprints->size() ? w.icons.ForBlueprint(w.models.UnitBlueprintPath((*m.frame.blueprints)[u.hangsOn])) : nullptr;
+      if (blinkedOut || w.WithoutIcon(u, kind, on, remembered)) continue;
+      const bool friendly = w.focusArmy < 0 || static_cast<int>(u.Army()) == w.focusArmy || (w.pauseMarksOnAllies && u.Army() < 64 && ((w.alliedArmies >> u.Army()) & 1) != 0);
+      const bool chosen = w.selected.count(u.id) != 0, pointedAt = u.id == w.hover;
+      m.mapIcons.push_back({kind, color, static_cast<int>(x), static_cast<int>(y), StrategicIcons::LayerOf(kind, u.layer, chosen, pointedAt) * 256 + 255 - kind->priority,
+                            chosen, u.Blip() && !remembered, u.SeenBefore(), pointedAt,
+                            u.underlay && !unknownBlip && u.underlay < m.frame.blueprints->size() ? w.icons.UnderlayIcon((*m.frame.blueprints)[u.underlay]) : -1,
+                            (u.paused || (u.ToggledOff() && u.fractionComplete >= 1)) && friendly, u.stunned && u.Seen()});
+    }
+    std::stable_sort(m.mapIcons.begin(), m.mapIcons.end(), [](const auto& a, const auto& b) { return a.order < b.order; });
+    for (const Impl::MapIcon& i : m.mapIcons) {
+      w.icons.Blit(i.kind, i.color, i.selected, i.x, i.y, m.mapPixels.data(), width, height, i.blip, i.known, i.pointedAt, i.under);
+      if (!w.workBars) continue;  // [stunmark] (the marks round its middle, as RenderUnitIcon draws them on every view)
+      if (i.paused) w.icons.BlitPicture(w.icons.MarkIcon("pause"), nullptr, i.x, i.y, m.mapPixels.data(), width, height);
+      if (i.stunned) w.icons.BlitPicture(w.icons.MarkIcon("stunned"), nullptr, i.x, i.y, m.mapPixels.data(), width, height);
     }
     if (m.mapWidth && w.icons.ShotsShown(m.mapCamera, m.mapWidth, m.mapHeight)) {  // [projicons] the shots over them (World::Render's rules)
       for (const FrameProjectile& p : m.frame.projectiles) {
