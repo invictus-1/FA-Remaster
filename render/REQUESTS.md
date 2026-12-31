@@ -37,7 +37,7 @@ upgrade's four settings; done 2026-10-17, ui a029a76 and the follow-up 1acb718).
 track (ground cover; answered 2026-10-17, her section 38; the atlas after the wrecks and the terrain materials). 33 is
 addressed to the interface track (a fifth lighting setting, Ground Detail; open).
 
-## 109. To the ui: the package refuses shader files of an unknown compiler (2026-12-31; not blocking)
+## 109. To the ui: the package refuses shader files of an unknown compiler (2026-12-31; not blocking) - DONE (ui, 61c2403f)
 
 `ui/tools/package.py` copies the shipped shader set name for name. With `dxctag` a file compiled by a DXC library that is not
 in `kShippedDxc` (render/gfx_vulkan_dxc.cpp) carries a mark in its name, `<hash>-xxxxxxxx.dxil` / `.spv`, and the game looks for
