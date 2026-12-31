@@ -1711,6 +1711,7 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
   if (ok) viewReads(true);
   struct SnapCheck {
     size_t places = 0, placeDiffs = 0, placeYes = 0, reclaims = 0, reclaimDiffs = 0, reclaimFound = 0;
+    size_t rays = 0, rayFound = 0, raySame = 0, rayDiffs = 0;  // ReclaimableOnRay at the places found
     size_t masked = 0, maskedFound = 0, maskHid = 0;  // (with MOHO64_DEBUG_PROPSSEEN: lookups with an army mask)
     double liveMs = 0, snapMs = 0;
     std::vector<const BlueprintInfo*> unitBps;
@@ -1814,7 +1815,19 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       sc.reclaimFound += r1;
       const bool same = r1 == r2 && (!r1 || (a.id == b.id && a.blueprint == b.blueprint &&
                                               std::memcmp(a.position, b.position, sizeof a.position) == 0 &&
-                                              a.sizeX == b.sizeX && a.sizeZ == b.sizeZ));
+                                              a.sizeX == b.sizeX && a.sizeZ == b.sizeZ &&
+                                              std::memcmp(a.centre, b.centre, sizeof a.centre) == 0 &&
+                                              std::memcmp(a.half, b.half, sizeof a.half) == 0 &&
+                                              std::memcmp(a.turn, b.turn, sizeof a.turn) == 0));
+      if (r1) {  // (a view from above, tilted, at the found one's middle: the ray must find a prop there, live and copy the same)
+        const float tilt = 0.2f + 0.6f * static_cast<float>(sc.reclaims % 7) / 7, away = 30.0f + 10.0f * static_cast<float>(sc.reclaims % 9);
+        ReclaimRay ray{{a.centre[0], a.centre[1] + away * std::cos(tilt), a.centre[2] + away * std::sin(tilt)},
+                       {0, -std::cos(tilt), -std::sin(tilt)}, 0.002f, away + 2};
+        ReclaimableView c, d;
+        const bool g1 = ReclaimableOnRay(sim, ray, &c, mask), g2 = ReclaimableOnRay(*R, ray, &d, mask);
+        ++sc.rays, sc.rayFound += g1, sc.raySame += g1 && c.id == a.id;
+        if ((g1 != g2 || (g1 && c.id != d.id)) || !g1) ++sc.rayDiffs;
+      }
       if (!same && sc.reclaimDiffs++ < 40)
         Logf(LogLevel::Info,
              "snapshots: tick %u: reclaim at %.3f %.3f within %.1f: live %d %#x %s (%.4f %.4f) %.3f x %.3f, copy %d %#x %s "
@@ -2338,6 +2351,9 @@ int RunSession(const Options& o, Vfs& vfs, const std::vector<std::string>& hookD
       Logf(LogLevel::Info, "snapshots: %zu placement tests (%zu can build), %zu differ; %zu reclaim lookups (%zu found), %zu "
            "differ; the live calls %.3f ms, the copies' %.3f ms in all", sc.places, sc.placeYes, sc.placeDiffs, sc.reclaims,
            sc.reclaimFound, sc.reclaimDiffs, sc.liveMs, sc.snapMs);
+    if (snapMode >= 2)
+      Logf(LogLevel::Info, "snapshots: %zu rays at the props found: %zu meet one, %zu the same one, %zu wrong (no prop, or copy and live differ)",
+           sc.rays, sc.rayFound, sc.raySame, sc.rayDiffs);
     if (snapMode >= 2 && sim.collectPropsSeen)
       Logf(LogLevel::Info, "snapshots: of the reclaim lookups %zu passed an army mask (%zu found); in %zu the mask passed over "
            "the prop the lookup without it gives", sc.masked, sc.maskedFound, sc.maskHid);
