@@ -548,6 +548,21 @@ void ReconGrid(const Sim& sim, int army, int w, int h, std::vector<uint8_t>* out
 // old; 0 = the army has no blip of it. Anything that is not a unit (a projectile, a prop, a shield): ReconAt its
 // position. 0 if there is no such entity.
 uint32_t ReconOf(const Sim& sim, int army, uint32_t entityId);
+// A jammer's FAKE blips that the army's recon holds now (army: 1-based), in the order they were made: each stands off its
+// source at a place of its own and moves with it. The original hands the interface every blip its focus army holds, real or
+// fake (ReconBlip::UpdateVisibility 0x5bee40); the real ones are the units themselves here (UnitView::recon). The army does
+// not know a fake from a unit until kReconKnownFake is set (seen through by sight, omni or an ally's jammer). Without an
+// army (an observer) there are none. Read once per beat, after Tick().
+struct FakeBlipView {
+  uint32_t id = 0, source = 0;  // the blip's own entity id (0x3.......), and its jammer's
+  int army = 0;                 // the jammer's army, 1-based
+  std::string blueprint;        // the jammer's
+  float position[3] = {0, 0, 0}, previous[3] = {0, 0, 0}, orientation[4] = {0, 0, 0, 1};  // (x, y, z, w)
+  uint32_t recon = 0;           // ReconBits
+  int layer = 0;                // the jammer's, as UnitView::layer (ReconBlip::Refresh copies it)
+};
+int ViewLayerBits(const std::string& layer);  // UnitView::layer of a layer's name
+void FakeBlipViews(const Sim& sim, int army, std::vector<FakeBlipView>* out);
 
 std::vector<ArmyView> ArmyViews(const Sim& sim);
 // army: 1-based; an army that does not exist gives zeros.
@@ -644,6 +659,9 @@ void PropsSeen(Sim& sim, std::vector<PropSeenView>* out);
 // Every living unit with a name of its own (UnitStateView::customName): its entity id and the name, in UnitViews' order.
 // One pass over the units without the scripts' state, for names drawn each frame (ui request 92's companion).
 void NamedUnits(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* out);
+// The same for the picture under a unit's strategic icon (Unit:SetStrategicUnderlay: the campaign's objective units): the
+// texture's name as the script gave it.
+void UnitUnderlays(const Sim& sim, std::vector<std::pair<uint32_t, std::string>>* out);
 // One unit's state for the panels (false: no such unit). Not const: the live caps are read through the scripts'
 // state. Ask for the units on screen, not for all of them every beat.
 bool UnitStateOf(Sim& sim, uint32_t unitId, UnitStateView* out);
@@ -699,8 +717,7 @@ void BlueprintDisplays(const Sim& sim, std::vector<BlueprintDisplay>* out);
 // the unit's live caps) or can reach it.
 bool BuildSiteOf(Sim& sim, const std::string& blueprint, const float pos[3], float site[3], bool* canBuild);
 // For a reclaim order and its cursor: the prop (tree, rock, wreckage) of the category RECLAIMABLE at a place.
-// Among the props whose box (the blueprint's SizeX x SizeZ times the prop's scale, around its position, on the
-// map plane) lies within `within` of the place, the one nearest to it; with several at the same distance, the
+// Among the props whose box (PropBox below: its bounds on the map plane) lies within `within` of the place, the one nearest to it; with several at the same distance, the
 // one whose centre is nearer. False: none. mass / energy: what is left in it now (the prop script's
 // MaxMassReclaim / MaxEnergyReclaim times its ReclaimLeft; 0 for a prop that holds nothing). Units are not
 // looked at: a unit under the cursor is the host's to find. Not const: the values are read from the scripts'
@@ -710,10 +727,35 @@ struct ReclaimableView {
   uint32_t id = 0xffffffff;       // the prop's entity id (what a Reclaim order names)
   std::string blueprint;          // the prop blueprint's id
   float position[3] = {0, 0, 0};
-  float sizeX = 0, sizeZ = 0;     // the box it was tested with
+  float sizeX = 0, sizeZ = 0;     // the box it was tested with, on the map plane (the bounds of `box`)
   float mass = 0, energy = 0;
+  // The box in the world: centre, half sizes along its axes, the turn (x, y, z, w; BoxAxes of sim/collision.h). A
+  // prop that keeps its blueprint's shape stands straight; a wreck has its unit's (PropBox).
+  float centre[3] = {0, 0, 0}, half[3] = {0, 0, 0}, turn[4] = {0, 0, 0, 1};
 };
 bool ReclaimableAt(Sim& sim, const float at[3], float within, ReclaimableView* out, uint32_t armyMask = 0);
+// The reclaimable prop the mouse points at (ui request, 2026-12-31; same rules and mask, mass and energy -1): the ray from `eye` along `dir` (length 1) comes within
+// `spread` times its distance (the reach in pixels times a pixel's size at distance 1) of the turned box, not beyond
+// `farthest` (the ground under the mouse and a margin). Of several the original takes the one whose place lies nearest the
+// mouse on the screen (0x86fcbd..0x86fd44): the least distance of its position from the ray over its distance along it.
+struct ReclaimRay {
+  float eye[3], dir[3], spread, farthest;
+  // (looked for along the whole ray, not round its end: a wreck at a cliff's edge stands far before the low ground behind it)
+  static constexpr float kReach = 16.0f;                // no prop's box reaches farther from its place
+  void Area(float lo[2], float hi[2]) const;            // the map's rectangle to look in
+  bool Near(float x, float z, float around) const;      // seen from above: within `around` (and the spread) of the ray
+  bool Meets(const float centre[3], const float half[3], const float turn[4], const float place[3], float* off) const;
+};
+bool ReclaimableOnRay(Sim& sim, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask = 0);
+// The box of a prop for these: the script's own collision shape where it gave one (a wreck: SetPropCollision, the
+// unit's size turned with it; the blueprint's SizeX / SizeZ are the wreck blueprint's own, far too small), otherwise
+// the blueprint's SizeX x SizeZ times the prop's scale, unturned.
+class Prop;
+struct PropBoxOf {
+  float centre[3], half[3], turn[4];
+  float sizeX, sizeZ;  // its bounds on the map plane
+};
+PropBoxOf PropBox(const Prop& p);
 // The effect events since the last call (the list is emptied by it). Call once per beat, after Tick(), with
 // Sim::collectEffects set from before the first beat.
 void EffectEvents(const Sim& sim, std::vector<EffectEvent>* out);

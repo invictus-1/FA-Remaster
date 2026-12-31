@@ -64,6 +64,7 @@ struct PlacedUnit {
 struct ReclaimEntry {
   uint32_t id = 0, seq = 0, name = 0;  // entity id, the props' order, the blueprint (ReclaimSnapshot::names)
   float x = 0, y = 0, z = 0, sx = 0, sz = 0;
+  float centre[3] = {}, half[3] = {}, turn[4] = {};  // its box (sim_view.h PropBox)
   uint32_t armies = 0xffffffffu;  // the armies that had seen it (PropSeenBy; every army unless a tracked wreck)
 };
 using Cell = std::vector<ReclaimEntry>;
@@ -474,7 +475,7 @@ std::shared_ptr<const ReclaimSnapshot> SyncSnapshots::Builder::Reclaim(Sim& sim,
   std::shared_ptr<std::vector<std::string>> newNames;
   const auto scan0 = std::chrono::steady_clock::now();
   // A prop's entry follows what it is now: in (not destroy-queued, a RECLAIMABLE blueprint, a script object), its place,
-  // its box (the blueprint's size times its scale) and its cell. Returns whether its entry is as it is (nothing to do).
+  // its box (PropBox) and its cell. Returns whether its entry is as it is (nothing to do).
   auto consider = [&](Prop* p) {
     if (!p->snapSeen) {
       p->snapSeen = true;
@@ -489,8 +490,11 @@ std::shared_ptr<const ReclaimSnapshot> SyncSnapshots::Builder::Reclaim(Sim& sim,
       any = true;
       return false;
     }
-    const float at[5] = {p->position.x, p->position.y, p->position.z, p->blueprint->sizeX * p->scale[0],
-                         p->blueprint->sizeZ * p->scale[2]};
+    const PropBoxOf b = PropBox(*p);
+    const float at[15] = {p->position.x, p->position.y, p->position.z, b.sizeX, b.sizeZ,
+                          b.centre[0], b.centre[1], b.centre[2], b.half[0], b.half[1], b.half[2],
+                          b.turn[0], b.turn[1], b.turn[2], b.turn[3]};
+    static_assert(sizeof at == sizeof p->snapAt);
     const int cx = std::clamp(static_cast<int>(at[0]) >> 3, 0, gw - 1);
     const int cz = std::clamp(static_cast<int>(at[2]) >> 3, 0, gh - 1);
     const int cell = cz * gw + cx;
@@ -511,6 +515,7 @@ std::shared_ptr<const ReclaimSnapshot> SyncSnapshots::Builder::Reclaim(Sim& sim,
     }
     e.name = it->second;
     e.x = at[0], e.y = at[1], e.z = at[2], e.sx = at[3], e.sz = at[4];
+    std::copy(at + 5, at + 8, e.centre), std::copy(at + 8, at + 11, e.half), std::copy(at + 11, at + 15, e.turn);
     e.armies = armies;
     OpsAt(cell).add.push_back(e);
     p->snapIn = true;
@@ -695,6 +700,15 @@ bool BuildSiteOf(const PlacementSnapshot& snap, const PlacementQuery& q, float s
 }
 uint32_t SnapshotTick(const PlacementSnapshot& snap) { return snap.tick; }
 
+static void PutEntry(const ReclaimSnapshot& snap, const ReclaimEntry& e, ReclaimableView* out) {
+  out->id = e.id;
+  out->blueprint = snap.names && e.name < snap.names->size() ? (*snap.names)[e.name] : std::string();
+  out->position[0] = e.x, out->position[1] = e.y, out->position[2] = e.z;
+  out->sizeX = e.sx, out->sizeZ = e.sz;
+  std::copy(e.centre, e.centre + 3, out->centre), std::copy(e.half, e.half + 3, out->half), std::copy(e.turn, e.turn + 4, out->turn);
+  out->mass = out->energy = -1;  // (not copied: the prop's script table holds them)
+}
+
 bool ReclaimableAt(const ReclaimSnapshot& snap, const float at[3], float within, ReclaimableView* out,
                    uint32_t armyMask) {
   SimFpScope fp;
@@ -721,7 +735,7 @@ bool ReclaimableAt(const ReclaimSnapshot& snap, const float at[3], float within,
       for (const ReclaimEntry& p : *c) {
         if (armyMask && !(p.armies & armyMask)) continue;  // (a wreck none of the mask's armies had seen)
         const float sx = p.sx, sz = p.sz;
-        const float dx = std::fabs(at[0] - p.x), dz = std::fabs(at[2] - p.z);
+        const float dx = std::fabs(at[0] - p.centre[0]), dz = std::fabs(at[2] - p.centre[2]);
         const float ex = std::max(0.0f, dx - sx * 0.5f), ez = std::max(0.0f, dz - sz * 0.5f);
         const float edge = std::sqrt(ex * ex + ez * ez), centre = std::sqrt(dx * dx + dz * dz);
         if (edge > (within > 0 ? within : 0.0f)) continue;
@@ -738,18 +752,35 @@ bool ReclaimableAt(const ReclaimSnapshot& snap, const float at[3], float within,
       }
     }
   if (!best) return false;
-  if (out) {
-    out->id = best->id;
-    out->blueprint = snap.names && best->name < snap.names->size() ? (*snap.names)[best->name] : std::string();
-    out->position[0] = best->x;
-    out->position[1] = best->y;
-    out->position[2] = best->z;
-    out->sizeX = best->sx;
-    out->sizeZ = best->sz;
-    out->mass = -1;  // (not copied: the prop's script table holds them)
-    out->energy = -1;
-  }
+  if (out) PutEntry(snap, *best, out);
   return true;
+}
+bool ReclaimableOnRay(const ReclaimSnapshot& snap, const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask) {
+  SimFpScope fp;
+  if (!snap.table) return false;
+  const CellTable& t = *snap.table;
+  float lo[2], hi[2], bestOff = 0;
+  ray.Area(lo, hi);
+  if (!(hi[0] >= 0 && hi[1] >= 0)) return false;
+  auto cell = [](float at, int cells) { return static_cast<int>(std::clamp(at, 0.0f, cells * 8.0f - 1)) >> 3; };  // (8 x 8 each)
+  const int cx0 = cell(lo[0], t.gw), cz0 = cell(lo[1], t.gh), cx1 = cell(hi[0], t.gw), cz1 = cell(hi[1], t.gh);
+  const ReclaimEntry* best = nullptr;
+  for (int cz = cz0; cz <= cz1; ++cz)
+    for (int cx = cx0; cx <= cx1; ++cx) {
+      if (!ray.Near(cx * 8.0f + 4, cz * 8.0f + 4, ReclaimRay::kReach + 5.7f)) continue;  // (half a cell's diagonal)
+      const Cell* c = t.At(cx, cz);
+      if (!c) continue;
+      for (const ReclaimEntry& p : *c) {
+        if (armyMask && !(p.armies & armyMask)) continue;
+        const float place[3] = {p.x, p.y, p.z};
+        float off;
+        if (!ray.Near(p.x, p.z, ReclaimRay::kReach) || !ray.Meets(p.centre, p.half, p.turn, place, &off)) continue;
+        if (best && (off > bestOff || (off == bestOff && p.id > best->id))) continue;
+        best = &p, bestOff = off;
+      }
+    }
+  if (best && out) PutEntry(snap, *best, out);
+  return best != nullptr;
 }
 uint32_t SnapshotTick(const ReclaimSnapshot& snap) { return snap.tick; }
 

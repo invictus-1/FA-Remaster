@@ -18,6 +18,7 @@
 #include "sim/enum_arg.h"
 #include "sim/luautil.h"
 #include "sim/sim.h"
+#include "sim/sim_view.h"
 #include "sim/terrain.h"
 #include "sim/units.h"
 #include "sim/vecmath.h"
@@ -1023,6 +1024,26 @@ uint32_t ReconOfEntity(const Sim& sim, int a, const Entity* e) {
   if (e->army && (e->army == us || combat::Relation(e->army, us) == 2)) return 0xF;
   if (e->kind == Entity::Kind::Unit) return static_cast<const Unit*>(e)->recon[a];
   return ReconAtPoint(sim, a, e->position, 0);
+}
+
+void FakeBlipViews(const Sim& sim, int army, std::vector<FakeBlipView>* out) {  // (sim/sim_view.h)
+  size_t n = 0;
+  if (army >= 1 && army <= kReconArmies && static_cast<size_t>(army) <= sim.armies().size())
+    for (const ReconBlip* b : IS(sim).blips) {
+      if (!b->fake || b->destroyQueued || !(b->rflags[army - 1] & kReconInUse) || !b->blueprint) continue;
+      if (n == out->size()) out->emplace_back();
+      FakeBlipView& v = (*out)[n++];
+      v.id = b->id, v.source = b->source ? b->source->id : 0, v.army = b->army ? b->army->index : 0;
+      v.blueprint = b->blueprint->id;
+      const Vec3 &at = b->position, &was = b->prevPos;
+      v.position[0] = at.x, v.position[1] = at.y, v.position[2] = at.z;
+      v.previous[0] = was.x, v.previous[1] = was.y, v.previous[2] = was.z;
+      const Quat& q = b->orientation;
+      v.orientation[0] = q.x, v.orientation[1] = q.y, v.orientation[2] = q.z, v.orientation[3] = q.w;
+      v.recon = b->rflags[army - 1];
+      v.layer = b->source ? ViewLayerBits(b->source->layer) : 0;
+    }
+  out->resize(n);
 }
 
 void InitIntelGrids(Sim& sim, lua_State* L) {
