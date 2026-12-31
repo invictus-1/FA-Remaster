@@ -33,7 +33,7 @@ double Mb(long long bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.
 
 int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
   std::string error;
-  auto window = Window::Create("FA Remastered (load test)", s.width, s.height, &error, true, false);
+  auto window = Window::Create("FA Remastered (load test)", s.width, s.height, &error, true, s.lookFrames > 0);
   if (!window) {
     fprintf(stderr, "render: --load-test: %s\n", error.c_str());
     return 1;
@@ -49,6 +49,7 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
   WorldPicture picture;
   picture.SetParticlesKept(s.particlesKept);  // [keepdefault]
   picture.SetVulkan(s.vulkan);
+  picture.SetCardImitation(s.noRayTracing, s.cardMemoryMB);  // [edgelive]
   if (!s.shaderCache.empty()) picture.SetShaderCache(s.shaderCache);  // [firststart]
   picture.SetUpscale(s.upscale);  // [firststart] (--fsr)
   picture.SetTemporalUpscale(s.temporalUpscale);  // (--fsr3)
@@ -257,6 +258,11 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
         w.lampShadows = true;
         w.shadowSize = 4096;
       };
+    if (s.lookFrames > 0)  // [edgelive]
+      worldBefore = [more = worldBefore](World& w) {
+        if (more) more(w);
+        w.look = Look::Original;
+      };
     if (!picture.BeginMap(map, worldBefore)) {
       fprintf(stderr, "render: --load-test: BeginMap(%s) refused\n", map.c_str());
       return 1;
@@ -337,6 +343,16 @@ int LoadTest(const moho::Vfs& vfs, const LoadTestSetup& s) {
            map.c_str(), beginMs, betweenMs, sessionOpenMs, letGoMs, readyMs / 1000.0, n.openSeconds, n.asks, n.serviceMs, n.longestServiceMs, t.size(), loadMedian, loadLongest, over,
            swapMs, n.warmFrames, n.warmLongestMs, first, second, third, after, median, longest, Mb(before), Mb(peak), Mb(picture.LastStats().cardBytes));
     if (!phases[k].second.empty()) write(phases[k].second.c_str());
+    for (int i = 0; k == 0 && s.lookFrames > 0 && i < s.lookTimes; ++i) {  // [edgelive]
+      World* w = picture.world();
+      if (!w) break;
+      const long long had = picture.LastStats().cardBytes;
+      w->look = w->look == Look::Original ? Look::Modern : Look::Original;
+      settle(s.lookFrames, &median, &longest);
+      printf("render: --load-test: the look changed to %s: the %d frames after it %.2f ms the median, longest %.2f ms; card %.0f MB, %.0f MB before\n",
+             w->look == Look::Original ? "the original" : "the remastered", s.lookFrames, median, longest, Mb(picture.LastStats().cardBytes), Mb(had));
+      write(("look" + std::to_string(i)).c_str());
+    }
     for (int i = 0; k == 0 && s.switchLooks > 0 && i < s.switchTimes; ++i) {  // [lookswap] (as a game does it: the world's own switches, between frames)
       World* w = picture.world();
       if (!w) break;
