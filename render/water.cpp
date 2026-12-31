@@ -1687,7 +1687,10 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   // glitter from nearer stays as it was.
   float roughHere = water.r;
 #if SURF
-  roughHere *= openSea;
+  // (past the map's edge as sheltered as at the edge itself for some way out: a lake lying across it was white from there on)
+  float openHere = openSea;
+  if (outThere > 0) openHere = lerp(surfField.SampleLevel(samplerLinearClamp, (clamp(xz, 0, mapSize.xy) - surfArea.xy) * surfArea.zw, 0).a, 1, smoothstep(96, 192, outThere));
+  roughHere *= openHere;
 #endif
   // (by the moon a small lake keeps more of the limit than the sea: its light, too, laid a lake flat white. Lakes only,
   // which the surf's field holds to a fifth: a bay is more or less open by the wind's way, and its light broke off along a
