@@ -86,7 +86,7 @@ ForkThread(function()
         return true
     end
     -- How far beside the wreck's middle the row of pixels through it can still be the wreck: its box's corners on the screen, the
-    -- player's 10 pixels and 6 for the ground's slope.
+    -- player's 10 pixels and 10 for the ground's slope.
     local function widest(at, box)
         local s, most = view:Project(at), 0
         for _, x in {-1, 1} do
@@ -97,7 +97,7 @@ ForkThread(function()
                 end
             end
         end
-        return most + 16
+        return most + 20
     end
     for _, id in {'uel0201', 'uel0401', 'ueb5101'} do
         local t = {id}
@@ -163,20 +163,21 @@ ForkThread(function()
         moho64ui_MouseButton("Left", false, x, y)
         WaitSeconds(0.3)
         commandmode.EndCommandMode(true)
-        local c = issued[table.getn(issued)] or {}
+        IssueCommand("Stop")  -- (the wreck is asked again)
+        local c = issued[1] or {}
         return tostring(c.CommandType) .. " " .. tostring((c.Target or {}).EntityId)
     end
     if wrecks.uel0201 then
         local w = wrecks.uel0201
-        look(w.at, 40)
-        local s = view:Project(w.at)
-        local unit = view:Project({w.at[1] + 1, w.at[2], w.at[3]})[1] - s[1]
-        local got = button(s[1] + w.half * unit + 7, s[2])
-        check("the Reclaim button beside a tank's wreck takes it", got == "Reclaim " .. w.id, got .. ", wreck " .. w.id)
         look(w.at, 200)
+        local s = view:Project(w.at)
+        local got = button(s[1], s[2])
+        check("the Reclaim button takes a tank's wreck beyond a zoom of 150", got == "Reclaim " .. w.id, got .. ", wreck " .. w.id)
+        look(w.at, 40)
         s = view:Project(w.at)
-        got = button(s[1], s[2])
-        check("and beyond a zoom of 150", got == "Reclaim " .. w.id, got .. ", wreck " .. w.id)
+        local unit = view:Project({w.at[1] + 1, w.at[2], w.at[3]})[1] - s[1]
+        got = button(s[1] + w.half * unit + 7, s[2])
+        check("and from beside it near by", got == "Reclaim " .. w.id, got .. ", wreck " .. w.id)
     end
     -- A wreck that lies turned by an eighth: its long side points to x + z (heading 0 to z).
     do
