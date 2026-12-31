@@ -7688,9 +7688,9 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
   const bool log = std::getenv("MOHO64UI_SOUND_LOG") != nullptr;
   std::vector<uint32_t> startedHere;  // (our running sounds started in this beat: moved with their units below too)
   for (SoundEvent& e : events) {
-    // (what a unit carries sounds as its unit's: where the unit is, and with the unit's army if it has none itself)
+    // (what a unit carries sounds as its unit's: where the unit is, and of the unit's army)
     if (const Entity* unit = isUnit(e.entity) ? nullptr : CarrierOf(sim, e.entity)) {
-      if (e.army < 1 && unit->army) e.army = unit->army->index;
+      if (unit->army) e.army = unit->army->index;
       e.position[0] = unit->position.x, e.position[1] = unit->position.y, e.position[2] = unit->position.z;
     }
     bool ours = isFriendly(e.army);
@@ -7707,7 +7707,15 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
       foreignLoops_.erase(e.entity);
       heardLoops_.erase(e.entity);
       act(SoundAction::Loop, e.entity, e.bank, e.cue, e.position);
-      if (!e.bank.empty() && !e.cue.empty()) startedHere.push_back(e.entity);
+      if (!e.bank.empty() && !e.cue.empty()) {
+        startedHere.push_back(e.entity);
+        // (kept with its army: once that is no friend any more, another army watched in a replay or an alliance that
+        // ended, it is heard only while it is seen, like any other's)
+        ForeignLoop& loop = foreignLoops_[e.entity];
+        loop.bank = e.bank, loop.cue = e.cue, loop.army = e.army;
+        for (int i = 0; i < 3; ++i) loop.position[i] = e.position[i];
+        heardLoops_.insert(e.entity);
+      }
     } else if (e.bank.empty() || e.cue.empty()) {  // another army's running sound ends
       foreignLoops_.erase(e.entity);
       if (heardLoops_.erase(e.entity)) act(SoundAction::Loop, e.entity, none, none, e.position);
@@ -7722,7 +7730,7 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
     } else {
       ForeignLoop& loop = foreignLoops_[e.entity];
       if (heardLoops_.erase(e.entity)) act(SoundAction::Loop, e.entity, none, none, e.position);  // it changes: start again below
-      loop.bank = e.bank, loop.cue = e.cue;
+      loop.bank = e.bank, loop.cue = e.cue, loop.army = e.army;
       for (int i = 0; i < 3; ++i) loop.position[i] = e.position[i];
     }
   }
@@ -7752,7 +7760,7 @@ void GameSession::DecideBeatSounds(const Sim& sim, std::vector<SoundAction>* out
   for (auto& entry : foreignLoops_) follow(entry.first, entry.second.position);
   if (!moves.moves.empty()) out->push_back(std::move(moves));
   for (auto& entry : foreignLoops_) {
-    bool hear = seen(entry.first, entry.second.position), heard = heardLoops_.count(entry.first) != 0;
+    bool hear = isFriendly(entry.second.army) || seen(entry.first, entry.second.position), heard = heardLoops_.count(entry.first) != 0;
     if (hear && !heard) {
       act(SoundAction::Loop, entry.first, entry.second.bank, entry.second.cue, entry.second.position);
       heardLoops_.insert(entry.first);

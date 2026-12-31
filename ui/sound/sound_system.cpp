@@ -530,7 +530,9 @@ int SoundSystem::PlayCue(const std::string& bankName, const std::string& cueName
   const CueDef& cue = *found.cue;
   const int number = found.Number();
   const bool limited = limitsOn_ && cue.limit < 255 && cue.full <= CueDef::LeastPriority;
-  if (limited && cue.full <= CueDef::Waits && mixer_.CountOfCue(number, false, nullptr) >= cue.limit) {
+  // (a running sound never takes another's place, whatever the cue's number says: the one put out would be asked for
+  // again in the next frame and put out the next, without end)
+  if (limited && (cue.full <= CueDef::Waits || ref) && mixer_.CountOfCue(number, false, nullptr) >= cue.limit) {
     if (ref) fullCues_.push_back(number);
     return 0;
   }
