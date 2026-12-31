@@ -447,8 +447,7 @@ PropFinishes ReadPropFinishes(const JsonValue& props) {
     const int which = finish == "ash_bush" ? 1 : finish == "dust_strip" ? 2 : finish == "fractures" ? 3 : 0;
     const int variant = Whole(v["finish_variant"], 0, 1, 0);
     double tone = 1;  // [finishtone] (fractures: how bright its own rock colour is; in the code's fraction, under a half)
-    if (which != 3 || !Finite(v["finish_tone"], &tone)) tone = 1;
-    tone = std::clamp(tone, 0.05, 4.0);
+    if (which != 3 || !Finite(v["finish_tone"], &tone) || tone < 0.0499 || tone > 4) tone = 1;  // (out of its range: as made)
     f.by.emplace(name, which ? -static_cast<float>(2 * which + variant + (tone == 1 ? 0 : tone / 8.5)) : 0.0f);
   }
   return f;
