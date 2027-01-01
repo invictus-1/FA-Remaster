@@ -1507,10 +1507,24 @@ void World::Remember(const Frame& frame, const FrameUnit& u, const Vec3& color) 
   r.wearKept = false;
 }
 
-// [settingshold] What the focus army sees of others' buildings in a frame that is not drawn: kept, and let go of, as AddFrame does.
+// [settingshold] What the focus army sees of others' buildings in a frame that is not drawn: kept, and let go of, as AddFrame does;
+// and which of them are gone unseen (rememberedGone), for the minimap, which goes on meanwhile.
 void World::Learn(const Frame& frame, const std::vector<Vec3>& armyColors) {
-  if (focusArmy < 0 || focusArmy != rememberedFor_) return;  // (the next frame drawn begins afresh)
+  rememberedGone.clear();
+  const bool noFocus = focusArmy < 0 || std::any_of(frame.units.begin(), frame.units.end(), [](const FrameUnit& u) { return u.recon == 0xff; });
+  if (noFocus || focusArmy != rememberedFor_) remembered_.clear();
+  rememberedFor_ = focusArmy;
+  if (noFocus) return;
   constexpr uint32_t kHere = 0xfffffffeu, kGone = 0xfffffffdu;  // (Remembered::stamp: no frame's)
+  // (its wear as the last frame drawn had it: the next one drawn may come long after it was last seen, and would tell what has
+  // become of it since)
+  const auto keepWear = [this](uint32_t id, Remembered& r) {
+    if (r.wearKept) return;
+    const WearLook* w = WearOf(id);
+    r.hasWear = w != nullptr;
+    if (w) r.wear = *w;
+    r.wearKept = true;
+  };
   for (auto& r : remembered_) r.second.stamp = kGone;
   for (const FrameUnit& u : frame.units) {
     if (u.recon == 0xff || u.blueprint >= frame.blueprints->size()) continue;
@@ -1518,16 +1532,30 @@ void World::Learn(const Frame& frame, const std::vector<Vec3>& armyColors) {
       if (u.Seen()) remembered_.erase(u.id);
     } else if ((u.recon & 0x10) && u.Seen() && IsStructure(u.blueprint, (*frame.blueprints)[u.blueprint])) {
       Remember(frame, u, armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[u.Army() % armyColors.size()]);
-      remembered_[u.id].stamp = kHere;
-    } else if (auto kept = remembered_.find(u.id); kept != remembered_.end()) {
-      kept->second.stamp = kHere;
+      Remembered& r = remembered_[u.id];
+      r.stamp = kHere;
+      keepWear(u.id, r);
+    } else if (u.SeenBefore() && ((u.recon & 7) == 0 || IsStructure(u.blueprint, (*frame.blueprints)[u.blueprint]))) {  // (as AddFrame: an id may be another unit's by now)
+      if (auto kept = remembered_.find(u.id); kept != remembered_.end()) {
+        kept->second.stamp = kHere;
+        keepWear(u.id, kept->second);
+      }
     }
   }
   for (auto it = remembered_.begin(); it != remembered_.end();) {  // (gone, and its place seen)
     const Vec3& at = it->second.position;
     const bool gone = it->second.stamp == kGone &&
                       (!haveMap_ || !sight.On() || sight.SeenAt(at.x / static_cast<float>(map.width), at.z / static_cast<float>(map.height)));
-    it = gone ? remembered_.erase(it) : std::next(it);
+    if (gone) {
+      it = remembered_.erase(it);
+      continue;
+    }
+    if (it->second.stamp == kGone) keepWear(it->first, it->second);
+    if (const Remembered& r = it->second; r.stamp == kGone && r.fractionComplete >= 1 && r.blueprint < frame.blueprints->size() && !OutsidePlayable(at.x, at.z)) {
+      const std::string& blueprint = (*frame.blueprints)[r.blueprint];
+      if (!blueprint.empty()) rememberedGone.push_back({icons.ForBlueprint(models.UnitBlueprintPath(blueprint)), at, IconColor((it->first >> 20) & 0xff, r.color)});
+    }
+    ++it;
   }
 }
 
@@ -5726,7 +5754,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     CpuTimes::Part("units listed");
   }
   ++frameStamp_;
-  rememberedGone.clear();
+  if (!warmAtShare) rememberedGone.clear();  // ([settingshold] the minimap's meanwhile: Learn's)
   dyingDrawn = 0;
   bool noFocus = false;
   // [stealthlook] the player's side (own or allied, every army without a focus) and the radar stealth fields it gives off
@@ -5816,6 +5844,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     if (u.recon != 0xff && (u.recon & 0x10) && (u.Seen() ? building : remembered)) {
       if (u.Seen()) {
         if (!warmAtShare) Remember(frame, u, color);
+        else if (auto kept = remembered_.find(u.id); kept != remembered_.end()) kept->second.stamp = frameStamp_;  // (there: not one that is gone)
       } else {
         auto kept = remembered_.find(u.id);
         if (kept != remembered_.end()) {
@@ -6232,8 +6261,10 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   // remembered buildings that are gone (destroyed where the army did not see it): each stays, as
   // it was last seen, until the army sees the place again and finds it gone
   // (what one army remembers is not another's: a new focus army begins with none)
-  if (noFocus || focusArmy != rememberedFor_) remembered_.clear();
-  rememberedFor_ = focusArmy;
+  if (!warmAtShare) {  // ([settingshold] the frame held may be another army's: Learn has the newest)
+    if (noFocus || focusArmy != rememberedFor_) remembered_.clear();
+    rememberedFor_ = focusArmy;
+  }
   for (auto it = remembered_.begin(); it != remembered_.end();) {
     const Remembered& r = it->second;
     if (r.stamp == frameStamp_) {
@@ -6253,7 +6284,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
       const Vec3 iconColor = IconColor((it->first >> 20) & 0xff, r.color);
       if (r.fractionComplete >= 1) {  // [iconrules] (one last seen unfinished has none: WithoutIcon)
         icons.Add(kind, r.position, iconColor, false, false, true);
-        rememberedGone.push_back({kind, r.position, iconColor});
+        if (!warmAtShare) rememberedGone.push_back({kind, r.position, iconColor});
       }
       const Model* model = models.Unit(blueprint);
       if (model && model->ok && !placedDraw.TakeModel(model, Mat4::FromTRS(r.position, r.orientation, model->scale))) {  // [pings]

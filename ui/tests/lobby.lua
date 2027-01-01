@@ -136,7 +136,7 @@ do
     end
     check("none empty, and no look left over for a section More", empty .. " " .. tostring(more), "0 false")
     check("Go to Section names the eight, and all of them", table.getn(items[1].custom.states) .. " " .. items[1].custom.states[5].text .. ", " .. items[1].custom.states[9].text, "9 Water, All Sections Open")
-    check("82 rows: Go to Section, 8 headers, 73 options", table.getn(items), 82)
+    check("83 rows: Go to Section, 8 headers, 74 options", table.getn(items), 83)
     check("Haze & Mist is on the tab, set by no preset level (a taste setting)", tostring(remaster.remaster_haze_mist ~= nil) .. " " ..
         tostring(O.RemasterPresetValues(4).remaster_haze_mist) .. " " .. tostring(O.RemasterPresetValues(0).remaster_haze_mist), "true nil nil")
     local missing = {}
