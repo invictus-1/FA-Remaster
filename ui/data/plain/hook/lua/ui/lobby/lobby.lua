@@ -31,6 +31,48 @@ do
     end
 end
 
+-- M28AI's two entries in a skirmish on this PC, and its mod in the match when a place has one of them (/moho64ui/lua/m28plain.lua has it).
+-- `Mods` is this file's own name for the game's list of mods: the launch, the loading ahead and the options' text ask it.
+do
+    local there, M28 = pcall(import, '/moho64ui/lua/m28plain.lua')
+    if not there then WARN("FA Remastered: M28AI in the skirmish setup: " .. tostring(M28)) end
+    if there then
+        local counting = false
+        local GameMods = Mods
+        Mods = setmetatable({
+            GetGameMods = function(selected)
+                local mods = GameMods.GetGameMods(selected)
+                if selected and singlePlayer and not counting and gameInfo and M28.Plays(gameInfo.PlayerOptions) then return M28.With(mods) end
+                return mods
+            end,
+        }, { __index = GameMods })
+
+        -- ("1 Mod Enabled" is for the mods the player chose)
+        local gameOptions = RefreshOptionDisplayData
+        function RefreshOptionDisplayData(...)
+            counting = true
+            local ran, why = pcall(gameOptions, unpack(arg))
+            counting = false
+            if not ran then error(why, 0) end
+        end
+
+        local gameCreate = CreateUI
+        function CreateUI(...)
+            M28.Offer(import('/lua/ui/lobby/aitypes.lua').aitypes, singlePlayer)
+            gameCreate(unpack(arg))
+        end
+
+        local gameLaunch = TryLaunch
+        function TryLaunch(...)
+            if singlePlayer then
+                local ran, why = pcall(M28.Choices, gameInfo.GameOptions, M28.Plays(gameInfo.PlayerOptions))
+                if not ran then WARN("FA Remastered: M28AI's choices: " .. tostring(why)) end
+            end
+            return gameLaunch(unpack(arg))
+        end
+    end
+end
+
 -- Teams in the skirmish setup: on the map, by one button, counted (Chris, 2026-12-29). /moho64ui/lua/skirmishteams.lua has it all; here
 -- is what it needs of this file's locals. The lobby draws its map's places at the end of every change: so does ours, after it. A player who
 -- has never chosen how the start places are given out begins with fixed ones (the game: random), or the map could show nobody; nothing is

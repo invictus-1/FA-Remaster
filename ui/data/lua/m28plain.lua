@@ -1,0 +1,64 @@
+-- FA Remastered without FAF (ours): M28AI in the skirmish setup, as two computer players of its own beside the game's. The mod (our
+-- variant, mods/m28-variant; the program mounts it) is never chosen in the mods window and never noted in a profile: it goes into a
+-- match exactly when a place has one of the two. Asked by ui/data/plain/hook/lua/ui/lobby/lobby.lua; a skirmish on this PC only (over
+-- the network the others would need the same program).
+-- The two keys are the variant's (mods/m28-variant/hook/lua/aibrain.lua); the game's own easy and medium stay the game's.
+local kUid = '0d29f3a8-74a8-4458-ad1e-a1609bca6973'
+local kinds = {  -- [texts]
+    { key = 'm28ai', name = 'AI: M28 Adaptive' },
+    { key = 'm28aie', name = 'AI: M28 Easy' },
+}
+
+-- The mod as the game's list has it, nil where it is not here.
+function Mod()
+    return import('/lua/mods.lua').AllMods()[kUid]
+end
+
+-- The two stand first in the game's list of computer players, or are not in it. The list's table stays the same one: others hold it.
+function Offer(types, on)
+    for i = table.getn(types), 1, -1 do
+        for _, kind in kinds do
+            if types[i] and types[i].key == kind.key then table.remove(types, i) end
+        end
+    end
+    if not on or not Mod() then return false end
+    for i, kind in ipairs(kinds) do table.insert(types, i, kind) end
+    return true
+end
+
+-- Whether one of the two plays. `players`: the setup's places.
+function Plays(players)
+    for _, player in players or {} do
+        if not player.Human then
+            for _, kind in kinds do
+                if player.AIPersonality == kind.key then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- The match's mods with M28AI among them, once.
+function With(mods)
+    local m28 = Mod()
+    for _, mod in mods do
+        if mod.uid == kUid then return mods end
+    end
+    if m28 then table.insert(mods, m28) end
+    return mods
+end
+
+-- M28AI's own choices, which its lobby page offers with FAF: each as that page has it at first (without them it plays another way).
+-- Taken out again when it does not play.
+function Choices(options, plays)
+    local m28 = Mod()
+    local file = m28 and m28.location .. '/lua/AI/LobbyOptions/lobbyoptions.lua'
+    if not file or not DiskGetFileInfo(file) then return end
+    local page = {}
+    doscript(file, page)
+    for _, option in ipairs(page.AIOpts or {}) do
+        local value = option.values[option.default]
+        if type(value) == 'table' then value = value.key end
+        options[option.key] = plays and value or nil
+    end
+end

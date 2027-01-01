@@ -826,9 +826,7 @@ int main(int argc, char** argv) {
     if (vfs.Mount(folder, at)) Logf(LogLevel::Info, "moho64ui: our mod fix %s from %s", at.c_str(), hostfs::DisplayPath(folder).c_str());
     else Logf(LogLevel::Warning, "moho64ui: %s could not be mounted", folder.c_str());
   }
-  if (!fafData) {
-    m28Variant.clear();  // (M28AI needs FAF's scripts)
-  } else if (!m28Variant.empty()) {
+  if (!m28Variant.empty()) {  // (without FAF too: the skirmish setup's two entries, ui/data/lua/m28plain.lua)
     if (vfs.Mount(m28Variant, "/mods/m28-variant"))
       Logf(LogLevel::Info, "moho64ui: M28AI is our variant: %s", hostfs::DisplayPath(m28Variant).c_str());
     else

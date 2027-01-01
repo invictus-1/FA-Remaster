@@ -1,6 +1,6 @@
 -- FA Remastered without FAF (ours; ui/data/plain, see its README.md): loaded only where FAF's files are not there.
--- M28AI needs FAF's scripts, and our fix for BlackOps FAF: Unleashed a mod that does: they cannot be chosen here, and
--- one that is on all the same is passed over.
+-- The original M28AI needs FAF's scripts, and our fix for BlackOps FAF: Unleashed a mod that does: they cannot be chosen here, and
+-- one that is on all the same is passed over. So is our M28AI: its two entries in the skirmish setup bring it (/moho64ui/lua/m28plain.lua).
 local function NeedsFaf(uid)
     return type(uid) == 'string' and (uid == '0d29f3a8-74a8-4458-ad1e-a1609bca6973' or uid == 'e32a0838-5cd0-416a-8b73-bf22e9b8fb1f'
         or string.find(uid, '^fnewm028%-') ~= nil)
