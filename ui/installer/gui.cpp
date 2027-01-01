@@ -446,11 +446,12 @@ struct App {
         return n;
     }
     // What this run downloads (the switches as they are).
-    uint64_t DownloadBytes() const {
+    uint64_t DownloadBytes() const { return DownloadBytes(full_textures); }
+    uint64_t DownloadBytes(bool full) const {
         uint64_t n = 0;
         std::vector<int> nb = NeededBy();
         for (size_t i = 0; i < choices.size(); ++i)
-            if (Chosen(i, nb) && Downloads(choices[i])) n += choices[i].Fetches(full_textures);
+            if (Chosen(i, nb) && Downloads(choices[i])) n += choices[i].Fetches(full || choices[i].group == "hd");
         return n;
     }
     // What a switch adds: the downloads and installed bytes of the hd (or ultra) packs it would bring.
@@ -1289,7 +1290,7 @@ void PageOptions(Draw& d) {
             size_t uk = 0;
             a.SwitchBytes(false, udl, uinst, uk);
             // (what Standard downloads: this run's downloads without what either switch adds)
-            uint64_t base_dl = a.DownloadBytes();
+            uint64_t base_dl = a.DownloadBytes(false);
             base_dl -= std::min(base_dl, (a.full_textures ? dl : 0) + (a.ultra_ground ? udl : 0));
             // A later run on an install with Standard: the switch adds the full textures alone (only the hd packs).
             const bool add = a.InstallIsStandard() && base_dl == 0;

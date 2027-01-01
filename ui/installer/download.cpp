@@ -1495,7 +1495,10 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
     };
     for (size_t k = 0; k < cs.size(); ++k) {
         const Choice& c = cs[k];
-        if (!InPieces(c) || !c.whole_bytes) continue;  // (every part of it lies here already, from an earlier run)
+        // (a pack that lies here whole already, from an earlier run, or nearly so is taken whole; not one whose full textures come along: theirs
+        // are in pieces only when it is)
+        const bool leads = std::any_of(cs.begin(), cs.end(), [&](const Choice& h) { return h.group == "hd" && h.listed && !h.beside_matches && h.whole_bytes && h.lp.base == c.name; });
+        if (!InPieces(c) || (!leads && !c.whole_bytes)) continue;
         const PackFetch* base = nullptr;
         bool full = false;
         if (c.group == "hd") {
@@ -1517,7 +1520,7 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
         const bool good = p->Begin(target, base, full);
         if (!good && (prog.cancel || p->line)) return line_failed(k, p->error);
         // (none of it here, or nearly all of it missing: whole. What of a base is kept is known, whichever way its hd pack comes)
-        if (!good || c.whole_bytes < p->to_fetch || (base ? p->to_fetch > c.lp.bytes / 10 * 9 : p->info.have.empty())) {
+        if (!good || (!leads && c.whole_bytes < p->to_fetch) || (base ? p->to_fetch > c.lp.bytes / 10 * 9 : p->info.have.empty())) {
             Log("pack %s: fetched whole: %s", c.name.c_str(), good ? "little of it is here, or most of its parts are" : p->error.c_str());
             DeleteFileW(p->file.c_str());
             continue;
@@ -1534,9 +1537,8 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
     uint64_t free = opt.test_free ? opt.test_free : FreeBytes(target);
     if (free < SatAdd(SatAdd(fetch, installed), 16u << 20)) {
         // (what was fetched only to know this does not stay)
-        bool made = false;
-        for (auto& p : pieces) if (p && p->fresh) p->Close(), made = DeleteFileW(p->file.c_str()) != 0 || made;
-        if (made && !cf) drop_empty_work();
+        for (auto& p : pieces) if (p && p->fresh) p->Close(), DeleteFileW(p->file.c_str());
+        if (work_there && !cf) drop_empty_work();
         return fail(kExitNoSpace, "The drive has " + HumanBytes(free) + " free, and the install needs " + HumanBytes(fetch + installed) + " (" +
                                       HumanBytes(fetch) + " of parts still to download, " + HumanBytes(installed) + " installed).");
     }
@@ -1638,9 +1640,12 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
             prog.dl_total = prog.dl_total + c.whole_bytes;
             prog.dl_pack_done = 0;
             prog.dl_pack_total = c.whole_bytes;
-            if (FreeBytes(target) < SatAdd(SatAdd(c.whole_bytes, installed), 16u << 20))
+            uint64_t still = c.whole_bytes;
+            for (size_t m = k + 1; m < cs.size(); ++m) if (cs[m].listed && !cs[m].beside_matches) still = SatAdd(still, pieces[m] ? pieces[m]->to_fetch : cs[m].whole_bytes);
+            if (FreeBytes(target) < SatAdd(SatAdd(still, installed), 16u << 20))
                 return fail(kExitNoSpace, "The drive has " + HumanBytes(FreeBytes(target)) + " free, too little for the whole of " + c.name + ": nothing was installed or changed.");
         }
+        if (const std::wstring left = Join(work, Widen(c.lp.parts.front().name)) + L".pieces"; LookAtPath(left).exists) ours.push_back(left);  // (an earlier run's)
         Log("pack %s: %zu part(s), %s, %s to download", c.name.c_str(), c.lp.parts.size(), HumanBytes(c.lp.bytes).c_str(), HumanBytes(c.whole_bytes).c_str());
         const double tp = Now();
         Fetched f = FetchPack(http, c, work, prog, opt.test_cancel_after);

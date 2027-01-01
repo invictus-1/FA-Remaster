@@ -3363,6 +3363,13 @@ def pieces_tests(W, base_exe, faf, logs, inst, rb):
     write(os.path.join(t, "packs", "download", "FA Remastered setup work folder.marker"), b"FA Remastered setup: the folder of its downloads\n")
     c = act(t, "l2", "/update", "/list=" + srv.list)
     check("pieces L: the beginning of a part is here: the pieces are taken, and it is gone afterwards", c == 0 and is_new(t, "full"), f"exit {c}")
+    t = fresh("l3", "full")
+    for q in new["ut2"]["parts"]:
+        write(os.path.join(t, "packs", "download", q["name"]), open(os.path.join(pubs[2], q["name"]), "rb").read())
+    write(os.path.join(t, "packs", "download", "FA Remastered setup work folder.marker"), b"FA Remastered setup: the folder of its downloads\n")
+    n0 = len(srv.lines())
+    c = act(t, "l3", "/update", "/list=" + srv.list)
+    check("pieces L: only the base pack is here whole: its full textures still come in pieces", c == 0 and is_new(t, "full") and sent(srv.lines()[n0:]) < sum(q["bytes"] for q in new["ut2-hd"]["parts"]) // 2, f"exit {c}, {sent(srv.lines()[n0:])} bytes")
     srv.stop()
     # M. An update that was cancelled, then the removal: nothing of it stays, and the folder takes a new install.
     t = fresh("m", "full")
