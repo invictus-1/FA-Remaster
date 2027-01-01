@@ -231,6 +231,12 @@ else
     NavUtils = import('/mods/m28-variant/lua/AI/LOUD/M28NavUtils.lua')
 end
 
+--FA Remastered variant: is NavUtils FAF's own file? Without FAF (the plain Steam game) there is no such file, and asking for it
+--with import would stop the script; M28's own copy for the other versions of the game is used then
+function VariantNavUtilsIsFAFs()
+    return NavUtils and file_exists('/lua/sim/navutils.lua') and rawget(NavUtils, 'DetailedPathTo') and NavUtils == import('/lua/sim/navutils.lua')
+end
+
 local M28Profiler = import('/mods/m28-variant/lua/AI/M28Profiler.lua')
 --local NavUtils = import("/lua/sim/navutils.lua")
 local M28Map = import('/mods/m28-variant/lua/AI/M28Map.lua')
@@ -411,7 +417,7 @@ function VariantSwapNavGridLeaf(tModule)
     end
     return true
 end
-if NavUtils and rawget(NavUtils, 'DetailedPathTo') and NavUtils == import('/lua/sim/navutils.lua') then
+if VariantNavUtilsIsFAFs() then
     VariantSwapNavGridLeaf(import('/lua/sim/navgenerator.lua'))
 end
 

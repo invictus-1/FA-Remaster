@@ -807,7 +807,7 @@ local tVariantHoverLabelKey = {} --what the kept labels hold for: {NavGrids, Nav
 function VariantHoverLabelOfSegment(iSegmentX, iSegmentZ)
     if VariantNavGenerator == nil then
         VariantNavGenerator = false
-        if NavUtils and rawget(NavUtils, 'DetailedPathTo') and NavUtils == import('/lua/sim/navutils.lua') then
+        if M28Utilities.VariantNavUtilsIsFAFs() then
             VariantNavGenerator = import('/lua/sim/navgenerator.lua')
         end
     end
