@@ -38,8 +38,8 @@ do). Seven subcommands (publish and fetch at the end):
         optional, group "ultra"), units-<faction> + units-<faction>-hd for each faction that holds a unit, units-faf +
         units-faf-hd; with --new-maps the terrain tool's maps: maps-setons_new, ground-setons_new + ground-setons_new-hd;
         with --core-maps (folders with maps/, one of them with _terrain/) the game's own maps in new ground: those side files with the scenery they
-        share take the place of --maps' own in maps-game, their ground is ground-core + ground-core-hd; a table of files, bytes, pack bytes,
-        times; packset.json.
+        share take the place of --maps' own in maps-game, their ground goes into ground-setons_new + ground-setons_new-hd (a pack players have
+        already keeps the textures they chose, which a new one would not); a table of files, bytes, pack bytes, times; packset.json.
 
     py ui/tools/package.py unpack --pack <file>.fapack [<file>.fapack ...] --into <installed folder>
         What the installer does with a pack (a reference and for tests), for each pack in the order given: every check
@@ -2282,6 +2282,10 @@ def cmd_publish(a):
         tables = {p["info"][key]: n for n, p in packs.items() if p["info"].get(key)}
         if len(tables) > 1:
             fail(f"{' and '.join(sorted(tables.values()))} were made from different tables of the new maps' ground: make them in one packset run")
+        for n, p in packs.items():  # (and maps beside the ground pack, or the shared one, of a day before theirs was in it)
+            for r in requires.get(n, []) if p["info"].get(key) and p["info"].get("kind") == "maps" else []:
+                if packs[r]["info"].get("kind") != "maps" and not packs[r]["info"].get(key):
+                    fail(f"{r} was made without the ground of the maps in {n}: those maps would show the game's own ground. Make them in one packset run")
     setup = os.path.abspath(a.setup) if a.setup else None
     if setup and not os.path.isfile(setup):
         fail(f"--setup {setup}: no such file")
@@ -2398,11 +2402,11 @@ def pack_args(**kw):
 # The set's titles (pack.json "title", carried into packs.json by publish) and the one label ("label": the installer's
 # word for a pack's kind where "Units" would mislead). Chris's first real install, 2026-12-04: the rows showed the
 # packs' file names.
-SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "maps-setons_new": "New Seton's, 20 and 40 km", "ground-setons_new": "Ground of the New Seton's", "maps-campaign": "Campaign maps, remastered", "maps-game": "Light for the game's own maps", "ground-core": "Ground of the game's own maps", "shared": "Ground and effects", "units-uef": "UEF units",
+SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "maps-setons_new": "New Seton's, 20 and 40 km", "ground-setons_new": "Ground of the New Seton's", "maps-campaign": "Campaign maps, remastered", "maps-game": "Light for the game's own maps", "shared": "Ground and effects", "units-uef": "UEF units",
               "units-cybran": "Cybran units", "units-aeon": "Aeon units", "units-seraphim": "Seraphim units", "units-faf": "FAF's own units",
               "units-other": "Other units", "ground-ultra": "Ultra ground (8k)"}
-SET_LABELS = {"shared": "Shared", "ground-setons_new": "Shared", "ground-core": "Shared"}
-CORE_TITLE = "The game's own maps, remastered"  # (maps-game with --core-maps)
+SET_LABELS = {"shared": "Shared", "ground-setons_new": "Shared"}
+CORE_TITLES = {"maps-game": "The game's own maps, remastered", "ground-setons_new": "Ground of the New Seton's and the game's own maps"}  # (with --core-maps)
 
 
 MAP_NAMES = re.compile(rb"/maps/[a-z0-9_]+/[a-z0-9_./-]+?\.(?:bp|dds|scm|sca|json|bin|png|scmap|lua)(?![a-z0-9_])", re.I)
@@ -2497,7 +2501,7 @@ def add_materials(shared, ground, maps, folder, key="ground_table", asked="--new
     entries[i] = (json.dumps(remap, indent=1).encode("utf-8"), REMAP)
     refuse_bought([entries[i]])  # (select_files looked at the file before these were in it)
     shared[3]["ground_materials"] = sorted({*shared[3].get("ground_materials", []), *more})
-    ground[3]["ground_materials_needed"] = sorted(more)
+    ground[3]["ground_materials_needed"] = sorted({*ground[3].get("ground_materials_needed", []), *more})
     table = hashlib.sha256(json.dumps(more, sort_keys=True).encode("utf-8")).hexdigest()
     for part in (shared, ground, maps):  # (publish: the three belong together, made in one run or not)
         part[3][key] = table
@@ -2658,27 +2662,31 @@ def core_maps(folders):
     return places, ground[0] if ground else None
 
 
-def core_ground_once(chosen):
-    """ground-core without what the New Seton's ground pack holds already, byte for byte the same (ground-core needs that pack): two
-    packs never hold one file. Other bytes under the same name, or a file of the shared ground, stop the set."""
-    def same(a, b):
-        x, y = (s if isinstance(s, bytes) else open(s, "rb").read() for s in (a, b))
-        return x == y
-    core = chosen["ground-core"][2]
-    if any("_8k" in e[1].lower() for e in core):
+def core_ground_in(chosen, core):
+    """The ground of the game's own maps (`core`: what select_files gave) into the New Seton's ground pack. A file that is in both is
+    taken once, when its bytes are the same; other bytes under one name, or a file of the shared ground, stop the set."""
+    def data(s):
+        if isinstance(s, bytes):
+            return s
+        with open(s, "rb") as f:
+            return f.read()
+    ground, entries = chosen["ground-setons_new"], core[2]
+    if any("_8k" in e[1].lower() for e in entries):
         fail("--core-maps: an 8k ground picture: that tier has a pack of its own, which these maps are not in")
-    both = sorted({e[1].lower() for e in chosen["shared"][2]} & {e[1].lower() for e in core})
+    both = sorted({e[1].lower() for e in chosen["shared"][2]} & {e[1].lower() for e in entries})
     if both:
         fail(f"--core-maps: {len(both)} file(s) are in the shared ground too, so two packs would hold them: {', '.join(both[:4])}")
-    new = {e[1].lower(): e[0] for e in chosen["ground-setons_new"][2]} if "ground-setons_new" in chosen else {}
-    twice = [e for e in core if e[1].lower() in new]
-    other = [e[1] for e in twice if not same(e[0], new[e[1].lower()])]
+    new = {e[1].lower(): e[0] for e in ground[2]}
+    twice = [e for e in entries if e[1].lower() in new]
+    other = [e[1] for e in twice if data(e[0]) != data(new[e[1].lower()])]
     if other:
         fail(f"--core-maps: {len(other)} file(s) are in the New Seton's ground with other bytes: {', '.join(other[:4])}: give one of them another name")
-    core[:] = [e for e in core if e not in twice]
-    if not core:
-        fail("--core-maps: nothing is left of their ground")
-    say(f"ground-core: {len(twice)} file(s) left out, which the New Seton's ground holds; {len(core)} are its own")
+    add = [e for e in entries if e[1].lower() not in new]
+    ground[2].extend(add)
+    for k, v in core[3].items():  # (the counts of what the licence check marked; the rest says the same of both)
+        if k.startswith("maps_stock_") and isinstance(v, int):
+            ground[3][k] = ground[3].get(k, 0) + v
+    say(f"ground-setons_new: {len(add)} file(s) of the game's own maps' ground in it too; {len(twice)} were there already")
 
 
 def cmd_packset(a):
@@ -2711,13 +2719,9 @@ def cmd_packset(a):
         stock = sorted([d for d in stock if d.upper() not in {n.upper() for n in places}] + list(places), key=str.lower)
         if stock:
             plan.append(("maps-game", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(stock), places=places,
-                                                requires_pack="shared,ground-core" if places else "shared", **common), None))
-        if places:
-            plan.append(("ground-core", pack_args(kind="units", **{"from": core_ground}, only="_terrain", requires_pack="shared,ground-setons_new" if a.new_maps else "shared",
-                                                  **{**common, "mods_json": a.mods_json or os.path.join(os.path.dirname(units), "work_mods", "MODS.json")}),
-                         "ground-core-hd"))
-    elif a.core_maps:
-        fail("--core-maps needs --maps: their packs are made beside the other maps'")
+                                                requires_pack="shared,ground-setons_new" if places else "shared", **common), None))
+    if a.core_maps and not (a.maps and a.new_maps):
+        fail("--core-maps needs --maps and --new-maps: their ground goes into the New Seton's ground pack")
     new = os.path.abspath(a.new_maps) if a.new_maps else None
     if new:
         # (the terrain tool's maps, 2026-12-23: FOLDER/maps and FOLDER/_terrain, their ground in a pack of its own, as only they use it: two packs
@@ -2752,7 +2756,7 @@ def cmd_packset(a):
         plan.append(("units-faf", pack_args(kind="units-faf", **{"from": os.path.abspath(a.units_faf)},
                                             mods_json=a.mods_json_faf, faf_from=units, **{k: v for k, v in common.items() if k != "mods_json"}),
                      "units-faf-hd"))
-    chosen = {name: select_files(args) for name, args, _ in plan if name.startswith(("shared", "maps-", "ground-setons", "ground-core"))}
+    chosen = {name: select_files(args) for name, args, _ in plan if name.startswith(("shared", "maps-", "ground-setons"))}
     if new:
         add_materials(chosen["shared"], chosen["ground-setons_new"], chosen["maps-setons_new"], new)
         both = {e[1].lower() for e in chosen["shared"][2]} & {e[1].lower() for e in chosen["ground-setons_new"][2]}
@@ -2760,9 +2764,11 @@ def cmd_packset(a):
             fail("--new-maps: an 8k ground picture: that tier has a pack of its own, which these maps are not in")
         if both:
             fail(f"--new-maps: {len(both)} file(s) are in the shared ground too, so two packs would hold them: {', '.join(sorted(both)[:4])}")
-    if "ground-core" in chosen:
-        add_materials(chosen["shared"], chosen["ground-core"], chosen["maps-game"], core_ground, "ground_table_core", "--core-maps")
-        core_ground_once(chosen)
+    if a.core_maps and places:
+        core = select_files(pack_args(kind="units", **{"from": core_ground}, only="_terrain",
+                                      **{**common, "mods_json": a.mods_json or os.path.join(os.path.dirname(units), "work_mods", "MODS.json")}))
+        core_ground_in(chosen, core)
+        add_materials(chosen["shared"], chosen["ground-setons_new"], chosen["maps-game"], core_ground, "ground_table_core", "--core-maps")
     if a.maps:  # (without the maps' packs nobody can say what they bring)
         needs = needs_of(plan)
         check_map_names([(name, c[2]) for name, c in chosen.items()], needs)
@@ -2772,7 +2778,7 @@ def cmd_packset(a):
         args.out = os.path.join(out, name + ".fapack")
         args.name = name
         # (the player's words for each pack; an hd pack: "Full textures: " + its base's title)
-        args.title = CORE_TITLE if name == "maps-game" and "ground-core" in chosen else SET_TITLES.get(name)
+        args.title = (CORE_TITLES if a.core_maps else {}).get(name) or SET_TITLES.get(name)
         args.label = SET_LABELS.get(name)
         if hd:
             args.split_top = os.path.join(out, hd + ".fapack")

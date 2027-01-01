@@ -1148,24 +1148,27 @@ def test_core_maps(work, mods, maps):
         note(text[-600:])
         return
     gi, gl = listing(os.path.join(out, "maps-game.fapack"))
-    ci, cl = listing(os.path.join(out, "ground-core.fapack"))
+    ci, cl = listing(os.path.join(out, "ground-setons_new.fapack"))
     si, _ = listing(os.path.join(out, "shared.fapack"))
     names = sorted(f["path"] for f in gl["files"])
-    check(gi["requires"] == ["ground-core", "shared"] and gi["scenery"] == ["TX_CORE", "VX_CORE"] and "maps/X1MP_002/overlay/materials.json" in names
+    check(gi["requires"] == ["ground-setons_new", "shared"] and gi["scenery"] == ["TX_CORE", "VX_CORE"] and "maps/X1MP_002/overlay/materials.json" in names
           and "maps/SCMP_009/ground.json" in names and "maps/SCMP_009/overlay/materials.json" not in names and gi["title"].endswith("remastered"),
           "packset --core-maps: the maps with both sceneries, today's side files only where no new ones are; the pack needs its ground")
-    check(ci["requires"] == ["ground-setons_new", "shared"] and ci["hd_pack"] == "ground-core-hd" and [f["path"].rsplit("/", 1)[1] for f in cl["files"] if f["path"].endswith(".dds")]
-          == ["tx_even_albedo_4k.dds", "tx_even_arh_4k.dds", "tx_even_normal_4k.dds"], "packset --core-maps: their ground without what the New Seton's ground holds, which it needs")
+    pictures = sorted(f["path"].rsplit("/", 1)[1] for f in cl["files"] if f["path"].endswith("_4k.dds"))
+    check(ci["requires"] == ["shared"] and ci["hd_pack"] == "ground-setons_new-hd" and pictures == [f"tx_{n}_{r}_4k.dds" for n in ("even", "rock") for r in ("albedo", "arh", "normal")]
+          and sum("reduced" in f for f in cl["files"]) == 6 and ci["ground_materials_needed"] == ["tx_even", "tx_rock"],
+          "packset --core-maps: their ground in the New Seton's ground pack, a picture that both hold once, split like it")
     check(si["ground_materials"] == ["tx_even", "tx_rock"] and si["ground_table_core"] == ci["ground_table_core"] == gi["ground_table_core"] != si["ground_table"],
           "packset --core-maps: the shared pack names both grounds, each family under a sum of its own")
     # -- publish: no two of the three without the third
     plain = mk("set_plain")
     code, _ = pkg("packset", "--units", work, "--maps", maps, "--new-maps", new, "--out", plain, "--workers", "4", "--made", MADE, "--game", game)
     f = lambda d, *ns: [os.path.join(d, n + ".fapack") for n in ns]
-    base = ("maps-setons_r", "maps-setons_new", "ground-setons_new")
-    for what, packs, words in (("the maps without their ground", f(out, "shared", "maps-game", *base), "maps-game requires ground-core"),
-                               ("the maps and their ground beside a shared pack that does not name it", f(plain, "shared") + f(out, "maps-game", "ground-core", *base), "tx_even"),
-                               ("the New Seton's packs of an earlier release beside them", f(out, "shared", "maps-game", "ground-core") + f(plain, *base), None)):
+    base, ground = ("maps-setons_r", "maps-setons_new"), "ground-setons_new"
+    for what, packs, words in (("the maps without any ground pack", f(out, "shared", "maps-game", "maps-setons_r"), "maps-game requires ground-setons_new"),
+                               ("the maps beside the ground pack of before, without theirs", f(out, "shared", "maps-game", *base) + f(plain, ground), "without the ground of the maps in maps-game"),
+                               ("the maps and their ground beside a shared pack that does not name it", f(plain, "shared") + f(out, "maps-game", ground, *base), "tx_even"),
+                               ("the New Seton's maps of an earlier release beside them", f(out, "shared", "maps-game", ground) + f(plain, *base), None)):
         c, text = pkg("publish", "--packs", *packs, "--out", mk("pub_core_" + str(len(what))))
         check(code == 0 and (c == 0 if words is None else c != 0 and words in text), f"publish: {what}: {'taken' if words is None else 'refused'} ({c})")
 

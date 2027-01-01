@@ -399,7 +399,8 @@ const char* const kPackJsonFields[] = {"format", "name", "kind", "root", "made",
                                        // (what the packer checked or left to be made on the player's PC: for a reader of the pack)
                                        "game_models", "game_moves", "effect_pictures", "effect_builds", "stock_builds",
                                        "game_ground_checked", "maps_licence_checked", "maps_stock_heights", "maps_stock_data",
-                                       "maps_stock_skeleton", "lab_only"};
+                                       "maps_stock_skeleton", "lab_only", "side_maps", "scenery", "ground_table", "ground_table_core",
+                                       "ground_materials", "ground_materials_needed"};
 
 // Reads and checks a pack as ui/tools/package.py `pack` writes it and `unpack` (install_zip, the reference) reads it:
 // pack.json ("fapack 1" or "fapack 2", a known kind whose "root" is the kind's folder, a name usable as a file name,
