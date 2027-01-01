@@ -319,6 +319,7 @@ class MapCommands {
   // game's own ground or other decals are asked for. False: that failed.
   bool ShowGround(bool* again);
   render::LayerLooks Shown() const { return ground_.shown == "ours" ? ground_.layers : render::LayerLooks(); }
+  render::WaterColours ShownWater() const { return ground_.shown == "ours" ? ground_.water : render::WaterColours(); }  // [mapwater]
   bool OpenMap(const std::string& path);
   // The heights as ground_ says, and the protected ground's colour: on the map shown now (`fresh`: just opened, with the file's).
   void ShowHeights(bool fresh);

@@ -21,6 +21,7 @@ struct WaterColours {
   bool given = false;
   float shallow[3] = {0.027f, 0.672f, 0.604f}, deep[3] = {0.001f, 0.019f, 0.058f}, kept[3] = {3, 8, 10};
   float fall = 5, hidden = 7.5f;
+  bool operator==(const WaterColours&) const = default;
 };
 WaterColours ReadWaterColours(const JsonValue& json);
 // The JSON object ReadWaterColours reads.

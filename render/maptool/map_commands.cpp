@@ -2081,9 +2081,9 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
 
 bool MapCommands::OpenMap(const std::string& path) {
   picture_->SetLoadBudget(12);  // (nothing is played beside it: the map's share of each frame may be large)
-  return opening_ = picture_->BeginMap(path, [looks = Shown(), stock = ground_.shown == "game", decals = ground_.decals, water = ground_.water](render::World& w) {
+  return opening_ = picture_->BeginMap(path, [looks = Shown(), stock = ground_.shown == "game", decals = ground_.decals, water = ShownWater()](render::World& w) {
     w.terrain.looks = looks;
-    if (!stock) w.waterColoursWanted = water;  // [mapwater]
+    w.waterColoursWanted = water;  // [mapwater]
     w.terrain.stockGround = stock;
     w.mapDecalsWanted = decals;
     w.mapOverlay = false;  // (the tool shows its own)
@@ -2093,7 +2093,7 @@ bool MapCommands::OpenMap(const std::string& path) {
 bool MapCommands::ShowGround(bool* again) {
   render::World& world = *picture_->world();
   const render::LayerLooks looks = Shown();
-  *again = world.terrain.stockGround != (ground_.shown == "game") || world.mapDecalsWanted != ground_.decals;
+  *again = world.terrain.stockGround != (ground_.shown == "game") || world.mapDecalsWanted != ground_.decals || !(world.waterColoursWanted == ShownWater());
   for (size_t i = 0; i < looks.layers.size(); ++i) *again = *again || looks.layers[i].material != world.terrain.looks.layers[i].material;
   if (ground_.own && served_ != ground_.own) ServeOwn(), *again = true;  // [ownmap] (other water)
   if (*again) return again_ = OpenMap(ground_.path);

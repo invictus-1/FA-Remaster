@@ -2676,23 +2676,19 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     if (missed) fprintf(stderr, "render: the ground %s of %s is not installed: the original's ground stays (%d layers)\n", missing.c_str(), mapPath.c_str(), missed);
   };
   auto file = textures_->ReadFile(folder + "/remap.json");
-  if (!file) {
-    for (size_t i = 0; i < 10; ++i)
-      if (!looks.layers[i].material.empty()) miss(looks.layers[i].material);
-    sayMissing();
-    return;
-  }
   JsonValue remap;
   std::string why;
-  if (!ReadJson(*file, &remap, &why)) {
+  const bool pack = file && ReadJson(*file, &remap, &why);  // ([groundmissing] without it: what the map names is still read, and said)
+  if (file && !pack) {
     fprintf(stderr, "render: the remastered ground's remap.json cannot be read: %s\n", why.c_str());
-    return;
+    remap = JsonValue();
   }
   const JsonValue layers = GroundEntry(remap, mapPath, [this](const std::string& file) {  // [landmaker]
     return textures_->Exists(file) ? textures_->ReadFile(file) : std::nullopt;
   });
   if (layers.kind != JsonValue::Object && !looks.Materials()) return;
   mapDecalsGiven_ = layers["decals"].StringOr(std::string());  // (which of the map's own decals are drawn, where it says)
+  if (!pack && mapDecalsGiven_ != "own") mapDecalsGiven_.clear();  // (only "own" does not hang on our ground being there)
   for (const auto& [theirs, given] : layers["decal_pictures"].members) {  // [owndecals]
     constexpr const char* kOwnPictures = "/maps/vx_core/";
     std::string ours = moho::Vfs::Normalize(given.StringOr(std::string()));
@@ -2701,6 +2697,14 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
       ours.clear();
     }
     mapDecalPictures_[moho::Vfs::Normalize(theirs)] = ours;
+  }
+  if (!pack) {
+    for (size_t i = 0; i < 10; ++i) {
+      const std::string& given = looks.layers[i].material;
+      if (const std::string name = given.empty() ? layers[lower(m.albedo[i].texture)]["material"].StringOr(std::string()) : given; !name.empty()) miss(name);
+    }
+    sayMissing();
+    return;
   }
   softBlend_ = layers["blend"].StringOr(std::string()) == "soft";  // [softblend]
   seasonLook_.Read(layers, season);  // [seasons] (nothing for summer, or where the entry has no block for the season)
