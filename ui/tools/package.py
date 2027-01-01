@@ -2410,6 +2410,43 @@ def cmd_publish(a):
         f"{len(upload)} new or changed parts{': ' + ', '.join(upload) if 0 < len(upload) <= 12 else ''})")
 
 
+# ---- files ---------------------------------------------------------------------------------------------------------
+
+def cmd_files(a):
+    """The files of a release as a plain text, for a player who fetches them by hand or with a download program (GitHub
+    issue 38): an address a line, its name, size and sha256 in the comment line over it. Put into one folder, the setup
+    installs from them without a connection."""
+    with open(a.list, encoding="utf-8") as f:
+        doc = json.load(f)
+    packs = doc.get("packs_all", doc.get("packs_now", doc.get("packs", [])))
+    core = doc.get("core") or fail(f"{a.list} names no program")
+    groups = [("1. Needed by everyone (the setup, its list, standard textures)", [p for p in packs if not p.get("group")]),
+              ("2. Full textures, in addition", [p for p in packs if p.get("group") == "hd"]),
+              ("3. Ultra ground (8k), in addition, for very strong graphics cards", [p for p in packs if p.get("group") == "ultra"])]
+    data = open(a.list, "rb").read()
+    first = [{"name": SETUP_NAME, "url": core["url"], "bytes": core["bytes"], "sha256": core["sha256"]},
+             {"name": LIST_NAME, "url": a.url, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}]
+    seen, lines = {}, ["# FA Remastered: every file of this release, for an install without a connection.",
+                       "# Put the files into one folder and start FARemasteredSetup.exe there.",
+                       "# Lines with a # are notes: name, size, SHA-256. The other lines are the addresses."]
+    for n, (title, ps) in enumerate(groups):
+        parts = (first if n == 0 else []) + [q for p in ps for q in p["parts"]]
+        if not parts:
+            continue
+        lines += ["", f"# {title}: {len(parts)} files, {sum(q['bytes'] for q in parts) / 1e9:.1f} GB"]
+        for q in parts:
+            address = urllib.parse.urljoin(a.url, q["url"])  # (a bare name lies beside the list)
+            if not address.startswith("https://"):
+                fail(f"{q['name']}: {address} is no address a player can fetch")
+            if q["name"].lower() in seen:
+                fail(f"two files of the name {q['name']}: they cannot lie in one folder")
+            seen[q["name"].lower()] = True
+            lines += [f"# {q['name']}  {q['bytes']} bytes  {q['sha256']}", address]
+    with open(a.out, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    say(f"{a.out}: {len(seen)} files")
+
+
 # ---- packset ------------------------------------------------------------------------------------------------------
 
 def pack_args(**kw):
@@ -2970,6 +3007,10 @@ def main():
     p.add_argument("--optional", action="append", help="a pack not chosen by default")
     p.add_argument("--group", action="append", help="name=hd|ultra: a pack's group (default: its pack.json's); hd and ultra "
                                                     "packs are optional")
+    p = sub.add_parser("files", help="the files of a release as a plain text of addresses, for a download by hand")
+    p.add_argument("list", help="the release's packs.json")
+    p.add_argument("--url", required=True, help="the address of that packs.json")
+    p.add_argument("--out", required=True)
     p = sub.add_parser("fetch", help="download packs from a list and install them (the installer's reference client)")
     p.add_argument("--list", required=True, help="the list packs.json: an http(s) address or a file")
     p.add_argument("--into", required=True, help="the installed folder")
@@ -2980,7 +3021,7 @@ def main():
     p.add_argument("--keep-parts", action="store_true", help="keep the downloaded parts after the install")
     a = ap.parse_args()
     {"program": cmd_program, "pack": cmd_pack, "packset": cmd_packset, "unpack": cmd_unpack, "verify": cmd_verify,
-     "publish": cmd_publish, "fetch": cmd_fetch}[a.cmd](a)
+     "publish": cmd_publish, "files": cmd_files, "fetch": cmd_fetch}[a.cmd](a)
 
 
 if __name__ == "__main__":

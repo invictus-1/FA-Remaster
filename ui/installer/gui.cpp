@@ -1277,22 +1277,25 @@ void PageOptions(Draw& d) {
         Button(d, kIdListSkip, D2D1::RectF(lx + tw + 32, ly - 4, lx + tw + 172, ly + 20), L"Go on without art", Btn::Ghost);
     } else if (a.list_state == 1 && a.list.beside) {
         // No connection: the files beside the setup; those that are missing by name, as many as the line holds.
+        // (the full textures and the 8k ground are extras: that they are not here is no warning)
         std::vector<std::wstring> gone;
+        bool no_hd = false;
         for (auto& c : a.choices)
-            if (c.local_only && c.state != Choice::Installed) for (const ListPart* q : c.Missing()) gone.push_back(Widen(q->name));
-        const float room = kR - lx - 100;
-        std::wstring t = a.list.online.empty() ? L"Using the files beside the setup." : L"The online list could not be read: using the files beside the setup.";
+            if (c.absent && c.optional) no_hd = no_hd || c.group == "hd";
+            else if (c.local_only && c.state != Choice::Installed) for (const ListPart* q : c.Missing()) gone.push_back(Widen(q->name));
+        const float room = kR - lx - 104;
+        std::wstring t = a.list.online.empty() ? L"From the files beside the setup." : L"Not online: from the files beside the setup.";
         if (!gone.empty()) {
             size_t k = 0;
             std::wstring names;
-            auto line = [&](size_t n, const std::wstring& s) { return t + L" Missing: " + s + (n < gone.size() ? L" and " + std::to_wstring(gone.size() - n) + L" more (all are in the log)" : L"") + L"."; };
+            auto line = [&](size_t n, const std::wstring& s) { return t + L" Missing: " + s + (n < gone.size() ? L" and " + std::to_wstring(gone.size() - n) + L" more (see the log)" : L"") + L"."; };
             for (; k < gone.size(); ++k) {
                 const std::wstring more = (k ? names + L", " : L"") + gone[k];
                 if (k && d.Width(line(k + 1, more), F_Tiny) > room) break;
                 names = more;
             }
             t = line(k, names);
-        }
+        } else if (no_hd) t += a.HasHd() ? L" Some of the full textures are not here." : L" The full textures are not here.";
         const float tw = d.Width(t, F_Tiny);
         d.Text(t, D2D1::RectF(lx, ly, lx + tw + 4, ly + 18), F_Tiny, C(gone.empty() ? kDim : kWarn));
         Button(d, kIdListRetry, D2D1::RectF(lx + tw + 12, ly - 4, lx + tw + 100, ly + 20), L"Try again", Btn::Ghost);

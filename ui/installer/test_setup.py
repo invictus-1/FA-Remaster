@@ -3687,6 +3687,7 @@ def main():
     ap.add_argument("--pack2-only", action="store_true", help="only the fapack 2 cases (base, hd, both, damage, fuzz, downloads)")
     ap.add_argument("--launcher-only", action="store_true", help="only the launcher's cases")
     ap.add_argument("--pieces-only", action="store_true", help="only the updates in pieces")
+    ap.add_argument("--rest-only", action="store_true", help="everything that none of the other \"only\" switches runs (test_setup_all.py runs all of them side by side)")
     ap.add_argument("--round4-only", action="store_true", help="only the cases of Chris's first real install (2026-12-04)")
     ap.add_argument("--downloads-only", action="store_true", help="only the download cases (against pack_server.py on 127.0.0.1)")
     ap.add_argument("--safety-only", action="store_true", help="only the three cases of what the setup deletes (safe against an older exe)")
@@ -4201,25 +4202,26 @@ def main():
     # ---- 7c. The independent review's findings, one test each (each fails on the code before the fixes).
     review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, files)
 
-    # ---- 7d. The packs from the list: downloads against pack_server.py on 127.0.0.1.
-    if a.no_big:
-        os.environ["TEST_SETUP_NO_BIG"] = "1"
-    download_tests(W, setup, dist, faf, logs, inst, rb)
+    if not a.rest_only:
+        # ---- 7d. The packs from the list: downloads against pack_server.py on 127.0.0.1.
+        if a.no_big:
+            os.environ["TEST_SETUP_NO_BIG"] = "1"
+        download_tests(W, setup, dist, faf, logs, inst, rb)
 
-    # ---- 7e. The second review's findings (journal recovery first), one test each; and the release build's own set.
-    review2_tests(W, setup, setup3, dist, faf, logs, inst, rb, files)
-    release_tests(W, rel_exe, stage, dist, faf, logs, inst)
+        # ---- 7e. The second review's findings (journal recovery first), one test each; and the release build's own set.
+        review2_tests(W, setup, setup3, dist, faf, logs, inst, rb, files)
+        release_tests(W, rel_exe, stage, dist, faf, logs, inst)
 
-    # ---- 7f. "fapack 2": filters, copies, base + hd (standard / full), damage, fuzz, downloads of a split pair.
-    pack2_tests(W, base_exe, faf, logs, inst)
+        # ---- 7f. "fapack 2": filters, copies, base + hd (standard / full), damage, fuzz, downloads of a split pair.
+        pack2_tests(W, base_exe, faf, logs, inst)
 
-    # ---- 7g. Chris's first real install (2026-12-04): titles, the label, "beside the setup", the program kept.
-    round4_tests(W, setup, base_exe, faf, logs, inst)
+        # ---- 7g. Chris's first real install (2026-12-04): titles, the label, "beside the setup", the program kept.
+        round4_tests(W, setup, base_exe, faf, logs, inst)
 
-    # ---- 7h. The launcher (2026-12-22).
-    launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb)
-    pieces_tests(W, base_exe, faf, logs, inst, rb)
-    stop_servers()
+        # ---- 7h. The launcher (2026-12-22).
+        launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb)
+        pieces_tests(W, base_exe, faf, logs, inst, rb)
+        stop_servers()
 
     # ---- 8. A setup without payload (a development build) installs the packs and its own files only.
     t3 = os.path.join(inst, "nopayload")

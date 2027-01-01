@@ -586,7 +586,7 @@ std::vector<std::string> MissingFiles(const std::vector<Choice>& choices) {
     std::vector<std::string> out;
     for (auto& c : choices)
         if (c.local_only && c.state != Choice::Installed)
-            for (const ListPart* q : c.Missing()) out.push_back(q->name + " (" + HumanBytes(q->bytes) + ", " + c.name + ")");
+            for (const ListPart* q : c.Missing()) out.push_back(q->name + " (" + HumanBytes(q->bytes) + ", " + c.name + (c.optional ? ", optional)" : ")"));
     return out;
 }
 
