@@ -12,7 +12,8 @@
 //                           a pack beside the setup that the list does not name is installed only when named
 //   /list=<address or file> the list of art packs (packs.json); default: the release's address (net.h
 //                           kDefaultListUrl); a packs.json lying beside the setup is not used unless it is named here
-//   /offline                no list is read at all (packs beside the setup only, by name)
+//   /offline                nothing is asked of the net: a packs.json beside the setup is the list, and what lies there is
+//                           installed (without one: packs beside the setup only, by name). The same where the list cannot be reached
 //   /textures=standard|full the art's textures (fapack 2): standard = the base packs alone; full = with their hd packs
 //                           (the originals rebuilt). Without it: what is installed now is kept, standard for a new one
 //   /ultraground            also the 8k ground (the list's pack of group "ultra")
@@ -173,7 +174,6 @@ int SilentInstall(const Args& a) {
                                                    (p.label.empty() ? "" : " [" + p.label + "]") + " (" + p.kind + "), " + std::to_string(p.count) +
                                                    " files, " + HumanBytes(p.bytes)).c_str()
                                               : ("REFUSED: " + p.problem).c_str());
-    const std::wstring src = ListSource(a.list, a.offline, here);
     Progress prog;
     std::atomic<bool> list_stop{false};
     // (the test build's /cancelin=: the window's Cancel from another thread, the list's read and the run's both)
@@ -192,9 +192,9 @@ int SilentInstall(const Args& a) {
     struct Joiner { std::thread& t; ~Joiner() { if (t.joinable()) t.join(); } } joiner{canceller};
     PackList list;
     const PackList* lp = nullptr;
-    if (!src.empty()) {
-        Http http;
-        list = ReadPackList(src, http, &list_stop);
+    Http http;
+    list = ReadSetupList(a.list, a.offline, here, http, &list_stop);
+    if (!list.source.empty()) {
         lp = &list;
         if (list.cancelled) { Log("the install was cancelled while the list of art packs was read"); return kExitCancelled; }
         if (!list.ok) Log("the list of art packs could not be read: %s", list.error.c_str());
@@ -213,6 +213,17 @@ int SilentInstall(const Args& a) {
     SelectOptions so;
     so.textures = a.textures;
     so.ultra = a.ultraground;
+    if (list.beside) {
+        const std::vector<std::string> gone = MissingFiles(choices);
+        for (auto& m : gone) Log("not beside the setup: %s", m.c_str());
+        // (every part of the list was asked for: not half of it without a word)
+        const bool all = !a.has_packs || Narrow(a.packs) == "all";
+        for (auto& c : choices)
+            if (c.absent && ((all && !c.optional) || (c.group == "hd" && a.textures == "full") || (c.group == "ultra" && a.ultraground))) {
+                Log("packs: %zu file(s) of the list do not lie beside the setup, and there is no connection: nothing was installed. Put them there, or name the packs to install (/packs=)", gone.size());
+                return kExitListUnreachable;
+            }
+    }
     Selection sel = Select(choices, a.has_packs ? Narrow(a.packs) : "all", lp, so);
     for (auto& l : sel.lines) Log("%s", l.c_str());
     if (!sel.error.empty()) { Log("packs: %s", sel.error.c_str()); return sel.code; }

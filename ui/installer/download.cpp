@@ -291,10 +291,27 @@ std::vector<NewsEntry> ReadNews(const std::wstring& path) {
 
 // ---- The list ----------------------------------------------------------------------------------------------------
 
-std::wstring ListSource(const std::wstring& given, bool offline, const std::wstring& setup_dir) {
+std::wstring ListSource(const std::wstring& given, bool offline) {
     if (!given.empty()) return given;
-    if (IsFile(Join(setup_dir, L"packs.json"))) Log("list: the packs.json beside the setup is not used (name it with /list= to use it)");
     return offline ? std::wstring() : std::wstring(kDefaultListUrl);
+}
+
+PackList ReadSetupList(const std::wstring& given, bool offline, const std::wstring& setup_dir, Http& http, const std::atomic<bool>* cancel) {
+    const std::wstring src = ListSource(given, offline), beside = Join(setup_dir, L"packs.json");
+    PackList online;
+    if (!src.empty()) online = ReadPackList(src, http, cancel);
+    if (!given.empty() || online.ok || online.cancelled || !IsFile(beside)) return online;
+    PackList L = ReadPackList(beside, http, cancel);
+    if (!L.ok) {
+        Log("list: the packs.json beside the setup cannot be used: %s", L.error.c_str());
+        if (src.empty()) return L;
+        return online;
+    }
+    L.beside = true;
+    L.online = online.brief;
+    if (src.empty()) Log("list: /offline: the packs.json beside the setup");
+    else Log("list: the release's own could not be read (%s): the packs.json beside the setup, and only the files that lie there", online.error.c_str());
+    return L;
 }
 
 PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<bool>* cancel) {
@@ -514,13 +531,14 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
         c.download_bytes = c.whole_bytes = 0;
         c.by_pieces = false;
         c.beside_parts.assign(c.listed ? c.lp.parts.size() : 0, std::wstring());
+        c.part_here.assign(c.beside_parts.size(), false);
         if (!c.listed || c.beside_matches) continue;
         for (size_t k = 0; k < c.lp.parts.size(); ++k) {
             const ListPart& q = c.lp.parts[k];
             std::wstring b = Join(setup_dir, Widen(q.name));
-            if (FileSize(b) == q.bytes) { c.beside_parts[k] = b; continue; }
+            if (FileSize(b) == q.bytes) { c.beside_parts[k] = b; c.part_here[k] = true; continue; }
             std::wstring f = Join(work, Widen(q.name));
-            if (FileSize(f) == q.bytes) continue;
+            if (FileSize(f) == q.bytes) { c.part_here[k] = true; continue; }
             uint64_t have = FileSize(f + L".partial");
             c.download_bytes += have != UINT64_MAX && have <= q.bytes ? q.bytes - have : q.bytes;
         }
@@ -542,6 +560,34 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
         c.old_hd = c.group == "hd" && c.listed && std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.newer_here; });
         if (c.old_hd && c.state == Choice::Update) c.state = Choice::Installed;
     }
+    // (a list from beside the setup: what does not lie there whole is not offered, nor what goes with it. A part whose full
+    // textures are missing stays as it is: with the standard ones of its new version it would lose them)
+    for (auto& c : choices) c.absent = c.local_only && c.state != Choice::Installed && !c.Missing().empty();
+    for (bool more = true; more;) {
+        more = false;
+        for (auto& c : choices)
+            if (c.local_only && !c.absent && c.state != Choice::Installed)
+                for (auto& o : choices)
+                    if (o.absent && (std::find(c.needs.begin(), c.needs.end(), o.name) != c.needs.end() ||
+                                     (o.group == "hd" && o.base == c.name && c.state == Choice::Update && c.textures == "full")))
+                        c.absent = more = true;
+    }
+}
+
+std::vector<const ListPart*> Choice::Missing() const {
+    std::vector<const ListPart*> out;
+    if (listed && !beside_matches)
+        for (size_t k = 0; k < lp.parts.size(); ++k)
+            if (k >= part_here.size() || !part_here[k]) out.push_back(&lp.parts[k]);
+    return out;
+}
+
+std::vector<std::string> MissingFiles(const std::vector<Choice>& choices) {
+    std::vector<std::string> out;
+    for (auto& c : choices)
+        if (c.local_only && c.state != Choice::Installed)
+            for (const ListPart* q : c.Missing()) out.push_back(q->name + " (" + HumanBytes(q->bytes) + ", " + c.name + ")");
+    return out;
 }
 
 std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInfo>& beside, const std::wstring& setup_dir, const std::wstring& target,
@@ -589,6 +635,7 @@ std::vector<Choice> BuildChoices(const PackList* list, const std::vector<PackInf
             same->listed = true;
             same->lp = lp;
             same->list_source = list->source;
+            same->local_only = list->beside;
             // (the list's title; a list published without titles names each pack by its name: then the pack file's own
             // title, when the file lies beside the setup)
             std::string t = lp.title.empty() ? lp.name : lp.title;
@@ -607,7 +654,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
     Selection s;
     std::string want = LowerA(want_in);
     std::vector<size_t> asked;
-    auto usable = [](const Choice& c) { return !c.old_hd && (c.listed || (c.beside && c.disk.ok)); };
+    auto usable = [](const Choice& c) { return !c.old_hd && !c.absent && (c.listed || (c.beside && c.disk.ok)); };
     if (want == "all") {
         // "all" is every pack of the list that is not optional. A pack beside the setup that the list does not name
         // (or with no list at all) is installed only when it is named: a file lying in a Downloads folder is not
@@ -640,6 +687,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
                 return s;
             }
             if (choices[hit].old_hd) { s.error = "the pack " + n + " belongs to an older " + choices[hit].base + " than the one installed here"; s.code = kExitPackRefused; return s; }
+            if (choices[hit].absent) { s.error = "the pack " + n + " does not lie whole beside the setup, and there is no connection to fetch the rest"; s.code = kExitListUnreachable; return s; }
             if (!usable(choices[hit])) { s.error = "the pack " + n + " is refused: " + choices[hit].disk.problem; s.code = kExitPackRefused; return s; }
             asked.push_back(hit);
         }
@@ -937,6 +985,11 @@ Fetched FetchPack(Http& http, const Choice& c, const std::wstring& work, Progres
             if (cand == final) DeleteFileW(final.c_str());
         }
         if (found) continue;
+        if (c.local_only) {
+            out.code = kExitPartFailed;
+            out.error = "the file " + q.name + " beside the setup is damaged or was changed (its sha256 is not the list's): please fetch it again";
+            return out;
+        }
         std::wstring src = PartSource(c.list_source, q.url);
         if (src.empty()) { out.code = kExitPartFailed; out.error = q.name + ": its address is neither http(s) nor a file beside the list"; return out; }
         const Sha256 whole_start = whole;

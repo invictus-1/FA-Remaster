@@ -31,7 +31,8 @@ if SessionIsActive() then
         local options = SessionGetScenarioInfo().Options
         check("the unit cap is the player's", tostring(options.UnitCap), "750")
         check("M28AI's own choices are there only with it", options.M28OvwR ~= nil, not without)
-        check("its teams do not think side by side here", options.RemasterThinkApart, not without and 'off' or nil)
+        LOG("TEST note thinking side by side: " .. tostring(options.RemasterThinkApart))
+        if HasCommandLineArg("/four") then check("four teams of it think side by side", options.RemasterThinkApart, 'teams') end
         local armies = GetArmiesTable().armiesTable
         LOG("TEST note armies: " .. armies[1].nickname .. " | " .. armies[2].nickname .. " | " .. armies[3].nickname)
         if HasCommandLineArg("/chat") then  -- (only its line in the chat, for a picture)
@@ -166,9 +167,11 @@ ForkThread(function()
     lobby.SetGameOption("CheatsEnabled", "true")  -- (for the units the test makes)
     Take(2, without and 'easy' or 'm28ai')
     Take(3, without and 'easy' or 'm28aie')
-    Take(4, 'adaptive')
+    local four = HasCommandLineArg("/four")  -- (four of it, each for itself: from three teams on they think side by side)
+    Take(4, four and 'm28ai' or 'adaptive')
+    if four then Take(5, 'm28ai') end
     check("the places", settings.PlayerOptions[2].AIPersonality .. " " .. settings.PlayerOptions[3].AIPersonality .. " " .. settings.PlayerOptions[4].AIPersonality,
-        without and "easy easy adaptive" or "m28ai m28aie adaptive")
+        without and "easy easy adaptive" or four and "m28ai m28aie m28ai" or "m28ai m28aie adaptive")
     check("no mod is counted that the player did not choose", Counted(), false)
     check("nothing is noted in the profile", GetPreference('active_mods_plain') and GetPreference('active_mods_plain')[kUid], nil)
     check("nor for games with FAF", GetPreference('remaster_m28_offered'), nil)

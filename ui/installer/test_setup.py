@@ -31,7 +31,7 @@ SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "ch
          "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_skipped", "options_list_failed", "options_from_list",
          "options_download_cancelled", "installing_40", "installing_downloading", "installing_checking", "done", "done_downloaded",
          "failed", "failed_part", "uninstall_confirm", "uninstall_no_install", "uninstall_left", "options_textures_standard", "options_textures_full",
-         "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "installing_add_full",
+         "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "options_missing", "installing_add_full",
          "installing_placing", "done_beside", "uninstall_done",
          "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf", "launcher_said",
          "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",
@@ -85,8 +85,8 @@ def snapshot(root, skip=()):
 
 
 def run(exe, *args, timeout=900):
-    """A run of the setup. A packs.json lying beside it is not taken without being named (the check "beside" plants
-    one): where a test put its list there, it is named here."""
+    """A run of the setup. A packs.json lying beside it is taken only where the release's own list cannot be read:
+    where a test put its list there, it is named here."""
     beside = os.path.join(os.path.dirname(exe), "packs.json")
     if os.path.isfile(beside) and "/offline" not in args and not any(x.startswith("/list=") for x in args):
         args = (*args, "/list=" + beside)
@@ -664,13 +664,13 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
     why = re.search(r"base-test\.fapack: REFUSED: (.*)", log_text(os.path.join(logs, "r8_base.log")))
     check("review 8: full textures whose base is a path, not a pack's name: refused whole (exit 5)", c5 == 5 and why is not None, f"exit {c5}; {why.group(1).strip() if why else ''}")
 
-    # A packs.json beside the setup that nobody named (an earlier release's): not read, nothing of it installed.
+    # A packs.json beside the setup, the net refused: that list is taken, and with "none" nothing of it is installed.
     tb = os.path.join(inst, "r8_beside")
     lb = os.path.join(logs, "r8_beside.log")
-    cb = [subprocess.run([e8, *std, "/dir=" + tb, "/faf=" + faf, "/packs=" + w, "/log=" + lb]).returncode for w in ("all", "none")]
-    check("review 8: a packs.json beside the setup is not used unless it is named: the release's own list is asked for, nothing of the other one installed",
-          cb == [0, 0] and not os.path.exists(os.path.join(tb, "packs")) and "the packs.json beside the setup is not used" in log_text(lb)
-          and "REFUSED https://github.com/" in log_text(lb) and "listed pack" not in log_text(lb), f"exits {cb}")
+    cb = [subprocess.run([e8, *std, "/dir=" + tb, "/faf=" + faf, "/packs=" + w, "/log=" + lb]).returncode for w in ("none", "none")]
+    check("review 8: a packs.json beside the setup is used only after the release's own list was asked for; with /packs=none nothing of it is installed",
+          cb[1] == 0 and not os.path.exists(os.path.join(tb, "packs")) and "the packs.json beside the setup, and only the files" in log_text(lb)
+          and "REFUSED https://github.com/" in log_text(lb), f"exits {cb}")
 
     # 9. Targets: through \\?\ into the game's folder, a drive root, the profile folder itself.
     cases = [("\\\\?\\" + os.path.join(game, "FA Remastered"), "\\\\?\\ into the game's folder", os.path.join(game, "FA Remastered")),
@@ -1267,6 +1267,45 @@ def download_tests(W, setup, dist, faf, logs, inst, rb):
         c, _ = run(sx, *std, "/dir=" + os.path.join(inst, "dl_k"), "/faf=" + faf, "/offline", "/log=" + os.path.join(dl_logs, "k.log"))
         check("dl K: /offline asks nothing of the net (the server's log stays empty), installs no pack (exit 0)", c == 0 and not srv.lines()
               and "/offline: no list" in log_text(os.path.join(dl_logs, "k.log")), f"exit {c}")
+        srv.stop()
+
+        # K2. Without a connection (GitHub issue 38): the packs.json and its parts beside the setup. The release's own address is
+        # refused here (the no-net switch), or not asked for (/offline); the addresses in the list are never asked.
+        srv = PackServer(pub, os.path.join(D, "srv_k3.log"))
+        sk = os.path.join(D, "setup_alone")
+        os.makedirs(sk)
+        shutil.copy(setup, sk)
+        doc = json.load(open(os.path.join(pub, "packs.json"), encoding="utf-8"))
+        names = [q["name"] for p in doc["packs"] for q in p["parts"]]
+        for q in [q for p in doc["packs"] for q in p["parts"]]:
+            q["url"] = srv.list.rsplit("/", 1)[0] + "/" + q["name"]
+        json.dump(doc, open(os.path.join(sk, "packs.json"), "w", encoding="utf-8"))
+        for n in names:
+            shutil.copy(os.path.join(pub, n), sk)
+        every = [p["name"] for p in doc["packs"]]
+        def alone(tag, *more):
+            t, lg = os.path.join(inst, "dl_k_" + tag), os.path.join(dl_logs, f"k_{tag}.log")
+            c = subprocess.run([os.path.join(sk, "FARemasteredSetup.exe"), *std, "/dir=" + t, "/faf=" + faf, "/log=" + lg, *more]).returncode
+            return c, t, log_text(lg)
+        for tag, more in (("refused", ()), ("offline", ("/offline",))):
+            c, t, lt = alone(tag, *more)
+            check(f"dl K2: no connection ({tag}): all files beside the setup are installed, nothing asked of the net", c == 0 and not srv.lines()
+                  and records_equal_unpack(t, every) and verify(t) and ("REFUSED https://github.com/" in lt) == (tag == "refused"), f"exit {c}")
+        away, last = os.path.join(sk, names[-1]), doc["packs"][-1]["name"]
+        os.rename(away, away + ".away")
+        c, t, lt = alone("missing")
+        check("dl K2: one file missing: it is named, nothing is installed (exit 11), nothing asked of the net",
+              c == 11 and not srv.lines() and "not beside the setup: " + names[-1] in lt and not os.path.exists(os.path.join(t, "FA Remastered.exe")), f"exit {c}")
+        c, t, lt = alone("named", "/packs=" + doc["packs"][0]["name"])
+        check("dl K2: a pack that lies there whole installs when it is named", c == 0 and not srv.lines() and records_equal_unpack(t, [doc["packs"][0]["name"]]), f"exit {c}")
+        c, t, lt = alone("named_gone", "/packs=" + last)
+        check("dl K2: the one that does not is refused (exit 11)", c == 11 and not srv.lines() and "does not lie whole beside the setup" in lt, f"exit {c}")
+        b = bytearray(open(away + ".away", "rb").read())
+        b[len(b) // 2] ^= 1
+        open(away, "wb").write(b)
+        c, t, lt = alone("damaged")
+        check("dl K2: one file damaged: it is named, nothing is installed (exit 12), nothing asked of the net",
+              c == 12 and not srv.lines() and f"the file {names[-1]} beside the setup is damaged" in lt and not os.path.exists(os.path.join(t, "FA Remastered.exe")), f"exit {c}")
         srv.stop()
 
         # L. The no-net switch: a made-up outside host is refused before any name lookup or connection.
