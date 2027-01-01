@@ -2372,3 +2372,9 @@ tr: Karten im alten Aussehen
 
 en: The game's own skirmish maps in their original look: their own ground, props and light. Units and effects stay remastered. Off: our remastered maps, where they are installed. Applies from the next map.
 tr: Die eigenen Gefechtskarten des Spiels in ihrem ursprünglichen Aussehen: mit eigenem Boden, eigenen Objekten und eigenem Licht. Einheiten und Effekte behalten ihr Remastered-Aussehen. Aus: unsere Remastered-Karten, sofern installiert. Gilt ab der nächsten Karte.
+
+en: M28AI by maudlin27, in our faster version: it adapts its play to the map and gets no extra resources.
+tr: M28AI von maudlin27 in unserer schnelleren Version: passt ihr Spiel an die Karte an und bekommt keine zusätzlichen Ressourcen.
+
+en: M28AI by maudlin27, in our faster version, holding back: for an easier match.
+tr: M28AI von maudlin27 in unserer schnelleren Version, zurückhaltend: für ein leichteres Gefecht.

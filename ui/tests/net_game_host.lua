@@ -358,7 +358,12 @@ ForkThread(function()
     SessionResume()
     check("and goes on after the resume", WaitFor(function() return GameTick() > paused + 5 end, 30), true)
     -- the joiner changed its checksum of beat 250: the desync dialog shows here, naming the joiner
-    check("beat 300 comes", WaitFor(function() return GameTick() >= 300 end, 90), true)
+    -- (since its version 3841 FAF pauses the game at the first desync, on each of the two programs: on again)
+    check("beat 300 comes", WaitFor(function()
+        if SessionIsPaused() and table.getn(desyncs) > 0 then SessionResume() end
+        return GameTick() >= 300
+    end, 90), true)
+    LOG("TEST note: at tick " .. GameTick() .. ", paused " .. tostring(SessionIsPaused()) .. ", speed asked " .. GetGameSpeed() .. ", has " .. GetSimRate())
     check("the desync dialog is shown", WaitFor(function() return table.getn(desyncs) > 0 end, 10), true)
     check("naming the joiner", desyncs[1] and desyncs[1].who, "Joiner")
     check("at the beat compared or after it", desyncs[1] ~= nil and desyncs[1].beat >= 250, true)

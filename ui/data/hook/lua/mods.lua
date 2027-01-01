@@ -24,7 +24,8 @@ do
     local GameGetSelectedMods = GetSelectedMods
     function GetSelectedMods()
         local active = GetPreference('active_mods')
-        if not GetPreference('remaster_m28_offered') and AllMods()[variantUid] then
+        local variant = AllMods()[variantUid]
+        if not GetPreference('remaster_m28_offered') and variant and variant.selectable then  -- (without FAF it cannot be chosen: ui/data/plain)
             active = type(active) == 'table' and active or {}
             if next(active) == nil then
                 active[variantUid] = true

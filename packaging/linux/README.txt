@@ -14,7 +14,7 @@ What it needs
 -------------
   * Supreme Commander: Forged Alliance, installed on this PC (on Steam, for example; Steam need not run).
   * With FAF (Forged Alliance Forever, faforever.com): FAF installed, and any game or replay opened in it once.
-    Without FAF: nothing more. M28AI and FAF's mods need FAF.
+    Without FAF: nothing more. M28AI is there too, for a skirmish; FAF's mods need FAF.
   * A 64-bit Intel or AMD processor (2009 or newer), a graphics card with a Vulkan 1.3 driver, and a system as new as
     Ubuntu 24.04, Fedora 39 or Debian 13 (glibc 2.38).
 FA Remastered READS the game's and FAF's files where they are, and never writes, moves or deletes any of them.
