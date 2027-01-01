@@ -1516,6 +1516,15 @@ void World::Learn(const Frame& frame, const std::vector<Vec3>& armyColors) {
   rememberedFor_ = focusArmy;
   if (noFocus) return;
   constexpr uint32_t kHere = 0xfffffffeu, kGone = 0xfffffffdu;  // (Remembered::stamp: no frame's)
+  // (its wear as the last frame drawn had it: the next one drawn may come long after it was last seen, and would tell what has
+  // become of it since)
+  const auto keepWear = [this](uint32_t id, Remembered& r) {
+    if (r.wearKept) return;
+    const WearLook* w = WearOf(id);
+    r.hasWear = w != nullptr;
+    if (w) r.wear = *w;
+    r.wearKept = true;
+  };
   for (auto& r : remembered_) r.second.stamp = kGone;
   for (const FrameUnit& u : frame.units) {
     if (u.recon == 0xff || u.blueprint >= frame.blueprints->size()) continue;
@@ -1525,14 +1534,12 @@ void World::Learn(const Frame& frame, const std::vector<Vec3>& armyColors) {
       Remember(frame, u, armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[u.Army() % armyColors.size()]);
       Remembered& r = remembered_[u.id];
       r.stamp = kHere;
-      // (its wear as the last frame drawn had it: the next one drawn may come long after it was last seen, and would tell what
-      // has become of it since)
-      const WearLook* w = WearOf(u.id);
-      r.hasWear = w != nullptr;
-      if (w) r.wear = *w;
-      r.wearKept = true;
+      keepWear(u.id, r);
     } else if (u.SeenBefore() && ((u.recon & 7) == 0 || IsStructure(u.blueprint, (*frame.blueprints)[u.blueprint]))) {  // (as AddFrame: an id may be another unit's by now)
-      if (auto kept = remembered_.find(u.id); kept != remembered_.end()) kept->second.stamp = kHere;
+      if (auto kept = remembered_.find(u.id); kept != remembered_.end()) {
+        kept->second.stamp = kHere;
+        keepWear(u.id, kept->second);
+      }
     }
   }
   for (auto it = remembered_.begin(); it != remembered_.end();) {  // (gone, and its place seen)
@@ -1543,6 +1550,7 @@ void World::Learn(const Frame& frame, const std::vector<Vec3>& armyColors) {
       it = remembered_.erase(it);
       continue;
     }
+    if (it->second.stamp == kGone) keepWear(it->first, it->second);
     if (const Remembered& r = it->second; r.stamp == kGone && r.fractionComplete >= 1 && r.blueprint < frame.blueprints->size() && !OutsidePlayable(at.x, at.z)) {
       const std::string& blueprint = (*frame.blueprints)[r.blueprint];
       if (!blueprint.empty()) rememberedGone.push_back({icons.ForBlueprint(models.UnitBlueprintPath(blueprint)), at, IconColor((it->first >> 20) & 0xff, r.color)});
