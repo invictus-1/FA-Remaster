@@ -3,6 +3,17 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2027-01-01: an install without a connection (GitHub issue 38)
+
+- A `packs.json` beside the setup is the list where the release's own cannot be read, or with `/offline`. The release's own wins whenever
+  it can be read; `/list=` is as before. Of such a list only the files that lie beside the setup are used, and nothing is asked of the net.
+- What is missing is named in the window, and every file of it in the log, before anything is installed. Without a window the setup ends with
+  code 11 when something that was asked for is not there, and with 12 when a file there is damaged; the install stays as it was.
+- An install with full textures is not brought to a new version whose full textures are missing.
+- `package.py files <packs.json> --url <its address> --out <file>` writes the release's files as a plain text, an address a line, in three
+  groups (needed, full textures, 8k ground), each with its size and sha256 in the line above it.
+- The setup's whole test: `test_setup_all.py --exe <setup> --work <folder>` runs its parts side by side (about 7 minutes in place of 20).
+
 ## 2026-12-31: updates that fetch only what has changed (`packs.json`, "fapack-list 1": new optional fields)
 
 Nothing about the packs changes: they stay whole on the server, in the parts they are cut into. A launcher that knows the new fields reads a
