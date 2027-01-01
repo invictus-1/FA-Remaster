@@ -3769,8 +3769,16 @@ bool Terrain::UpperByLayer(float out[9][4], const std::string* upperFile) const 
   for (int n = 0; n < 9; ++n) std::fill(out[n], out[n] + 4, 0.0f);
   if (!map_ || map_->albedo[9].texture.empty()) return false;
   std::optional<std::string> own;
-  const bool ours = UpperFile() != map_->albedo[9].texture;  // [ownupper]
+  bool ours = UpperFile() != map_->albedo[9].texture;  // [ownupper]
   if (!upperFile) own = textures_->ReadFile(UpperFile());  // ([surahead] else the caller's)
+  if (ours && !upperFile) {  // (ours missing, or packed as the processor does not read it: the map's own, as it was)
+    DdsImage seen;
+    std::string no;
+    using F = gfx::Format;
+    const bool reads = own && ParseDds(*own, &seen, &no) &&
+                       (seen.format == F::RGBA8 || seen.format == F::BGRA8 || seen.format == F::BC1 || seen.format == F::BC2 || seen.format == F::BC3);
+    if (!reads) ours = false, own = textures_->ReadFile(map_->albedo[9].texture);
+  }
   const std::string* file = upperFile ? upperFile : own ? &*own : nullptr;
   if (!file) return false;
   std::string why;
