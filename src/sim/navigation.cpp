@@ -250,6 +250,7 @@ void PathGrid::TerrainChanged(int vx0, int vz0, int vx1, int vz1) {
 
 void PathGrid::ApplyTerrainChanges() const {
   if (!pendingAny_) return;
+  const simheap::InGame inGame(this);  // (as Navigation::Grid)
   // (a grid read first inside a parallel task would take its pending changes there, on several threads at once: the
   // stages that read grids on the pool take them first, Navigation::ApplyTerrainChanges. Said once, as a bug)
   if (InParallelTask()) {
