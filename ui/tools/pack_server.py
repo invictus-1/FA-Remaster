@@ -19,6 +19,7 @@ Python's standard library only (http.server). It binds 127.0.0.1 ONLY and refuse
     --corrupt NAME[:once|always]  one byte of NAME (the one in its middle) flipped in what is sent; once (the first
                     body that holds that byte; the default) or always
     --slow KBPS     each body sent at that many KB a second at most
+    --crawl B:KBPS  a body longer than B goes at KBPS after its first B bytes (a new request begins quick again)
     --status NAME=CODE[:n]  NAME answered with CODE (404, 500 or 503), the first n times (default: always)
     --log FILE      one line per request: time, method, path, Range header, status, bytes of body sent
 
@@ -38,6 +39,7 @@ class State:
         self.redirect = a.redirect
         self.no_range = a.no_range
         self.slow = a.slow
+        self.crawl = tuple(float(x) for x in a.crawl.split(":")) if a.crawl else None
         self.drop_bytes, self.drop_times = None, 0
         if a.drop_after:
             b, _, n = a.drop_after.partition(":")
@@ -188,6 +190,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         lag = sent / (st.slow * 1024) - (time.time() - t0)
                         if lag > 0:
                             time.sleep(lag)
+                    if st.crawl and sent > st.crawl[0]:
+                        time.sleep(len(b) / (st.crawl[1] * 1024))
             self.wfile.flush()
             if cut is not None:  # (the line breaks in the middle of the body)
                 try:
@@ -217,6 +221,7 @@ def main():
     ap.add_argument("--drop-after", help="BYTES[:times]")
     ap.add_argument("--corrupt", action="append", help="NAME[:once|always]")
     ap.add_argument("--slow", type=float, help="KB a second")
+    ap.add_argument("--crawl", help="BYTES:KBPS")
     ap.add_argument("--status", action="append", help="NAME=404|500|503[:times]")
     a = ap.parse_args()
     if a.bind != ADDRESS:
