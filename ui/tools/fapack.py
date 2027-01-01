@@ -855,6 +855,49 @@ def write_record(into, name, record):
     write_json(into, "packs/" + name + ".json", record)
 
 
+def remove_dropped(into, label, name, root, now):
+    """The files that the record here of this pack lists and its new version (`now`: its paths) no longer has: removed, so
+    that the program does not go on reading them. Kept: what another record or manifest.json lists, and every file that is
+    not as the record says (the player's own). Called with the new files in place and the former record still there: a run
+    broken off here leaves that record, so the next one takes the pack again and comes by here again."""
+    keep = {p.lower() for p in now}
+    old = [e for e in record_of(name, into).get("files", []) if isinstance(e, dict) and isinstance(e.get("path"), str)
+           and e["path"].lower() not in keep and safe_name(e["path"], root)]
+    if not old:
+        return
+    folder = os.path.join(into, "packs")
+    others = [os.path.join(folder, n) for n in os.listdir(folder) if n.lower().endswith(".json") and n.lower() != name.lower() + ".json"]
+    try:
+        for p in others + [os.path.join(into, "manifest.json")]:
+            if os.path.isfile(p):
+                with open(p, encoding="utf-8") as f:
+                    keep |= {e["path"].lower() for e in json.load(f).get("files", [])}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        say(f"  {label}: files this version no longer has are left here: {p} could not be read ({e})")
+        return
+    gone = 0
+    for e in old:
+        if e["path"].lower() in keep:
+            continue
+        try:
+            at = place(into, e["path"])
+            if not os.path.isfile(at):
+                continue
+            if os.path.getsize(at) != e.get("bytes") or sha256_of(at) != e.get("sha256"):
+                say(f"  {label}: {e['path']} is no longer part of it and was changed here: left")
+                continue
+            os.remove(at)
+            gone += 1
+            up = os.path.dirname(e["path"])
+            while "/" in up:  # (and its folders once empty, never the kind's own)
+                os.rmdir(place(into, up))
+                up = os.path.dirname(up)
+        except (OSError, FetchError):  # (a folder that is not empty; a file held or behind a link: left)
+            pass
+    if gone:
+        say(f"  {label}: {gone} files this version no longer has removed")
+
+
 def install_zip(z, into, label, name_want, kind_want, pack_sha256, still=lambda: None, installed_bytes=None):
     """Installs one pack ("fapack 1" or "fapack 2") from an open zip: the installer's reference (unpack and fetch).
 
@@ -865,7 +908,8 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256, still=lambda:
     its own and the same size and sha256). Then each file is written to <file>.fapart: inflated (zipfile checks the
     CRC), unfiltered, its size and sha256 checked; copies are copied from their file's .fapart. Any failure removes
     this run's .fapart files and raises FetchError: nothing installed. When all are written they are renamed into
-    place, and the record packs/<name>.json is written last. An hd pack (group "hd") goes to install_hd.
+    place, what the version here had and this one has not is removed (remove_dropped), and the record packs/<name>.json is
+    written last. An hd pack (group "hd") goes to install_hd.
     Returns (files, bytes written, the record)."""
     def bad(text):
         raise FetchError(EXIT_PACK, f"{label}: {text}: nothing installed")
@@ -1051,6 +1095,7 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256, still=lambda:
     def last():
         if merge_mods is not None:
             write_json(into, mods_path, merge_mods)
+        remove_dropped(into, label, name, root, by)
         write_record(into, name, record)
     put_in_place(label, temps, last)
     return len(rec_files), done, record

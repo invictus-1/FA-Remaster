@@ -410,6 +410,44 @@ def test_kept():
         check(r.returncode == 1 and b"Nothing done" in r.stdout, "nobody there to answer: nothing done", r.stdout.decode())
 
 
+def test_dropped():
+    """An update takes away what the pack's new version no longer has, and nothing else."""
+    def put(path, b):
+        with open(os.path.join(top, *path.split("/")), "wb") as f:
+            f.write(b)
+
+    def maps(name, files):
+        src = os.path.join(T, name)
+        publish(src, {"m": (pack("m", files, kind="maps"), {"kind": "maps"}), "o": (pack("o", other, kind="maps"), {"kind": "maps"})})
+        return src
+
+    other = {"maps/M3/shared.json": b"both"}
+    a = {"maps/M1/ground.json": b"one", "maps/M1/overlay/materials.json": b"old", "maps/M1/overlay/deep/x.json": b"x", "maps/M1/mine.json": b"was ours",
+         "maps/M2/only.json": b"two", "maps/M3/shared.json": b"both"}
+    b = {"maps/M1/ground.json": b"new", "maps/M1/look.json": b"look"}
+    one, two = maps("drop1", a), maps("drop2", b)
+    top = program()
+    run(top, "--from", one, "--yes")
+    put("maps/M1/overlay/own.txt", b"the player's")
+    put("maps/M1/mine.json", b"changed by the player")
+    code, text = run(top, "--from", two, "--yes")
+    want = {**b, **other, "maps/M1/overlay/own.txt": b"the player's", "maps/M1/mine.json": b"changed by the player"}
+    got = {k: v for k, v in tree(top).items() if k.startswith("maps/")}
+    check(code == 0 and {k: v for k, v in got.items() if k in want} == {k: sha(v) for k, v in want.items()} and not [k for k in got if k.endswith((".json", ".txt")) and k not in want],
+          "an update removes what the pack no longer has; the player's file, a changed one and another pack's stay", text + str(sorted(got)))
+    check("3 files this version no longer has removed" in text and "mine.json is no longer part of it and was changed here: left" in text, "and says so", text)
+    check(not os.path.exists(os.path.join(top, "maps", "M2")) and not os.path.exists(os.path.join(top, "maps", "M1", "overlay", "deep"))
+          and os.path.isdir(os.path.join(top, "maps", "M1", "overlay")), "the folders it emptied are gone, the others stay", text)
+    code, text = run(top, "--check")
+    check(code == 0 and "missing 0, changed 0, not listed 2, records disagreeing 0" in text, "--check: right, the two files of the player's named", text)
+    code, text = run(top, "--from", one, "--yes")
+    check(code == 0 and "maps/M1/look.json" not in tree(top) and tree(top)["maps/M1/ground.json"] == sha(b"one"), "back to the older list: the newer files go too", text)
+    with open(os.path.join(top, "packs", "o.json"), "w") as f:
+        f.write("{")
+    code, text = run(top, "--from", two, "--only", "m", "--yes")
+    check(code == 0 and "maps/M2/only.json" in tree(top) and "are left here" in text, "another pack's record unreadable: nothing is removed, and it is said", text)
+
+
 def test_full():
     """Base and full textures (format 2, made by package.py's own rules here by hand): an update keeps them full."""
     head = b"DDS " + b"h" * 124
@@ -664,6 +702,7 @@ def main():
     src, want = test_good()
     test_net(src, want)
     test_kept()
+    test_dropped()
     test_full()
     test_moments()
     test_bad()
