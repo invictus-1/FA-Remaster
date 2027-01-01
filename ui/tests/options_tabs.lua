@@ -125,7 +125,7 @@ ForkThread(function()
     if grid then _, lines = grid:GetScrollValues('Vert') end
     -- (Chris, 2026-12-25: "so that its easier to find things") closed at first: Go to Section, 8 headers and the 23 rows most
     -- players look for, of the tab's 82; every row is made all the same
-    check("34 rows on the page, of the tab's 82", tostring(lines) .. " " .. table.getn(O.options.remaster.items), "34 82")
+    check("34 rows on the page, of the tab's 83", tostring(lines) .. " " .. table.getn(O.options.remaster.items), "34 83")
     local unmade = {}
     for _, item in O.options.remaster.items do
         if item.type ~= 'header' and not item.control then table.insert(unmade, item.key) end
@@ -380,7 +380,7 @@ ForkThread(function()
     check("Units & Readability likewise", TopRow(grid) .. " " .. tostring(Line(grid, 'remaster_guide') ~= nil), Line(grid, "Units & Readability") .. " true")
     Choose('remaster_goto_section', 9)
     _, lines = grid:GetDimensions()
-    check("All Sections Open: every row but the two joined ones, from the top", lines .. " " .. TopRow(grid), "80 1")
+    check("All Sections Open: every row but the two joined ones, from the top", lines .. " " .. TopRow(grid), "81 1")
     Choose('remaster_goto_section', 8)
     local _, _, vmin, vmax = grid:GetScrollValues('Vert')
     local picture = Line(grid, "Picture & Camera")
