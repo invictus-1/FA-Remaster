@@ -1,6 +1,7 @@
 #include "terrain.h"
 
 #include "cinematic.h"  // [cinematic]
+#include "core/vfs.h"  // [owndecals]
 
 #include <algorithm>
 #include <cctype>
@@ -2692,6 +2693,15 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
   });
   if (layers.kind != JsonValue::Object && !looks.Materials()) return;
   mapDecalsGiven_ = layers["decals"].StringOr(std::string());  // (which of the map's own decals are drawn, where it says)
+  for (const auto& [theirs, given] : layers["decal_pictures"].members) {  // [owndecals]
+    constexpr const char* kOwnPictures = "/maps/vx_core/";
+    std::string ours = moho::Vfs::Normalize(given.StringOr(std::string()));
+    if (!ours.starts_with(kOwnPictures) || !ours.ends_with(".dds") || !textures_->Exists(ours)) {
+      if (mapDecalsGiven_ == "own") fprintf(stderr, "render: the relief picture %s of %s is not installed: its decals are not laid\n", given.StringOr("(no name)").c_str(), mapPath.c_str());
+      ours.clear();
+    }
+    mapDecalPictures_[moho::Vfs::Normalize(theirs)] = ours;
+  }
   softBlend_ = layers["blend"].StringOr(std::string()) == "soft";  // [softblend]
   seasonLook_.Read(layers, season);  // [seasons] (nothing for summer, or where the entry has no block for the season)
   // the plants' card atlas and table, where the map's entry names one ([seasons] the season's, where it names its own)
@@ -3192,6 +3202,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     mudMetres_ = 0;
     std::fill(layerUnitsPerMetre_, layerUnitsPerMetre_ + 10, 0.0f);
     mapDecalsGiven_.clear();
+    mapDecalPictures_.clear();  // [owndecals]
     softBlend_ = false;
     // [ground mud] [rain ground] (Remaster finds them again; their textures read again when first wanted)
     mudMaskFile_.clear();

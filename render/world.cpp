@@ -465,8 +465,15 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         if (!options.decalFilter.empty() && d.textures[0].find(options.decalFilter) == std::string::npos) continue;
         // [m1streets] (with the default mode, the normal decals alone: the albedo decals the map's look file names as its
         // streets laid too)
-        const bool street = mapDecals == "normals" && d.type == 1 && mapLook.Street(d.textures[0]);
-        if ((mapDecals == "albedo" && d.type != 1) || (mapDecals == "normals" && d.type != 2 && !street)) continue;  // one kind alone
+        const bool own = mapDecals == "own";  // [owndecals] (the normal decals the map's entry has a picture of ours for, laid with it; no other)
+        const bool street = (mapDecals == "normals" || own) && d.type == 1 && mapLook.Street(d.textures[0]);
+        if ((mapDecals == "albedo" && d.type != 1) || ((mapDecals == "normals" || own) && d.type != 2 && !street)) continue;  // one kind alone
+        const std::string* picture = &d.textures[0];
+        if (own && !street) {
+          const auto ours = terrain.MapDecalPictures().find(moho::Vfs::Normalize(d.textures[0]));
+          if (ours == terrain.MapDecalPictures().end() || ours->second.empty()) continue;  // (not named, or ours not installed: never the game's)
+          picture = &ours->second;
+        }
         const float heading = d.rotation.y * options.decalTurn;
         Vec3 centre = d.position;
         if (mapDecals == "corner") {  // the position as the corner the decal is turned about
@@ -475,7 +482,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
           centre.z += -hx * s + hz * c;
         }
         centre.y = map.Height(Clamp(centre.x, 0, static_cast<float>(map.width)), Clamp(centre.z, 0, static_cast<float>(map.height)));
-        const bool ok = d.type == 2 ? decals.AddNormal(d.textures[0], centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange)
+        const bool ok = d.type == 2 ? decals.AddNormal(*picture, centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange)
                                     : decals.Add(d.textures[0], centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange);
         if (ok && d.nearCutoffLod > 0) decals.SetNearCutoff(decals.LastAdded(), d.nearCutoffLod * options.decalRange);  // [decalfade]
         if (ok && street) decals.SetStreet(decals.LastAdded());  // [m1streets]
