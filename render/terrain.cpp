@@ -2753,12 +2753,13 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
           continue;
         }
         fprintf(stderr, "render: the remastered ground's %s has no %s set\n", name.c_str(), tierOf);
+        const std::string asked = name;  // [groundmissing]
         name = summer;
         tierOf = tier;
         base = folder + summerDir + "/" + name + "_";
         if (!textures_->ReadFile(base + "albedo_" + tier + ".dds")) {
           if (!fourOf(base, tierOf)) {
-            miss(name);
+            miss(asked);
             continue;
           }
           tierOf = "4k";

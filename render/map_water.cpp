@@ -77,11 +77,15 @@ bool ApplyWaterColours(std::string* source, int clear) {
   };
   if (!put({"cbuffer WaterConstants : register(b1) {", kNames}, true)) return false;
   std::vector<Edit> edits;
-  if (clear & 1) {  // (clear_water.cpp's: the same numbers in its own measure, so that Seton's colours give Seton's water)
-    edits.push_back({"  const float3 kTake = float3(0.24, 0.072, 0.062);", "  const float3 kTake = float3(0.72, 0.576, 0.62) / OWN_KEPT;"});
-    edits.push_back({"lerp(float3(0.020, 0.560, 0.560), float3(0.001, 0.019, 0.058), 1 - exp(-waterOver / 3.0)) * (1 - exp(-waterOver / 5.5))",
-                     "lerp(OWN_SHALLOW * float3(0.741, 0.833, 0.927), OWN_DEEP, 1 - exp(-waterOver / (0.6 * OWN_FALL))) * (1 - exp(-waterOver / (0.733 * OWN_HIDDEN)))"});
-    edits.push_back({"1 - exp(-waterOver / 5.0)", "1 - exp(-waterOver / (0.667 * OWN_HIDDEN))"});
+  if (clear & 1) {
+    // (clear_water.cpp's: its two ways of the light kept, their mean the length of water; what it lays over the bed by the three plain
+    // formulas the colours are fitted to. Its own divides by what is not hidden, for a pair of numbers that go together: a murky
+    // map's would leave the bed bare, and under snow, which changes each by itself, brighter than it is)
+    edits.push_back({"  float3 lost = kTake * (wayDown + wayUp) * waterOver;\n  float3 kept = exp(-lost);",
+                     "  float way = 0.5 * (wayDown + wayUp) * waterOver;\n  float3 kept = exp(-way / OWN_KEPT);"});
+    edits.push_back({"  float3 scattered = lerp(float3(0.020, 0.560, 0.560), float3(0.001, 0.019, 0.058), 1 - exp(-waterOver / 3.0)) * (1 - exp(-waterOver / 5.5));\n"
+                     "  float hidden = 1 - exp(-waterOver / 5.0);\n  kept /= max(1 - hidden, 1e-4);\n  float3 own = scattered / max(hidden, 1e-4);",
+                     "  float hidden = 1 - exp(-way / OWN_HIDDEN);\n  float3 own = lerp(OWN_SHALLOW, OWN_DEEP, 1 - exp(-way / OWN_FALL));"});
   } else {
     edits.push_back({"exp(-through * float3(1 / 3.0, 1 / 8.0, 1 / 10.0))", "exp(-through / OWN_KEPT)"});
     edits.push_back({"1 - exp(-through / 7.5)", "1 - exp(-through / OWN_HIDDEN)"});

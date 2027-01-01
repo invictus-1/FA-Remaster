@@ -207,7 +207,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   // before the models' shaders are made, which take their blocks only when some prop has one (not in the campaign's own look)
   // [mapwater] and its water's own colours (map_water.h), by which the water's pipelines are made
   meshes.finishes = PropFinishes{};
-  water.colours = WaterColours{};
+  water.colours = waterColoursWanted;  // (the map tool's; else none)
   if (mapOverlay && !legacyMap && mapPath.find_last_of('/') != std::string::npos) {
     auto read = [&](const char* name) {  // ("": none)
       if (overlayFrom.empty()) return vfs_->ReadFile(mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/" + name).value_or(std::string());

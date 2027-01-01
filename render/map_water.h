@@ -3,9 +3,10 @@
 //   "water": {"shallow": [r, g, b], "deep": [r, g, b], "fall": u, "hidden": u, "kept": [r, g, b]}
 //   shallow, deep  the water's own colour over the shallows and where it is deep (linear light, 0 to 4)
 //   fall           over how much water the first goes over into the second (world units, 0.05 to 1000, as the next two)
-//   hidden         how soon it hides the bed
-//   kept           how far red, green and blue come through it
-// A key that is missing, or not as expected, stays as it is on every other map. A map without "water" keeps the very shaders it
+//   hidden         how soon it hides the bed: as much water leaves about a third of it to be seen
+//   kept           how far red, green and blue come through it: as much water takes two thirds of each
+// A key that is missing, or not as expected, has Seton's number (meant to be given all together: with the clear water, clear_water.h,
+// Seton's five do not give quite Seton's water). A map without "water" keeps the very shaders it
 // had: the block goes into the modern water's text only where a map has one (Water::ModernPipeline), its values in constants.
 // Not the classic look's water (that one reads the map's own colour table) and not the streams'.
 #pragma once

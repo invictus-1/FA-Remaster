@@ -621,6 +621,7 @@ class World {
   bool planetWeather = true;  // [planetair] its ash, crystal dust and aurora (a player's switch; false: none of them)
   PlanetLight planet;  // [planet] the light of the planet the map is on, under our sky (planet_light.h)
   std::string mapDecalsWanted;  // (the map tool's: Options::mapDecals for a map opened by BeginMap; set before it opens)
+  WaterColours waterColoursWanted;  // [mapwater] (the map tool's too: its own overlay's, the map's not being read there)
   std::vector<Figure> figures;
   // Meshes the interface's script places in the world (placed.h): rally points, cursor marks,
   // the mark where an order lands.

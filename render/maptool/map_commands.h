@@ -640,6 +640,7 @@ class MapCommands {
     std::string shown = "ours";     // ours: the map with the changes; map: without them; game: the game's own ground
     std::string decals;             // which of the map's own decals (World::Options::mapDecals; empty: as listed for the map)
     render::PlanetLight planet;     // under our day's light
+    render::WaterColours water;     // [mapwater] the overlay's own water colours: shown and saved as they were read
     render::PropLooks propLooks;    // the props' changed colours
     // [savemark] Whether something is not saved. Each state of the map has a number of its own (`now`); `saved` is the one last saved or
     // read. A change of the map's gives it a new number, and undo and redo bring back the number before or after a change, so the mark

@@ -2045,6 +2045,7 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   ground_.layers = render::LayerLooks();
   ground_.planet = render::PlanetLight();
   ground_.propLooks = {};
+  ground_.water = {};  // [mapwater]
   ground_.now = ground_.saved = ++marks_;  // [savemark] (as read: nothing to save)
   ground_.sculpture = std::make_shared<Sculpture>();
   if (!ground_.sculpture->Open(*vfs_, ground_.path, keep, why)) return *why = "the map's own file cannot be read: " + *why, false;
@@ -2074,13 +2075,15 @@ bool MapCommands::ReadOverlay(const std::string& keep, std::string* why) {
   ground_.layers = render::ReadLayerLooks(json);
   ground_.planet = render::ReadPlanetLight(json["planet"]);
   ground_.propLooks = render::ReadPropLooks(json["props"]);
+  ground_.water = render::ReadWaterColours(json["water"]);  // [mapwater]
   return true;
 }
 
 bool MapCommands::OpenMap(const std::string& path) {
   picture_->SetLoadBudget(12);  // (nothing is played beside it: the map's share of each frame may be large)
-  return opening_ = picture_->BeginMap(path, [looks = Shown(), stock = ground_.shown == "game", decals = ground_.decals](render::World& w) {
+  return opening_ = picture_->BeginMap(path, [looks = Shown(), stock = ground_.shown == "game", decals = ground_.decals, water = ground_.water](render::World& w) {
     w.terrain.looks = looks;
+    if (!stock) w.waterColoursWanted = water;  // [mapwater]
     w.terrain.stockGround = stock;
     w.mapDecalsWanted = decals;
     w.mapOverlay = false;  // (the tool shows its own)
@@ -4558,7 +4561,7 @@ bool MapCommands::SaveOwn(std::string* why) {
   if (!OwnPropFiles(OwnFolder() + "/" + ground_.map + "/env/takumi_props", &ours, why)) return false;
   std::string more = ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet);
   if (!ground_.propLooks.by.empty()) more += ",\n  \"props\": " + render::WritePropLooks(ground_.propLooks);
-  if (const render::WaterColours& water = picture_->world()->water.colours; water.given) more += ",\n  \"water\": " + render::WriteWaterColours(water);  // [mapwater]
+  if (ground_.water.given) more += ",\n  \"water\": " + render::WriteWaterColours(ground_.water);  // [mapwater]
   ours.emplace_back(OverlayFile(), render::WriteLayerLooks(ground_.layers, more));
   ours.emplace_back(OverlayFile("props.bin"), eye.Write(file.width, file.height));
   ours.emplace_back(OwnFolder() + "/" + ground_.map + "/takumi/props.bin", ground_.props->Write(file.width, file.height));
@@ -5509,7 +5512,7 @@ bool MapCommands::Begin(double tick) {
     const std::string file = OverlayFile(), heights = OverlayFile("heights.bin"), painted = OverlayFile("paint.bin"), props = OverlayFile("props.bin");
     std::string more = ground_.planet == render::PlanetLight() ? "" : ",\n  \"planet\": " + render::WritePlanetLight(ground_.planet);
     if (!ground_.propLooks.by.empty()) more += ",\n  \"props\": " + render::WritePropLooks(ground_.propLooks);
-    if (const render::WaterColours& water = picture_->world()->water.colours; water.given) more += ",\n  \"water\": " + render::WriteWaterColours(water);  // [mapwater]
+    if (ground_.water.given) more += ",\n  \"water\": " + render::WriteWaterColours(ground_.water);  // [mapwater]
     if (!files.Add(file, render::WriteLayerLooks(ground_.layers, more))) return failed("the overlay could not be written");
     const bool sculpted = !ground_.sculpture->overlay.empty();
     if (sculpted || FileThere(heights)) {
