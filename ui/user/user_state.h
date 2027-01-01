@@ -877,6 +877,9 @@ struct LookSettings {
   // own (no remastered surround or its props, no map overlay, no remapped ground; units and effects stay remastered).
   // Taken by each map as it is begun: from the next map. Console remaster_legacy_campaign 0|1.
   bool legacyCampaign = false;
+  // Legacy Map Look (the renderer's render::legacyCoreLook; 1.2, the game's own skirmish maps remastered): the same for
+  // /maps/scmp_* and /maps/x1mp_*. Taken by each map as it is begun. Console remaster_legacy_maps 0|1.
+  bool legacyMaps = false;
   // Land Mirrored in Water (the renderer's WorldPicture::SetStrongWaterMirror, render 507b42ca; Chris to the renderer,
   // 2026-11-17: "Yes, default on"; an option by his rule that a new look keeps the earlier way): without ray tracing
   // the water mirrors land and rocks strongly, as the ray-traced mirror does (true, the default), or as the remaster

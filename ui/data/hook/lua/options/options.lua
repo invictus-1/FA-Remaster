@@ -852,6 +852,21 @@ local looks = {
         },
     },
     {
+        -- the same for the game's own skirmish maps (SCMP_*, X1MP_*), remastered since 1.2 (render::legacyCoreLook). In no preset.
+        title = "Legacy Map Look",
+        key = 'remaster_legacy_maps',
+        tip = "The game's own skirmish maps in their original look: their own ground, props and light. Units and effects stay remastered. Off: our remastered maps, where they are installed. Applies from the next map.",
+        type = 'toggle',
+        default = 0,
+        set = Look("remaster_legacy_maps"),
+        custom = {
+            states = {
+                { text = "<LOC _Off>", key = 0 },
+                { text = "<LOC _On>", key = 1 },
+            },
+        },
+    },
+    {
         -- the renderer's battle looks as one setting (agreed 2026-10-18): World's blastWaves, blastDust, blastDebris, litSmoke, smokeShadows, heatShimmer, unitScars
         title = "Battle Effects",
         key = 'remaster_battle_effects',
@@ -1545,7 +1560,7 @@ local remasterSections = {  -- [texts]
         { 'remaster_deep_clouds', 'remaster_cloud_layout', 'remaster_storm_clouds', 'remaster_night_sky', 'remaster_haze_mist',
           'remaster_outside_shadows', 'remaster_light_prototype' } },
     { "Ground & Weather", { 'remaster_weather_effects', 'remaster_ground_detail', 'remaster_season' },
-        { 'remaster_rich_ground', 'remaster_snow_tracks', 'remaster_legacy_campaign' } },
+        { 'remaster_rich_ground', 'remaster_snow_tracks', 'remaster_legacy_campaign', 'remaster_legacy_maps' } },
     { "Water", { 'remaster_real_ocean', 'remaster_clear_water', 'remaster_land_mirror' },
         { 'remaster_water_mirror', 'remaster_water_ripples', 'remaster_ship_waves', 'remaster_ship_motion', 'remaster_open_sea', 'remaster_shallow_light',
           'remaster_clear_streams', 'remaster_shore_soak', 'remaster_ocean_glitter', 'remaster_sea_sparkle' } },
@@ -1572,7 +1587,7 @@ local remasterWords = {
     remaster_upscale = "resolution fsr fps", remaster_temporal_upscale = "fsr upscaler dlss fps", remaster_frame_generation = "fps fsr",
     remaster_texture_streaming = "vram memory", remaster_atmosphere = "clouds fog sky sun rays volumetric", remaster_soft_shadows = "shadow",
     remaster_ray_tracing = "rtx reflections", remaster_night_sky = "stars moon", remaster_haze_mist = "fog", remaster_weather_effects = "rain snow",
-    remaster_ground_detail = "grass plants craters", remaster_season = "autumn", remaster_real_ocean = "sea waves water foam", remaster_land_mirror = "reflections", remaster_water_mirror = "reflections",
+    remaster_ground_detail = "grass plants craters", remaster_season = "autumn", remaster_legacy_maps = "original old skirmish ground", remaster_real_ocean = "sea waves water foam", remaster_land_mirror = "reflections", remaster_water_mirror = "reflections",
     remaster_water_ripples = "wakes rings", remaster_ship_waves = "wake foam", remaster_effects = "explosions smoke fire", remaster_effects_quality = "particles",
     remaster_battle_effects = "explosions dust debris exhaust", remaster_energy_shields = "bubble", remaster_shield_bend = "distortion", remaster_contrail_vapour = "aircraft trail",
     remaster_gateway = "teleport", remaster_unit_glow = "lamps lights", remaster_lamp_colour = "lamps lights team", remaster_head_lamp_colour = "headlights flashlight",

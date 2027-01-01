@@ -125,7 +125,7 @@ ForkThread(function()
     if grid then _, lines = grid:GetScrollValues('Vert') end
     -- (Chris, 2026-12-25: "so that its easier to find things") closed at first: Go to Section, 8 headers and the 23 rows most
     -- players look for, of the tab's 82; every row is made all the same
-    check("34 rows on the page, of the tab's 82", tostring(lines) .. " " .. table.getn(O.options.remaster.items), "34 82")
+    check("34 rows on the page, of the tab's 83", tostring(lines) .. " " .. table.getn(O.options.remaster.items), "34 83")
     local unmade = {}
     for _, item in O.options.remaster.items do
         if item.type ~= 'header' and not item.control then table.insert(unmade, item.key) end
@@ -306,6 +306,12 @@ ForkThread(function()
     check("switched on", moho64ui_Looks().legacyCampaign, true)
     ConExecute("remaster_legacy_campaign 0")
     check("and off again", moho64ui_Looks().legacyCampaign, false)
+    -- and Legacy Map Look, the same for the game's own skirmish maps (1.2)
+    check("Legacy Map Look off at first", moho64ui_Looks().legacyMaps, false)
+    ConExecute("remaster_legacy_maps 1")
+    check("switched on, the campaign's stays", tostring(moho64ui_Looks().legacyMaps) .. tostring(moho64ui_Looks().legacyCampaign), "truefalse")
+    ConExecute("remaster_legacy_maps 0")
+    check("and off again", moho64ui_Looks().legacyMaps, false)
     -- and Vapour Contrails (Chris, 2026-11-20: "Yes add the option for contrails"; on: the look since render 74a8c0c7)
     check("Vapour Contrails on at first", moho64ui_Looks().contrailVapour, true)
     ConExecute("remaster_contrail_vapour 0")
@@ -374,7 +380,7 @@ ForkThread(function()
     check("Units & Readability likewise", TopRow(grid) .. " " .. tostring(Line(grid, 'remaster_guide') ~= nil), Line(grid, "Units & Readability") .. " true")
     Choose('remaster_goto_section', 9)
     _, lines = grid:GetDimensions()
-    check("All Sections Open: every row but the two joined ones, from the top", lines .. " " .. TopRow(grid), "80 1")
+    check("All Sections Open: every row but the two joined ones, from the top", lines .. " " .. TopRow(grid), "81 1")
     Choose('remaster_goto_section', 8)
     local _, _, vmin, vmax = grid:GetScrollValues('Vert')
     local picture = Line(grid, "Picture & Camera")
