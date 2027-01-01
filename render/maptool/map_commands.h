@@ -16,6 +16,7 @@
 #include "../camera.h"
 #include "../json.h"
 #include "../layer_looks.h"
+#include "../map_water.h"  // [mapwater]
 #include "../planet_light.h"
 #include "../world_picture.h"
 #include "core/vfs.h"
