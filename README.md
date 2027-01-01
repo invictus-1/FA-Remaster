@@ -68,7 +68,7 @@ Something wrong? **Report a Problem** in the main menu (or Ctrl+F1) puts one zip
 | **Remastered maps** | Seton's Clutch, with new mountains and cliffs, and two bigger versions of it: 20 km and 40 km |
 | **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): from three teams on, each team thinks on a core of its own |
 | **Next** | The original's own maps remastered, then fixes |
-| **Platform** | Windows, and **a first test version for Linux**; a Mac version may follow later. [Where they stand](docs/details.md#platforms) |
+| **Platform** | Windows, and **a test version for Linux**; a Mac version may follow later. [Where they stand](docs/details.md#platforms) |
 
 The campaign has been finished by test scripts on every difficulty with every faction, but not yet played through by
 hand. So far the game has only been played on one fast PC, on an older one (Ryzen 5 3600, GTX 1080) and, for a short while,

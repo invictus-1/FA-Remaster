@@ -1,6 +1,6 @@
-FIRST TEST VERSION: EXPECT BUGS
-===============================
-It is playable, but not finished. It may crash, show visual glitches or run slowly, above all on an older PC.
+Linux test version, still young: you may find some bugs
+=======================================================
+We tested it on one laptop with an NVIDIA card (GTX 1050 Ti). Intel graphics were tried with 1.0 only, AMD cards not at all.
 If you spot something, please report it: https://github.com/invictus-1/FA-Remaster/issues
 
 
@@ -22,7 +22,7 @@ None of them is in this folder.
 
 What to expect
 --------------
-This is a first test version for Linux. It was tried on one laptop (Zorin OS 18, X11) with an NVIDIA GTX 1050 Ti and with the
+This is a test version for Linux. It was tried on one laptop (Zorin OS 18, X11) with an NVIDIA GTX 1050 Ti and with the
 Intel UHD 630 built into its processor.
   * Graphics built into the processor start at the preset Low. Big battles are slow there; the presets above Low are too much
     for such a chip, and High can fill 8 GB of memory.

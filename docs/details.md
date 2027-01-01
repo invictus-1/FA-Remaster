@@ -299,7 +299,7 @@ It has been played on two Windows PCs: a 16-core processor with a high-end graph
 with a GTX 1080 at 1920 x 1080 (a steady 60 frames a second with FSR 3 at Balanced in a match, just under 50 without it). Slower PCs
 are untested: the game measures your card and picks the settings.
 
-**Linux: a first test version** (since December 2026). On a real Linux PC (Zorin OS 18, GTX 1050 Ti and Intel graphics) the
+**Linux: a test version** (since December 2026). On a real Linux PC (Zorin OS 18, GTX 1050 Ti and Intel graphics) the
 code builds, a test game between AIs plays out exactly as on Windows, and matches, saving and loading, full screen, sound and
 the campaign's first missions work, with FAF and without it. It needs glibc 2.38 (Ubuntu 24.04, Fedora 39, Debian 13 or newer).
 Not tried yet: an AMD graphics card and other systems than Zorin.
