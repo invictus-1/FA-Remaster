@@ -595,6 +595,33 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
       if (dx * dx + dz * dz < 64.0f * 64.0f) lake[i] = lake[static_cast<size_t>(there)];
     }
   }
+  // [flatbeach] (the beach's wetness goes by height over the water, SurfWetAt: a beach rising a few tenths of a unit over 30 units
+  // was wet all over, dark and blotchy. On a map that has such beaches - over 1,000 square units of ground less than 0.3 over the
+  // water, 6 to 16 units from it - the distance from the water counts up faster there from 2 units inland on, so that SurfWetAt's
+  // limit inland, 6 to 14, is met at 3 to 6; the waves' run-up ends sooner there with it. By the flattest stretch on the way to the
+  // water, so that it never falls again going inland: a dry shelf has no damp stripe behind it where the ground rises. The
+  // distance of steeper shores, and all of every other map, as it was; the ground's own band: GroundBand)
+  {
+    size_t low = 0;
+    for (size_t i = 0; i < count; ++i)
+      if (!wet[i] && distance[i] < -6 && distance[i] > -15.9f && ground[i] - level < 0.3f) ++low;
+    work->flat = static_cast<float>(low) * cell * cell > 1000.0f;
+    const float from = std::max(2.0f, 1.5f * cell);  // (the cells at the waterline left alone: the line stays where it was)
+    for (size_t i = 0; work->flat && i < count; ++i) {
+      const float inland = -distance[i];
+      if (wet[i] || inland <= from || nearWet[i] < 0) continue;
+      const int x = static_cast<int>(i % static_cast<size_t>(w)), z = static_cast<int>(i / static_cast<size_t>(w));
+      const int toX = nearWet[i] % w - x, toZ = nearWet[i] / w - z;
+      float added = 0;
+      for (float at = inland; at > from; at -= cell) {  // (from here to the water: `at` units inland)
+        const float part = 1 - at / inland;
+        const size_t there = static_cast<size_t>(z + static_cast<int>(std::lround(static_cast<float>(toZ) * part))) * static_cast<size_t>(w) +
+                             static_cast<size_t>(x + static_cast<int>(std::lround(static_cast<float>(toX) * part)));
+        added = std::max(added, (at - from) * 2 * (1 - Smooth(0.04f, 0.1f, (ground[there] - level) / at)));
+      }
+      distance[i] -= added;
+    }
+  }
   // the texture: distance, depth, steepness, openness (a lake's below 0: surf.h, SurfOpen)
   std::vector<uint16_t> texels(count * 4);
   for (size_t i = 0; i < count; ++i) {
@@ -654,8 +681,8 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
         if (steep[i] > 0.5f) ++rocky;
         if (open[i] < 0.2f) ++sheltered;
       }
-    printf("render: surf: field %dx%d cells of %.1f units in %.0f ms; %d waterline cells, %d rocky, %d sheltered; %zu spray spots\n", w, h, cell,
-           work->ms, shore, rocky, sheltered, spots.size());
+    printf("render: surf: field %dx%d cells of %.1f units in %.0f ms; %d waterline cells, %d rocky, %d sheltered; %zu spray spots%s\n", w, h, cell,
+           work->ms, shore, rocky, sheltered, spots.size(), work->flat ? "; flat beaches" : "");
   }
   // (MOHO64_DEBUG_SURF_FIELD=<file.ppm>: the field as a picture, north up: the water blue by its distance from the
   // shore (bands of four units), red the steepness, green the openness; the land dark)
@@ -722,6 +749,7 @@ bool Surf::TakeField() {
   area_[2] = 1 / (static_cast<float>(work->w) * work->cell);
   area_[3] = 1 / (static_cast<float>(work->h) * work->cell);
   spots_ = std::move(work->spots);
+  flat_ = work->flat;  // [flatbeach]
   fieldMs = work->ms;
   const float took = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
   if (debug_)
