@@ -3,7 +3,9 @@
 -- the game's usual value) nothing is black. /save <name>
 -- writes a saved game at the end; begun in the menus with /load <name> or /replay <a copy of a recording> the same is asked of
 -- the loaded game or the replay (suite/black_ground.sh); with /jump <a recording> /then that match is jumped through: on to where
--- the commander has left his first place, and back to before (this file runs again in the new interface). The world is drawn:  game black_ground session_ai_cheats_black.lua black_ground 6000
+-- the commander has left his first place, and back to before (this file runs again in the new interface); with /load <name> /next
+-- <a recording of a match with the usual value> (and --lua-again) that one follows in the same program: what the black match
+-- asked of the picture has ended with it. The world is drawn:  game black_ground session_ai_cheats_black.lua black_ground 6000
 local failed = 0
 local function check(what, ok, got)
     if ok then
@@ -19,7 +21,8 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then  -- (the menu
     ForkThread(function()
         WaitSeconds(0.5)
         local ok
-        if Arg("/load") then ok = LoadSavedGame(File(Arg("/load"))) else ok = LaunchReplaySession(Arg("/replay") or Arg("/jump")) end
+        if Arg("/next") and GetPreference("black_ground_next") then ok = LaunchReplaySession(Arg("/next"))
+        elseif Arg("/load") then ok = LoadSavedGame(File(Arg("/load"))) else ok = LaunchReplaySession(Arg("/replay") or Arg("/jump")) end
         check("it starts from the menus", ok and true or false, ok)
         if not ok then
             LOG("TEST done: " .. failed .. " failed")
@@ -32,7 +35,9 @@ ForkThread(function()
     WaitSeconds(6)
     if Arg("/replay") then ConExecute("SetFocusArmy 0") end  -- (a replay is watched without an army at first)
     WaitSeconds(1)
-    local black = not HasCommandLineArg("/seen")
+    local second = Arg("/next") and GetPreference("black_ground_next")
+    if second then ConExecute("SetFocusArmy 0") WaitSeconds(1) end
+    local black = not HasCommandLineArg("/seen") and not second
     check("the match's own option", SessionGetScenarioInfo().Options.FogOfWar == (black and "unexplored" or "explored"), SessionGetScenarioInfo().Options.FogOfWar)
     local world = (moho64ui_DeviceState() or {}).world or {}
     check("the picture has it", world.unexplored == black, world.unexplored)
@@ -55,6 +60,23 @@ ForkThread(function()
             end
         end
         return sum / n
+    end
+    -- a wreck made out of sight is held back until it is seen, in the picture and under the mouse, whatever the player's option says
+    bright(p)  -- (a run without a window draws the world at the first question for a point: the switches are laid on it then)
+    world = (moho64ui_DeviceState() or {}).world or {}
+    check("the player's own option is off", moho64ui_Looks().wrecksOnceSeen == false, moho64ui_Looks().wrecksOnceSeen)
+    check("the picture holds unseen wrecks back with black ground alone", world.wrecksOnceSeen == black, world.wrecksOnceSeen)
+    local held = black and GetFocusArmy() > 0  -- (a watcher without an army has every wreck)
+    check("and so does the mouse", moho64ui_WrecksOnceSeen() == held, moho64ui_WrecksOnceSeen())
+    if Arg("/next") then
+        if not second then
+            SetPreference("black_ground_next", 1)
+            SavePreferences()
+            if failed == 0 then ExitGame() return end
+        end
+        LOG("TEST done: " .. failed .. " failed")
+        ExitApplication()
+        return
     end
     -- how bright a place is on the minimap (a grid of nine points round it)
     local mini = import("/lua/ui/game/minimap.lua").controls.miniMap
@@ -117,6 +139,17 @@ ForkThread(function()
         local n = 0
         for x = -10, 10 do for z = -10, 10 do if moho64ui_CanReclaimAt(at[1] + x * 6, at[3] + z * 6, 3) then n = n + 1 end end end
         return n
+    end
+    -- a wreck put down by a cheat (FAF's own callback): its id, or nil where the game has no such callback
+    local function wreck(at)
+        SimCallback({Func = 'CheatBoxSpawnProp', Args = {bpId = '/props/defaultwreckage/defaultwreckage_prop.bp', pos = {at[1], 0, at[3]}, count = 1, yaw = 0}})
+        WaitSeconds(1)
+        local w = moho64ui_ReclaimableAt(at[1], at[3], 3)
+        return w and string.find(string.lower(w.blueprint), 'wreckage', 1, true) and w.idText
+    end
+    if start and not black then
+        local id = wreck(far)
+        if id then check("with the usual value a wreck out of sight is the view's, as in the original", moho64ui_PropSeen(id, far[1], far[3]), id) end
     end
     local known = deposits()
     if start then
@@ -183,6 +216,17 @@ ForkThread(function()
         WaitSeconds(1)
         local b = bright(p)
         check("the commander is away and his first place is dim, not black", b > 9 and b < near * 0.75, b)
+        local at = {p[1] + 5, p[2], p[3] + 5}
+        local id = wreck(at)
+        if id then
+            check("a wreck made there now is not told: not the view's", not moho64ui_PropSeen(id, at[1], at[3]), id)
+            check("nor under the mouse", not moho64ui_CanReclaimAt(at[1], at[3], 1), moho64ui_CanReclaimAt(at[1], at[3], 1))
+            local q = start:GetPosition()
+            local near = wreck({q[1] + 5, q[2], q[3] + 5})
+            check("one beside the commander is", near and moho64ui_PropSeen(near, q[1] + 5, q[3] + 5), near)
+        else
+            LOG("TEST note no wreck can be put down in this game")
+        end
         ConExecute("SetFocusArmy 1")
         WaitSeconds(1)
         b = bright(p)

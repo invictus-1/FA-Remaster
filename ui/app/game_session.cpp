@@ -883,7 +883,7 @@ struct GameSession::Picture : WorldSource {
     if (render::World* w = picture.world()) w->steadyFrames = GameSession::FramesByCount();  // (a stepped run: game_session.h)
     // The player's own looks (the Options menu's Remastered tab), when they change.
     Looks().pictureSamples = render::gSceneSamples;  // (the Options' FSR 3 rows: moho64ui_TemporalWaits)
-    LookSettings looks = Looks();
+    LookSettings looks = session ? session->GameLooks() : Looks();
     // FSR 3 or Frame Generation switched off while this picture has one sample a pixel and the player's Anti-Aliasing
     // asks for more: kept on until the next picture is made (the next map), as Anti-Aliasing itself changes only
     // then. The picture's samples are taken when it is made (1 under FSR 3 or Frame Generation, SceneSamples); with
@@ -2180,7 +2180,7 @@ void GameSession::WarmMenuMap(WindowPicture& wp) {
   render::World* w = wp.picture.world();
   if (off || !w) return;
   wp.picture.SetWorldShown(false);
-  const LookSettings looks = Looks();
+  const LookSettings looks = GameLooks();
   PictureLooks(wp.picture, looks);
   WorldLooks(*w, looks, true);
   SkyAsOpened(*w, wp.shownSky);
@@ -4726,7 +4726,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     // lighting bundles and ray tracing's shaders, the world shown meanwhile (the menus', hidden behind the loading
     // screen) is left as it is (laid on it, they made what they ask for in one frame: 7.4 s at 1080p with every look
     // on), and SwapMap lays them on: the game's first frame no longer makes them (1.3-1.6 s before).
-    const LookSettings looks = Looks();
+    const LookSettings looks = GameLooks();
     p.SetTextureDetail(looks.textureDetail);  // (the game's Texture Detail)
     p.SetTextureStreaming(looks.TextureStreamingSide());  // (the Remastered tab's Texture Streaming)
     p.SetSeason(looks.season == 1 ? render::Season::Autumn : render::Season::Summer);  // (the Remastered tab's Season)
@@ -4908,7 +4908,7 @@ void GameSession::ServeWindowMap() {
 // again as they were before (they were held, StartBundles), the hold let go.
 void GameSession::GameLooksBack(WindowPicture& wp) {
   wp.menuBehindGame = false;
-  PictureLooks(wp.picture, Looks());
+  PictureLooks(wp.picture, GameLooks());
   wp.picture.HoldLooks(false);
 }
 
@@ -5064,6 +5064,11 @@ int GameSession::MenuSeason(const std::string& map) const {
   return static_cast<int>(map == MenuFlight::kMap && Looks().season == 1 ? render::Season::Autumn : render::Season::Summer);
 }
 
+LookSettings GameSession::GameLooks() const {
+  LookSettings looks = Looks();
+  if (skyNow_.unexplored) looks.wrecksOnceSeen = true;
+  return looks;
+}
 const std::string& GameSession::EdgeNow() const { return Looks().mapEdge.empty() ? skyNow_.edge : Looks().mapEdge; }
 
 uint32_t GameSession::KeptKey() const {
@@ -6143,6 +6148,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     num("hullGlow", w->hullGlow);
     num("decalFadeFraction", w->decalFadeFraction);
     boolean("unexplored", w->unexplored);
+    boolean("wrecksOnceSeen", w->wrecksOnceSeen);
     boolean("worldBeyond", w->worldBeyond);  // (the game's sky and the map's edge: SkyOnWorld)
     boolean("frame", w->frame);
     boolean("mapSurround", w->mapSurround);
@@ -6274,7 +6280,7 @@ void GameSession::OpenPicture() {
           // (the game's looks as BeginWindowMap gives a game's map: the picture's own bundles and settings, and the
           // world's own switches, which Picture::SetScene gives again each frame; the sky as the map opened it, for
           // the game's own (DressGamePicture's SkyOnWorld, SetDayAndWeather); a cut from the flight's last camera)
-          const LookSettings looks = Looks();
+          const LookSettings looks = GameLooks();
           PictureLooks(wp.picture, looks);
           if (render::World* w = wp.picture.world()) {
             WorldLooks(*w, looks, true);
