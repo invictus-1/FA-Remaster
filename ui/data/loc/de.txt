@@ -2360,3 +2360,9 @@ tr: Schwarz bis gesehen
 
 en: Ground your army has never seen is black, on the minimap too. Units need sight or radar as usual
 tr: Gelände, das Ihre Armee nie gesehen hat, ist schwarz, auch auf der Minikarte. Einheiten brauchen wie gewohnt Sicht oder Radar
+
+en: Preparing the new graphics settings
+tr: Die neuen Grafikeinstellungen werden vorbereitet
+
+en: The picture stands still meanwhile, the game goes on
+tr: Das Bild steht solange still, das Spiel läuft weiter

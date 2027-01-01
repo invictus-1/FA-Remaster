@@ -548,6 +548,13 @@ void RegisterBasicBindings(lua_State* L) {
     state(S);
     return 1;
   });
+  // moho64ui_SettingsHeld() -> the seconds the picture has been held for changed graphics settings, 0 when it is not
+  // (ours; asked each frame by /moho64ui/lua/settingsline.lua).
+  lua_register(L, "moho64ui_SettingsHeld", [](lua_State* S) -> int {
+    const auto& held = UserState::From(S)->config().settingsHeld;
+    lua_pushnumber(S, held ? held() : 0);
+    return 1;
+  });
   // GetAntiAliasingOptions(): the anti-aliasing sample counts the graphics card offers (the game's
   // Fidelity Presets take the last as Ultra's, the middle one as High's). Here the renderer's:
   // 2 and 4 samples (its scene draws with 1, 2 or 4).

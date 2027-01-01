@@ -2356,3 +2356,9 @@ tr: 未探索則為黑色
 
 en: Ground your army has never seen is black, on the minimap too. Units need sight or radar as usual
 tr: 你的軍隊從未看到過的地面是黑色的，小地圖上也一樣。單位仍需視野或雷達才能發現
+
+en: Preparing the new graphics settings
+tr: 正在準備新的圖形設定
+
+en: The picture stands still meanwhile, the game goes on
+tr: 畫面暫時靜止，遊戲仍在進行
