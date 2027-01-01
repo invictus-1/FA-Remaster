@@ -11,8 +11,11 @@ Entries = {
     { date = "2027-01-01", lines = {
         -- (the first line of the newest entry: the launcher shows it beside its Update button)
         "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
+        "53 of the game's own skirmish maps are remade: new ground, cliffs, plants, water and light. They play as before.",
+        "New: show those maps as they were. Options > Remastered > Legacy Map Look: open the whole Ground & Weather section with the button beside its name. It counts from the next map you start.",
         "M28AI plays without FAF too: pick AI: M28 Adaptive or AI: M28 Easy for a place in a skirmish. Nothing to download or switch on, and the game's own AIs stay as they are. M28AI is by maudlin27, and this is our faster version of it.",
         "Changing graphics settings in a match no longer freezes the game for so long on weaker PCs: the picture stands still while the new settings are prepared, a small line says so, and the match goes on.",
+        "The setup works without internet too: download the files listed for it on our GitHub page on another PC, put them all in one folder and start the setup there. It names any file that is missing.",
     } },
     { date = "2026-12-31", lines = {
         "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
