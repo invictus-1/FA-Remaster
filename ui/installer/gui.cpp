@@ -278,6 +278,7 @@ struct ScanResult {
     // The launcher's look: the installed version, the one kept before it, the installed parts and the program's notes.
     Payload here, kept;
     bool has_kept = false;
+    std::wstring back_takes;         // the parts going back would take away (they need the newer version)
     std::string kept_why;
     Tidied tidied = Tidied::Nothing;
     std::vector<Choice> parts;
@@ -362,6 +363,7 @@ struct App {
     // The launcher (launcher_pages.h).
     Payload here, kept;
     bool has_kept = false;
+    std::wstring back_takes;         // the parts going back would take away (they need the newer version)
     std::string kept_why;
     std::vector<NewsEntry> news;
     Offer offer;
@@ -1897,6 +1899,9 @@ void StartLook(App& a) {
             }
             InstalledVersion(target, s->here);
             s->has_kept = KeptVersion(target, s->kept, s->kept_why);
+            if (s->has_kept)
+                for (auto& [n, title] : PartsAhead(target, s->kept.program))
+                    if (n.size() < 3 || n.substr(n.size() - 3) != "-hd") s->back_takes += (s->back_takes.empty() ? L"" : L", ") + Widen(title);
             s->parts = InstalledParts(target);
             s->news = ReadNews(Join(target, L"data\\lua\\whatsnew.lua"));
             s->faf = CheckFiles(ask);
@@ -2560,6 +2565,7 @@ struct Window {
                     a.here = std::move(s->here);
                     a.kept = std::move(s->kept);
                     a.has_kept = s->has_kept;
+                    a.back_takes = s->back_takes;
                     a.kept_why = s->kept_why;
                     a.news = std::move(s->news);
                     if (!a.faf_busy) { a.faf = std::move(s->faf); a.faf_time = Now(); }
@@ -3116,6 +3122,7 @@ App ShotApp(const std::string& state) {
         if (state.rfind("launcher_help", 0) == 0) a.page = Page::Help;
         if (state == "launcher_help_damaged") a.damage_known = true, a.damage.program = {"FA Remastered.exe", "data/lua/whatsnew.lua"}, a.damage.files = 11204;
         if (state == "launcher_help_fine") a.damage_known = true, a.damage.files = 11204, a.damage.bytes = 29400000000ull, a.has_kept = false;
+        if (state == "launcher_help_back") a.sure = kIdGoBack, a.back_takes = L"The game's own maps, remastered";
         if (state == "launcher_updating") {
             a.page = Page::Installing;
             a.job = L"Updating FA Remastered";
@@ -3361,7 +3368,7 @@ int RunShots(const std::wstring& folder, const std::wstring& films) {
                                    "installing_add_full", "installing_placing", "done_beside", "uninstall_done",
                                    "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf",
                                    "launcher_said", "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",
-                                   "launcher_help_fine", "launcher_updating", "launcher_checking", "launcher_failed"};
+                                   "launcher_help_fine", "launcher_help_back", "launcher_updating", "launcher_checking", "launcher_failed"};
     int bad = 0;
     for (const char* st : states) {
         for (int scale = 1; scale <= 2; ++scale) {

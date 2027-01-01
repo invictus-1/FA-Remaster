@@ -91,7 +91,7 @@ import urllib.parse, zipfile, zlib
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 from fapack import (  # noqa: E402,F401  (the player's half, one file on its own; the tests take some of these from here)
-    BC7_MODE, CHUNK, DDS_HEADERS, FILTERS, FORMAT1, FORMAT2, FORMATS, GROUPS, HD_SUFFIX, KINDS, LIST_FORMAT, LIST_NAME, PACK_NAME,
+    BC7_MODE, CHUNK, DDS_HEADERS, FILTERS, FORMAT1, FORMAT2, FORMAT3, FORMATS, GROUPS, HD_SUFFIX, KINDS, LIST_FORMAT, LIST_NAME, PACK_NAME,
     RELEASE_MAX_BYTES, RELEASE_MAX_FILES, RUNS, SHA256_TEXT, FetchError, cmd_fetch, cmd_unpack, cmd_verify, fail, install_from_parts,
     now_text, pack_name_ok, read_mods_json, safe_name, say, sha256_of, unfilter_body, unfilter_entry, walk_all)
 
@@ -1957,6 +1957,8 @@ def make_pack2(a, kind, arc_root, entries, extra):
     if getattr(a, "label", None):
         info["label"] = a.label
     info.update(extra)
+    if info.get("needs_program"):
+        info["format"] = FORMAT3  # (1.1 reads no "needs_program" and would put the pack beside its own program; this form it refuses)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     base = PackOut(out, info, made_dt)
     hd = None

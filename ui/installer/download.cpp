@@ -388,6 +388,7 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
         if (p.Find("needs_program")) {
             const int64_t n = p.Int("needs_program", -1);
             if (n < 0) return bad(lp.name + ": needs_program is not a whole number");
+            lp.needs_program = n;
             if (n > kProgram) L.waiting.insert(lp.name);
         }
         const Json* parts = p.Find("parts");

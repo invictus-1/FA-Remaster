@@ -1234,7 +1234,7 @@ def test_core_maps(work, mods, maps):
     ci, cl = listing(os.path.join(out, "ground-setons_new.fapack"))
     si, _ = listing(os.path.join(out, "shared.fapack"))
     names = sorted(f["path"] for f in gl["files"])
-    check(gi["requires"] == ["ground-setons_new", "shared"] and gi["needs_program"] == 12 and "needs_program" not in listing(os.path.join(out, "shared.fapack"))[0] and gi["scenery"] == ["TX_CORE", "VX_CORE"] and "maps/X1MP_002/overlay/materials.json" in names
+    check(gi["requires"] == ["ground-setons_new", "shared"] and gi["needs_program"] == 12 and gi["format"] == "fapack 3" and "needs_program" not in listing(os.path.join(out, "shared.fapack"))[0] and gi["scenery"] == ["TX_CORE", "VX_CORE"] and "maps/X1MP_002/overlay/materials.json" in names
           and "maps/SCMP_009/ground.json" in names and "maps/SCMP_009/overlay/materials.json" not in names and gi["title"].endswith("remastered"),
           "packset --core-maps: the maps (which say the program they need) with both sceneries, today's side files only where no new ones are; the pack needs its ground")
     pictures = sorted(f["path"].rsplit("/", 1)[1] for f in cl["files"] if f["path"].endswith("_4k.dds"))

@@ -35,7 +35,7 @@ SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "ch
          "installing_placing", "done_beside", "uninstall_done",
          "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf", "launcher_said",
          "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",
-         "launcher_help_fine", "launcher_updating", "launcher_checking", "launcher_failed"]
+         "launcher_help_fine", "launcher_help_back", "launcher_updating", "launcher_checking", "launcher_failed"]
 LAUNCHER = "FA Remastered Launcher.exe"  # (install.h kLauncherName)
 MARKER_NAME = "FA Remastered setup work folder.marker"  # (install.cpp kWorkMarker)
 STRIPS = ["transition_welcome_to_checks_strip.png", "transition_options_to_installing_strip.png"]
@@ -2732,6 +2732,43 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
           and json.load(open(os.path.join(t, "setup.json"), encoding="utf-8")).get("commit") == "abcdef000001", f"exit {c}")
     c = act(t, "forth", "/goback")
     check("launcher: and forth to version two", c == 0 and is_v(t, v2) and gone(t, "data/lua/old.lua") and verified(t), f"exit {c}")
+
+    # A part that needs the newer program (form 3): never beside an older one.
+    k = os.path.join(L, "ahead")
+    os.makedirs(os.path.join(k, "pub")), os.makedirs(os.path.join(k, "v12"))
+    st = os.path.join(k, "stage")
+    make_stage(st, v2, date="2027-01-12", commit="abcdef000012")
+    m = json.load(open(os.path.join(st, "manifest.json"), encoding="utf-8"))
+    write(os.path.join(st, "manifest.json"), json.dumps(dict(m, program=12)).encode())
+    s12 = os.path.join(k, "v12", "FARemasteredSetup.exe")
+    build_setup.append_payload(base_exe, st, s12, W)
+    new_, over = os.path.join(k, "test-new.fapack"), os.path.join(k, "test-over.fapack")
+    hand_pack(new_, "test-new", "units", {"units/N/n.bin": rb(30000)}, more={"needs_program": 12, "title": "The new ones"}, fmt="fapack 3")
+    hand_pack(over, "test-over", "units", {"units/O/o.bin": rb(20000)}, more={"requires": ["test-new"]})
+    c, out = publish("--packs", packs["u2"], packs["m"], new_, over, "--setup", s12, "--out", os.path.join(k, "pub"))
+    lp = os.path.join(k, "pub", "packs.json")
+    doc = json.load(open(lp, encoding="utf-8"))
+    check("ahead: the list says which program the pack needs", c == 0 and [p.get("needs_program") for p in doc["packs"] if p["name"] == "test-new"] == [12], out.strip()[-160:])
+    t9 = fresh("ahead")
+    names = lambda t: sorted(f[:-5] for f in os.listdir(os.path.join(t, "packs")) if f.endswith(".json"))
+    snap = snapshot(t9)
+    dev = os.path.join(k, "v12", "parts", "Setup.exe")  # (a setup without the program: parts alone, as a player adds them)
+    os.makedirs(os.path.dirname(dev)), shutil.copy(base_exe, dev), shutil.copy(new_, os.path.dirname(dev))
+    c, _ = run(dev, *std, "/dir=" + t9, "/faf=" + faf, "/offline", "/packs=test-new", "/log=" + lg("ahead_alone"))
+    check("ahead: the pack alone over an older program: refused in words, nothing changed", c != 0 and "update first" in log_text(lg("ahead_alone")) and snapshot(t9) == snap, f"exit {c}")
+    c = act(t9, "ahead_up", "/update", "/list=" + lp)
+    c2, _ = run(s12, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=all", "/log=" + lg("ahead_all"))
+    check("ahead: with the newer program: taken; its record is of the form every launcher reads", c == 0 and c2 == 0 and names(t9) == ["test-maps", "test-new", "test-over", "test-units"] and verified(t9)
+          and json.load(open(os.path.join(t9, "packs", "test-new.json"), encoding="utf-8"))["format"] == "fapack 2", f"exits {c} {c2}; {names(t9)}")
+    c = act(t9, "ahead_back", "/goback")
+    check("ahead: going back takes it away, and what requires it; the rest stays, and it is said", c == 0 and is_v(t9, v1) and names(t9) == ["test-maps", "test-units"] and verified(t9) and clean(t9)
+          and gone(t9, "units/N/n.bin", "units/O/o.bin") and "needs a newer program than the one put in place" in log_text(lg("ahead_back")), f"exit {c}; {names(t9)}")
+    snap = snapshot(t9)
+    c, _ = run(dev, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=test-over", "/log=" + lg("ahead_add"))
+    check("ahead: added again over the older program: refused, nothing changed", c != 0 and "update first" in log_text(lg("ahead_add")) and snapshot(t9) == snap, f"exit {c}")
+    c = act(t9, "ahead_forth", "/goback")
+    c2, _ = run(dev, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=test-over", "/log=" + lg("ahead_again"))
+    check("ahead: forth, and added again: there", c == 0 and c2 == 0 and names(t9) == ["test-maps", "test-new", "test-over", "test-units"] and verified(t9), f"exits {c} {c2}; {names(t9)}")
     with open(os.path.join(t, "previous", "README.txt"), "wb") as f:
         f.write(b"six\n")  # (as long as the file it was: its sum tells, not its size)
     snap = snapshot(t)

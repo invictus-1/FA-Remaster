@@ -44,6 +44,7 @@ struct ListPack {
     uint64_t bytes = 0, installed_bytes = 0, file_count = 0;
     std::vector<std::string> needs;
     bool optional = false;
+    int64_t needs_program = 0;
     std::vector<ListPart> parts;
     // The pieces an update is made from (head_bytes 0: the list names none, the pack comes whole), and what of them an
     // earlier version, by its sha256, lacks: the bytes to fetch and the bytes written.

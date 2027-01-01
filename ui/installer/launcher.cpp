@@ -141,6 +141,14 @@ Offer LookForUpdate(const PackList& list, const std::vector<Choice>& choices, co
 Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& choices, const Payload& have) {
     Plan p;
     auto fail = [&](int code, const std::string& m) { p.code = code; p.error = m; return p; };
+    // (this launcher may stand beside an older program: one gone back to. Said before anything is downloaded.)
+    auto too_new = [&]() -> std::string {
+        if (!p.program)
+            for (size_t i : p.order)
+                if (choices[i].listed && choices[i].lp.needs_program > have.program)
+                    return "The part " + choices[i].name + " needs a newer version of FA Remastered than the one installed here: update first.";
+        return "";
+    };
     if (act.kind == Act::GoBack || act.kind == Act::Remove) return p;
     if (!list || !list->ok)
         return fail(kExitListUnreachable, "The list of the newest version and its parts could not be read" +
@@ -174,6 +182,7 @@ Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& ch
             if (h != SIZE_MAX) p.order.push_back(h);
         }
         if (!p.program && p.order.empty() && !p.left_out.empty()) return fail(kExitFailed, p.left_out);
+        if (std::string w = too_new(); !w.empty()) return fail(kExitPackRefused, w);
         return p;
     }
     std::string want;
@@ -186,6 +195,7 @@ Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& ch
         if (!sel.error.empty()) return fail(sel.code, sel.error + ".");
         p.order = sel.order;
     }
+    if (std::string w = too_new(); !w.empty()) return fail(kExitPackRefused, w);
     return p;
 }
 

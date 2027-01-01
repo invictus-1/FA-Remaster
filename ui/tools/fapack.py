@@ -75,8 +75,9 @@ def read_mods_json(path):
         return json.load(f)
 
 
-FORMAT1, FORMAT2 = "fapack 1", "fapack 2"
-FORMATS = (FORMAT1, FORMAT2)
+# ("fapack 3": form 2 with "needs_program", the least program it may lie beside: a client before 1.2 refuses the form)
+FORMAT1, FORMAT2, FORMAT3 = "fapack 1", "fapack 2", "fapack 3"
+FORMATS = (FORMAT1, FORMAT2, FORMAT3)
 FILTERS = ("t16", "t8", "bc7m")
 DDS_HEADERS = (128, 148)  # (a DDS header: 128 bytes, or 148 with the DX10 extension)
 HD_SUFFIX = ".fatop"    # (an hd pack's entry: <the file's path>.fatop = the file's header and its top level)
@@ -880,6 +881,13 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256, still=lambda:
     fmt = info.get("format")
     if fmt not in FORMATS or not isinstance(info.get("kind"), str) or info["kind"] not in KINDS or info.get("root") != KINDS[info["kind"]]:
         bad(f"pack.json is not one this script knows ({fmt}, {info.get('kind')}, {info.get('root')})")
+    needs = info.get("needs_program", 0)
+    if not isinstance(needs, int) or isinstance(needs, bool) or needs < 0 or (fmt == FORMAT3) != (needs > 0):
+        bad("its format and the program it needs do not fit")
+    if needs > program_here(into) and os.path.isfile(os.path.join(into, "manifest.json")):
+        bad("it needs a newer FA Remastered than the one here (get the new version first)")
+    if fmt == FORMAT3:  # (read as form 2, and so is its record)
+        fmt = info["format"] = FORMAT2
     name = str(info.get("name", ""))
     if not pack_name_ok(name):
         bad(f"its name {name!r} cannot be a file name")
