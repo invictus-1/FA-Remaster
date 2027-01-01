@@ -1401,9 +1401,11 @@ def cmd_get(a):
         if p.get("group", "") == "":
             say(NEWER.format(p["name"]))
     by, order = chosen(doc, a.only, a.all, a.full)
-    # (a base pack comes with standard textures: where the full ones are installed they are taken again after it)
+    # (a base pack comes with standard textures: where the full ones are installed they are taken again after it; a pack that is
+    # new here comes as all the others here are)
+    rest = {t for t in (record_of(n, into).get("textures") for n, p in by.items() if not p.get("group")) if t}
     for n in list(order):
-        if record_of(n, into).get("textures") == "full":
+        if record_of(n, into).get("textures") == "full" or rest == {"full"} and not by[n].get("group") and not record_of(n, into):
             full = [m for m, p in by.items() if p.get("group") == "hd" and p.get("base") == n]
             order += [m for m in full if m not in order]
             if not full and not whole_here(by[n], into):

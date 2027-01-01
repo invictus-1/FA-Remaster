@@ -387,7 +387,7 @@ bool KeptVersion(const std::wstring& target, Payload& out, std::string& why) {
     return true;
 }
 
-std::vector<std::pair<std::string, std::string>> PartsAhead(const std::wstring& target, int64_t program) {
+std::vector<std::pair<std::string, std::string>> PartsAhead(const std::wstring& target, int64_t program, const std::set<std::string>& replaced) {
     std::map<std::string, Json> all;
     WIN32_FIND_DATAW fd;
     HANDLE f = FindFirstFileExW(Join(target, L"packs\\*.json").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
@@ -406,7 +406,7 @@ std::vector<std::pair<std::string, std::string>> PartsAhead(const std::wstring& 
     for (bool more = true; more;) {
         more = false;
         for (auto& [name, r] : all) {
-            if (ahead.count(name) || r.Str("kind") == "units-mods") continue;
+            if (ahead.count(name) || replaced.count(name) || r.Str("kind") == "units-mods") continue;
             bool it = r.Int("needs_program", 0) > program || (r.Str("group") == "hd" && ahead.count(r.Str("base")));
             if (const Json* q = r.Find("requires"); q && q->type == Json::Array)
                 for (auto& x : q->arr) it = it || (x.type == Json::String && ahead.count(x.str));
@@ -1820,7 +1820,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         std::string mods;
         if (!ValidatePack(*z, info, &P.pj, &P.files, &mods)) return fail(kExitPackRefused, "The pack " + info.file + " was refused: " + info.problem);
         // (the program it will lie beside: this run's, or the one installed, which may have gone back to an older one)
-        if (Payload here; info.needs_program > (pay.present ? pay.program : InstalledVersion(target, here) ? here.program : kProgram))
+        if (Payload here; info.needs_program > (pay.present ? pay.program : InstalledVersion(target, here) ? here.program : HasMarker(target) ? 0 : kProgram))
             return fail(kExitPackRefused, "The part " + info.name + " needs a newer version of FA Remastered than the one installed here: update first.");
         if (!info.list_name.empty() && (info.name != info.list_name || info.kind != info.list_kind))
             return fail(kExitPackRefused, "The pack " + info.file + " names itself " + info.name + " (" + info.kind + "), the list " +
@@ -2122,14 +2122,23 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         // (a program is put in place that some parts here are too new for: going back. They go with the newer one.)
         if (pay.present) {
             std::string names;
-            for (auto& [n, title] : PartsAhead(target, pay.program)) {
+            std::set<std::string> anew;
+            for (auto& P : plans) anew.insert(P.info.name);
+            for (auto& [n, title] : PartsAhead(target, pay.program, anew)) {
                 if (!known.old_packs.count(n) || removing.count(n)) continue;
-                if (std::any_of(plans.begin(), plans.end(), [&](const PackPlan& P) { return P.info.name == n || P.info.base == n; })) continue;
                 removing.insert(n);
                 Log("the part %s needs a newer program than the one put in place: taken away", n.c_str());
                 if (record(n).Str("group") != "hd") names += (names.empty() ? "" : ", ") + title;
             }
-            if (!names.empty()) res.left_out = "Taken away with the newer version, which it needs: " + names + ". Under Parts it can be added again once that version is back.";
+            if (!names.empty()) res.left_out = "Taken away, as it needs the newer version: " + names + ". It can be added again there.";
+            if (!names.empty()) Log("%s", res.left_out.c_str());
+            // (and no part of this run without one it requires)
+            for (auto& P : plans) {
+                std::string lost = removing.count(P.info.base) ? P.info.base : "";
+                if (const Json* q = P.pj.Find("requires"); q && q->type == Json::Array)
+                    for (auto& x : q->arr) if (x.type == Json::String && removing.count(x.str)) lost = x.str;
+                if (!lost.empty()) return fail(kExitPackRefused, "The part " + P.info.name + " needs " + lost + ", and the one installed here needs a newer version of FA Remastered than this setup's.");
+            }
         }
         for (auto& n : removing) pack_records.erase(std::remove(pack_records.begin(), pack_records.end(), "packs/" + n + ".json"), pack_records.end());
     }

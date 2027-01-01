@@ -9,6 +9,7 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <set>
 
 namespace fas {
 
@@ -89,8 +90,8 @@ bool InstalledVersion(const std::wstring& target, Payload& out);
 // one is there and cannot be used.
 bool KeptVersion(const std::wstring& target, Payload& out, std::string& why);
 // The installed parts that must not lie beside a program of this number, and what requires them: (name, title). Going back
-// to it takes them away.
-std::vector<std::pair<std::string, std::string>> PartsAhead(const std::wstring& target, int64_t program);
+// to it takes them away. `replaced`: parts a run puts in anew, whose records here no longer count.
+std::vector<std::pair<std::string, std::string>> PartsAhead(const std::wstring& target, int64_t program, const std::set<std::string>& replaced = {});
 // Whether the file at `p` is there with this size and sha256 (a link never is).
 bool SameFile(const std::wstring& p, uint64_t size, const std::string& sha256);
 

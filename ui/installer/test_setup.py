@@ -2554,7 +2554,7 @@ def pack2_tests(W, base_exe, faf, logs, inst):
         here = sorted(f for f in os.listdir(os.path.join(t6, "packs")) if f.endswith(".json"))
         check("p2 15: packs_all is read before the two others; a pack that needs a newer program is not taken, nor the one that requires it; the rest is",
               c1 == 0 and vc == 0 and here == ["ut2.json"] and log_text(os.path.join(pl, "prog1.log")).count("needs a newer program than this: not offered") == 3, f"exit {c1}; verify {vc}; {here}")
-        check("p2 15: asked for by name: refused in words, nothing taken", c2 != 0 and "needs a newer FA Remastered than this one" in log_text(os.path.join(pl, "prog2.log")), f"exit {c2}")
+        check("p2 15: asked for by name: refused in words, nothing taken", c2 != 0 and sorted(f for f in os.listdir(os.path.join(t6, "packs")) if f.endswith(".json")) == here and "needs a newer FA Remastered than this one" in log_text(os.path.join(pl, "prog2.log")), f"exit {c2}")
         for p in full:
             if p["name"] == "ut3":
                 p["needs_program"] = 12
@@ -2760,12 +2760,30 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     c2, _ = run(s12, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=all", "/log=" + lg("ahead_all"))
     check("ahead: with the newer program: taken; its record is of the form every launcher reads", c == 0 and c2 == 0 and names(t9) == ["test-maps", "test-new", "test-over", "test-units"] and verified(t9)
           and json.load(open(os.path.join(t9, "packs", "test-new.json"), encoding="utf-8"))["format"] == "fapack 2", f"exits {c} {c2}; {names(t9)}")
+    snap = snapshot(t9)
+    c, _ = run(setups[2], *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=test-over", "/log=" + lg("ahead_torn"))
+    check("ahead: an older setup that would put a part in and take away the one it requires: refused, nothing changed",
+          c != 0 and "needs test-new, and the one installed here needs a newer version" in log_text(lg("ahead_torn")) and snapshot(t9) == snap, f"exit {c}")
+    c, out = publish("--packs", packs["u2"], packs["m"], new_, over, "--setup", setups[2], "--out", os.path.join(k, "pub_low"))
+    check("ahead: publish refuses a pack that needs a newer program than the setup's", c != 0 and "nobody could take it" in out, out.strip()[-160:])
+    write(os.path.join(t9, "packs", "test-new-hd.json"), json.dumps({"format": "fapack 2", "name": "test-new-hd", "kind": "units", "group": "hd", "base": "test-new",
+                                                                     "made": "2026-11-28 12:00 +0000", "files": [], "rebuilt": []}).encode())
     c = act(t9, "ahead_back", "/goback")
     check("ahead: going back takes it away, and what requires it; the rest stays, and it is said", c == 0 and is_v(t9, v1) and names(t9) == ["test-maps", "test-units"] and verified(t9) and clean(t9)
-          and gone(t9, "units/N/n.bin", "units/O/o.bin") and "needs a newer program than the one put in place" in log_text(lg("ahead_back")), f"exit {c}; {names(t9)}")
+          and gone(t9, "units/N/n.bin", "units/O/o.bin") and "Taken away, as it needs the newer version: The new ones, test-over" in log_text(lg("ahead_back")), f"exit {c}; {names(t9)}")
+    # (a repair there: a damaged part whose listed version needs the newer program is named and left, the others are put right)
+    lp2 = os.path.join(k, "pub", "packs_maps12.json")
+    write(lp2, json.dumps({**doc, "packs": [dict(p, needs_program=12) if p["name"] == "test-maps" else p for p in doc["packs"]]}).encode())
+    write(os.path.join(t9, "maps", "M", "m.bin"), b"broken"), write(os.path.join(t9, "units", "T1", "b.bin"), b"broken")
+    c = act(t9, "ahead_repair", "/repair", "/list=" + lp2)
+    check("ahead: a repair leaves and names the part that needs the newer program, and puts the other right", c == 0 and "The part test-maps was left as it is" in log_text(lg("ahead_repair"))
+          and os.path.getsize(os.path.join(t9, "units", "T1", "b.bin")) == 20000 and os.path.getsize(os.path.join(t9, "maps", "M", "m.bin")) == 6, f"exit {c}")
+    c = act(t9, "ahead_repair2", "/repair", "/list=" + lp)
+    check("ahead: and a list that fits puts that one right too", c == 0 and verified(t9), f"exit {c}")
     snap = snapshot(t9)
     c, _ = run(dev, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=test-over", "/log=" + lg("ahead_add"))
-    check("ahead: added again over the older program: refused, nothing changed", c != 0 and "update first" in log_text(lg("ahead_add")) and snapshot(t9) == snap, f"exit {c}")
+    check("ahead: added again over the older program: refused, nothing changed", c != 0 and "update first" in log_text(lg("ahead_add")) and
+          {n: v for n, v in snapshot(t9).items() if not n.replace("\\", "/").startswith("packs/download")} == snap, f"exit {c}")  # (what was fetched is kept for the next run)
     c = act(t9, "ahead_forth", "/goback")
     c2, _ = run(dev, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=test-over", "/log=" + lg("ahead_again"))
     check("ahead: forth, and added again: there", c == 0 and c2 == 0 and names(t9) == ["test-maps", "test-new", "test-over", "test-units"] and verified(t9), f"exits {c} {c2}; {names(t9)}")

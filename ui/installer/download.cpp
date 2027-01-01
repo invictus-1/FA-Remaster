@@ -496,7 +496,8 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
         bool have_rec = !target.empty() && !removing && ReadSmallFile(Join(target, L"packs\\" + Widen(c.name) + L".json"), text, 256u << 20) && ParseJson(text, rec, err);
         std::string rec_sha = have_rec ? rec.Str("pack_sha256") : "";
         // (as CoreIsNewer: a list that names an older one, of an earlier release, does not take the newer one here back)
-        c.newer_here = have_rec && c.listed && rec_sha != c.lp.sha256 && !c.lp.pack_made.empty() && c.lp.pack_made < rec.Str("made");
+        c.newer_here = have_rec && c.listed && rec_sha != c.lp.sha256 && !c.lp.pack_made.empty() && c.lp.pack_made < rec.Str("made") &&
+                       rec.Int("needs_program", 0) <= kProgram;  // (one this setup's program is too old for: the list's takes its place)
         if (c.listed) c.state = rec_sha == c.lp.sha256 || c.newer_here ? Choice::Installed : have_rec ? Choice::Update : Choice::New;
         else c.state = have_rec ? Choice::Update : Choice::New;
         c.textures = have_rec ? rec.Str("textures") : "";
@@ -634,7 +635,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
             }
             if (hit == SIZE_MAX) {
                 if (list && !list->ok) { s.error = "the pack " + n + " is not beside the setup, and the list of art packs could not be read (" + list->error + ")"; s.code = kExitListUnreachable; }
-                else if (list && list->waiting.count(n)) { s.error = "the pack " + n + " needs a newer FA Remastered than this one: get the new version first"; s.code = kExitPackRefused; }
+                else if (list && std::any_of(list->waiting.begin(), list->waiting.end(), [&](const std::string& w) { return LowerA(w) == LowerA(n); })) { s.error = "the pack " + n + " needs a newer FA Remastered than this one: get the new version first"; s.code = kExitPackRefused; }
                 else { s.error = "the pack " + n + " is neither beside the setup nor in the list"; s.code = kExitPackRefused; }
                 return s;
             }

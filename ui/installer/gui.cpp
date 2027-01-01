@@ -1533,6 +1533,7 @@ void PageDone(Draw& d) {
         if (a.result.foreign_replaced)
             d.Text(Grouped(a.result.foreign_replaced) + L" files of yours were at places the game needs: they are kept in the folder \"your files\".",
                    D2D1::RectF(kL, 496, kR, 514), F_Small, C(kWarn));
+        else if (!a.result.left_out.empty()) d.Text(Widen(a.result.left_out), D2D1::RectF(kL, 496, kR, 514), F_Small, C(kWarn));
         if (!a.start_problem.empty()) d.Text(Widen(a.start_problem), D2D1::RectF(kL, 496, kR, 514), F_Small, C(kBad));
         Button(d, kIdDoneClose, SecondaryRect(200), L"Close", Btn::Secondary);
         Primary(d, kIdStart, L"Start FA Remastered", Btn::Primary, true, 200);

@@ -130,11 +130,15 @@ Offer LookForUpdate(const PackList& list, const std::vector<Choice>& choices, co
     if (!list.ok) return o;
     o.program = CoreIsNewer(list.core, installed);
     if (o.program) o.download = CoreDownload(list.core, installed);
+    std::string want;
     for (auto& c : choices)
         if (c.listed && c.state == Choice::Update) {
             o.parts.push_back(c.name);
-            o.download += c.download_bytes;
+            want += (want.empty() ? "" : ",") + c.name;
         }
+    // (with what they need that is not here yet, as PlanAct takes it: said before the click, not met in the download)
+    if (!want.empty())
+        for (size_t i : Select(choices, want, &list).order) o.download += choices[i].download_bytes;
     return o;
 }
 
@@ -178,11 +182,14 @@ Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& ch
                               " was left as it is: the one offered for download is older. Take it away under Parts and add it again, or wait for the next version.";
                 continue;
             }
+            if (!p.program && choices[b].lp.needs_program > have.program) {  // (beside a program gone back to)
+                p.left_out += (p.left_out.empty() ? "" : " ") + std::string("The part ") + name + " was left as it is: the one offered for download needs the new version. Update first.";
+                continue;
+            }
             p.order.push_back(b);
             if (h != SIZE_MAX) p.order.push_back(h);
         }
         if (!p.program && p.order.empty() && !p.left_out.empty()) return fail(kExitFailed, p.left_out);
-        if (std::string w = too_new(); !w.empty()) return fail(kExitPackRefused, w);
         return p;
     }
     std::string want;
@@ -250,7 +257,7 @@ InstallResult RunAct(const Act& act, const std::wstring& target, const PackList*
         return bad;
     }
     InstallResult r = RunWithDownloads(none, o, choices, p.order, false, prog, p.program ? list : nullptr);
-    r.left_out = p.left_out;
+    if (!p.left_out.empty()) r.left_out += (r.left_out.empty() ? "" : " ") + p.left_out;
     if (!r.left_out.empty()) Log("launcher: %s", r.left_out.c_str());
     return r;
 }

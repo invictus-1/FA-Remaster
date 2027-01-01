@@ -2161,7 +2161,7 @@ def news_entries(lua, most=12):
     return [e for e in out if e["lines"]][:most]
 
 
-def core_entry(path, name, base_url):
+def core_entry(path, name, base_url, needs=0):
     """The list's "core": the release's setup, so that the launcher fetches of it only what a player's install lacks
     (ui/installer/download.h): its beginning (the setup's own program and the payload's manifest.json, the payload's first
     entry) and its end (the payload's directory and the trailer) with their sha256, and each program file's size, sha256
@@ -2186,6 +2186,8 @@ def core_entry(path, name, base_url):
             lua = z.read("data/lua/whatsnew.lua").decode("utf-8") if "data/lua/whatsnew.lua" in ends else ""
         if "-dirty" in man.get("commit", ""):
             fail(f"--setup {path}: made from changed files ({man['commit']}); never published")
+        if man.get("program", 0) < needs:
+            fail(f"--setup {path}: its program is number {man.get('program', 0)}, and a pack of this list needs {needs}: nobody could take it")
 
         def sha(a_, b_):
             f.seek(a_)
@@ -2387,7 +2389,7 @@ def cmd_publish(a):
         doc.update({"packs": earlier["packs"], "packs_now": earlier["packs_now"], "packs_all": entries} if "packs_now" in earlier
                    else {"packs": earlier["packs"], "packs_now": entries})
     if setup:
-        doc["core"] = core_entry(setup, SETUP_NAME, a.base_url)
+        doc["core"] = core_entry(setup, SETUP_NAME, a.base_url, max([p["info"].get("needs_program", 0) for p in packs.values()], default=0))
         there = os.path.join(out, SETUP_NAME)
         if not os.path.samefile(setup, there) if os.path.isfile(there) else True:
             shutil.copyfile(setup, there + ".new")
