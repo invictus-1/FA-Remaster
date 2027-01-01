@@ -1048,6 +1048,7 @@ struct PieceFile {
     uint64_t cancel_after;
     std::string error;
     HANDLE f = INVALID_HANDLE_VALUE;
+    bool fresh = false;         // it was not there before this run
 
     PieceFile(const std::wstring& at, uint64_t size, Http& h, Progress& p, uint64_t ca) : file(at), bytes(size), http(h), prog(p), cancel_after(ca) {}
     PieceFile(const PieceFile&) = delete;
@@ -1064,6 +1065,7 @@ struct PieceFile {
         if (!DropForeignName(file)) return Fail("cannot remove " + Narrow(file) + ", which is not a file of the setup's");
         f = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (f == INVALID_HANDLE_VALUE) return Fail("cannot write " + Narrow(file) + " (error " + std::to_string(GetLastError()) + ")");
+        fresh = fresh || GetLastError() != ERROR_ALREADY_EXISTS;
         BY_HANDLE_FILE_INFORMATION bi{};
         if (!GetFileInformationByHandle(f, &bi) || (bi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) || bi.nNumberOfLinks > 1)
             return Fail(Narrow(file) + " is a link or a second name of another file: not written");
@@ -1435,6 +1437,23 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
             return "The folder " + Narrow(work) + " cannot be made (error " + std::to_string(GetLastError()) + ").";
         return lock.TakeFile(target) ? std::string() : lock.Why();
     };
+    // The setup's download folder, when nothing but its marker is in it.
+    auto drop_empty_work = [&] {
+        bool only_marker = true;
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileExW(Join(work, L"*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+        if (h != INVALID_HANDLE_VALUE) {
+            do {
+                std::wstring n = fd.cFileName;
+                if (n != L"." && n != L".." && n != L"FA Remastered setup work folder.marker") only_marker = false;
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+        if (only_marker) {
+            DeleteFileW(Join(work, L"FA Remastered setup work folder.marker").c_str());
+            RemoveDirectoryW(work.c_str());
+        }
+    };
     const std::string kept_parts = " What was fetched so far is kept in " + Narrow(work) + " and the next run goes on from there; nothing was installed or changed.";
     Http http;
     http.SetCancel(&prog.cancel);
@@ -1513,9 +1532,14 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
         if (c.listed && !c.beside_matches) fetch = SatAdd(fetch, pieces[k] ? pieces[k]->to_fetch : c.whole_bytes);
     }
     uint64_t free = opt.test_free ? opt.test_free : FreeBytes(target);
-    if (free < SatAdd(SatAdd(fetch, installed), 16u << 20))
+    if (free < SatAdd(SatAdd(fetch, installed), 16u << 20)) {
+        // (what was fetched only to know this does not stay)
+        bool made = false;
+        for (auto& p : pieces) if (p && p->fresh) p->Close(), made = DeleteFileW(p->file.c_str()) != 0 || made;
+        if (made && !cf) drop_empty_work();
         return fail(kExitNoSpace, "The drive has " + HumanBytes(free) + " free, and the install needs " + HumanBytes(fetch + installed) + " (" +
                                       HumanBytes(fetch) + " of parts still to download, " + HumanBytes(installed) + " installed).");
+    }
     Log("run: %zu pack(s), %s to download, %s installed, %s free", cs.size(), HumanBytes(fetch).c_str(), HumanBytes(installed).c_str(), HumanBytes(free).c_str());
 
     std::vector<PackInfo> packs;
@@ -1731,20 +1755,7 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
             if (cf) DeleteFileW(cf->file.c_str());
             for (auto& p : ours) DeleteFileW(p.c_str());
             // (the folder goes only when nothing but its marker is left in it)
-            bool only_marker = true;
-            WIN32_FIND_DATAW fd;
-            HANDLE h = FindFirstFileExW(Join(work, L"*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
-            if (h != INVALID_HANDLE_VALUE) {
-                do {
-                    std::wstring n = fd.cFileName;
-                    if (n != L"." && n != L".." && n != L"FA Remastered setup work folder.marker") only_marker = false;
-                } while (FindNextFileW(h, &fd));
-                FindClose(h);
-            }
-            if (only_marker) {
-                DeleteFileW(Join(work, L"FA Remastered setup work folder.marker").c_str());
-                RemoveDirectoryW(work.c_str());
-            }
+            drop_empty_work();
             if (!ours.empty()) Log("the %zu downloaded part(s) were removed (installed)", ours.size());
         } else if (!ours.empty()) {
             Log("the %zu downloaded part(s) are kept in %s (/keepparts)", ours.size(), Narrow(work).c_str());
