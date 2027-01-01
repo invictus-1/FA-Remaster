@@ -92,13 +92,12 @@ if SessionIsActive() then
         while GetGameTimeSeconds() < till and not SessionIsGameOver() do WaitSeconds(1) end
         ConExecute("WLD_GameSpeed 0")
         local score = import('/lua/ui/game/score.lua')
-        local told = false
+        local told, lines = false, 0
         for _, line in upvalue(import('/lua/ui/game/chat.lua').ReceiveChat, 'chatHistory') or {} do
             LOG("TEST note chat: " .. tostring(line.name) .. " " .. tostring(line.text) .. " (" .. table.getn(line.wrappedtext) .. " lines)")
-            if string.find(line.text, 'maudlin27', 1, true) then told = true end
+            if string.find(line.text, 'maudlin27', 1, true) then told, lines = true, lines + 1 end
         end
-        -- (four of it: its words come from Lua states of their own, and today's program does not hand those on)
-        if round ~= 2 and not HasCommandLineArg("/four") then check("the chat says whose computer player it is", told, not without) end
+        if round ~= 2 then check("the chat says once whose computer player it is", told and lines, not without and 1) end
         LOG("TEST note the match went to " .. math.floor(GetGameTimeSeconds()) .. " s, round " .. round)
         check("the match ran on", GetGameTimeSeconds() >= till - 1, true)
         SetPreference("moho64ui_test_m28_failed", failed)
