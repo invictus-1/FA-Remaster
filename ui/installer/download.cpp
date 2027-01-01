@@ -520,6 +520,9 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
         if (c.group == "hd" && c.listed && c.state == Choice::Installed && InPieces(c) &&
             std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.state == Choice::Update && b.by_pieces; }))
             c.by_pieces = true, c.download_bytes = c.writes = 0;
+        // (and they come in pieces only together with their part)
+        else if (c.group == "hd" && c.by_pieces && std::none_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.by_pieces; }))
+            c.by_pieces = false, c.download_bytes = c.whole_bytes, c.writes = c.installed_bytes;
         c.old_hd = c.group == "hd" && c.listed && std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.newer_here; });
         if (c.old_hd && c.state == Choice::Update) c.state = Choice::Installed;
     }
@@ -1268,7 +1271,7 @@ struct PackFetch : PieceFile {
         if (info.name != c.lp.name || info.kind != c.lp.kind || info.group != c.lp.group || (base && info.base != base->info.name)) return Fail("it names itself another pack than the list does");
         // What of it is here as it is to be: looked at itself, not in the record. (Of a file that is not, the entry it is
         // written from; a copy is written from another file's.)
-        if (!base && !Look(target, full)) return Fail("");
+        if (!base && !Look(target, full)) return Fail(error);
         const std::map<std::string, FileStamp>& have = base ? base->info.have : info.have;
         std::map<std::string, size_t> at;
         for (size_t i = 0; i < files.size(); ++i) if (files[i].entry != SIZE_MAX) at[files[i].rel] = i;
@@ -1309,7 +1312,8 @@ struct PackFetch : PieceFile {
         prog.look_total = total;
         prog.dl_state = 2;
         std::atomic<size_t> next{0};
-        auto work = [&] {
+        std::atomic<bool> broke{false};
+        auto work = [&]() noexcept { try {
             for (size_t i; (i = next++) < ws.size() && !prog.cancel;) {
                 Want& w = ws[i];
                 FileStamp after;
@@ -1317,12 +1321,15 @@ struct PackFetch : PieceFile {
                 w.right = StampOf(w.path, w.stamp) && w.stamp.bytes == w.bytes && SameFile(w.path, w.bytes, *w.sha) && StampOf(w.path, after) && after == w.stamp;
                 prog.look_done += w.bytes;
             }
-        };
+        } catch (...) { broke = true; } };
         std::vector<std::thread> ts;
-        for (unsigned k = std::min(4u, std::max(1u, std::thread::hardware_concurrency() / 2)); k > 1; --k) ts.emplace_back(work);
+        try {
+            for (unsigned k = std::min(4u, std::max(1u, std::thread::hardware_concurrency() / 2)); k > 1; --k) ts.emplace_back(work);
+        } catch (...) {}  // (no more threads to be had: those there are do it)
         work();
         for (auto& t : ts) t.join();
         prog.look_total = 0;
+        if (broke) { error = "the files here could not be looked at"; return false; }
         for (size_t i = 0; i < ws.size(); ++i) if (ws[i].right) info.have[FoldKey(files[i].rel)] = ws[i].stamp;
         return !prog.cancel;
     }
@@ -1469,7 +1476,7 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
     };
     for (size_t k = 0; k < cs.size(); ++k) {
         const Choice& c = cs[k];
-        if (!InPieces(c)) continue;
+        if (!InPieces(c) || !c.whole_bytes) continue;  // (every part of it lies here already, from an earlier run)
         const PackFetch* base = nullptr;
         bool full = false;
         if (c.group == "hd") {
@@ -1483,15 +1490,16 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
             if (std::string w = work_folder(); !w.empty()) return fail(w == lock.Why() ? lock.Code() : kExitFailed, w);
         work_there = true;
         prog.dl_index = (int)k;
-        prog.dl_pack_done = prog.dl_pack_total = 0;
+        prog.dl_pack_done = 0;
+        prog.dl_pack_total = c.lp.head_bytes + (c.lp.bytes - c.lp.tail_at);
         prog.SetItem(c.lp.parts.front().name);
         auto p = std::make_unique<PackFetch>(c, work, http, prog, opt.test_cancel_after);
         const double tb = Now();
         const bool good = p->Begin(target, base, full);
         if (!good && (prog.cancel || p->line)) return line_failed(k, p->error);
         // (none of it here, or nearly all of it missing: whole. What of a base is kept is known, whichever way its hd pack comes)
-        if (!good || (base ? p->to_fetch > c.lp.bytes / 10 * 9 || c.whole_bytes < p->to_fetch : p->info.have.empty())) {
-            Log("pack %s: fetched whole: %s", c.name.c_str(), good ? "little or nothing of it is here" : p->error.c_str());
+        if (!good || c.whole_bytes < p->to_fetch || (base ? p->to_fetch > c.lp.bytes / 10 * 9 : p->info.have.empty())) {
+            Log("pack %s: fetched whole: %s", c.name.c_str(), good ? "little of it is here, or most of its parts are" : p->error.c_str());
             DeleteFileW(p->file.c_str());
             continue;
         }
@@ -1592,6 +1600,10 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
                 hd.spans = {{0, c.lp.head_bytes, c.lp.head_sha256}, {c.lp.tail_at, pf.bytes, c.lp.tail_sha256}};
                 holds.push_back(std::move(hd));
                 ours.push_back(pf.file);
+                // (and what an earlier run left of the whole pack)
+                for (auto& q : c.lp.parts)
+                    for (const wchar_t* end : {L"", L".partial"})
+                        if (const std::wstring left = Join(work, Widen(q.name)) + end; LookAtPath(left).exists) ours.push_back(left);
                 continue;
             }
             if (prog.cancel || pf.line) return line_failed(k, pf.error);
@@ -1602,8 +1614,8 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
             prog.dl_total = prog.dl_total + c.whole_bytes;
             prog.dl_pack_done = 0;
             prog.dl_pack_total = c.whole_bytes;
-            if (free < SatAdd(SatAdd(fetch, installed), SatAdd(c.whole_bytes, 16u << 20)))
-                return fail(kExitNoSpace, "The drive has " + HumanBytes(free) + " free, too little for the whole of " + c.name + ": nothing was installed or changed.");
+            if (FreeBytes(target) < SatAdd(SatAdd(c.whole_bytes, installed), 16u << 20))
+                return fail(kExitNoSpace, "The drive has " + HumanBytes(FreeBytes(target)) + " free, too little for the whole of " + c.name + ": nothing was installed or changed.");
         }
         Log("pack %s: %zu part(s), %s, %s to download", c.name.c_str(), c.lp.parts.size(), HumanBytes(c.lp.bytes).c_str(), HumanBytes(c.whole_bytes).c_str());
         const double tp = Now();

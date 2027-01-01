@@ -2856,8 +2856,9 @@ UninstallResult RunUninstall(const UninstallOptions& opt, Progress& prog) {
                 do {
                     std::wstring n = Lower(fd.cFileName);
                     if (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-                    // (<file>.fapack.NNN and <file>.fapack.NNN.partial only)
-                    std::wstring base = n.size() > 8 && n.compare(n.size() - 8, 8, L".partial") == 0 ? n.substr(0, n.size() - 8) : n;
+                    // (<file>.fapack.NNN, and with .partial or .pieces after it, only)
+                    std::wstring base = n;
+                    for (std::wstring_view end : {L".partial", L".pieces"}) if (n.size() > end.size() && n.ends_with(end)) base = n.substr(0, n.size() - end.size());
                     bool part = base.size() > 11 && base.compare(base.size() - 11, 8, L".fapack.") == 0 && iswdigit(base[base.size() - 1]) &&
                                 iswdigit(base[base.size() - 2]) && iswdigit(base[base.size() - 3]);
                     // (and the program's own piece of an update: download.h kCoreFile)

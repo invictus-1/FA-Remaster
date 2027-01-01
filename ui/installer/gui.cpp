@@ -442,7 +442,7 @@ struct App {
         uint64_t n = payload.present ? payload.bytes : 0;
         std::vector<int> nb = NeededBy();
         for (size_t i = 0; i < choices.size(); ++i)
-            if (Chosen(i, nb)) n += choices[i].writes + (Downloads(choices[i]) ? choices[i].download_bytes : 0);
+            if (Chosen(i, nb)) n += choices[i].Writes(full_textures) + (Downloads(choices[i]) ? choices[i].Fetches(full_textures) : 0);
         return n;
     }
     // What this run downloads (the switches as they are).
@@ -450,7 +450,7 @@ struct App {
         uint64_t n = 0;
         std::vector<int> nb = NeededBy();
         for (size_t i = 0; i < choices.size(); ++i)
-            if (Chosen(i, nb) && Downloads(choices[i])) n += choices[i].download_bytes;
+            if (Chosen(i, nb) && Downloads(choices[i])) n += choices[i].Fetches(full_textures);
         return n;
     }
     // What a switch adds: the downloads and installed bytes of the hd (or ultra) packs it would bring.
@@ -867,6 +867,14 @@ std::wstring TimeLeft(double seconds) {
 }
 
 // The word for a pack's kind: the pack's own label when it has one ("Shared"), else the kind's word.
+// The parts of a run, each with the size of what this run does to it (its full textures come along, or do not).
+void SettleSizes(std::vector<Choice>& chosen) {
+    for (auto& c : chosen) {
+        const bool full = std::any_of(chosen.begin(), chosen.end(), [&](const Choice& h) { return h.group == "hd" && h.base == c.name; });
+        if (c.group.empty() && !c.AsListed(full)) c.by_pieces = false, c.download_bytes = c.whole_bytes, c.writes = c.installed_bytes;
+    }
+}
+
 std::wstring KindTag(const Choice& c) { return c.label.empty() ? KindWords(c.kind) : Widen(c.label); }
 
 std::vector<ListRow> InstallRows(App& a, bool finished) {
@@ -1737,6 +1745,7 @@ void StartWork(App& a) {
         for (auto& l : sel.lines) Log("%s", l.c_str());
         a.chosen.clear();
         for (size_t i : sel.order) a.chosen.push_back(a.choices[i]);
+        SettleSizes(a.chosen);
         InstallOptions o;
         o.target = a.target;
         o.faf = a.faf.faf;
@@ -1923,6 +1932,7 @@ void StartAct(App& a, const Act& act, const std::wstring& title, const std::wstr
     }
     a.chosen.clear();
     for (size_t i : p.order) a.chosen.push_back(a.choices[i]);
+    SettleSizes(a.chosen);
     HWND h = a.hwnd;
     Progress* pr = a.prog.get();
     a.worker = std::thread([h, pr, act, target = a.target, list = a.list, choices = a.choices] {

@@ -2339,14 +2339,18 @@ def cmd_publish(a):
             "pack_made": p["info"].get("made", ""), "pack_commit": p["info"].get("commit", ""),
             "requires": requires.get(name, []), "optional": name in optional, "group": p["group"], "base": p["base"],
             "parts": parts, **pack_pieces(p["path"])})
-        olds = os.path.join(a.before_packs, os.path.basename(p["path"])) if a.before_packs else ""
-        if earlier and os.path.isfile(olds) and "head_bytes" in entries[-1]:
-            was = next((x for x in earlier["packs"] if x["name"] == name), None)
-            if was and was["sha256"] != whole:
-                if cut_pack(olds, 1 << 50, ["-"], write=False)[0] != was["sha256"]:
-                    fail(f"--before-packs: {olds} is not the pack {a.before} names")
-                entries[-1]["from"] = [{"sha256": was["sha256"], **pack_changes(p["path"], p["listing"], olds)}]
-                say(f"{name}: an update from the earlier release's: about {entries[-1]['from'][0]['bytes'] / 1e6:.1f} MB")
+        come = {}
+        for olds in (os.path.join(d, os.path.basename(p["path"])) for d in a.before_packs or []):
+            if os.path.isfile(olds) and "head_bytes" in entries[-1] and not os.path.samefile(olds, p["path"]):
+                was = cut_pack(olds, 1 << 50, ["-"], write=False)[0]
+                if was != whole:
+                    come[was] = pack_changes(p["path"], p["listing"], olds)
+                    say(f"{name}: an update from {olds}: about {come[was]['bytes'] / 1e6:.1f} MB")
+        if come:
+            entries[-1]["from"] = [{"sha256": k, **v} for k, v in come.items()]
+        was = next((x["sha256"] for x in earlier["packs"] if x["name"] == name), whole) if earlier else whole
+        if was != whole and was not in come:
+            say(f"WARNING: {name}: the list cannot say how much an update from the earlier release's brings (its pack is not in --before-packs)")
         states.append((name, state, parts))
         say(f"{name}: {state} ({len(parts)} parts, {p['size'] / 1e6:.1f} MB, sha256 {whole[:16]}...)")
     doc = {"format": LIST_FORMAT, "product": "FA Remastered", "made": utc_text(), "commit": commit, "packs": entries}
@@ -2782,7 +2786,8 @@ def main():
     p.add_argument("--before", help="an earlier release's packs.json, whose launcher knows whole packs only: its packs stay listed under "
                                     "\"packs\", this release's go under \"packs_now\"")
     p.add_argument("--before-url", help="that release's download address (its parts stay there)")
-    p.add_argument("--before-packs", help="the folder of that release's pack files: the list then says about how much of each has changed")
+    p.add_argument("--before-packs", nargs="+", help="the folders of earlier releases' pack files (same file names): the list then says about how "
+                                                     "much of each pack has changed since")
     p.add_argument("--part-bytes", type=int, default=PART_BYTES,
                    help=f"the size of a part (default {PART_BYTES} = 1 GiB; under {RELEASE_MAX_BYTES} = 2 GiB, GitHub's limit)")
     p.add_argument("--base-url", help="the release's download address; each part's url is <base>/<part> (without: the bare "

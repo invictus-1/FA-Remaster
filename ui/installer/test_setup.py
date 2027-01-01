@@ -3349,6 +3349,30 @@ def pieces_tests(W, base_exe, faf, logs, inst, rb):
     c = act(t, "j", "/update", lst, "/testfree=200000")
     here = {k: v for k, v in snapshot(t).items() if not k.startswith(os.path.join("packs", "download"))}
     check("pieces J: too little room on the drive: refused, nothing changed", c == 4 and here == before, f"exit {c}")
+    # L. Parts of the whole packs are here already, from an earlier run: they are used, and nothing stays behind.
+    t = fresh("l", "full")
+    for p in new.values():
+        for q in p["parts"]:
+            write(os.path.join(t, "packs", "download", q["name"]), open(os.path.join(pubs[2], q["name"]), "rb").read())
+    write(os.path.join(t, "packs", "download", "FA Remastered setup work folder.marker"), b"FA Remastered setup: the folder of its downloads\n")
+    srv = PackServer(pubs[2], os.path.join(Q, "srv_l.log"))
+    c = act(t, "l", "/update", "/list=" + srv.list)
+    check("pieces L: the whole packs' parts are here already: none of them is asked for, the same result, nothing left", c == 0 and is_new(t, "full") and not sent(srv.lines()), f"exit {c}, {sent(srv.lines())} bytes")
+    t = fresh("l2", "full")
+    write(os.path.join(t, "packs", "download", new["ut2"]["parts"][0]["name"] + ".partial"), b"x" * 5000)
+    write(os.path.join(t, "packs", "download", "FA Remastered setup work folder.marker"), b"FA Remastered setup: the folder of its downloads\n")
+    c = act(t, "l2", "/update", "/list=" + srv.list)
+    check("pieces L: the beginning of a part is here: the pieces are taken, and it is gone afterwards", c == 0 and is_new(t, "full"), f"exit {c}")
+    srv.stop()
+    # M. An update that was cancelled, then the removal: nothing of it stays, and the folder takes a new install.
+    t = fresh("m", "full")
+    c = act(t, "m_cancel", "/update", lst, "/cancelafter=" + str(int(os.path.getsize(base_exe) + 900000)))
+    left = [n for n in os.listdir(os.path.join(t, "packs", "download"))]
+    c2, _ = run(os.path.join(t, "uninstall.exe"), "/uninstall", "/silent", "/noregistry", "/log=" + lg("m_un"))
+    gone = not os.path.exists(os.path.join(t, "packs"))
+    fresh("m", "full")
+    check("pieces M: a cancelled update, then the removal: nothing of it stays, and a new install goes in", c == 7 and any(n.endswith(".pieces") for n in left) and c2 == 0 and gone
+          and os.path.isfile(os.path.join(t, "packs", "ut2.json")), f"exits {c} {c2}, {left}")
     # K. A folder of the install that leads elsewhere: nothing is kept or written through it.
     t = fresh("k", "standard")
     away = os.path.join(Q, "away")

@@ -125,6 +125,11 @@ struct Choice {
     uint64_t writes = 0;            // what the install of it writes (installed_bytes, or an update's changed files)
     bool optional = false;
     std::vector<std::string> needs;
+    // The same two for a run that leaves it with the full textures, or with the standard ones: an update is as small as the
+    // list says only while they stay as they are.
+    bool AsListed(bool full) const { return by_pieces && (textures.empty() || (textures == "full") == full); }
+    uint64_t Fetches(bool full) const { return AsListed(full) ? download_bytes : whole_bytes; }
+    uint64_t Writes(bool full) const { return AsListed(full) ? writes : installed_bytes; }
 };
 
 // The choices of a run: the list's packs and the packs beside the setup, matched by name. `target` is the install
