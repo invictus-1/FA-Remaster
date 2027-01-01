@@ -656,7 +656,7 @@ class WorldPicture {
   // game needs, which comes with the shaders shipped compiled (docs/render-answers.md, the answer to that request).
   static void ShaderWork(int* compiled, int* fromCache, int* compiling);
   // [firststart] A folder of compiled shaders shipped with the build (gfx_vulkan_dxc.h, SetShippedShaderCache): read
-  // where the player's own cache has none, never written. For the whole program; before the first Open. "": none.
+  // before the player's own cache, never written. For the whole program; before the first Open. "": none.
   static void SetShippedShaderCache(const std::string& folder);
   // [vram] (the interface's request 57: the Options' "graphics memory" strip; Chris, 2026-11-14) An estimate of the card's
   // memory a set of settings takes, by part, without a picture or a map, and the card's own figures now.

@@ -63,8 +63,8 @@ struct ShaderCounts {
 };
 ShaderCounts ShaderCountsNow();
 // [firststart] (Chris, 2026-11-20; the interface's request 58: a first start compiled 411 shaders, 300 of them inside its
-// first frames, and stood for a minute and more) A folder of compiled shaders SHIPPED with the build, read where the
-// player's own cache has none and never written: what DXC makes (DXIL, SPIR-V) does not depend on the card, and a
+// first frames, and stood for a minute and more) A folder of compiled shaders SHIPPED with the build, read before the
+// player's own cache ([shippedfirst] 2026-12-31: that one is for what is not shipped) and never written: what DXC makes (DXIL, SPIR-V) does not depend on the card, and a
 // cached shader's name is made of its own source and arguments, so a cache filled where the build was made is valid on
 // every machine for that build. "": none. Set once, before a device is made (not while shaders are compiled).
 void SetShippedShaderCache(const std::string& folder);
