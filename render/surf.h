@@ -183,7 +183,12 @@ SurfHere SurfAt(float2 xz, float grain, float level, float2 mapSize, float4 area
   float d = f.r;
   s.shown = open * saturate((kSurfFar - d) / 10) * saturate((d + 6) / 2);
   s.lap = lerp(1, kSurfLapCalm, onMap);  // [coast] (a sheltered shore's: the waves', below)
-  [branch] if (s.shown <= 0) return s;
+  [branch] if (s.shown <= 0) {
+    // [flatbeach] (Surf::GroundBand: a map with wide flat beaches) the run-up's fall over the land here too: without it the swell
+    // stood over ground a few hundredths above the level again from 6 units inland on, bright ragged spots on the wet edge
+    if (shore.x > 1.5 && shore.z < 0.1) s.lift = clamp(min(d, 0) * kSurfSwash, -0.2, 0) * onMap;
+    return s;
+  }
   float steep = f.b;
   float rough = look2.x;
   // which way the sea lies (the distance's slope, from the field's neighbours a world unit off)
@@ -449,8 +454,12 @@ class Surf {
   // surfLook3.y.
   float WetShare() const { return Active() ? fade_ : 0.0f; }
   // [flatbeach] How high over the water the ground's own wet band reaches while the surf wets the beach: what a calm bay keeps, and
-  // next to nothing on a map with wide flat beaches, which that height took in whole.
-  float GroundBand() const { return flat_ ? 0.05f : 0.3f; }
+  // nothing on a map with wide flat beaches, which that height took in whole (0.05 still left blotches on them: Chris, 2027-01-01):
+  // there it goes over from soaked to dry between 0.12 and 0.04 under the water (GroundBandLower), so that a dip of a few hundredths
+  // in the flat land, in which no water stands, is no dark dashed line on the snow; what lies above is soaked by the water's pass
+  // (water.cpp, [flatbeach], which knows such a map by this band being under 0.1).
+  float GroundBand() const { return flat_ ? 0.08f : 0.3f; }
+  float GroundBandLower() const { return flat_ ? 0.12f : 0.0f; }
 
   // The waves' timing (the shader's SurfOffset, SurfStrength): how far ahead a place's waves are (cycles), how big
   // wave n is at a place. [coast] For a place on the waterline (the spray's): its stretch of shore's timing and size of

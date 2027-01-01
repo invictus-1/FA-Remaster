@@ -3040,7 +3040,10 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     if (surfOn) water.PrepareSurf(waterRipples, winterWater, waterDetail);  // ([shore] waterDetail: the wet beach's too)
     // [shore] (wet shorelines) while the surf lays the beach's wetness (surf.h, SurfWetAt; water.cpp, WetBeach), the ground's
     // own wet band by height is narrowed to what a calm bay keeps (0.3 over the water), as much as the surf is shown
-    if (c.shore[0] > 0.5) c.shore[2] -= (c.shore[2] - water.surf.GroundBand()) * water.surf.WetShare();  // (0.3; [flatbeach])
+    if (c.shore[0] > 0.5) {
+      c.shore[2] -= (c.shore[2] - water.surf.GroundBand()) * water.surf.WetShare();  // (0.3; [flatbeach])
+      c.shore[1] -= water.surf.GroundBandLower() * water.surf.WetShare();            // (0; [flatbeach])
+    }
   }
   {  // [ocean] the wind sea (ocean.h): as rough as the surf's sea (the weather's wind), the wind's way the weather's; the
      // water's ocean pipelines made while it is on
