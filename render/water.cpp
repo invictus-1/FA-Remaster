@@ -13,6 +13,7 @@
 #include "json.h"
 #include "lighting.h"
 #include "clear_water.h"  // [clearwater]
+#include "flat_beach.h"  // [flatbeach]
 #include "map_look.h"  // [m1foam]
 #include "ocean.h"
 #include "ray_scene.h"
@@ -1815,6 +1816,8 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   ApplyShoreFoam(&modern, shoreFoam);  // [m1foam] (nothing when off)
   ApplyClearWater(&modern, clearWaterBuilt_, ocean);  // [clearwater] (nothing when off)
   if (colours.given) ApplyWaterColours(&modern, clearWaterBuilt_);  // [mapwater]
+  if (surf && wet && this->surf.FlatBeaches() && !ApplyFlatBeach(&modern))  // [flatbeach]
+    fprintf(stderr, "render: the water's source is not as expected: a flat beach's wet edge is left as it was\n");
   // [lean] (after what is laid in, which looks for its places in the full text; never leaner than is wanted now: a variant first
   // asked for while a switch back to the full ones is under way, KeepClear)
   if (const int thin = std::min(leanBuilt_, lean)) modern = WithHeldOff(modern, thin > 1), plain = WithHeldOff(plain, thin > 1);

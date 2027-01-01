@@ -449,8 +449,14 @@ class Surf {
   // surfLook3.y.
   float WetShare() const { return Active() ? fade_ : 0.0f; }
   // [flatbeach] How high over the water the ground's own wet band reaches while the surf wets the beach: what a calm bay keeps, and
-  // next to nothing on a map with wide flat beaches, which that height took in whole.
-  float GroundBand() const { return flat_ ? 0.05f : 0.3f; }
+  // nothing on a map with wide flat beaches, which that height took in whole (0.05 still left blotches on them: Chris, 2027-01-01):
+  // there it goes over from soaked to dry between 0.12 and 0.04 under the water (GroundBandLower), so that a dip of a few hundredths
+  // in the flat land, in which no water stands, is no dark dashed line on the snow; what lies above is soaked by the water's pass
+  // (flat_beach.h). `soaks`: the water's pass soaks the bed (Water::shoreSoak, soakFixed); without it as on every map.
+  float GroundBand(bool soaks) const { return flat_ && soaks ? 0.08f : 0.3f; }
+  float GroundBandLower(bool soaks) const { return flat_ && soaks ? 0.12f : 0.0f; }
+  // Whether the map has wide flat beaches (known from SetMap on: the water's shader is made for it, flat_beach.h).
+  bool FlatBeaches() const { return flat_; }
 
   // The waves' timing (the shader's SurfOffset, SurfStrength): how far ahead a place's waves are (cycles), how big
   // wave n is at a place. [coast] For a place on the waterline (the spray's): its stretch of shore's timing and size of
@@ -527,7 +533,7 @@ class Surf {
     std::vector<uint16_t> texels;
     std::vector<Spot> spots;
     float ms = 0;
-    bool flat = false;  // [flatbeach] (the map has wide flat beaches: surf.cpp)
+    bool flat = false;  // [flatbeach] (the map has wide flat beaches: Surf::flat_)
     bool ok = false;
   };
   static void WorkOutField(FieldWork* work, int debug);
@@ -543,7 +549,7 @@ class Surf {
 
   gfx::Device* device_;
   const MapData* map_ = nullptr;
-  bool flat_ = false;       // [flatbeach] (TakeField)
+  bool flat_ = false;       // [flatbeach] (SetMap)
   bool tried_ = false;      // the field worked out (or found to need none)
   gfx::Texture field_;
   float area_[4] = {0, 0, 1, 1};

@@ -420,9 +420,9 @@ class Terrain {
   const float* LayerKind(int i) const { return groundKind_[i]; }
 
   // Which of the map's own decals remap.json's entry for the map asks to be drawn ("decals": all, normals, albedo
-  // off, or own; World::Options::mapDecals); empty where it says nothing (Load reads it).
+  // off, own or mixed; World::Options::mapDecals); empty where it says nothing (Load reads it).
   const std::string& MapDecalsGiven() const { return mapDecalsGiven_; }
-  // [owndecals] With "decals": "own": the entry's "decal_pictures", a relief or painted decal's picture (as Vfs::Normalize has it) -> ours laid
+  // [owndecals] With "decals": "own" or "mixed": the entry's "decal_pictures", a relief or painted decal's picture (as Vfs::Normalize has it) -> ours laid
   // in its place. Only ours that are there, from the folder of our own maps' pictures (kOwnPictures); one the entry names that is not
   // has "" here: its decals are not laid (never the game's picture in place of ours).
   const std::map<std::string, std::string>& MapDecalPictures() const { return mapDecalPictures_; }

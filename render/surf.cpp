@@ -315,6 +315,33 @@ Surf::~Surf() {
   if (field_) device_->Destroy(field_);
 }
 
+// [flatbeach] Whether a map has wide flat beaches: over 1,500 square units of ground less than 0.3 over the water, 6 to 16 units
+// from it. On cells of two units (more on the largest maps, at most 513 cells a side): some milliseconds at the map's opening.
+static bool HasFlatBeaches(const MapData* map) {
+  if (!map || !map->water.present || map->width <= 0 || map->height <= 0 || map->heights.empty()) return false;
+  const float width = static_cast<float>(map->width), height = static_cast<float>(map->height);
+  const float cell = std::max(2.0f, std::max(width, height) / 512.0f), level = map->water.elevation;
+  const int w = static_cast<int>(std::ceil(width / cell)) + 1, h = static_cast<int>(std::ceil(height / cell)) + 1;
+  const size_t count = static_cast<size_t>(w) * h;
+  std::vector<uint8_t> wet(count), low(count);
+  for (int z = 0; z < h; ++z)
+    for (int x = 0; x < w; ++x) {
+      const float over = map->Height(std::min(static_cast<float>(x) * cell, width), std::min(static_cast<float>(z) * cell, height)) - level;
+      wet[static_cast<size_t>(z) * w + x] = over < 0 ? 1 : 0;
+      low[static_cast<size_t>(z) * w + x] = over >= 0 && over < 0.3f ? 1 : 0;
+    }
+  std::vector<float> toWet;
+  std::vector<int> nearWet;
+  Nearest(wet, w, h, &toWet, &nearWet);
+  size_t many = 0;
+  for (size_t i = 0; i < count; ++i) {
+    if (!low[i] || nearWet[i] < 0) continue;
+    const float inland = (std::sqrt(toWet[i]) - 0.5f) * cell;
+    if (inland > 6 && inland < 15.9f) ++many;
+  }
+  return static_cast<float>(many) * cell * cell > 1500.0f;
+}
+
 void Surf::SetMap(const MapData* map) {
   if (worker_.joinable()) worker_.join();  // [groundfix] (the last map's field, if still being worked out: let go of)
   work_.reset();
@@ -322,6 +349,11 @@ void Surf::SetMap(const MapData* map) {
   fieldWaited = 0;
   fieldMainMs = 0;
   map_ = map;
+  {
+    const auto started = std::chrono::steady_clock::now();
+    flat_ = HasFlatBeaches(map);  // [flatbeach]
+    if (std::getenv("MOHO64_DEBUG_SURF")) printf("render: surf: wide flat beaches: %s (%.1f ms)\n", flat_ ? "yes" : "no", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+  }
   tried_ = false;  // (worked out again the first frame it is on)
   if (field_) device_->Destroy(field_);
   field_ = {};
@@ -415,6 +447,31 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
       wet[at] = ground[at] < level ? 1 : 0;
       dry[at] = 1 - wet[at];
     }
+  // [flatbeach] (a dip in the flat land a few hundredths under the sea's level showed as a small pool with a white rim, in the middle
+  // of the snow: Chris, 2027-01-01. Water of less than 150 square units and nowhere 0.12 deep counts as dry land there; the
+  // run-up's fall over the land, flat_beach.h, takes the water's surface below it)
+  if (work->flat) {
+    std::vector<uint8_t> seen(count, 0);
+    std::vector<size_t> body;
+    for (size_t first = 0; first < count; ++first) {
+      if (!wet[first] || seen[first]) continue;
+      body.assign(1, first);
+      seen[first] = 1;
+      float deepest = 0;
+      for (size_t n = 0; n < body.size(); ++n) {
+        const size_t at = body[n];
+        deepest = std::max(deepest, level - ground[at]);
+        const int x = static_cast<int>(at % static_cast<size_t>(w)), z = static_cast<int>(at / static_cast<size_t>(w));
+        for (int nz = std::max(z - 1, 0); nz <= std::min(z + 1, h - 1); ++nz)
+          for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, w - 1); ++nx) {
+            const size_t next = static_cast<size_t>(nz) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+            if (wet[next] && !seen[next]) seen[next] = 1, body.push_back(next);
+          }
+      }
+      if (static_cast<float>(body.size()) * cell * cell < 150.0f && deepest < 0.12f)
+        for (size_t at : body) wet[at] = 0, dry[at] = 1;
+    }
+  }
   // the nearest dry cell to each wet one and the nearest wet cell to each dry one: both lie on the waterline
   std::vector<float> toDry, toWet;
   std::vector<int> nearDry, nearWet;
@@ -596,20 +653,22 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
     }
   }
   // [flatbeach] (the beach's wetness goes by height over the water, SurfWetAt: a beach rising a few tenths of a unit over 30 units
-  // was wet all over, dark and blotchy. On a map that has such beaches - over 1,000 square units of ground less than 0.3 over the
-  // water, 6 to 16 units from it - the distance from the water counts up faster there from 2 units inland on, so that SurfWetAt's
-  // limit inland, 6 to 14, is met at 3 to 6; the waves' run-up ends sooner there with it. By the flattest stretch on the way to the
-  // water, so that it never falls again going inland: a dry shelf has no damp stripe behind it where the ground rises. The
-  // distance of steeper shores, and all of every other map, as it was; the ground's own band: GroundBand)
+  // was wet all over, dark and blotchy. On a map that has such beaches (HasFlatBeaches) the distance from the water counts up
+  // faster there from 2 units inland on, so that SurfWetAt's limit inland, 6 to 14, is met at 3 to 6; the waves' run-up ends sooner
+  // there with it. By the flattest stretch on the way to the water, so that it never falls again going inland: a dry shelf has no
+  // damp stripe behind it where the ground rises. The distance of steeper shores, and all of every other map, as it was; the
+  // ground's own band: GroundBand)
   {
-    size_t low = 0;
-    for (size_t i = 0; i < count; ++i)
-      if (!wet[i] && distance[i] < -6 && distance[i] > -15.9f && ground[i] - level < 0.3f) ++low;
-    work->flat = static_cast<float>(low) * cell * cell > 1000.0f;
-    const float from = std::max(2.0f, 1.5f * cell);  // (the cells at the waterline left alone: the line stays where it was)
+    const float shore = std::max(2.0f, 1.5f * cell);  // (the cells at the waterline left alone: the line stays where it was)
+    std::vector<float> still;
+    if (work->flat) still = distance;
     for (size_t i = 0; work->flat && i < count; ++i) {
       const float inland = -distance[i];
-      if (wet[i] || inland <= from || nearWet[i] < 0) continue;
+      if (wet[i] || nearWet[i] < 0) continue;
+      // (round a pond, where no wave runs up, sooner and faster, on steeper ground too: a small pool had a wide dark ring round it)
+      const bool pond = lake[i] != 0;
+      const float from = pond ? 0.75f * cell : shore, fast = pond ? 8.0f : 2.0f, flat = pond ? 0.15f : 0.04f, steepest = pond ? 0.3f : 0.1f;
+      if (inland <= from) continue;
       const int x = static_cast<int>(i % static_cast<size_t>(w)), z = static_cast<int>(i / static_cast<size_t>(w));
       const int toX = nearWet[i] % w - x, toZ = nearWet[i] / w - z;
       float added = 0;
@@ -617,9 +676,15 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
         const float part = 1 - at / inland;
         const size_t there = static_cast<size_t>(z + static_cast<int>(std::lround(static_cast<float>(toZ) * part))) * static_cast<size_t>(w) +
                              static_cast<size_t>(x + static_cast<int>(std::lround(static_cast<float>(toX) * part)));
-        added = std::max(added, (at - from) * 2 * (1 - Smooth(0.04f, 0.1f, (ground[there] - level) / at)));
+        added = std::max(added, (at - from) * fast * (1 - Smooth(flat, steepest, (ground[there] - level) / at)));
       }
       distance[i] -= added;
+    }
+    // (rounded off over the next cells: where land nearer to a pond meets land nearer to the sea the one's edge cut the other's off)
+    if (work->flat) {
+      const std::vector<float> round = BoxMean(distance, w, h, std::max(1, static_cast<int>(1.5f / cell)));
+      for (size_t i = 0; i < count; ++i)
+        if (!wet[i]) distance[i] += (round[i] - distance[i]) * Smooth(1.5f * cell, 2.5f * cell, -still[i]);
     }
   }
   // the texture: distance, depth, steepness, openness (a lake's below 0: surf.h, SurfOpen)
@@ -712,6 +777,7 @@ void Surf::StartField() {
   const auto started = std::chrono::steady_clock::now();
   level_ = map_->water.elevation;
   work_ = std::make_unique<FieldWork>();
+  work_->flat = flat_;  // [flatbeach]
   work_->map = std::make_shared<MapData>();
   work_->map->width = map_->width;
   work_->map->height = map_->height;
@@ -749,7 +815,6 @@ bool Surf::TakeField() {
   area_[2] = 1 / (static_cast<float>(work->w) * work->cell);
   area_[3] = 1 / (static_cast<float>(work->h) * work->cell);
   spots_ = std::move(work->spots);
-  flat_ = work->flat;  // [flatbeach]
   fieldMs = work->ms;
   const float took = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
   if (debug_)
