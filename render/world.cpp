@@ -1495,8 +1495,6 @@ void World::MarkOutline(const Model* model, Vec3 position, Vec3 color, bool buil
   meshes.MarkLast(model, outlines.Mark(color, building, id, outlines.Strength(radius, away, camera.fovY, icon)));
 }
 
-// [fogwar] A structure: its blueprint's Physics.MotionType is none (RULEUMT_None, or not given); a blueprint that cannot be
-// read goes by the third letter of its id, "ueb0101", the game's own way of naming structures. Asked once per kind.
 void World::Remember(const Frame& frame, const FrameUnit& u, const Vec3& color) {
   Remembered& r = remembered_[u.id];
   r.blueprint = u.blueprint, r.position = {u.position[0], u.position[1], u.position[2]}, r.color = color;
@@ -1533,6 +1531,8 @@ void World::Learn(const Frame& frame, const std::vector<Vec3>& armyColors) {
   }
 }
 
+// [fogwar] A structure: its blueprint's Physics.MotionType is none (RULEUMT_None, or not given); a blueprint that cannot be
+// read goes by the third letter of its id, "ueb0101", the game's own way of naming structures. Asked once per kind.
 bool World::IsStructure(uint32_t blueprint, const std::string& id) {
   if (blueprint >= structureKind_.size()) structureKind_.resize(static_cast<size_t>(blueprint) + 1, -1);
   int8_t& kind = structureKind_[blueprint];
