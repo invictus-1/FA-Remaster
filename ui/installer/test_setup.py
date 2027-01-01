@@ -2524,7 +2524,8 @@ def pack2_tests(W, base_exe, faf, logs, inst):
     # ---- a part that is NEW here and only needed by the one asked for: with the textures the install has (until 2027-01-01 always standard)
     more, pub3 = os.path.join(P2, "more_work"), os.path.join(P2, "pub3")
     tp2.unit(more, "UEL0201", seed=210)
-    n1, _ = package("pack", "--kind", "units", "--from", more, "--out", os.path.join(new_, "ut3.fapack"), "--made", MADE, "--split-top", os.path.join(new_, "ut3-hd.fapack"))
+    n1, _ = package("pack", "--kind", "units", "--from", more, "--out", os.path.join(new_, "ut3.fapack"), "--made", MADE, "--split-top", os.path.join(new_, "ut3-hd.fapack"),
+                    "--mods-json", os.path.join(mods, "MODS.json"))
     n2, _ = publish("--packs", *[os.path.join(out, f) for f in ("ut2.fapack", "ut2-hd.fapack", "whole.fapack")], os.path.join(new_, "ut3.fapack"), os.path.join(new_, "ut3-hd.fapack"),
                     "--requires", "whole=ut3", "--out", pub3, "--part-bytes", str(1 << 20))
     srv = PackServer(pub3, os.path.join(P2, "srv3.log"))
