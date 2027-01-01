@@ -66,6 +66,9 @@ class Ranges {
   // Into a pass that has the scene's colour only: lays the outlines over the land (`onWater`
   // false) or over the water (true). After Build.
   void Lay(const View& view, const Camera& camera, gfx::Texture sceneDepth, bool onWater);
+  // The same after the fog of war's pass in a game that keeps ground never seen black: on that ground alone, over land and
+  // water, as much as the black took of them. `sight`: SightShade::Map.
+  void LayOnBlack(const View& view, const Camera& camera, gfx::Texture sceneDepth, gfx::Texture sight, float mapWidth, float mapHeight);
 
   int drawnRings = 0;
 
@@ -88,7 +91,7 @@ class Ranges {
  private:
   void CameraConstants(const View& view, const Camera& camera, float* out) const;
   gfx::Device* device_;
-  gfx::Pipeline mask_, gather_, lay_;
+  gfx::Pipeline mask_, gather_, lay_, layOnBlack_;
   gfx::Buffer cube_;
   gfx::Texture maskTarget_, lines_, linesBefore_;  // (the outlines, and the picture of them one group back)
   int width_ = 0, height_ = 0;

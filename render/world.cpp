@@ -3360,7 +3360,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     // ([ghostfaint] a ghost over its finished building - a builder still has it queued, as the original shows it - drawn a
     // hair larger, so that its surfaces never lie at the building's own depth and flicker against it)
     meshes.Add(model, Mat4::FromTRS(g.position, turn, model->scale * 1.01f), {0.6f, 0.6f, 0.6f}, 1, nullptr, &g.tint);
-    if (ghostLook == 1 || g.formation) meshes.SeeThroughGhost(true);  // [glitches]
+    // (on ground never seen that is kept black always the see-through one: the solid one is drawn with the scene, under the black)
+    if (ghostLook == 1 || g.formation || (MarksOverFog() && NeverSeen(g.position.x, g.position.z))) meshes.SeeThroughGhost(true);  // [glitches]
   }
   for (const Figure& f : figures) {  // [maptool]
     if (f.hidden) continue;  // [deathtest]
@@ -8079,6 +8080,12 @@ void World::Render() {
       volumes.FogLay(post.Behind());
     }
     if (marksOverFog) {
+      if (ranges.Any()) {
+        post.BeginColorOnly();
+        ranges.LayOnBlack(view, camera, post.Depth(), sight.Map(), static_cast<float>(map.width), static_cast<float>(map.height));
+        if (temporalNow_ && post.BeginKept())
+          ranges.LayOnBlack(view, camera, post.Depth(), sight.Map(), static_cast<float>(map.width), static_cast<float>(map.height));
+      }
       post.ContinueScene();
       lights.Bind();
       if (drawOnBlack.Any()) {
