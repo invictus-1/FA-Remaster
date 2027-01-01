@@ -13,7 +13,8 @@ local function check(what, got, want)
 end
 local function places()
     local out, n = {}, 0
-    for _, g in moho64ui_HandedGhosts() do
+    local ghosts = moho64ui_HandedGhosts()  -- (it gives more than one value, and a for would take the others as its own)
+    for _, g in ghosts do
         if g.formation then out[g.formation] = g n = n + 1 end
     end
     return out, n
