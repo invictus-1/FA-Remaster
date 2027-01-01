@@ -2687,13 +2687,14 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     return textures_->Exists(file) ? textures_->ReadFile(file) : std::nullopt;
   });
   if (layers.kind != JsonValue::Object && !looks.Materials()) return;
+  groundByMap_ = layers.kind == JsonValue::Object && remap["maps"][lower(mapPath)].kind != JsonValue::Object;  // [ownupper]
   mapDecalsGiven_ = layers["decals"].StringOr(std::string());  // (which of the map's own decals are drawn, where it says)
   if (!pack && mapDecalsGiven_ != "own") mapDecalsGiven_.clear();  // (only "own" does not hang on our ground being there)
   for (const auto& [theirs, given] : layers["decal_pictures"].members) {  // [owndecals]
     constexpr const char* kOwnPictures = "/maps/vx_core/";
     std::string ours = moho::Vfs::Normalize(given.StringOr(std::string()));
     if (!ours.starts_with(kOwnPictures) || !ours.ends_with(".dds") || !textures_->Exists(ours)) {
-      if (mapDecalsGiven_ == "own") fprintf(stderr, "render: the relief picture %s of %s is not installed: its decals are not laid\n", given.StringOr("(no name)").c_str(), mapPath.c_str());
+      if (mapDecalsGiven_ == "own") fprintf(stderr, "render: the decal picture %s of %s is not installed: its decals are not laid\n", given.StringOr("(no name)").c_str(), mapPath.c_str());
       ours.clear();
     }
     mapDecalPictures_[moho::Vfs::Normalize(theirs)] = ours;
@@ -3207,6 +3208,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     std::fill(layerUnitsPerMetre_, layerUnitsPerMetre_ + 10, 0.0f);
     mapDecalsGiven_.clear();
     mapDecalPictures_.clear();  // [owndecals]
+    groundByMap_ = false;  // [ownupper]
     softBlend_ = false;
     // [ground mud] [rain ground] (Remaster finds them again; their textures read again when first wanted)
     mudMaskFile_.clear();
@@ -3767,13 +3769,21 @@ bool Terrain::UpperByLayer(float out[9][4], const std::string* upperFile) const 
   for (int n = 0; n < 9; ++n) std::fill(out[n], out[n] + 4, 0.0f);
   if (!map_ || map_->albedo[9].texture.empty()) return false;
   std::optional<std::string> own;
-  if (!upperFile) own = textures_->ReadFile(map_->albedo[9].texture);  // ([surahead] else the caller's)
+  const bool ours = UpperFile() != map_->albedo[9].texture;  // [ownupper]
+  if (!upperFile) own = textures_->ReadFile(UpperFile());  // ([surahead] else the caller's)
   const std::string* file = upperFile ? upperFile : own ? &*own : nullptr;
   if (!file) return false;
   std::string why;
   DdsImage upper, low, high;
   std::vector<uint8_t> u, l, h;
-  if (!ParseDds(*file, &upper, &why) || !DecodeRgba(upper, 0, &u)) return false;
+  if (!ParseDds(*file, &upper, &why)) return false;
+  for (; ours && upper.layers == 1 && upper.mips > 1 && upper.width > 512; --upper.mips) {  // [ownupper] (a mean: a small level of ours will do)
+    const size_t unit = static_cast<size_t>(gfx::BytesPerPixelOrBlock(upper.format)), across = static_cast<size_t>(upper.width), down = static_cast<size_t>(upper.height);
+    upper.data += gfx::IsBlockCompressed(upper.format) ? (across + 3) / 4 * ((down + 3) / 4) * unit : across * down * unit;
+    upper.width = std::max(1, upper.width / 2);
+    upper.height = std::max(1, upper.height / 2);
+  }
+  if (!DecodeRgba(upper, 0, &u)) return false;
   if (!ParseDds(map_->maskLow, &low, &why) || !DecodeRgba(low, 0, &l)) return false;
   const bool eight = shaderKind_ == 1 && ParseDds(map_->maskHigh, &high, &why) && DecodeRgba(high, 0, &h);
   const int across = 256;
@@ -3785,6 +3795,11 @@ bool Terrain::UpperByLayer(float out[9][4], const std::string* upperFile) const 
   for (int j = 0; j < across; ++j)
     for (int i = 0; i < across; ++i) {
       const uint8_t* c = at(u, upper, i, j, across);
+      if (ours && albedoScale_[9] > 0) {  // [ownupper] (ours repeats over the map: its texel at this place)
+        const double tx = (i + 0.5) / across * map_->width / albedoScale_[9], tz = (j + 0.5) / across * map_->height / albedoScale_[9];
+        const int px = std::min(upper.width - 1, static_cast<int>((tx - std::floor(tx)) * upper.width)), pz = std::min(upper.height - 1, static_cast<int>((tz - std::floor(tz)) * upper.height));
+        c = u.data() + (static_cast<size_t>(pz) * static_cast<size_t>(upper.width) + static_cast<size_t>(px)) * 4;
+      }
       const uint8_t* a = at(l, low, i, j, across);
       const uint8_t* b = eight ? at(h, high, i, j, across) : nullptr;
       // each layer's share: the lower layer, then each stratum laid over what is there by its mask (mask * 2 - 1)

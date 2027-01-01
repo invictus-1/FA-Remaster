@@ -465,9 +465,9 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         if (!options.decalFilter.empty() && d.textures[0].find(options.decalFilter) == std::string::npos) continue;
         // [m1streets] (with the default mode, the normal decals alone: the albedo decals the map's look file names as its
         // streets laid too)
-        const bool own = mapDecals == "own";  // [owndecals] (the normal decals the map's entry has a picture of ours for, laid with it; no other)
+        const bool own = mapDecals == "own";  // [owndecals] (the decals the map's entry has a picture of ours for, laid with it; no other)
         const bool street = (mapDecals == "normals" || own) && d.type == 1 && mapLook.Street(d.textures[0]);
-        if ((mapDecals == "albedo" && d.type != 1) || ((mapDecals == "normals" || own) && d.type != 2 && !street)) continue;  // one kind alone
+        if ((mapDecals == "albedo" && d.type != 1) || (mapDecals == "normals" && d.type != 2 && !street)) continue;  // one kind alone
         const std::string* picture = &d.textures[0];
         if (own && !street) {
           const auto ours = terrain.MapDecalPictures().find(moho::Vfs::Normalize(d.textures[0]));
@@ -483,7 +483,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         }
         centre.y = map.Height(Clamp(centre.x, 0, static_cast<float>(map.width)), Clamp(centre.z, 0, static_cast<float>(map.height)));
         const bool ok = d.type == 2 ? decals.AddNormal(*picture, centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange)
-                                    : decals.Add(d.textures[0], centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange);
+                                    : decals.Add(*picture, centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange);
         if (ok && d.nearCutoffLod > 0) decals.SetNearCutoff(decals.LastAdded(), d.nearCutoffLod * options.decalRange);  // [decalfade]
         if (ok && street) decals.SetStreet(decals.LastAdded());  // [m1streets]
         if (ok) ++laid;
@@ -3821,7 +3821,7 @@ void World::ReadSurroundAhead() {
       if (!surround.Open(map, *json, [&](const std::string& file) { return vfs_->ReadFile(folder + file); }, &why)) {
         fprintf(stderr, "render: %s: %s (beyond the edge the map laid out again is drawn)\n", name.c_str(), why.c_str());
       } else if (surround.HasMasks() && !map.albedo[9].texture.empty()) {
-        if (const auto upper = vfs_->ReadFile(moho::Vfs::Normalize(map.albedo[9].texture))) r.upper = terrain.UpperByLayer(r.upperOf, &*upper);
+        if (const auto upper = vfs_->ReadFile(moho::Vfs::Normalize(terrain.UpperFile()))) r.upper = terrain.UpperByLayer(r.upperOf, &*upper);
       }
     }
     r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
