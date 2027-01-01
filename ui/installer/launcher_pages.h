@@ -76,7 +76,7 @@ void PageHome(Draw& d) {
         Button(d, plain ? kIdChooseGame : kIdChooseFaf, D2D1::RectF(kL, 460, kL + 200, 492), plain ? L"Choose the game's folder..." : L"Choose FAF's folder...", Btn::Secondary);
         Button(d, kIdRecheck, D2D1::RectF(kL + 208, 460, kL + 310, 492), L"Check again", Btn::Ghost);
     } else {
-        d.Text(plain ? L"The original game and its own AIs." : L"FAF's units, balance and mods, with M28AI.",
+        d.Text(plain ? L"The original game, its own AIs and M28AI." : L"FAF's units, balance and mods, with M28AI.",
                D2D1::RectF(kL, 418, 528, 440), F_Small, C(kGrey));
     }
     if (!offer) return;

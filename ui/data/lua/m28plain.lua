@@ -4,7 +4,7 @@
 -- the network the others would need the same program).
 -- The two keys are the variant's (mods/m28-variant/hook/lua/aibrain.lua); the game's own easy and medium stay the game's.
 local kUid = '0d29f3a8-74a8-4458-ad1e-a1609bca6973'
-local kinds = {  -- [texts]
+local kinds = {  -- (the names as with FAF, in every language)
     { key = 'm28ai', name = 'AI: M28 Adaptive' },
     { key = 'm28aie', name = 'AI: M28 Easy' },
 }

@@ -8,8 +8,13 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2027-01-01", lines = {
+        -- (the first line of the newest entry: the launcher shows it beside its Update button)
+        "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
+        "M28AI plays without FAF too: pick AI: M28 Adaptive or AI: M28 Easy for a place in a skirmish. Nothing to download or switch on, and the game's own AIs stay as they are. M28AI is by maudlin27, and this is our faster version of it.",
+        "Changing graphics settings in a match no longer freezes the game on older graphics cards: the picture stands still while the new settings are prepared, a small line says so, and the match goes on.",
+    } },
     { date = "2026-12-31", lines = {
-        -- (stays the first line of the newest entry until the release: the launcher shows that one beside its Update button)
         "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
         "50 units and buildings got another pass: 30 UEF, 11 Cybran and 9 Aeon, closer to the original and with finer details.",
         "We went through the original again, point by point: what it shows over the battlefield, what a click finds and what you hear. The changes below bring this game closer to it. Several were asked for on GitHub, thank you!",
