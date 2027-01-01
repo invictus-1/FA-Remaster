@@ -146,8 +146,7 @@ function GenerateAhead()
     local tNative = rawget(_G, 'Remastered')
     if not(tNative and tNative.TerrainHeightWrites) then return end
     if not(M28Utilities.bM28AIInGame) then return end
-    local NavUtils = M28Utilities.NavUtils
-    if not(NavUtils and rawget(NavUtils, 'DetailedPathTo') and NavUtils == import('/lua/sim/navutils.lua')) then return end
+    if not(M28Utilities.VariantNavUtilsIsFAFs()) then return end
     local NavGenerator = import(sModuleName)
     if NavGenerator.IsGenerated() then return end
     local fFAFGenerate = rawget(NavGenerator, 'Generate')
