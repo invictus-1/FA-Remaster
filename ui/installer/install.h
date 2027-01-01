@@ -2,10 +2,12 @@
 // installs as one transaction (all or nothing) on a worker thread, and uninstalls exactly what it installed.
 #pragma once
 #include "common.h"
+#include "filters.h"
 #include "json.h"
 #include "zipread.h"
 
 #include <atomic>
+#include <map>
 #include <mutex>
 
 namespace fas {
@@ -92,6 +94,13 @@ bool SameFile(const std::wstring& p, uint64_t size, const std::string& sha256);
 
 // An art pack as ui/tools/package.py `pack` writes it ("fapack 1"): pack.json first, the files under the kind's
 // own folder (pack.json's "root"), pack-files.json (every file's size and sha256) last.
+// A file looked at and found right: its size and its time of writing then.
+struct FileStamp {
+    uint64_t bytes = 0, written = 0;
+    bool operator==(const FileStamp&) const = default;
+};
+bool StampOf(const std::wstring& p, FileStamp& s);  // false: no plain file is there
+
 struct PackInfo {
     std::wstring path;
     std::string file;                       // the file's own name
@@ -115,9 +124,38 @@ struct PackInfo {
     // names. Not owned here.
     std::vector<HANDLE> held;
     std::vector<uint64_t> held_sizes;
+    // The pack's files that lie at their places already as this run is to leave them, byte for byte (FoldKey of the
+    // path; looked at under the folder's lock, download.cpp): kept, neither read from the pack nor written again. With
+    // the pack's hd pack in the same run: a texture that is the original there already.
+    std::map<std::string, FileStamp> have;
 };
 
 PackInfo ScanPack(const std::wstring& path);
+
+// One file of a pack, as pack-files.json lists it (in its order): its entry in the zip (none for a copy), its path,
+// size and sha256 as it lands on disk, and the fields of "fapack 2" (docs/ui-answers.md).
+struct PackFile {
+    size_t entry = SIZE_MAX;     // SIZE_MAX: a copy (no entry of its own)
+    std::string rel, sha256;
+    uint64_t bytes = 0;
+    FilterKind filter = FilterKind::None;
+    uint32_t header = 0;         // the filter's DDS header length (128 or 148)
+    std::string copy_of;         // a copy: the file of this pack it is written from
+    bool reduced = false;        // a base pack's reduced file
+    Json reduced_json;           // its "reduced" block, as the record carries it
+    std::string full_sha256;     // (reduced, and an hd entry) the original's sha256
+    uint64_t full_bytes = 0;
+    // An hd pack's entry: the file it completes, its header length, the reduced file it is put together with.
+    std::string top_of, reduced_sha256;
+    uint32_t header_bytes = 0;
+    uint64_t reduced_bytes = 0;
+};
+// A pack's two json entries read and checked as an install checks them (no other entry's bytes are read; not for a
+// units-mods pack). False with info.problem set.
+bool ReadPackFiles(ZipReader& z, PackInfo& info, std::vector<PackFile>& files);
+// Whether the entry of `f` (one with an entry of its own) is whole: read to its end, its filter undone, its sha256 the
+// listed one. `buf` is kept between calls.
+bool EntryIsRight(ZipReader& z, const PackFile& f, std::vector<uint8_t>& buf);
 std::vector<PackInfo> FindPacks(const std::wstring& folder);
 // A pack's kind in plain words: "Maps", "Units", "FAF units", "Mod units".
 std::wstring KindWords(const std::string& kind);
@@ -224,6 +262,9 @@ struct Progress {
     // downloads done.
     std::atomic<int> dl_index{-1}, dl_state{0};
     std::atomic<uint64_t> dl_done{0}, dl_total{0}, dl_pack_done{0}, dl_pack_total{0};
+    // (dl_state 2) the files of a part that is here in an earlier version are looked at, for what of the new one is
+    // missing: how far, in bytes (look_total 0: it is not that).
+    std::atomic<uint64_t> look_done{0}, look_total{0};
     void SetItem(const std::string& s) { std::lock_guard<std::mutex> l(m_); item_ = s; }
     std::string Item() { std::lock_guard<std::mutex> l(m_); return item_; }
 private:

@@ -3,6 +3,27 @@
 Answers to the other tracks' requests to the interface (CLAUDE.md: "the layer asked answers in a file of its own").
 The requests themselves are in the asking track's file; each answer names it.
 
+## 2026-12-31: updates that fetch only what has changed (`packs.json`, "fapack-list 1": new optional fields)
+
+Nothing about the packs changes: they stay whole on the server, in the parts they are cut into. A launcher that knows the new fields reads a
+newer pack's contents first, compares them with the files that are here, and asks the server (HTTP Range) for the entries that differ. Each file is
+checked by the sha256 its pack gives it, as before. It takes the whole pack where that cannot be: a list without these fields, a server without
+ranges, a drive without sparse files, pieces that do not fit their sums twice, nothing of the pack here. A repair works the same way.
+
+Each pack of the list may hold, all written by `package.py publish`:
+
+- `head_bytes`, `head_sha256`: the pack's first bytes, up to the end of its `pack.json` (always its first entry).
+- `tail_at`, `tail_sha256`: from `pack-files.json` (always its last entry) to the end, the zip's directory with it.
+- `from`: `[{"sha256", "bytes", "writes"}]`: for an install of the pack with that sha256, about how much is fetched and written. Only for the sizes shown;
+  what is really fetched is found on the player's PC. `--before-packs FOLDER...` names the earlier releases' pack files it is reckoned from.
+
+And the list as a whole:
+
+- `packs_now`: this release's packs, when `packs` holds an earlier release's. A reader that knows the key takes it in the place of `packs`.
+  `publish --before LIST --before-url URL` writes both: `packs` is then the earlier list's, each part at its full address below URL. The launchers of that
+  release know only `packs`, take whole packs only, and so find their packs up to date: they fetch the program, and the new launcher the rest.
+  **The earlier release has to stay on the server**, under the same address.
+
 ## 2026-12-25: engine: standing start (a moho64ui that never began and could not be ended)
 
 What was seen, 2026-12-25, all by reading:

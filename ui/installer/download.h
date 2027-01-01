@@ -13,6 +13,13 @@
 // program and the payload's manifest) and its end (the payload's directory), each with its sha256 in the list, then only
 // the entries whose files are not in the install folder already, each checked against the manifest. An older setup
 // passes over the field.
+//
+// Since 2026-12-31 a pack of the list may be fetched in pieces too, by an install that holds an earlier version of it:
+// "head_bytes" / "head_sha256" (pack.json, the pack's first entry) and "tail_at" / "tail_sha256" (pack-files.json, its
+// last, and the directory), then only the entries whose files are not in the install folder as they are to be. "from"
+// says about how much that is, per earlier version: [ { "sha256", "bytes", "writes" } ]. A list may carry its packs
+// under "packs_now" and, under "packs", those of an earlier release: a launcher that does not know the pieces yet then
+// finds its packs up to date, fetches the program alone, and the launcher that comes with it offers the rest.
 #pragma once
 #include "install.h"
 #include "net.h"
@@ -33,6 +40,12 @@ struct ListPack {
     std::vector<std::string> needs;
     bool optional = false;
     std::vector<ListPart> parts;
+    // The pieces an update is made from (head_bytes 0: the list names none, the pack comes whole), and what of them an
+    // earlier version, by its sha256, lacks: the bytes to fetch and the bytes written.
+    uint64_t head_bytes = 0, tail_at = 0;
+    std::string head_sha256, tail_sha256;
+    struct From { uint64_t bytes = 0, writes = 0; };
+    std::map<std::string, From> from;
 };
 
 struct CoreFile {
@@ -105,10 +118,18 @@ struct Choice {
     enum State { New, Installed, Update } state = New;
     bool newer_here = false;        // (Installed) the one installed is newer than the list's
     bool old_hd = false;            // (hd) full textures of a part older than the one here: they do not fit it, never offered
-    uint64_t download_bytes = 0;    // still to fetch (0: on disk already)
+    uint64_t download_bytes = 0;    // still to fetch (0: on disk already); of an update in pieces, about that
+    uint64_t whole_bytes = 0;       // still to fetch of the whole pack
+    bool by_pieces = false;         // an update of which the list says what changed: download_bytes and writes are that
     uint64_t installed_bytes = 0;
+    uint64_t writes = 0;            // what the install of it writes (installed_bytes, or an update's changed files)
     bool optional = false;
     std::vector<std::string> needs;
+    // The same two for a run that leaves it with the full textures, or with the standard ones: an update is as small as the
+    // list says only while they stay as they are.
+    bool AsListed(bool full) const { return by_pieces && (textures.empty() || (textures == "full") == full); }
+    uint64_t Fetches(bool full) const { return AsListed(full) ? download_bytes : whole_bytes; }
+    uint64_t Writes(bool full) const { return AsListed(full) ? writes : installed_bytes; }
 };
 
 // The choices of a run: the list's packs and the packs beside the setup, matched by name. `target` is the install
