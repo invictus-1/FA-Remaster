@@ -980,27 +980,27 @@ void DrawRows(Draw& d, const std::vector<ListRow>& rows, float y, int max_rows, 
     }
 }
 
-// The first release's word (Chris, 2026-12-29): in red, on the setup's and the launcher's first page. To go with a later version.
-void FirstReleaseNote(Draw& d, D2D1_RECT_F r, const std::wstring& head, const std::wstring& body) {
-    const uint32_t red = 0xFF4D5E;
+// A young program's word on the setup's and the launcher's first page (Chris, 2026-12-29; in red in 1.0, calm since 1.1). To go with a
+// later version.
+void YoungNote(Draw& d, D2D1_RECT_F r, const std::wstring& head, const std::wstring& body) {
     d.Fill(r, 8, C(kPanel, 0.82f));
-    d.Fill(r, 8, C(red, 0.13f));
-    d.Stroke(D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), 7.5f, C(red, 0.75f), 1);
+    d.Fill(r, 8, C(kAccent, 0.05f));
+    d.Stroke(D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), 7.5f, C(kAccent, 0.3f), 1);
     const float x = r.left + 16, w = d.Width(head, F_BodyBold);
     if (r.bottom - r.top < 44) {  // (one line)
         const float m = (r.top + r.bottom) / 2;
-        d.Text(head, D2D1::RectF(x, m - 11, x + w + 4, m + 12), F_BodyBold, C(red));
+        d.Text(head, D2D1::RectF(x, m - 11, x + w + 4, m + 12), F_BodyBold, C(kAccent));
         d.Text(body, D2D1::RectF(x + w + 12, m - 9, r.right - 8, m + 11), F_Small, C(kText, 0.92f));
         return;
     }
-    d.Text(head, D2D1::RectF(x, r.top + 9, r.right - 12, r.top + 32), F_BodyBold, C(red));
+    d.Text(head, D2D1::RectF(x, r.top + 9, r.right - 12, r.top + 32), F_BodyBold, C(kAccent));
     d.Text(body, D2D1::RectF(x, r.top + 33, r.right - 12, r.bottom - 4), F_Small, C(kText, 0.92f));
 }
 
 void PageWelcome(Draw& d) {
     App& a = *d.app;
-    FirstReleaseNote(d, D2D1::RectF(kL, 50, kR, 126), L"First release: expect bugs",
-                     L"It is very playable, but not finished. It may crash, show visual glitches or run slowly, above all on an older PC. "
+    YoungNote(d, D2D1::RectF(kL, 50, kR, 126), L"Still young: you may find some bugs",
+                     L"It is very playable, and much of what players reported since the first release is fixed. An older PC may still show glitches or run slowly. "
                      L"If you spot something, please report it: Report a Problem in the game's main menu (Ctrl + F1).");
     // The big mark on the right, inside the background's rings.
     float pulse = 0.5f + 0.5f * (float)sin(a.now * 1.3);

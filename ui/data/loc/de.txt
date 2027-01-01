@@ -2298,11 +2298,11 @@ tr: Scheinwerferhelligkeit
 en: How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: no beams. 200: brightest.
 tr: Wie hell die Scheinwerfer der Remastered-Einheiten bei Nacht sind, ihre Lichtkegel und das Licht am Boden. 100: wie vorgesehen. 0: keine Lichtkegel. 200: am hellsten.
 
-en: First release: expect bugs
-tr: Erste Version: mit Fehlern ist zu rechnen
+en: Still young: you may find some bugs
+tr: Noch jung: Einzelne Fehler sind möglich
 
-en: It is very playable, but not finished. It may crash, show visual glitches or run slowly, above all on an older PC.
-tr: Sie ist gut spielbar, aber nicht fertig. Sie kann abstürzen, Bildfehler zeigen oder langsam laufen, vor allem auf einem älteren PC.
+en: It is very playable, and much of what players reported since the first release is fixed. An older PC may still show visual glitches or run slowly.
+tr: FA Remastered ist gut spielbar, und vieles, was Spieler seit der ersten Version gemeldet haben, ist behoben. Auf einem älteren PC kann es noch Bildfehler zeigen oder langsam laufen.
 
 en: If you spot something, please report it: Report a Problem in the main menu%s.
 tr: Fällt Ihnen etwas auf? Bitte melden: „Problem melden“ im Hauptmenü%s.
