@@ -162,6 +162,13 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
    M28 captures such units instead of shooting them. And an external factory that is not finished yet gets no order
    button, as in FAF 3841.
 
+19. **Without FAF** (2027-01-01, `hook/lua/aibrain.lua`, `hook/lua/sim/Unit.lua`, `M28Utilities.lua`, `M28Map.lua`,
+   `M28VariantNavAhead.lua`, `M28Conditions.lua`). M28AI itself can play on the game's own files as well; the variant could not, since two of
+   its speed-ups read FAF's navigation file: they ask now whether it is there. On the game's own files M28 plays the lobby
+   entries `m28ai` and `m28aie` (Easy), and the game's own "easy" and "medium" stay what they are. A new unit has
+   its `UnitId` and `EntityId` at once there, and an enemy base not known counts as far away: both had stopped scripts.
+   With FAF a match plays as it did.
+
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 
 ## How the variant is proven, and what that cannot promise (2026-10-31)
