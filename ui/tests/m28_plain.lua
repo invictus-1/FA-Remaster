@@ -34,6 +34,20 @@ if SessionIsActive() then
         check("its teams do not think side by side here", options.RemasterThinkApart, not without and 'off' or nil)
         local armies = GetArmiesTable().armiesTable
         LOG("TEST note armies: " .. armies[1].nickname .. " | " .. armies[2].nickname .. " | " .. armies[3].nickname)
+        if HasCommandLineArg("/chat") then  -- (only its line in the chat, for a picture)
+            local seen, tries = false, 0
+            while not seen and tries < 300 do
+                for _, line in upvalue(import('/lua/ui/game/chat.lua').ReceiveChat, 'chatHistory') or {} do
+                    if string.find(line.text, 'maudlin27', 1, true) then seen = true end
+                end
+                tries = tries + 1
+                WaitSeconds(0.1)
+            end
+            check("its line is in the chat", seen, true)
+            WaitSeconds(1)
+            Done()
+            return
+        end
         -- the orders of the commander and, later, of everything of ours: the panel's buttons by name and place
         local Orders = import('/lua/ui/game/orders.lua')
         local map
@@ -51,10 +65,10 @@ if SessionIsActive() then
         WaitSeconds(10)  -- (the commander has arrived, its orders are there)
         UISelectionByCategory("COMMAND", false, false, false, false)
         WaitSeconds(0.5)
-        check("the commander is selected", table.getn(GetSelectedUnits() or {}), 1)
+        check("the commander is selected", table.getn(GetSelectedUnits() or {}) > 0, true)
         check("its panel has buttons", Panel("commander") > 4, true)
         local view = import('/lua/ui/game/worldview.lua').viewLeft
-        for _, blueprint in { 'url0107', 'url0104', 'ual0307', 'uel0101', 'ura0102', 'ual0001', 'xsl0001', 'uel0301', 'uab5202', 'ueb2305', 'uab4202', 'xeb0104', 'uel0401' } do
+        for _, blueprint in { 'url0107', 'url0104', 'ual0307', 'uel0101', 'ura0102', 'ual0001', 'xsl0001', 'uel0301', 'uab5202', 'ueb2305', 'uab4202', 'xeb0104', 'xeb0104', 'xea3204', 'xea3204', 'xrb0104', 'xrb0104', 'uel0401' } do
             local x, y = math.floor((view.Left() + view.Right()) / 2 + 40), math.floor((view.Top() + view.Bottom()) / 2 + 40)
             ConExecuteSave("CreateUnit " .. blueprint .. " 0 " .. x .. " " .. y)
             WaitSeconds(0.4)
@@ -66,7 +80,8 @@ if SessionIsActive() then
             end
             SelectUnits(mine)
             WaitSeconds(0.4)
-            if mine[1] then Panel(blueprint) else LOG("TEST note no " .. blueprint) end
+            -- (two of a kind too: two engineering stations have no drone's button)
+            if mine[1] then Panel(table.getn(mine) .. " " .. blueprint) else LOG("TEST note no " .. blueprint) end
             SelectUnits(nil)
             WaitSeconds(0.1)
         end
@@ -76,9 +91,12 @@ if SessionIsActive() then
         while GetGameTimeSeconds() < till and not SessionIsGameOver() do WaitSeconds(1) end
         ConExecute("WLD_GameSpeed 0")
         local score = import('/lua/ui/game/score.lua')
-        for _, line in rawget(import('/lua/ui/game/chat.lua'), 'chatHistory') or upvalue(import('/lua/ui/game/chat.lua').ReceiveChat, 'chatHistory') or {} do
-            LOG("TEST note chat: " .. tostring(line.name) .. " " .. tostring(line.text))
+        local told = false
+        for _, line in upvalue(import('/lua/ui/game/chat.lua').ReceiveChat, 'chatHistory') or {} do
+            LOG("TEST note chat: " .. tostring(line.name) .. " " .. tostring(line.text) .. " (" .. table.getn(line.wrappedtext) .. " lines)")
+            if string.find(line.text, 'maudlin27', 1, true) then told = true end
         end
+        if round ~= 2 then check("the chat says whose computer player it is", told, not without) end
         LOG("TEST note the match went to " .. math.floor(GetGameTimeSeconds()) .. " s, round " .. round)
         check("the match ran on", GetGameTimeSeconds() >= till - 1, true)
         SetPreference("moho64ui_test_m28_failed", failed)

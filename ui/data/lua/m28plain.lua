@@ -68,3 +68,11 @@ function Choices(options, plays)
     -- (from three teams of it on, its teams would think side by side: with FAF that is proven, without it not yet)
     if options.RemasterThinkApart == nil then options.RemasterThinkApart, given.RemasterThinkApart = 'off', true end
 end
+
+-- Is it in the match that runs? (asked at each beat that brings a line)
+function InMatch()
+    for _, mod in rawget(_G, '__active_mods') or {} do
+        if mod.uid == kUid then return true end
+    end
+    return false
+end
