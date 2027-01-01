@@ -22,6 +22,9 @@ struct WaterColours {
   float shallow[3] = {0.027f, 0.672f, 0.604f}, deep[3] = {0.001f, 0.019f, 0.058f}, kept[3] = {3, 8, 10};
   float fall = 5, hidden = 7.5f;
   bool operator==(const WaterColours&) const = default;
+  // Whether deep water of it (30 units) is about as dark as the far sea seen from above (view.h, BeyondSea: one dark blue on
+  // every map) and not red beside it: that sea goes on with it better than the pale haze of the horizon does.
+  bool NearSeaBlue() const;
 };
 WaterColours ReadWaterColours(const JsonValue& json);
 // The JSON object ReadWaterColours reads.
