@@ -24,6 +24,7 @@ Entries = {
         "Sound: when many units fire at the same moment, the same shot plays once and not many times over. A large base hums more quietly, and the sound stops while the game is minimised.",
         "Fixed: without FAF, buildings made no working sound. In a replay with FAF, buildings of an army you no longer looked through could still be heard.",
         "Fixed: in rare cases the game crashed when you left a match loaded from a saved game.",
+        "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
         "Fixed: with Map Edge on the original's machinery, some of the trees on the map lay bent to the ground.",
     } },
     { date = "2026-12-30", lines = {
