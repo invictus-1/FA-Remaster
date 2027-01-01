@@ -1309,12 +1309,16 @@ def download_tests(W, setup, dist, faf, logs, inst, rb):
         srv.stop()
 
         # O2. A line that was quick and falls to a trickle above that rule (40 KB a second after the first 12 MB; the rule's
-        # 16 KB in 2 s never fires): broken off once, the rest over a new connection, which is quick again. A line that is
-        # slow from its start (O3) is left alone: no break, one request a part.
-        for name, flags, want in (("o2", ("--crawl", "12582912:40"), 1), ("o3", ("--slow", "1500"), 0)):
+        # 16 KB in 2 s never fires): broken off once, the rest over a new connection, which is quick again. Left alone,
+        # with one request a part: a line that is slow from its start (O3), one from a server without Range, where the file
+        # would begin anew (O4), and one with a single dip (O5: 5 s, so one whole window of 2 s is under the rule).
+        for name, flags, want, what in (("o2", ("--crawl", "12582912:40"), 1, "a quick line that falls to a trickle is broken off and the rest comes over a new one"),
+                                        ("o3", ("--slow", "1500"), 0, "a line that is slow all the time is left alone"),
+                                        ("o4", ("--crawl", "17825792:80", "--no-range"), 0, "a fallen line is left alone when the server cannot go on in the middle"),
+                                        ("o5", ("--crawl", "12582912:40:5"), 0, "a quick line with one short dip is left alone")):
             srv = PackServer(one, os.path.join(D, f"srv_{name}.log"), *flags)
             to = os.path.join(inst, "dl_" + name)
-            os.environ["FAR_SETUP_STALL"] = "2000:16384" if want else "1000:262144"
+            os.environ["FAR_SETUP_STALL"] = "1000:262144" if name == "o3" else "2000:16384"
             try:
                 t0 = time.time()
                 c, _ = run(sx, *std, "/dir=" + to, "/faf=" + faf, "/list=" + srv.list, "/packs=Maps TESTMAP", "/log=" + os.path.join(dl_logs, name + ".log"))
@@ -1323,8 +1327,9 @@ def download_tests(W, setup, dist, faf, logs, inst, rb):
                 del os.environ["FAR_SETUP_STALL"]
             lt = log_text(os.path.join(dl_logs, name + ".log"))
             fell, stalled = len(re.findall(r"net: GET \S+: a line fallen to a trickle: \d+ KB in", lt)), lt.count("a stalled line")
-            check(f"dl {name.upper()}: " + ("a quick line that falls to a trickle is broken off and the rest comes over a new one" if want else "a line that is slow all the time is left alone"),
-                  c == 0 and fell == want and not stalled and records_equal_unpack(to, ["Maps TESTMAP"]), f"exit {c}; fell {fell}, stalled {stalled}; {secs:.0f} s")
+            asked = len(re.findall(r"net: GET \S*maps-test\.fapack\.\S* range=\S+ -> 20\d", lt))  # (the server writes its own line only after its last pause)
+            check(f"dl {name.upper()}: {what}", c == 0 and fell == want and asked == 1 + want and not stalled and records_equal_unpack(to, ["Maps TESTMAP"]),
+                  f"exit {c}; fell {fell}, stalled {stalled}, requests {asked}; {secs:.0f} s")
             srv.stop()
 
         # Journal across a download run: a hard end in the middle of the commit of downloaded packs; the next run rolls back.
