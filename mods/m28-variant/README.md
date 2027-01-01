@@ -166,8 +166,10 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
    `M28VariantNavAhead.lua`, `M28Conditions.lua`). M28AI itself can play on the game's own files as well; the variant could not, since two of
    its speed-ups read FAF's navigation file: they ask now whether it is there. On the game's own files M28 plays the lobby
    entries `m28ai` and `m28aie` (Easy), and the game's own "easy" and "medium" stay what they are. A new unit has
-   its `UnitId` and `EntityId` at once there, and an enemy base not known counts as far away: both had stopped scripts.
-   With FAF a match plays as it did.
+   its `UnitId` and `EntityId` at once there, and FAF's teleport file, its command to empty a shield
+   and its list of restricted units are asked for only with FAF: each had stopped scripts. Where M28 asks whether its commander wants an upgrade for fighting, an enemy base it
+   does not know counts as far away (with FAF too; the script stopped there before). Otherwise a match with FAF plays as
+   it did.
 
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 

@@ -3824,6 +3824,7 @@ end
 
 function DischargeShield(oShield)
     if bDontConsiderCombinedArmy or oShield.M28Active then
+        if not(M28Utilities.FileIsValid('/lua/sim/commands/discharge-shields.lua')) then return end --FA Remastered variant: FAF's command; without FAF a shield cannot be emptied on purpose, and the script stopped here
         import("/lua/sim/commands/discharge-shields.lua").DischargeShields({ oShield }, true)
     end
 end
