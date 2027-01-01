@@ -21,7 +21,7 @@ ForkThread(function()
     local armies = GetArmiesTable().armiesTable
     local ai, civilian
     for i, a in armies do
-        if a.civilian then civilian = i elseif i ~= me then ai = i end
+        if a.civilian then if a.name ~= "NEUTRAL_CIVILIAN" then civilian = i end elseif i ~= me then ai = i end
     end
     local Score = import("/lua/ui/game/score.lua")
     local Accum = import("/lua/ui/game/scoreaccum.lua")
@@ -145,7 +145,7 @@ ForkThread(function()
     elseif option == "CivilianAlliance" then
         check("civilians in the game", civilian ~= nil, true)
         if civilian then
-            check("enemies", IsEnemy(me, civilian), value == "enemy")
+            check("enemies", IsEnemy(me, civilian), value ~= "neutral")  -- (the game's own rule: "removed" is enemies without units)
             check("neutral", IsNeutral(me, civilian), value == "neutral")
             note("allies", IsAlly(me, civilian))
             ConExecute("SetFocusArmy " .. civilian - 1)
