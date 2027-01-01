@@ -421,7 +421,7 @@ class Terrain {
   const std::string& MapDecalsGiven() const { return mapDecalsGiven_; }
   // [owndecals] With "decals": "own": the entry's "decal_pictures", a relief decal's picture (as Vfs::Normalize has it) -> ours laid
   // in its place. Only ours that are there, from the folder of our own maps' pictures (kOwnPictures); one the entry names that is not
-  // has "" here: the game's own stays.
+  // has "" here: its decals are not laid (never the game's picture in place of ours).
   const std::map<std::string, std::string>& MapDecalPictures() const { return mapDecalPictures_; }
 
  private:

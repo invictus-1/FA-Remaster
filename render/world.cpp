@@ -465,8 +465,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         const std::string* picture = &d.textures[0];
         if (own && !street) {
           const auto ours = terrain.MapDecalPictures().find(moho::Vfs::Normalize(d.textures[0]));
-          if (ours == terrain.MapDecalPictures().end()) continue;
-          if (!ours->second.empty()) picture = &ours->second;  // (not installed: the game's own stays)
+          if (ours == terrain.MapDecalPictures().end() || ours->second.empty()) continue;  // (not named, or ours not installed: never the game's)
+          picture = &ours->second;
         }
         const float heading = d.rotation.y * options.decalTurn;
         Vec3 centre = d.position;

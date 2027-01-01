@@ -2681,7 +2681,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     constexpr const char* kOwnPictures = "/maps/vx_core/";
     std::string ours = moho::Vfs::Normalize(given.StringOr(std::string()));
     if (!ours.starts_with(kOwnPictures) || !ours.ends_with(".dds") || !textures_->Exists(ours)) {
-      if (mapDecalsGiven_ == "own") fprintf(stderr, "render: the relief picture %s of %s is not installed: the original's stays\n", given.StringOr("(no name)").c_str(), mapPath.c_str());
+      if (mapDecalsGiven_ == "own") fprintf(stderr, "render: the relief picture %s of %s is not installed: its decals are not laid\n", given.StringOr("(no name)").c_str(), mapPath.c_str());
       ours.clear();
     }
     mapDecalPictures_[moho::Vfs::Normalize(theirs)] = ours;
