@@ -1,7 +1,7 @@
 """The setup's whole test, its parts side by side, each in a work folder (and a temporary folder) of its own:
   py test_setup_all.py --exe <FARemasteredSetup.exe> --work <%LOCALAPPDATA%\\Temp\\ui-op2\\setup...> [--logs <folder>] [part ...]
-Ends with every FAIL line and the sum; the exit code is 1 when a part failed, ended early or was not green."""
-import argparse, os, re, subprocess, sys, time
+The work folders of green parts are taken away. No other heavy work beside it: some checks measure time. Ends with every FAIL line and the sum; the exit code is 1 when a part failed, ended early or was not green."""
+import argparse, os, re, shutil, subprocess, sys, time
 
 PARTS = ["rest", "downloads", "review2", "pack2", "round4", "launcher", "pieces"]
 
@@ -36,6 +36,9 @@ def main():
             ok += n
             green = c.returncode == 0 and not bad and done and n
             good = good and bool(green)
+            if green:  # (about 2 GB a part: kept only where there is something to look at)
+                for d in (a.work + "_" + p, a.work + "_" + p + "_temp"):
+                    shutil.rmtree(d, ignore_errors=True)
             print(f"{p}: {n} ok, {len(bad)} failed{'' if done else ', ENDED EARLY'}, {time.time() - t0:.0f} s", *bad, *([] if green or bad else text.splitlines()[-4:]), sep="\n  ", flush=True)
     print(f"all parts: {ok} ok, {'green' if good else 'NOT GREEN'}, {time.time() - t0:.0f} s")
     return 0 if good else 1
