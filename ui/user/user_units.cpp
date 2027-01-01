@@ -2386,9 +2386,10 @@ bool IssueToSelectionAt(lua_State* L, const std::string& order, uint32_t entity,
 namespace {
 // The armies whose sight decides which wrecks the view has (LookSettings::wrecksOnceSeen): the focus army's bit
 // (allies' sight counts as its own in the engine's sets), or 0 when nothing is held back: the option off, or no
-// focus army (an observer, a replay's "all armies").
+// focus army (an observer, a replay's "all armies"). A match with black ground always holds them back, as its picture
+// does (GameSession::GameLooks).
 uint32_t WrecksViewMask(lua_State* L) {
-  if (!Looks().wrecksOnceSeen) return 0;
+  if (!Looks().wrecksOnceSeen && UserState::From(L)->groundSeen.empty()) return 0;
   const int focus = FocusArmyNow(L);
   return focus >= 0 && focus < 32 ? 1u << focus : 0;
 }
@@ -2439,8 +2440,8 @@ bool CanReclaimOnRay(lua_State* L, const ReclaimRay& ray) {
   return store.reclaimAnswer;
 }
 
-// moho64ui_WrecksOnceSeen() -> whether the view holds wrecks back now (the option on and a focus army).
-// (or a match with black ground: UserState::groundSeen).
+// moho64ui_WrecksOnceSeen() -> whether the view holds wrecks back now: the option on or a match with black
+// ground (UserState::groundSeen), and a focus army.
 // moho64ui_PropSeen(id [, x, z]) -> whether the view has that prop (an entity id as its text, as the scripts have it): false only for
 // a unit's wreck that the focus army and its allies have not seen while the view holds wrecks back, and for anything on black ground. Our hook of FAF's
 // reclaim labels asks it (ui/data/hook/lua/ui/game/reclaim.lua), in the sync's and the beat's own calls, where the
@@ -2453,7 +2454,7 @@ uint32_t EntityIdArg(lua_State* L, int index) {
 }
 int l_WrecksOnceSeen(lua_State* L) {
   UserState* user = UserState::From(L);
-  lua_pushboolean(L, user->HasSim() && (WrecksViewMask(L) != 0 || !user->groundSeen.empty()));
+  lua_pushboolean(L, user->HasSim() && WrecksViewMask(L) != 0);
   return 1;
 }
 int l_PropSeen(lua_State* L) {

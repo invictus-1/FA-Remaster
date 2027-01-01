@@ -50,6 +50,7 @@ struct Camera;
 }
 
 namespace moho::ui {
+struct LookSettings;
 class NetGameLink;
 struct NetEvents;
 
@@ -216,6 +217,10 @@ class GameSession {
   };
   // The map's edge of the match shown now: the player's own choice (LookSettings::mapEdge), else the lobby's.
   const std::string& EdgeNow() const;
+  // The player's looks as this game shows them: on black ground (Sky::unexplored) a wreck made out of the army's sight is
+  // held back until it is seen, whatever Wrecks Appear Once Seen says: a building's preview moved over the black would be cut
+  // by its shape. The player's option stays as it is, and the next game has it again. (The mouse's side: WrecksViewMask.)
+  LookSettings GameLooks() const;
   Sky sky;
   // What plays the world's sounds (the host's sound system); nullptr: the simulation is not asked
   // for them. Set before a game is launched.
