@@ -65,4 +65,6 @@ function Choices(options, plays)
         if option.key == 'M28CombinedArmy' then value = 5 end  -- (off as on its page, and no button for it on the player's units)
         if options[option.key] == nil then options[option.key], given[option.key] = value, true end
     end
+    -- (from three teams of it on, its teams would think side by side: with FAF that is proven, without it not yet)
+    if options.RemasterThinkApart == nil then options.RemasterThinkApart, given.RemasterThinkApart = 'off', true end
 end

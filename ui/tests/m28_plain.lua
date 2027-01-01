@@ -31,6 +31,7 @@ if SessionIsActive() then
         local options = SessionGetScenarioInfo().Options
         check("the unit cap is the player's", tostring(options.UnitCap), "750")
         check("M28AI's own choices are there only with it", options.M28OvwR ~= nil, not without)
+        check("its teams do not think side by side here", options.RemasterThinkApart, not without and 'off' or nil)
         local armies = GetArmiesTable().armiesTable
         LOG("TEST note armies: " .. armies[1].nickname .. " | " .. armies[2].nickname .. " | " .. armies[3].nickname)
         -- the orders of the commander and, later, of everything of ours: the panel's buttons by name and place
@@ -75,6 +76,9 @@ if SessionIsActive() then
         while GetGameTimeSeconds() < till and not SessionIsGameOver() do WaitSeconds(1) end
         ConExecute("WLD_GameSpeed 0")
         local score = import('/lua/ui/game/score.lua')
+        for _, line in rawget(import('/lua/ui/game/chat.lua'), 'chatHistory') or upvalue(import('/lua/ui/game/chat.lua').ReceiveChat, 'chatHistory') or {} do
+            LOG("TEST note chat: " .. tostring(line.name) .. " " .. tostring(line.text))
+        end
         LOG("TEST note the match went to " .. math.floor(GetGameTimeSeconds()) .. " s, round " .. round)
         check("the match ran on", GetGameTimeSeconds() >= till - 1, true)
         SetPreference("moho64ui_test_m28_failed", failed)
