@@ -2525,7 +2525,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const bool soft = beyondLand || softEdge;
     if (soft) distantLand.SetView(&c);  // (beyondland) the soft edge (beyond_land.h)
     if (soft && (!beyondLand || !modern)) c.beyondSea[0] = 0;  // [softedge] (the edge alone: the far sea belongs to the far land)
-    if (water.colours.given) c.beyondSea[0] = 0;  // [mapwater] (the far sea is Seton's blue: the horizon's haze in its place)
+    if (water.colours.given && !water.colours.NearSeaBlue()) c.beyondSea[0] = 0;  // [mapwater] (the far sea is a dark blue: the horizon's haze in its place, but for a map whose own is as dark)
     // [edgeband] past a sculpted surround's edge the dimming comes in over a short band (surroundEdgeBand), so that
     // where units cannot go reads from the game's height: over the soft edge's own 60 units nothing told the two apart
     if (soft && sculpted && surroundEdgeBand > 0) c.beyondLand[1] = std::max(surroundEdgeBand, 0.01f);

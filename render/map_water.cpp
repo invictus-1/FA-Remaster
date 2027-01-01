@@ -1,6 +1,7 @@
 // [mapwater] (map_water.h)
 #include "map_water.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -49,6 +50,13 @@ std::string Text(float v) {
 std::string Text(const float (&v)[3]) { return "[" + Text(v[0]) + ", " + Text(v[1]) + ", " + Text(v[2]) + "]"; }
 
 }  // namespace
+
+bool WaterColours::NearSeaBlue() const {
+  const float far = 1 - std::exp(-30 / std::max(fall, 0.05f));
+  float c[3];
+  for (int k = 0; k < 3; ++k) c[k] = shallow[k] + (deep[k] - shallow[k]) * far;
+  return c[0] * 0.3f + c[1] * 0.6f + c[2] * 0.1f < 0.05f && c[0] <= 1.6f * std::max(c[1], c[2]);
+}
 
 WaterColours ReadWaterColours(const JsonValue& json) {
   WaterColours w;
