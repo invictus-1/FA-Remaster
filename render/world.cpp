@@ -2279,7 +2279,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // screen - icons, bars, the points the interface asks about - at the screen's own)
   screenWidth_ = width;
   screenHeight_ = height;
-  const float share = photo ? 1.0f : std::clamp(upscale, 0.25f, 1.0f);  // (cinecam: a photo at its own size)
+  const float share = photo && !warmAtShare ? 1.0f : std::clamp(upscale, 0.25f, 1.0f);  // (cinecam: a photo at its own size)
   const int sceneWidth = share < 0.999f ? std::max(16, static_cast<int>(std::lround(static_cast<float>(width) * share))) : width;
   const int sceneHeight = share < 0.999f ? std::max(16, static_cast<int>(std::lround(static_cast<float>(height) * share))) : height;
   view = View::Make(camera, sceneWidth, sceneHeight, time);

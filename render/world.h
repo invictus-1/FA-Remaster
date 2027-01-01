@@ -1569,6 +1569,7 @@ class World {
   // frames are, its icons, life bars and hidden outlines too, though a photo's frame (so that what they make the first time is
   // made unseen). Off at first.
   bool warmAll = false;
+  bool warmAtShare = false;  // ([settingshold] an unseen frame at the share of the window's size the next shown one has)
   // (photomode) A frame drawn for a tile of a photo (WorldPicture::StartPhoto, photo.h): the photo's own camera, round
   // which what is placed for the camera is placed in every tile of it (the sun's and the lamps' shadows, the grass, the
   // rain's box, the bounce light's probes, the smoke's shadow, lightning, deep tracks, the hot things' lights), so that

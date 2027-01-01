@@ -235,8 +235,9 @@ class WorldPicture {
   // the host's interface while the world is drawn unseen with the new ones (as WarmShown: the pipelines on the device's own
   // threads, none waited for), and DrawToWindow shows the world again once all is there. Where nothing new is needed that is
   // a few frames. Called again meanwhile (another change): the same picture stays, what is newest is made ready. The game
-  // goes on; of its effects meanwhile only what lasts is kept (as with the world not shown). After a minute the world is
-  // shown in any case, waiting for what is missing as before. Nothing: no world shown, a photo being made. (Draw, without a
+  // goes on; of its effects meanwhile only what lasts is kept (as with the world not shown). After a minute (two, with
+  // further changes) the world is shown in any case, waiting for what is missing as before. No photo is begun meanwhile.
+  // Nothing: no world shown, a photo being made. (Draw, without a
   // window: hands out its last picture meanwhile.)
   void HoldForSettings();
   // For how long the picture has been held by it now, in seconds (0: it is not), for the host's line about it.

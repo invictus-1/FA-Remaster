@@ -197,19 +197,20 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
 }
 // Whether `b` asks the picture for something `a` does not that it may have to make first (the graphics settings changed in
 // a match: Picture::SetScene, the renderer's WorldPicture::HoldForSettings). Left out: Look, Unit Models and Map Edge
-// (each has its own way in a match), plain numbers (strengths, brightness) and what is the interface's.
+// (each has its own way in a match), plain numbers (strengths, brightness), what is
+// taken only as a map opens, and what is the interface's.
 bool NewForPicture(const LookSettings& a, const LookSettings& b) {
   auto made = [](const LookSettings& l) {
     return std::make_tuple(
-        std::make_tuple(l.remasteredEffects, l.effectsQuality, l.tracers, l.richGround, l.snowTracks, l.upscale < 1, l.temporalUpscale, l.atmosphere,
+        std::make_tuple(l.remasteredEffects, l.tracers, l.richGround, l.snowTracks, l.upscale < 1, l.temporalUpscale, l.atmosphere,
                         l.softShadows, l.rayTracing, l.weatherEffects, l.RealOcean(), l.groundDetail, l.frameGeneration, l.waterRipples, l.lens,
-                        l.battleEffects, l.energyShields, l.hiddenOutlines, l.denseShields),
-        std::make_tuple(l.lightPrototype, l.strongWaterMirror, l.snowBake, l.contrailVapour, l.outsideShadows, l.softScorch, l.oceanGlitter, l.shoreSoak,
+                        l.battleEffects, l.energyShields, l.hiddenOutlines),
+        std::make_tuple(l.strongWaterMirror, l.snowBake, l.contrailVapour, l.outsideShadows, l.softScorch, l.oceanGlitter, l.shoreSoak,
                         l.remasteredGate, l.ghostLook, l.cloakLook, l.stealthLook, l.calmVeil, l.seaSparkle, l.clearWater, l.shipMotion, l.clearStreams,
                         l.shipWaves, l.unitDetail, l.fineMetal),
-        std::make_tuple(l.cloudLayout, l.aeonBuild, l.seraBuild, l.DeepCloudsLook(), l.effectsLight, l.shallowLight, l.openSea, l.stormCells,
+        std::make_tuple(l.cloudLayout, l.aeonBuild, l.seraBuild, l.DeepCloudsLook(), l.effectsLight, l.stormCells,
                         l.starryNight, l.warpInColours, l.waterFxMirror, l.shieldBend, l.photoLook, l.fidelity, l.shadows, l.bloom, l.sharpen > 0,
-                        l.wreckPoses, l.season));
+                        l.wreckPoses));
   };
   return made(a) != made(b);
 }

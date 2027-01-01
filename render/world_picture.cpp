@@ -622,6 +622,7 @@ struct WorldPicture::Impl {
   struct SettingsHold {
     bool on = false;
     bool again = false;  // (settings changed meanwhile: warmed once more)
+    bool sight = false;  // (what the focus army sees came anew meanwhile: KeepKnown)
     double began = 0;    // (the first change; `last`: the newest, which the longest hold is counted from)
     double last = 0;
     gfx::Texture picture;
@@ -631,6 +632,7 @@ struct WorldPicture::Impl {
     bool playing = false;
   } hold;
   double drawnTick = 0;                   // (the host's moment of the last DrawToWindow)
+  void KeepKnown(double tick);
   bool HoldStep(const Camera& camera, double tick);  // (true: the picture is still held)
   void ShowHold(int width, int height);
   void EndHold(double tick);
@@ -835,7 +837,11 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   // (the surfaces' shaders built to trace rays, for reflections and the small lights' shadows, where the device can:
   // World::rayReflections, rayLightShadows)
   gRayShaders = (m.rayReflections || m.rayTracing > 0) && m.device->RayTracing();
-  m.world = std::make_unique<World>(m.device.get(), vfs);
+  if (std::getenv("MOHO64_OPEN_AS_SWAPPED")) {  // (checks without a window: the world drawn through its loading device, as one opened behind is)
+    m.worldDevice = std::make_unique<LoadingDevice>(m.device.get());
+    m.worldDevice->Live();
+  }
+  m.world = std::make_unique<World>(m.worldDevice ? static_cast<gfx::Device*>(m.worldDevice.get()) : m.device.get(), vfs);
   m.world->water.aheadLater = true;  // [firstwater]
   m.world->textures.detail = m.textureDetail;
   StreamingFromEnvironment(&m.world->textures, &m.world->models, m.textureStreaming);  // [texstream] [streamon]
@@ -1046,7 +1052,7 @@ void WorldPicture::HoldForSettings() {
     m.hold.last = SteadySeconds();
     return;
   }
-  if (!m.worldShown || m.photo.on || m.photoFrame || !m.shownCameraKnown || !m.layerPipeline || m.shownWarming.on || m.frames.LastTick() == 0) return;
+  if (!m.worldShown || m.photo.on || m.photoFrame || !m.shownCameraKnown || (m.HostShows() && !m.layerPipeline) || m.shownWarming.on || m.frames.LastTick() == 0) return;
   HitchLog::Scope noted("the picture kept while new settings are made ready");  // [hitches]
   Impl::SettingsHold& h = m.hold;
   if (m.HostShows()) {  // (without a window Draw goes on handing out the last picture it read back)
@@ -1097,16 +1103,32 @@ bool WorldPicture::Impl::HoldStep(const Camera& camera, double tick) {
     if (Lost()) return true;  // (nothing more is drawn: RecoverDevice lets go of the hold)
     if (SteadySeconds() - t0 > kFrameShare) return true;
   }
-  if (t0 - hold.last < kLongest) return true;
-  printf("render: the new graphics settings were not ready after %.0f s (%d pipelines missing): shown now, waiting for them\n", kLongest,
+  if (t0 - hold.last < kLongest && t0 - hold.began < 2 * kLongest) return true;  // (changes one after the other: no longer than twice)
+  printf("render: the new graphics settings were not ready after %.0f s (%d pipelines missing): shown now, waiting for them\n", t0 - hold.began,
          device->BackgroundPipelinesWaiting());
   if (s.recorded) WarmShownReplay(false);
+  if (s.on && !Lost()) device->SetPhotoWindow(-1, -1);
   s.on = false;
   EndHold(tick);
   return false;
 }
 
+// What the minimap shows goes on meanwhile: the units where the game has them, and what the focus army sees.
+void WorldPicture::Impl::KeepKnown(double tick) {
+  if (!worldShown || photoFrame || frames.LastTick() == 0) return;
+  std::vector<uint8_t> seenNow;
+  int cells = 0;
+  if (frames.TakeSight(&seenNow, &cells)) {
+    seen.swap(seenNow);
+    seenCells = cells;
+    hold.sight = true;  // (the world's own at the end: EndHold)
+  }
+  frames.FrameAt(std::clamp(tick - 1, static_cast<double>(frames.FirstTick()), static_cast<double>(frames.LastTick())), &frame);
+  world->Raise(&frame);  // [lift]
+}
+
 void WorldPicture::Impl::EndHold(double tick) {
+  if (hold.sight) world->sight.Set(seen, seenCells);
   const double seconds = SteadySeconds() - hold.began;
   if (seconds > 0.3) {
     printf("render: new graphics settings made ready in %.1f s behind the picture held (%d frames drawn unseen, the longest %.0f ms)\n", seconds,
@@ -1782,10 +1804,12 @@ void WorldPicture::Impl::WarmShownFrame() {
   worldDevice->BeginRecording(true);
   w.photo = true;
   w.warmAll = warmAllWas || hold.on;
+  w.warmAtShare = hold.on;  // (else a full set of its pictures beside the smaller one shown, on the card until the replay)
   w.Begin(Lifted(s.camera), s.width, s.height, static_cast<float>(lastTick * 0.1), lastTick * 0.1);
   if (withUnits) w.AddFrame(hold.frame, armyColors);
   w.Render();
   w.warmAll = warmAllWas;
+  w.warmAtShare = false;
   worldDevice->EndRecording();
   w.RestorePicking(picking);
   w.photo = photoWas;
@@ -2081,6 +2105,7 @@ const std::vector<uint32_t>& WorldPicture::Draw(const Camera& camera, int width,
   }
   if (m.hold.on) {  // [settingshold] (the last picture, until the world is ready)
     m.DropPrepared();
+    m.KeepKnown(tick);
     if (m.HoldStep(camera, tick)) {
       m.ServiceLoads(m.loadBudgetMs);  // [bgload]
       return m.pixels;
@@ -2200,6 +2225,8 @@ void WorldPicture::DrawToWindow(const Camera& camera, int width, int height, dou
   }
   if (m.world && m.hold.on) {  // [settingshold]
     m.DropPrepared();
+    if (m.device->Width() != width || m.device->Height() != height) m.device->Resize(width, height);  // (before a frame of it is recorded)
+    m.KeepKnown(tick);
     if (m.HoldStep(camera, tick)) {
       if (!m.Lost()) m.ShowHold(width, height);
       m.ServiceLoads(m.loadBudgetMs);  // [bgload]
@@ -3346,7 +3373,7 @@ const std::vector<uint32_t>& WorldPicture::DrawMinimap(int width, int height, bo
   }
   if (m.hold.on) {  // [settingshold] (the ground as last drawn until the world is ready; the icons over it go on)
     if (m.mapWidth != width || m.mapHeight != height || m.mapGround.empty()) {
-      m.mapPixels.resize(static_cast<size_t>(width) * static_cast<size_t>(height), 0xff000000u);
+      m.mapPixels.assign(static_cast<size_t>(width) * static_cast<size_t>(height), 0xff000000u);
       return m.mapPixels;
     }
   } else if (m.mapWidth != width || m.mapHeight != height || m.mapGround.empty() || std::fabs(hourNow - m.mapHour) > 0.25f ||
@@ -3674,7 +3701,7 @@ bool WorldPicture::TakePhoto(const Camera& camera, int width, int height, double
   pixels->clear();
   if (madeWidth) *madeWidth = 0;
   if (madeHeight) *madeHeight = 0;
-  if (!m.world || !m.device || m.Lost() || width < 16 || height < 16) return false;  // ([devicelost] no photo on a lost device)
+  if (!m.world || !m.device || m.Lost() || m.hold.on || width < 16 || height < 16) return false;  // ([devicelost] no photo on a lost device; [settingshold] nor before the new settings are ready)
   if (m.prepared) {  // (a frame LifeBarAnchors began for the next Draw: ended unseen; that Draw prepares its own)
     m.device->EndFrame(nullptr, false);
     m.prepared = false;
@@ -3997,7 +4024,7 @@ bool WorldPicture::StartPhoto(const Camera& given, int width, int height, double
     p.assembling = false;
     p.done = true;
   }
-  if (!m.world || !m.device || m.Lost() || p.on || p.assembling) return false;  // ([devicelost])
+  if (!m.world || !m.device || m.Lost() || m.hold.on || p.on || p.assembling) return false;  // ([devicelost], [settingshold])
   if (p.done) {  // (one made and never taken: let go of)
     p.done = false;
     p.pixels.clear();
