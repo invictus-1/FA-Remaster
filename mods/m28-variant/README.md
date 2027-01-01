@@ -162,7 +162,7 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
    M28 captures such units instead of shooting them. And an external factory that is not finished yet gets no order
    button, as in FAF 3841.
 
-19. **Without FAF** (2027-01-01, `hook/lua/aibrain.lua`, `hook/lua/sim/Unit.lua`, `hook/lua/sim/Prop.lua`,
+19. **Without FAF** (2027-01-01, `hook/lua/aibrain.lua`, `hook/lua/sim/Unit.lua`, `hook/lua/sim/Prop.lua`, `hook/lua/simInit.lua`,
    `hook/lua/ui/game/orders.lua`, `M28Utilities.lua`, `M28NavGenerator.lua`,
    `M28Map.lua`, `M28VariantNavAhead.lua`, `M28Conditions.lua`, `M28Building.lua`, `M28UnitInfo.lua`, `M28Overseer.lua`, `M28Events.lua`).
    M28AI itself can play on the game's own files as well; the variant could not, since two of its speed-ups read FAF's

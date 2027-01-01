@@ -437,9 +437,7 @@ function GameSettingWarningsChecksAndInitialChatMessages(aiBrain)
         M28Chat.SendMessage(aiBrain, 'UnnecessaryMods', 'No other AI detected, These AI mods can be disabled: '..sUnnecessaryAIMod, 1, 10)
     end
     if M28Utilities.bSteamActive then
-        --FA Remastered variant: short enough for the original's chat window, and our changes are not maudlin27's to answer for (the original text names AI: Normal and AI: Easy)
-        local sMessage = 'This is M28AI by maudlin27, changed by FA Remastered. Problems? Please tell FA Remastered.'
-        M28Chat.SendMessage(aiBrain, 'SteamCompatibility', sMessage, 2, 10)
+        --FA Remastered variant: the line at the start that names M28AI and its author is said by hook/lua/simInit.lua (here it was lost where M28's players think apart)
     elseif M28Utilities.bLoudModActive or M28Utilities.bQuietModActive then
         --Probably done enough testing that can drop the warning now
         --M28Chat.SendMessage(aiBrain, 'LOUDCompatibility', 'M28AI was originally developed for FAF.  It should be compatible with LOUD but less testing has been done - message maudlin27 on discord with the replay if you come across issues', 2, 10)

@@ -40,6 +40,23 @@ function BeginSession()
     M28BeginSession()
     M28Events.OnGameStart()
     import('/mods/m28-variant/lua/AI/M28VariantNavAhead.lua').GenerateAhead() --FA Remastered variant: the navigational mesh made ahead, while the game still loads (M28VariantNavAhead.lua)
+    --FA Remastered variant: without FAF a line in the chat says once whose AI this is. Said here, in the match's own state, since what M28's players say where
+    --they think apart (think.lua) does not reach the chat. Short enough for the original's chat window; our changes are not maudlin27's to answer for
+    if import('/mods/m28-variant/lua/AI/M28Utilities.lua').bSteamActive then
+        ForkThread(function()
+            WaitSeconds(5)
+            for _, oBrain in ArmyBrains do
+                local sPersonality = (ScenarioInfo.ArmySetup[oBrain.Name] or {}).AIPersonality
+                if (sPersonality == 'm28ai' or sPersonality == 'm28aie') and not(ScenarioInfo.ArmySetup[oBrain.Name].Human) then
+                    local sMessage = 'This is M28AI by maudlin27, changed by FA Remastered. Problems? Please tell FA Remastered.'
+                    Sync.AIChat = Sync.AIChat or {}
+                    table.insert(Sync.AIChat, {group = 'all', text = sMessage, sender = oBrain.Nickname})
+                    LOG('M28 variant: said in the chat by '..oBrain.Nickname..': '..sMessage)
+                    break
+                end
+            end
+        end)
+    end
 end
 
 local M28OldOnCreateArmyBrain = OnCreateArmyBrain
