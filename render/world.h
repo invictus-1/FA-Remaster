@@ -118,7 +118,7 @@ class World {
   struct Options {
     std::string displayTable;        // the engine's tools/dump_display.lua log, or empty (models.h)
     float lodPixels = 0;             // the ground's quad size on screen; 0: the default
-    // normals | all | albedo | off | corner (main.cpp says what each is); empty: as the map's entry in the remastered
+    // normals | all | albedo | off | corner | own (main.cpp says what each is); empty: as the map's entry in the remastered
     // ground's remap.json says ("decals"), else normals
     std::string mapDecals;
     std::string decalFilter;         // only the map's decals whose texture's name holds this
