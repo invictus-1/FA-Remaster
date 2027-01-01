@@ -11,6 +11,7 @@ Entries = {
     { date = "2026-12-31", lines = {
         -- (stays the first line of the newest entry until the release: the launcher shows that one beside its Update button)
         "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
+        "50 units and buildings got another pass: 30 UEF, 11 Cybran and 9 Aeon, closer to the original and with finer details.",
         "We went through the original again, point by point: what it shows over the battlefield, what a click finds and what you hear. The changes below bring this game closer to it. Several were asked for on GitHub, thank you!",
         "The bars over units have the original's height, colours and order, and aircraft show their fuel.",
         "Units that are still being built and aircraft aboard a carrier have no icon, and the icon under the mouse stands above all others.",
@@ -24,6 +25,7 @@ Entries = {
         "New in the lobby: Fog of War has the choice Black until Seen. Ground your army has never seen is black until it does, on the minimap too. Asked for by NukemD, thank you!",
         "Lakes no longer turn flat white when the sun or the moon shines on them: you see the water and a soft sheen. On the open sea and in bays the sun and moon keep their bright path, and from high up the hard white dots of sunlight have become a soft shimmer.",
         "Sound: when many units fire at the same moment, the same shot plays once and not many times over. A large base hums more quietly, and the sound stops while the game is minimised.",
+        "Updates are much smaller from now on: the launcher downloads only the files that changed.",
         "Fixed: without FAF, buildings made no working sound. In a replay with FAF, buildings of an army you no longer looked through could still be heard.",
         "Fixed: in rare cases the game crashed when you left a match loaded from a saved game.",
         "Fixed: with Map Edge on the original's machinery, some of the trees on the map lay bent to the ground.",
