@@ -448,7 +448,7 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
       dry[at] = 1 - wet[at];
     }
   // [flatbeach] (a dip in the flat land a few hundredths under the sea's level showed as a small pool with a white rim, in the middle
-  // of the snow: Chris, 2027-01-01. Water of less than 150 square units and nowhere 0.15 deep counts as dry land there; the
+  // of the snow: Chris, 2027-01-01. Water of less than 150 square units and nowhere 0.12 deep counts as dry land there; the
   // run-up's fall over the land, flat_beach.h, takes the water's surface below it)
   if (work->flat) {
     std::vector<uint8_t> seen(count, 0);
@@ -468,7 +468,7 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
             if (wet[next] && !seen[next]) seen[next] = 1, body.push_back(next);
           }
       }
-      if (static_cast<float>(body.size()) * cell * cell < 150.0f && deepest < 0.15f)
+      if (static_cast<float>(body.size()) * cell * cell < 150.0f && deepest < 0.12f)
         for (size_t at : body) wet[at] = 0, dry[at] = 1;
     }
   }
