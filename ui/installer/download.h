@@ -27,6 +27,8 @@
 #include "install.h"
 #include "net.h"
 
+#include <set>
+
 namespace fas {
 
 struct ListPart {
