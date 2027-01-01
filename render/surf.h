@@ -448,6 +448,9 @@ class Surf {
   // in): World::Begin narrows the ground's own wet band by as much (the view's shore.z), the water's pass reads it as
   // surfLook3.y.
   float WetShare() const { return Active() ? fade_ : 0.0f; }
+  // [flatbeach] How high over the water the ground's own wet band reaches while the surf wets the beach: what a calm bay keeps, and
+  // next to nothing on a map with wide flat beaches, which that height took in whole.
+  float GroundBand() const { return flat_ ? 0.05f : 0.3f; }
 
   // The waves' timing (the shader's SurfOffset, SurfStrength): how far ahead a place's waves are (cycles), how big
   // wave n is at a place. [coast] For a place on the waterline (the spray's): its stretch of shore's timing and size of
@@ -524,6 +527,7 @@ class Surf {
     std::vector<uint16_t> texels;
     std::vector<Spot> spots;
     float ms = 0;
+    bool flat = false;  // [flatbeach] (the map has wide flat beaches: surf.cpp)
     bool ok = false;
   };
   static void WorkOutField(FieldWork* work, int debug);
@@ -539,6 +543,7 @@ class Surf {
 
   gfx::Device* device_;
   const MapData* map_ = nullptr;
+  bool flat_ = false;       // [flatbeach] (TakeField)
   bool tried_ = false;      // the field worked out (or found to need none)
   gfx::Texture field_;
   float area_[4] = {0, 0, 1, 1};

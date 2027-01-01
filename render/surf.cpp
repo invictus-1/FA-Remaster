@@ -595,6 +595,21 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
       if (dx * dx + dz * dz < 64.0f * 64.0f) lake[i] = lake[static_cast<size_t>(there)];
     }
   }
+  // [flatbeach] (the beach's wetness goes by height over the water, SurfWetAt: a beach rising a few tenths of a unit over 30 units
+  // was wet all over, dark and blotchy. On a map that has such beaches - over 1,000 square units of ground less than 0.3 over the
+  // water and more than 6 units from it - the distance from the water counts up faster there from 2 units inland on, so that
+  // SurfWetAt's limit inland, 6 to 14, is met at 3 to 6. Steeper ground, and every other map, as it was)
+  {
+    size_t low = 0;
+    for (size_t i = 0; i < count; ++i)
+      if (!wet[i] && distance[i] < -6 && ground[i] - level < 0.3f) ++low;
+    work->flat = static_cast<float>(low) * cell * cell > 1000.0f;
+    for (size_t i = 0; work->flat && i < count; ++i) {
+      const float inland = -distance[i];
+      if (wet[i] || inland <= 2) continue;
+      distance[i] -= (inland - 2) * 2 * (1 - Smooth(0.04f, 0.1f, (ground[i] - level) / inland));
+    }
+  }
   // the texture: distance, depth, steepness, openness (a lake's below 0: surf.h, SurfOpen)
   std::vector<uint16_t> texels(count * 4);
   for (size_t i = 0; i < count; ++i) {
@@ -722,6 +737,7 @@ bool Surf::TakeField() {
   area_[2] = 1 / (static_cast<float>(work->w) * work->cell);
   area_[3] = 1 / (static_cast<float>(work->h) * work->cell);
   spots_ = std::move(work->spots);
+  flat_ = work->flat;  // [flatbeach]
   fieldMs = work->ms;
   const float took = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
   if (debug_)
