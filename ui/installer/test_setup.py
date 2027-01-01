@@ -3344,7 +3344,7 @@ def main():
         about = open(exe, "rb").read()
         stamp = struct.unpack_from("<I", about, struct.unpack_from("<I", about, 0x3C)[0] + 8)[0]
         check(f"{label}: the header's time is the build's, and the version information is whole", 1767225600 < stamp < os.path.getmtime(exe) + 5 and
-              all((w + "\0").encode("utf-16le") in about for w in ("1.0.0.0", "InternalName", "FA Remastered: setup, launcher and uninstaller")), time.ctime(stamp))
+              all((w + "\0").encode("utf-16le") in about for w in ("1.1.0.0", "InternalName", "FA Remastered: setup, launcher and uninstaller")), time.ctime(stamp))
         check(f"{label}: imports only Windows' own DLLs", all(re.match(r"^(api-ms-win-.*|kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|"
                                                                       r"d2d1|dwrite|windowscodecs|dwmapi|bcrypt|shcore|ucrtbase|msvcrt|ws2_32|ntdll)\.dll$", d) for d in dlls),
               ", ".join(dlls))
