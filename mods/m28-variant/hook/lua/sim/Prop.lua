@@ -25,8 +25,8 @@ local tellForget = rawget(_G, '__thinkForget')
 if tellForget then
     local M28NewProp = Prop
     Prop = Class(M28NewProp) {
-        SetMaxReclaimValues = function(self, timeMult, mass, energy)
-            M28NewProp.SetMaxReclaimValues(self, timeMult, mass, energy)
+        SetMaxReclaimValues = function(self, ...) --(FAF's takes three values, the game's own four: all are handed on)
+            M28NewProp.SetMaxReclaimValues(self, unpack(arg))
             tellForget(self)
         end,
     }
