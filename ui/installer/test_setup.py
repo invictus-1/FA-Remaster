@@ -686,7 +686,7 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
 
     # 10. A file two packs share stays when one of them drops it.
     shared = b"a file two packs share\n"
-    steps = [("a1", "shared-a", {"units/S/x.bin": shared, "units/S/a.bin": b"a"}), ("b", "shared-b", {"units/S/x.bin": shared, "units/S/b.bin": b"b"}),
+    steps = [("a1", "shared-a", {"units/S/x.bin": shared, "units/S/a.bin": b"a", "units/S/old/gone.bin": b"only the older one has it"}), ("b", "shared-b", {"units/S/x.bin": shared, "units/S/b.bin": b"b"}),
              ("a2", "shared-a", {"units/S/a.bin": b"a2"})]
     t = os.path.join(inst, "r10")
     codes = []
@@ -700,6 +700,7 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
     check("review 10: a file pack B also lists stays when pack A's newer version drops it",
           codes == [0, 0, 0] and os.path.isfile(os.path.join(t, "units", "S", "x.bin")) and open(os.path.join(t, "units", "S", "a.bin"), "rb").read() == b"a2",
           f"exits {codes}")
+    check("review 10: a file that only pack A's older version had is gone, and its folder", not os.path.exists(os.path.join(t, "units", "S", "old")))
 
     # 11. A shortcut taken over by a second install is left alone by the first one's uninstall.
     probe = os.path.join(logs, "r11_probe.log")
