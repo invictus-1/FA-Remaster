@@ -80,6 +80,7 @@ large), from inside the old folder:
   mv maps units units-faf units-mods packs <the new folder>/     (those of them that are there)
 Then ./get-art.sh in the new folder takes only the packs that have changed. Maps you added yourself lie in maps and come with it;
 copy your own mods across. Then delete the old folder. (Not over the old one: files the new version no longer has would stay behind.)
+Back to an older version: do not move a newer one's maps and units into it, get its own there with its ./get-art.sh.
 
 To remove it: ./install.sh --remove, then delete this folder. Settings, replays, logs and saved games are in
 ~/.local/share/FA Remastered (or in $XDG_DATA_HOME, where that is set), and stay there.

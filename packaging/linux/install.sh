@@ -73,6 +73,24 @@ vulkan=0
 for d in /usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib /lib64 /run/current-system/sw/lib; do [ -e "$d/libvulkan.so.1" ] && vulkan=1; done
 [ $vulkan = 1 ] || lack "Vulkan (Ubuntu, Debian: the package libvulkan1; Fedora: vulkan-loader; Arch: vulkan-icd-loader), and your card's driver"
 [ $lacks != 0 ] || say "  all there"
+
+# ---- remastered maps and units of a newer version beside this program (moved into an older one's folder) ----
+# (manifest.json says which program this is, packs/<name>.json which one a pack needs, each on a line of its own; no such line: 0.
+# Only what stands before the list of files is read: a file's entry never counts)
+number() { sed -n -e '/^[[:space:]]*"files"[[:space:]]*:/q' -e "s/^[[:space:]]*\"$1\"[[:space:]]*:[[:space:]]*\([0-9]\{1,9\}\)[[:space:]]*,\{0,1\}[[:space:]]*\$/\1/p" "$2" 2>/dev/null | head -n 1; }
+have=$(number program "$here/manifest.json") newer=''
+for f in "$here"/packs/*.json; do
+  [ -f "$f" ] || continue
+  needs=$(number needs_program "$f")
+  [ "${needs:-0}" -le "${have:-0}" ] || { f=${f##*/}; newer="$newer ${f%.json}"; }
+done
+if [ -n "$newer" ]; then
+  say "These remastered maps or units need a newer FA Remastered than the one in this folder:$newer"
+  say "Get the newest version: unpack it into a folder of its own, take the maps and units along (README.txt, \"A new version\")"
+  say "and run its install.sh. Or stay with this version and take the maps and units made for it: ./get-art.sh --from <the address of"
+  say "the packs.json published with this version>"
+  fail "stopped here: the applications menu and your files were left as they were"
+fi
 [ "$todo" != check ] || exit $((lacks > 0))
 
 # ---- the choice of files (install.cfg; what is not asked now stays as it was) ----
