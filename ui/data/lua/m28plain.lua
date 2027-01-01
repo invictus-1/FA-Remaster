@@ -49,9 +49,12 @@ function With(mods)
 end
 
 -- M28AI's own choices, which its lobby page offers with FAF: each as that page has it at first (without them it plays another way).
--- Taken out again when it does not play.
+-- What the setup has itself, such as the unit cap, stays the player's. Taken out again when M28AI does not play.
+local given = {}
 function Choices(options, plays)
-    local m28 = Mod()
+    for key in given do options[key] = nil end
+    given = {}
+    local m28 = plays and Mod()
     local file = m28 and m28.location .. '/lua/AI/LobbyOptions/lobbyoptions.lua'
     if not file or not DiskGetFileInfo(file) then return end
     local page = {}
@@ -59,6 +62,7 @@ function Choices(options, plays)
     for _, option in ipairs(page.AIOpts or {}) do
         local value = option.values[option.default]
         if type(value) == 'table' then value = value.key end
-        options[option.key] = plays and value or nil
+        if option.key == 'M28CombinedArmy' then value = 5 end  -- (off as on its page, and no button for it on the player's units)
+        if options[option.key] == nil then options[option.key], given[option.key] = value, true end
     end
 end
