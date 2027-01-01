@@ -234,6 +234,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
 - Legacy Campaign Look (2026-12-16, the renderer's [legacycampaign]): the campaign's maps in their original look
   (units and effects stay remastered); off, the remaster, unless a player turns it on; from the next map; Ground &
   Weather, `remaster_legacy_campaign` (`docs/ui-options-layout.md`, its section).
+- Legacy Map Look (2027-01-01): the same for the game's own skirmish maps, `remaster_legacy_maps`.
 - Lighting Prototype (Astra) (2026-12-16, the renderer's request 96): Off / Cinematic / Cinematic + Seton's Light, her
   lighting to compare with ours in the big test; off unless chosen; from the next map; Sky & Light,
   `remaster_light_prototype` (`docs/ui-options-layout.md`, its section).

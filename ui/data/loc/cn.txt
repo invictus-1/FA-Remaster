@@ -2366,3 +2366,9 @@ tr: 正在准备新的图形设置
 
 en: The picture stands still meanwhile, the game goes on
 tr: 画面暂时静止，游戏仍在继续
+
+en: Legacy Map Look
+tr: 经典地图外观
+
+en: The game's own skirmish maps in their original look: their own ground, props and light. Units and effects stay remastered. Off: our remastered maps, where they are installed. Applies from the next map.
+tr: 游戏自带的遭遇战地图使用原版外观：沿用其自身的地表、装饰物与光照。单位与特效保持重制版。关闭：使用我们的重制版地图（若已安装）。从下一张地图开始生效。
