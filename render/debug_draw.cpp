@@ -90,14 +90,14 @@ void DebugDraw::Box(Vec3 center, Vec3 half, uint32_t color) {
   }
 }
 
-void DebugDraw::Flush(const View& view) {
+void DebugDraw::Flush(const View& view, bool keep) {
   if (!solidVertices_.empty()) {
     device_->SetPipeline(solid_);
     device_->SetConstants(0, &view.constants, sizeof view.constants);
     device_->UpdateBuffer(solidBuffer_, solidVertices_.data(), static_cast<uint32_t>(solidVertices_.size() * sizeof(Vertex)));
     device_->SetVertexBuffer(solidBuffer_);
     device_->Draw(static_cast<uint32_t>(solidVertices_.size()));
-    solidVertices_.clear();
+    if (!keep) solidVertices_.clear();
   }
   if (!wide_lines_.empty()) {
     // each a ribbon across the line of sight, as wide at either end as its pixels are there
@@ -128,7 +128,7 @@ void DebugDraw::Flush(const View& view) {
     device_->UpdateBuffer(wideBuffer_, wideVertices_.data(), static_cast<uint32_t>(wideVertices_.size() * sizeof(Vertex)));
     device_->SetVertexBuffer(wideBuffer_);
     device_->Draw(static_cast<uint32_t>(wideVertices_.size()));
-    wideVertices_.clear();
+    if (!keep) wideVertices_.clear();
   }
   if (!lineVertices_.empty()) {
     device_->SetPipeline(lines_);
@@ -136,7 +136,7 @@ void DebugDraw::Flush(const View& view) {
     device_->UpdateBuffer(lineBuffer_, lineVertices_.data(), static_cast<uint32_t>(lineVertices_.size() * sizeof(Vertex)));
     device_->SetVertexBuffer(lineBuffer_);
     device_->Draw(static_cast<uint32_t>(lineVertices_.size()));
-    lineVertices_.clear();
+    if (!keep) lineVertices_.clear();
   }
 }
 

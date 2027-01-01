@@ -646,6 +646,8 @@ class World {
     const float u = x / static_cast<float>(map.width), v = z / static_cast<float>(map.height);
     return !sight.ExploredAt(u, v) && !sight.SeenAt(u, v);
   }
+  // Is what the interface stands on the ground drawn after the fog of war's pass (a game that keeps ground never seen black)?
+  bool MarksOverFog() const { return unexplored && haveMap_ && sight.On() && sightShown; }
   bool OutsidePlayable(float x, float z) const {
     return playable[2] > playable[0] && (x < playable[0] || z < playable[1] || x > playable[2] || z > playable[3]);
   }
@@ -946,6 +948,7 @@ class World {
   StrategicIcons icons;
   DebugDraw draw;
   DebugDraw drawOnWater;  // [waterguide] the guides on the water's surface, drawn after it
+  DebugDraw drawOnBlack;  // the interface's guides and rings on ground never seen (`unexplored`), drawn over its black
   AmbientOcclusion ao;
   Post post;
   // [shadowmask] The sun's shadow on the ground worked out once a visible pixel (sun_mask.h): before the scene, the ground's

@@ -82,6 +82,7 @@ World::World(gfx::Device* device, const moho::Vfs* vfs)
       icons(device, vfs),
       draw(device),
       drawOnWater(device),
+      drawOnBlack(device),
       ao(device),
       post(device),
       sunMask(device),  // [shadowmask]
@@ -251,7 +252,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       if (open) device->EndPipelineBatch(nullptr);
     }
   } batch{device_};
-  if (!draw.Init(error) || !drawOnWater.Init(error) || !meshes.Init(error) || !particles.Init(error) || !ribbons.Init(error) || !decals.Init(error) || !icons.Init(error) ||
+  if (!draw.Init(error) || !drawOnWater.Init(error) || !drawOnBlack.Init(error) || !meshes.Init(error) || !particles.Init(error) || !ribbons.Init(error) || !decals.Init(error) || !icons.Init(error) ||
       !ao.Init(error) || !air.Init(error) || !clouds.Init(error) || !motion.Init(error) || !post.Init(error) || !upscaler.Init(error) || !skyDraw.Init(error) || !falling.Init(error) || !sight.Init(error) || !shafts.Init(error) || !tracks.Init(error) || !wakes.Init(error) || !ranges.Init(error) || !placedDraw.Init(error) || !orders.Init(error) || !outlines.Init(error)) {
     *error = "shader: " + *error;
     return false;
@@ -3434,8 +3435,12 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     return waves && p.y > map.water.elevation - 0.05f && p.y < map.water.elevation + 0.05f &&
            map.Height(Clamp(p.x, 0, static_cast<float>(map.width)), Clamp(p.z, 0, static_cast<float>(map.height))) < map.water.elevation;
   };
+  // (with `unexplored`: a guide on ground never seen is drawn over its black, after the fog of war's pass)
+  const auto inBlack = [&](Vec3 a, Vec3 b) { return MarksOverFog() && (NeverSeen(a.x, a.z) || NeverSeen(b.x, b.z)); };
   for (const Line& l : lines) {
-    if (l.width > 1.25f && (afloat(l.a) || afloat(l.b))) {  // [waterguide]
+    const bool black = inBlack(l.a, l.b);
+    DebugDraw& draw = black ? drawOnBlack : this->draw;
+    if (!black && l.width > 1.25f && (afloat(l.a) || afloat(l.b))) {  // [waterguide]
       const float pull = std::max(guidePull, 0.0f);
       const uint32_t c = swapped(l.color);
       if (pull > 0) drawOnWater.WideLine(l.a + lift, l.b + lift, 0xff000000u | ((((c >> 16) & 0xffu) / 5) << 16) | ((((c >> 8) & 0xffu) / 5) << 8) | ((c & 0xffu) / 5), l.width + 2, pull * 0.97f);
@@ -3458,7 +3463,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
       const float a = static_cast<float>(i) / static_cast<float>(pieces) * 6.2831853f;
       Vec3 p{r.centre.x + std::cos(a) * r.radius, 0, r.centre.z + std::sin(a) * r.radius};
       p.y = (haveMap_ ? GroundHeight(Clamp(p.x, 0, static_cast<float>(map.width)), Clamp(p.z, 0, static_cast<float>(map.height))) : r.centre.y) + 0.2f;
-      if (i) draw.Line(before, p, swapped(r.color));
+      if (i) (inBlack(before, p) ? drawOnBlack : draw).Line(before, p, swapped(r.color));
       before = p;
     }
   }
@@ -7864,7 +7869,7 @@ void World::Render() {
   meshes.cloakBehind = {};
   // (with `unexplored` what the interface itself stands on the ground - the marks of an order, pings, the building about to be
   // placed - comes after the fog of war's pass: before it, it was black with the ground never seen)
-  const bool marksOverFog = unexplored && haveMap_ && sight.On() && sightShown;
+  const bool marksOverFog = MarksOverFog();
   const auto drawPlaced = [&] {
     if (!placed.empty() || placedDraw.AnyTaken())  // [pings] (and the CommandFeedback models taken: placed.h)
       placedDraw.Draw(view, placed, lights.night, PlacedMeshes::DepthPull(camera.zNear, placing.distance));
@@ -8076,10 +8081,19 @@ void World::Render() {
     if (marksOverFog) {
       post.ContinueScene();
       lights.Bind();
+      if (drawOnBlack.Any()) {
+        drawOnBlack.Flush(view, temporalNow_);
+        if (temporalNow_) {  // (over the kept picture too: they stand still, as the fog does)
+          if (post.BeginKept(true)) drawOnBlack.Flush(view, true);
+          post.ContinueScene();
+          lights.Bind();
+        }
+      }
       drawPlaced();
       if (!ghosts.empty()) drawGhosts();
     }
   }
+  drawOnBlack.Clear();
   if (haveMap_ && playable[2] > playable[0]) {  // what lies beyond the part of the map that can be played now
     post.BeginColorOnly();
     sight.DrawBoundary(view, camera, post.Depth(), playable, static_cast<float>(map.width), static_cast<float>(map.height), BeyondShown());
