@@ -80,7 +80,7 @@ compiled at start by the `d3dcompiler_47.dll` that is part of Windows.
                [--preview <unit id>=<folder>] [--place <unit id>] [--at x,z] [--heading 25] [--pitch 32]
                [--crowd <unit id>=<count>] [--turn <bone>] [--bones]
                [--emit <emitter>]... [--emit-scale 1] [--beam <blueprint>]... [--trail <blueprint>]...
-               [--picture <file.png>] [--lights <n>] [--hide particles,bands,decals] [--map-decals normals|all|albedo|off|own|mixed] [--decal-filter <name part>]
+               [--picture <file.png>] [--lights <n>] [--hide particles,bands,decals] [--map-decals normals|all|albedo|off] [--decal-filter <name part>]
                [--detail 1] [--msaa 4] [--ao 1]
                [--look modern|original] [--noshadows] [--noicons] [--icon-scale <n>]
                [--sun 1.4] [--sky 1.1] [--exposure 0.55] [--reflection 0.7]
