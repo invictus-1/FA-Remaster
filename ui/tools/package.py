@@ -2088,6 +2088,37 @@ def cut_pack(path, part_bytes, part_paths, write):
     return whole.hexdigest(), parts
 
 
+def pack_pieces(path):
+    """What an update needs to take a pack apart without all of it (download.h): its first entry (pack.json) and its last
+    (pack-files.json) with the directory, each with its sha256. {} where those are too large for the setup."""
+    with zipfile.ZipFile(path) as z:
+        at = [m.header_offset for m in z.infolist()]
+    size = os.path.getsize(path)
+    if at != sorted(at) or at[0] != 0 or at[1] > 4 << 20 or size - at[-1] > 64 << 20:
+        return {}
+    with open(path, "rb") as f:
+        head = f.read(at[1])
+        f.seek(at[-1])
+        tail = f.read()
+    return {"head_bytes": at[1], "head_sha256": hashlib.sha256(head).hexdigest(), "tail_at": at[-1], "tail_sha256": hashlib.sha256(tail).hexdigest()}
+
+
+def pack_changes(path, listing, before):
+    """About what an install of the pack `before` lacks of this one: the bytes of the entries to fetch and of the files to
+    write (the setup looks at the files themselves; this is what it says beforehand)."""
+    what = lambda f: (f.get("full_sha256") or (f.get("reduced") or {}).get("full_sha256"), None if "top_of" in f else f["sha256"])
+    _, old = pack_identity(before)
+    there = {f["path"]: what(f) for f in old.get("files", [])}
+    with zipfile.ZipFile(path) as z:
+        size = {m.filename: m.compress_size + len(m.filename) + 30 for m in z.infolist()}
+    fetch, writes = set(), 0
+    for f in listing.get("files", []):
+        if there.get(f["path"]) != what(f):
+            fetch.add(f.get("copy_of") or f["path"])
+            writes += int(f["full_bytes"] if "top_of" in f else f["bytes"])
+    return {"bytes": sum(size[n] for n in fetch), "writes": writes}
+
+
 def name_pairs(values, what):
     """--title name=Text / --requires name=a,b: {name: text}."""
     out = {}
@@ -2248,6 +2279,18 @@ def cmd_publish(a):
     setup = os.path.abspath(a.setup) if a.setup else None
     if setup and not os.path.isfile(setup):
         fail(f"--setup {setup}: no such file")
+    # An earlier release's packs: named under "packs" at that release's own address, for the launchers that came with it
+    # (they take whole packs only: they find theirs up to date, fetch the program, and the new launcher offers the rest).
+    earlier = None
+    if bool(a.before) != bool(a.before_url):
+        fail("--before and --before-url go together")
+    if a.before:
+        with open(a.before, encoding="utf-8") as f:
+            earlier = json.load(f)
+        if earlier.get("format") != LIST_FORMAT or "packs_now" in earlier or not earlier.get("packs"):
+            fail(f"--before {a.before}: not a list whose packs are its own release's")
+        for q in (q for p in earlier["packs"] for q in p["parts"]):
+            q["url"] = a.before_url.rstrip("/") + "/" + urllib.parse.quote(q["name"])
     nfiles = sum(p["nparts"] for p in packs.values()) + 1 + bool(setup)
     if nfiles > RELEASE_MAX_FILES:
         fail(f"the release would hold {nfiles} files ({nfiles - 1} parts and {LIST_NAME}): GitHub takes at most "
@@ -2259,7 +2302,8 @@ def cmd_publish(a):
     if os.path.isfile(list_path):
         try:
             with open(list_path, encoding="utf-8") as f:
-                old = {p["name"]: p for p in json.load(f).get("packs", [])}
+                doc = json.load(f)
+                old = {p["name"]: p for p in doc.get("packs_now", doc.get("packs", []))}
         except (OSError, ValueError, KeyError, TypeError) as e:
             say(f"WARNING: the {LIST_NAME} already there is unreadable ({e}): every pack's parts are written")
     commit, _ = commit_info()
@@ -2294,10 +2338,20 @@ def cmd_publish(a):
             "installed_bytes": sum(int(f["full_bytes"] if "top_of" in f else f["bytes"]) for f in files), "file_count": len(files),
             "pack_made": p["info"].get("made", ""), "pack_commit": p["info"].get("commit", ""),
             "requires": requires.get(name, []), "optional": name in optional, "group": p["group"], "base": p["base"],
-            "parts": parts})
+            "parts": parts, **pack_pieces(p["path"])})
+        olds = os.path.join(a.before_packs, os.path.basename(p["path"])) if a.before_packs else ""
+        if earlier and os.path.isfile(olds) and "head_bytes" in entries[-1]:
+            was = next((x for x in earlier["packs"] if x["name"] == name), None)
+            if was and was["sha256"] != whole:
+                if cut_pack(olds, 1 << 50, ["-"], write=False)[0] != was["sha256"]:
+                    fail(f"--before-packs: {olds} is not the pack {a.before} names")
+                entries[-1]["from"] = [{"sha256": was["sha256"], **pack_changes(p["path"], p["listing"], olds)}]
+                say(f"{name}: an update from the earlier release's: about {entries[-1]['from'][0]['bytes'] / 1e6:.1f} MB")
         states.append((name, state, parts))
         say(f"{name}: {state} ({len(parts)} parts, {p['size'] / 1e6:.1f} MB, sha256 {whole[:16]}...)")
     doc = {"format": LIST_FORMAT, "product": "FA Remastered", "made": utc_text(), "commit": commit, "packs": entries}
+    if earlier:
+        doc.update(packs=earlier["packs"], packs_now=entries)
     if setup:
         doc["core"] = core_entry(setup, SETUP_NAME, a.base_url)
         there = os.path.join(out, SETUP_NAME)
@@ -2725,6 +2779,10 @@ def main():
     p.add_argument("--out", required=True, help="the folder of the release's files")
     p.add_argument("--setup", help="the release's setup (build_setup.py --payload): copied into --out as " + SETUP_NAME +
                                    " and named in the list, so that the launcher can update the program from it")
+    p.add_argument("--before", help="an earlier release's packs.json, whose launcher knows whole packs only: its packs stay listed under "
+                                    "\"packs\", this release's go under \"packs_now\"")
+    p.add_argument("--before-url", help="that release's download address (its parts stay there)")
+    p.add_argument("--before-packs", help="the folder of that release's pack files: the list then says about how much of each has changed")
     p.add_argument("--part-bytes", type=int, default=PART_BYTES,
                    help=f"the size of a part (default {PART_BYTES} = 1 GiB; under {RELEASE_MAX_BYTES} = 2 GiB, GitHub's limit)")
     p.add_argument("--base-url", help="the release's download address; each part's url is <base>/<part> (without: the bare "

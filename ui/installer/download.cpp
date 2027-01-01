@@ -15,6 +15,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <thread>
 
 #include <winioctl.h>
 
@@ -139,6 +140,22 @@ bool HashHandle(HANDLE h, uint64_t n, Sha256* a, Sha256* b, const std::atomic<bo
         }
     }
     return ok;
+}
+
+// The sha256 of [from, to) of an open file; empty when it cannot be read.
+std::string HashSpan(HANDLE f, uint64_t from, uint64_t to) {
+    Sha256 h;
+    std::vector<uint8_t> b(1u << 20);
+    for (; from < to;) {
+        OVERLAPPED ov{};
+        ov.Offset = (DWORD)from;
+        ov.OffsetHigh = (DWORD)(from >> 32);
+        DWORD got = 0;
+        if (!ReadFile(f, b.data(), (DWORD)std::min<uint64_t>(b.size(), to - from), &got, &ov) || !got) return {};
+        h.Update(b.data(), got);
+        from += got;
+    }
+    return h.Hex();
 }
 
 // The same for a file by its name.
@@ -332,7 +349,8 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
     if (j.Str("format") != "fapack-list 1") return bad("its format is not \"fapack-list 1\"");
     L.made = j.Str("made");
     L.commit = j.Str("commit");
-    const Json* packs = j.Find("packs");
+    const Json* packs = j.Find("packs_now");  // (this release's, where "packs" names an earlier one's: download.h)
+    if (!packs) packs = j.Find("packs");
     if (!packs || packs->type != Json::Array) return bad("it holds no packs");
     std::set<std::string> seen, part_names;
     for (auto& p : packs->arr) {
@@ -397,6 +415,20 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
             total += lq.bytes;
             lp.parts.push_back(std::move(lq));
         }
+        // (the pieces, all or none of their fields)
+        if (p.Find("head_bytes")) {
+            const int64_t h = p.Int("head_bytes", -1), t = p.Int("tail_at", -1);
+            lp.head_sha256 = p.Str("head_sha256");
+            lp.tail_sha256 = p.Str("tail_sha256");
+            if (h <= 0 || t < h || (uint64_t)t >= lp.bytes || h > (4ll << 20) || lp.bytes - (uint64_t)t > (64ull << 20) || !Sha256Text(lp.head_sha256) || !Sha256Text(lp.tail_sha256))
+                return bad(lp.name + ": its head or tail is not right");
+            lp.head_bytes = (uint64_t)h, lp.tail_at = (uint64_t)t;
+            if (const Json* from = p.Find("from"); from && from->type == Json::Array)
+                for (auto& q : from->arr) {
+                    const int64_t n = q.Int("bytes", -1), w = q.Int("writes", -1);
+                    if (n >= 0 && w >= 0 && (uint64_t)n <= lp.bytes && Sha256Text(q.Str("sha256"))) lp.from[q.Str("sha256")] = {(uint64_t)n, (uint64_t)w};
+                }
+        }
         if (total != lp.bytes) return bad(lp.name + ": its parts hold " + std::to_string(total) + " bytes, the pack " + std::to_string(lp.bytes));
         L.packs.push_back(std::move(lp));
     }
@@ -424,6 +456,14 @@ std::wstring PartSource(const std::wstring& list_source, const std::string& url)
 }
 
 // ---- Choices -----------------------------------------------------------------------------------------------------
+
+namespace {
+// Whether a pack may come in pieces: the list names them, no part of it lies beside the setup, and its files are all its own.
+bool InPieces(const Choice& c) {
+    return c.listed && !c.beside_matches && c.lp.head_bytes && c.kind != "units-mods" &&
+           std::all_of(c.beside_parts.begin(), c.beside_parts.end(), [](const std::wstring& p) { return p.empty(); });
+}
+}  // namespace
 
 void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir, const std::wstring& target) {
     const std::wstring work = Join(target, L"packs\\download");
@@ -454,8 +494,9 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
                 b.Str("textures") != "full" || b.Str("hd_installed") != c.name)
                 c.state = Choice::Update;
         }
-        c.installed_bytes = c.listed ? c.lp.installed_bytes : c.disk.bytes;
-        c.download_bytes = 0;
+        c.installed_bytes = c.writes = c.listed ? c.lp.installed_bytes : c.disk.bytes;
+        c.download_bytes = c.whole_bytes = 0;
+        c.by_pieces = false;
         c.beside_parts.assign(c.listed ? c.lp.parts.size() : 0, std::wstring());
         if (!c.listed || c.beside_matches) continue;
         for (size_t k = 0; k < c.lp.parts.size(); ++k) {
@@ -467,8 +508,18 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
             uint64_t have = FileSize(f + L".partial");
             c.download_bytes += have != UINT64_MAX && have <= q.bytes ? q.bytes - have : q.bytes;
         }
+        c.whole_bytes = c.download_bytes;
+        if (auto f = c.lp.from.find(rec_sha); f != c.lp.from.end() && InPieces(c) && f->second.bytes < c.whole_bytes) {
+            c.download_bytes = f->second.bytes;
+            c.writes = f->second.writes;
+            c.by_pieces = true;
+        }
     }
     for (auto& c : choices) {
+        // (the full textures of a part that gets its changed files: none of theirs changed, all stay as they are)
+        if (c.group == "hd" && c.listed && c.state == Choice::Installed && InPieces(c) &&
+            std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.state == Choice::Update && b.by_pieces; }))
+            c.by_pieces = true, c.download_bytes = c.writes = 0;
         c.old_hd = c.group == "hd" && c.listed && std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && b.newer_here; });
         if (c.old_hd && c.state == Choice::Update) c.state = Choice::Installed;
     }
@@ -897,21 +948,32 @@ Fetched FetchPack(Http& http, const Choice& c, const std::wstring& work, Progres
 
 // ---- The program from the release's setup ------------------------------------------------------------------------
 
+// What a span belongs to: its word for the log, where the source's first byte lies in the file filled (a pack's part),
+// and whether the line, not the answer, was what failed.
+struct SpanOf {
+    std::string what = "program";
+    uint64_t base = 0;
+    uint64_t skips = 0;  // (a part) the bytes still asked of it after this span: not asked any more once it came whole
+    bool line = false;
+};
+
 // [from, to) of `src` (an address or a file) into the same place of `f`, tried again as a pack's part is. A server that
 // sends the whole file instead of the piece: all of it is taken (`whole`). Empty when it is there; else the error; ""
 // with prog.cancel set on a Cancel.
 std::string FetchSpan(Http& http, const std::wstring& src, HANDLE f, uint64_t from, uint64_t to, uint64_t total, Progress& prog,
-                      uint64_t cancel_after, bool& whole) {
+                      uint64_t cancel_after, bool& whole, SpanOf* of = nullptr) {
+    SpanOf program;
+    SpanOf& so = of ? *of : program;
     uint64_t at = from, end = to;
     std::string fatal;
     bool write_failed = false, full = false;
     auto put = [&](const uint8_t* d, size_t got) {
         const DWORD n = (DWORD)std::min<uint64_t>(got, end - at);
         OVERLAPPED ov{};
-        ov.Offset = (DWORD)at;
-        ov.OffsetHigh = (DWORD)(at >> 32);
+        ov.Offset = (DWORD)(so.base + at);
+        ov.OffsetHigh = (DWORD)((so.base + at) >> 32);
         DWORD w = 0;
-        if (n && (!WriteFile(f, d, n, &w, &ov) || w != n)) { write_failed = true; return false; }
+        if (n && (!WriteFile(f, d, n, &w, &ov) || w != n)) { write_failed = so.line = true; return false; }
         at += n;
         const uint64_t now = prog.dl_done.fetch_add(n) + n;
         prog.dl_pack_done += n;
@@ -942,11 +1004,12 @@ std::string FetchSpan(Http& http, const std::wstring& src, HANDLE f, uint64_t fr
             if (h.status >= 500 || h.status == 429) return false;
             if (h.status == 200) {
                 if (at == 0 && end == total) return true;
-                Log("program: the server sent the whole setup, not a piece of it: all of it is taken");
-                if (++restarts > 3) { fatal = "the server sends the setup only whole, and the line breaks each time"; return false; }
+                Log("%s: the server sent the whole file, not a piece of it: all of it is taken", so.what.c_str());
+                if (++restarts > 3) { fatal = "the server sends the file only whole, and the line breaks each time"; so.line = true; return false; }
+                if (!of) prog.dl_total = prog.dl_done + total;
+                else prog.dl_total += total - std::min(total, end - at + (whole ? 0 : so.skips));
                 whole = true;
                 at = 0, end = total;
-                prog.dl_total = prog.dl_done + total;
                 return true;
             }
             if (h.status == 206) {
@@ -965,37 +1028,35 @@ std::string FetchSpan(Http& http, const std::wstring& src, HANDLE f, uint64_t fr
         if (!fatal.empty()) return fatal;
         if (at >= before + (1u << 20)) tries = 0, wait = RetryWait();
         const std::string why = !r.error.empty() ? r.error : r.status == 200 || r.status == 206 ? "the answer ended early" : "the server answered " + std::to_string(r.status);
-        if (++tries > kRetries) return why + "; gave up after " + std::to_string(tries) + " attempts";
-        Log("program: %s at %llu; again in %.1f s (attempt %d of %d)", why.c_str(), (unsigned long long)at, wait, tries + 1, kRetries + 1);
+        if (++tries > kRetries) { so.line = true; return why + "; gave up after " + std::to_string(tries) + " attempts"; }
+        Log("%s: %s at %llu; again in %.1f s (attempt %d of %d)", so.what.c_str(), why.c_str(), (unsigned long long)at, wait, tries + 1, kRetries + 1);
         if (!WaitOrCancel(wait, prog.cancel)) return {};
         wait *= 2;
     }
     return {};
 }
 
-// The setup of the list's core, filled as far as this install needs it.
-struct CoreFetch {
-    const CoreEntry& core;
-    std::wstring src, file;     // where it is; <install>\packs\download\program-update.bin
+// A file of <install>\packs\download as large as the one it is made from, filled where it is needed.
+struct PieceFile {
+    std::wstring file;
+    uint64_t bytes;             // its size once whole
     Http& http;
     Progress& prog;
     uint64_t cancel_after;
-    Payload pay;                // the new version, read out of `file`
-    std::vector<size_t> need;   // pay.files not in the install folder as they are to be
-    uint64_t to_fetch = 0;
     std::string error;
     HANDLE f = INVALID_HANDLE_VALUE;
 
-    CoreFetch(const CoreEntry& c, const std::wstring& list, const std::wstring& work, Http& h, Progress& p, uint64_t ca)
-        : core(c), src(PartSource(list, c.url)), file(Join(work, kCoreFile)), http(h), prog(p), cancel_after(ca) {}
-    ~CoreFetch() { Close(); }
+    PieceFile(const std::wstring& at, uint64_t size, Http& h, Progress& p, uint64_t ca) : file(at), bytes(size), http(h), prog(p), cancel_after(ca) {}
+    PieceFile(const PieceFile&) = delete;
+    PieceFile& operator=(const PieceFile&) = delete;
+    ~PieceFile() { Close(); }
     void Close() {
         if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
         f = INVALID_HANDLE_VALUE;
     }
     bool Fail(const std::string& e) { Close(); if (!prog.cancel) error = e; return false; }
 
-    // The file of the setup's size, sparse where the drive can (a piece not fetched takes no room).
+    // The file of that size, sparse where the drive can (a piece not fetched takes no room).
     bool Open() {
         if (!DropForeignName(file)) return Fail("cannot remove " + Narrow(file) + ", which is not a file of the setup's");
         f = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -1003,7 +1064,7 @@ struct CoreFetch {
         BY_HANDLE_FILE_INFORMATION bi{};
         if (!GetFileInformationByHandle(f, &bi) || (bi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) || bi.nNumberOfLinks > 1)
             return Fail(Narrow(file) + " is a link or a second name of another file: not written");
-        if (((uint64_t)bi.nFileSizeHigh << 32 | bi.nFileSizeLow) != core.bytes) return Size();
+        if (((uint64_t)bi.nFileSizeHigh << 32 | bi.nFileSizeLow) != bytes) return Size();
         return true;
     }
     bool Size() {
@@ -1011,24 +1072,24 @@ struct CoreFetch {
         DWORD n = 0;
         bool ok = SetFilePointerEx(f, at, nullptr, FILE_BEGIN) && SetEndOfFile(f);
         DeviceIoControl(f, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &n, nullptr);
-        at.QuadPart = (LONGLONG)core.bytes;
+        at.QuadPart = (LONGLONG)bytes;
         ok = ok && SetFilePointerEx(f, at, nullptr, FILE_BEGIN) && SetEndOfFile(f);
         return ok || Fail("cannot write " + Narrow(file) + " (error " + std::to_string(GetLastError()) + ")");
     }
-    std::string Hash(uint64_t from, uint64_t to) {
-        Sha256 h;
-        std::vector<uint8_t> b(1u << 20);
-        for (; from < to;) {
-            OVERLAPPED ov{};
-            ov.Offset = (DWORD)from;
-            ov.OffsetHigh = (DWORD)(from >> 32);
-            DWORD got = 0;
-            if (!ReadFile(f, b.data(), (DWORD)std::min<uint64_t>(b.size(), to - from), &got, &ov) || !got) return {};
-            h.Update(b.data(), got);
-            from += got;
-        }
-        return h.Hex();
-    }
+    std::string Hash(uint64_t from, uint64_t to) { return HashSpan(f, from, to); }
+};
+
+// The setup of the list's core, filled as far as this install needs it.
+struct CoreFetch : PieceFile {
+    const CoreEntry& core;
+    std::wstring src;           // where it is (file: <install>\packs\download\program-update.bin)
+    Payload pay;                // the new version, read out of `file`
+    std::vector<size_t> need;   // pay.files not in the install folder as they are to be
+    uint64_t to_fetch = 0;
+
+    CoreFetch(const CoreEntry& c, const std::wstring& list, const std::wstring& work, Http& h, Progress& p, uint64_t ca)
+        : PieceFile(Join(work, kCoreFile), c.bytes, h, p, ca), core(c), src(PartSource(list, c.url)) {}
+
     // The setup's beginning and end, each checked; then what the payload holds and what of it this install lacks.
     bool Begin(const std::wstring& target) {
         if (src.empty()) return Fail("its address is neither http(s) nor a file beside the list");
@@ -1133,6 +1194,188 @@ struct CoreFetch {
     }
 };
 
+// ---- A pack in pieces ----------------------------------------------------------------------------------------------
+
+// A listed pack of which this install holds a version already: its contents, what of them is missing here, and those
+// entries alone in a file of the pack's size. The install reads that file as it reads a whole pack; each file's sha256
+// is the one pack-files.json gives it, and that list is checked by the sha256 packs.json gives for the pack's end.
+struct PackFetch : PieceFile {
+    const Choice& c;
+    PackInfo info;              // its pack.json; `have` the files found right (a pack of the full textures: its base's)
+    std::vector<PackFile> files;
+    std::vector<size_t> need;   // of `files`: the ones with an entry to fetch
+    uint64_t to_fetch = 0, writes = 0;  // the bytes to fetch, and the bytes of the files to be written
+    bool line = false;          // the line (or the drive) failed, not what came: a whole pack would fail as well
+
+    PackFetch(const Choice& ch, const std::wstring& work, Http& h, Progress& p, uint64_t ca)
+        : PieceFile(Join(work, Widen(ch.lp.parts.front().name) + L".pieces"), ch.lp.bytes, h, p, ca), c(ch) {}
+
+    // [a, b) of the pack, each part of it from the part it lies in. A part that came whole is not asked again.
+    std::string Fetch(const std::vector<std::pair<uint64_t, uint64_t>>& spans) {
+        uint64_t start = 0;
+        for (auto& q : c.lp.parts) {
+            const uint64_t end = start + q.bytes;
+            std::vector<std::pair<uint64_t, uint64_t>> in;
+            uint64_t left = 0;
+            for (auto& s : spans)
+                if (s.first < end && s.second > start) {
+                    in.push_back({std::max(s.first, start) - start, std::min(s.second, end) - start});
+                    left += in.back().second - in.back().first;
+                }
+            const std::wstring src = in.empty() ? std::wstring() : PartSource(c.list_source, q.url);
+            if (!in.empty() && src.empty()) return q.name + ": its address is neither http(s) nor a file beside the list";
+            SpanOf so;
+            so.what = "part " + q.name;
+            so.base = start;
+            bool whole = false;
+            for (auto& s : in) {
+                left -= s.second - s.first;
+                so.skips = left;
+                std::string w = FetchSpan(http, src, f, s.first, s.second, q.bytes, prog, cancel_after, whole, &so);
+                line = line || so.line;
+                if (!w.empty()) return q.name + ": " + w;
+                if (prog.cancel) return {};
+                if (whole) break;
+            }
+            start = end;
+        }
+        return {};
+    }
+    // The pack's first and last entry, checked; then its contents. `base`: (a pack of the full textures) its base's
+    // pieces, looked at before it. `full`: this pack's full textures come with it in this run.
+    bool Begin(const std::wstring& target, const PackFetch* base, bool full) {
+        if (!Open()) return false;
+        BY_HANDLE_FILE_INFORMATION bi{};
+        if (!GetFileInformationByHandle(f, &bi) || !(bi.dwFileAttributes & FILE_ATTRIBUTE_SPARSE_FILE)) return Fail("the drive keeps no file with gaps");
+        prog.dl_state = 1;
+        const struct { uint64_t from, to; const std::string& sha; } ends[] = {{0, c.lp.head_bytes, c.lp.head_sha256}, {c.lp.tail_at, bytes, c.lp.tail_sha256}};
+        for (auto& e : ends)
+            for (int wrong = 0; Hash(e.from, e.to) != e.sha; ++wrong) {
+                if (prog.cancel) return Fail("");
+                if (wrong == 2) return Fail("its first or last piece is not what the list names (sha256), twice");
+                prog.dl_total += e.to - e.from;
+                if (std::string w = Fetch({{e.from, e.to}}); !w.empty()) return Fail(w);
+            }
+        Close();
+        ZipReader z;
+        std::string err;
+        if (!z.Open(file, 0, 0, err)) return Fail("it " + err);
+        const ZipEntry *pj = z.Find("pack.json"), *pf = z.Find("pack-files.json");
+        if (!pj || !pf || pj->local != 0 || pf->local < c.lp.tail_at) return Fail("the list checks too little of it");
+        for (auto& e : z.Entries()) if (&e != pj && e.local < c.lp.head_bytes) return Fail("the list checks too little of it");
+        info = PackInfo{};
+        if (!ReadPackFiles(z, info, files)) return Fail(info.problem);
+        if (info.name != c.lp.name || info.kind != c.lp.kind || info.group != c.lp.group || (base && info.base != base->info.name)) return Fail("it names itself another pack than the list does");
+        // What of it is here as it is to be: looked at itself, not in the record. (Of a file that is not, the entry it is
+        // written from; a copy is written from another file's.)
+        if (!base && !Look(target, full)) return Fail("");
+        const std::map<std::string, FileStamp>& have = base ? base->info.have : info.have;
+        std::map<std::string, size_t> at;
+        for (size_t i = 0; i < files.size(); ++i) if (files[i].entry != SIZE_MAX) at[files[i].rel] = i;
+        std::set<size_t> want;
+        writes = 0;
+        for (size_t i = 0; i < files.size(); ++i) {
+            const PackFile& m = files[i];
+            if (have.count(FoldKey(base ? m.top_of : m.rel))) continue;
+            writes += base ? m.full_bytes : m.bytes;
+            want.insert(m.entry != SIZE_MAX ? i : at.at(m.copy_of));
+        }
+        prog.look_total = 0;
+        prog.dl_state = 2;
+        std::vector<uint8_t> buf;
+        need.clear();
+        for (size_t i : want) {
+            if (prog.cancel) return Fail("");
+            if (!EntryIsRight(z, files[i], buf)) need.push_back(i);  // (right: fetched by an earlier run)
+        }
+        to_fetch = 0;
+        for (auto& s : Spans(z)) to_fetch += s.second - s.first;
+        Log("pack %s: in pieces: %zu of %zu files are to be written, %zu entries to fetch, %s of %s", c.name.c_str(),
+            (size_t)std::count_if(files.begin(), files.end(), [&](const PackFile& m) { return !have.count(FoldKey(base ? m.top_of : m.rel)); }),
+            files.size(), need.size(), HumanBytes(to_fetch).c_str(), HumanBytes(bytes).c_str());
+        return true;
+    }
+    // Every file of the pack looked at in the install folder, several at a time; false on a Cancel.
+    bool Look(const std::wstring& target, bool full) {
+        struct Want { std::wstring path; uint64_t bytes; const std::string* sha; FileStamp stamp; bool right = false; };
+        std::vector<Want> ws;
+        uint64_t total = 0;
+        for (auto& m : files) {
+            const bool whole = full && m.reduced;
+            ws.push_back({Join(target, Widen(m.rel)), whole ? m.full_bytes : m.bytes, whole ? &m.full_sha256 : &m.sha256, {}});
+            total += ws.back().bytes;
+        }
+        prog.look_done = 0;
+        prog.look_total = total;
+        prog.dl_state = 2;
+        std::atomic<size_t> next{0};
+        auto work = [&] {
+            for (size_t i; (i = next++) < ws.size() && !prog.cancel;) {
+                Want& w = ws[i];
+                FileStamp after;
+                // (its time before and after the reading: a file written meanwhile is not one found right)
+                w.right = StampOf(w.path, w.stamp) && w.stamp.bytes == w.bytes && SameFile(w.path, w.bytes, *w.sha) && StampOf(w.path, after) && after == w.stamp;
+                prog.look_done += w.bytes;
+            }
+        };
+        std::vector<std::thread> ts;
+        for (unsigned k = std::min(4u, std::max(1u, std::thread::hardware_concurrency() / 2)); k > 1; --k) ts.emplace_back(work);
+        work();
+        for (auto& t : ts) t.join();
+        prog.look_total = 0;
+        for (size_t i = 0; i < ws.size(); ++i) if (ws[i].right) info.have[FoldKey(files[i].rel)] = ws[i].stamp;
+        return !prog.cancel;
+    }
+    // Where the needed entries lie (each up to the next one's start), those close together as one piece.
+    std::vector<std::pair<uint64_t, uint64_t>> Spans(const ZipReader& z) const {
+        std::vector<uint64_t> starts;
+        for (auto& e : z.Entries()) starts.push_back(e.local);
+        std::sort(starts.begin(), starts.end());
+        std::vector<std::pair<uint64_t, uint64_t>> out, joined;
+        for (size_t i : need) {
+            const uint64_t from = z.Entries()[files[i].entry].local;
+            auto next = std::upper_bound(starts.begin(), starts.end(), from);
+            out.push_back({from, next == starts.end() ? bytes : *next});
+        }
+        std::sort(out.begin(), out.end());
+        for (auto& s : out)
+            if (!joined.empty() && s.first <= joined.back().second + (256u << 10)) joined.back().second = std::max(joined.back().second, s.second);
+            else joined.push_back(s);
+        return joined;
+    }
+    // The needed entries fetched, each checked against the pack's list (wrong ones once again).
+    bool Rest() {
+        for (int round = 0;; ++round) {
+            ZipReader z;
+            std::string err;
+            if (!z.Open(file, 0, 0, err)) return Fail("it " + err);
+            if (round) {
+                prog.dl_state = 2;
+                std::vector<size_t> bad;
+                std::vector<uint8_t> buf;
+                for (size_t i : need) {
+                    if (prog.cancel) return Fail("");
+                    if (!EntryIsRight(z, files[i], buf)) bad.push_back(i);
+                }
+                need = bad;
+            }
+            if (need.empty()) return true;
+            if (round == 2) return Fail(files[need[0]].rel + " was wrong twice (its sha256 is not the one pack-files.json lists)");
+            const auto spans = Spans(z);
+            z.Close();
+            if (round) {
+                Log("pack %s: %zu file(s) came wrong: fetched again", c.name.c_str(), need.size());
+                for (auto& s : spans) prog.dl_total += s.second - s.first;
+            }
+            if (!Open()) return false;
+            prog.dl_state = 1;
+            if (std::string w = Fetch(spans); !w.empty()) return Fail(w);
+            if (prog.cancel) return Fail("");
+            Close();
+        }
+    }
+};
+
 }  // namespace
 
 // ---- The run -----------------------------------------------------------------------------------------------------
@@ -1212,11 +1455,54 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
     RefreshChoices(cs, Parent(ExePath()), target);
     uint64_t fetch = cf ? cf->to_fetch : 0, installed = !pay.present ? 0 : cf || pay.to_write ? pay.to_write : pay.bytes;
     if (cf && opt.keep_previous) installed = SatAdd(installed, pay.to_write);  // (about: the files they replace)
-    bool any_download = false;
+    bool any_download = std::any_of(cs.begin(), cs.end(), [](const Choice& c) { return c.listed && !c.beside_matches; }), work_there = cf != nullptr;
+    // The packs that are here in another version, or damaged: looked through for what is missing, which alone is fetched
+    // (PackFetch). Where that cannot be, the pack comes whole as any other.
+    std::vector<std::unique_ptr<PackFetch>> pieces(cs.size());
+    auto kept_here = [&](const Choice& c) { return IsFile(Join(target, L"packs\\" + Widen(c.name) + L".json")); };
+    auto line_failed = [&](size_t k, const std::string& why) {
+        for (size_t m = k; m < cs.size(); ++m) if (cs[m].listed && !cs[m].beside_matches) res.missing.push_back(cs[m].name);
+        res.downloaded = prog.dl_done;
+        res.parts_kept_in = work;
+        if (prog.cancel) return fail(kExitCancelled, "The install was cancelled during a download." + kept_parts);
+        return fail(kExitPartFailed, "A download failed: " + why + "." + kept_parts);
+    };
+    for (size_t k = 0; k < cs.size(); ++k) {
+        const Choice& c = cs[k];
+        if (!InPieces(c)) continue;
+        const PackFetch* base = nullptr;
+        bool full = false;
+        if (c.group == "hd") {
+            for (size_t m = 0; m < k; ++m) if (cs[m].name == c.lp.base && pieces[m]) base = pieces[m].get();
+            if (!base) continue;
+        } else {
+            if (!kept_here(c)) continue;
+            for (auto& h : cs) full = full || (h.group == "hd" && (h.listed ? h.lp.base : h.base) == c.name);
+        }
+        if (!work_there)
+            if (std::string w = work_folder(); !w.empty()) return fail(w == lock.Why() ? lock.Code() : kExitFailed, w);
+        work_there = true;
+        prog.dl_index = (int)k;
+        prog.dl_pack_done = prog.dl_pack_total = 0;
+        prog.SetItem(c.lp.parts.front().name);
+        auto p = std::make_unique<PackFetch>(c, work, http, prog, opt.test_cancel_after);
+        const double tb = Now();
+        const bool good = p->Begin(target, base, full);
+        if (!good && (prog.cancel || p->line)) return line_failed(k, p->error);
+        // (none of it here, or nearly all of it missing: whole. What of a base is kept is known, whichever way its hd pack comes)
+        if (!good || (base ? p->to_fetch > c.lp.bytes / 10 * 9 || c.whole_bytes < p->to_fetch : p->info.have.empty())) {
+            Log("pack %s: fetched whole: %s", c.name.c_str(), good ? "little or nothing of it is here" : p->error.c_str());
+            DeleteFileW(p->file.c_str());
+            continue;
+        }
+        Log("pack %s: looked through in %.1f s", c.name.c_str(), Now() - tb);
+        pieces[k] = std::move(p);
+    }
     // (the sizes come from the list: summed so that no sum wraps past 2^64 into a small number)
-    for (auto& c : cs) {
-        installed = SatAdd(installed, c.installed_bytes);
-        if (c.listed && !c.beside_matches) { fetch = SatAdd(fetch, c.download_bytes); any_download = true; }
+    for (size_t k = 0; k < cs.size(); ++k) {
+        const Choice& c = cs[k];
+        installed = SatAdd(installed, pieces[k] ? pieces[k]->writes : c.installed_bytes);
+        if (c.listed && !c.beside_matches) fetch = SatAdd(fetch, pieces[k] ? pieces[k]->to_fetch : c.whole_bytes);
     }
     uint64_t free = opt.test_free ? opt.test_free : FreeBytes(target);
     if (free < SatAdd(SatAdd(fetch, installed), 16u << 20))
@@ -1233,11 +1519,13 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
         std::vector<std::string> part_sha;  // per file (empty: not listed)
         std::string whole_sha;              // across the files (empty: not listed)
         std::vector<bool> ours;             // a part of the download folder (refused when it is a second name of a file)
+        struct Span { uint64_t from, to; std::string sha; };
+        std::vector<Span> spans;            // (a pack in pieces) its contents' list and directory, by which its files are checked
     };
     std::vector<Hold> holds;
     std::vector<std::wstring> ours;  // parts in the work folder: removed once installed
     prog.dl_total = prog.dl_done + fetch;
-    if (any_download && !cf)
+    if (any_download && !work_there)
         if (std::string w = work_folder(); !w.empty()) return fail(w == lock.Why() ? lock.Code() : kExitFailed, w);
     const double td = Now();
     if (cf) {
@@ -1275,9 +1563,49 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
         }
         prog.dl_index = (int)k;
         prog.dl_pack_done = 0;
-        prog.dl_pack_total = c.download_bytes;
+        prog.dl_pack_total = pieces[k] ? pieces[k]->to_fetch : c.whole_bytes;
         prog.SetItem(c.lp.parts.front().name);
-        Log("pack %s: %zu part(s), %s, %s to download", c.name.c_str(), c.lp.parts.size(), HumanBytes(c.lp.bytes).c_str(), HumanBytes(c.download_bytes).c_str());
+        PackInfo p;
+        p.file = c.name + " (downloaded)";
+        p.name = c.name;
+        p.kind = c.kind;
+        p.list_name = c.lp.name;
+        p.list_kind = c.lp.kind;
+        p.pack_sha256 = c.lp.sha256;
+        p.ok = true;
+        if (pieces[k]) {
+            PackFetch& pf = *pieces[k];
+            const double tp = Now();
+            const bool good = pf.Rest();
+            pf.Close();
+            if (good) {
+                Log("pack %s: its pieces ready in %.1f s", c.name.c_str(), Now() - tp);
+                res.fetched.push_back(c.name);
+                p.path = pf.file;
+                p.have = pf.info.have;
+                packs.push_back(p);
+                Hold hd;
+                hd.paths = {pf.file};
+                hd.sizes = {pf.bytes};
+                hd.part_sha = {""};
+                hd.ours = {true};
+                hd.spans = {{0, c.lp.head_bytes, c.lp.head_sha256}, {c.lp.tail_at, pf.bytes, c.lp.tail_sha256}};
+                holds.push_back(std::move(hd));
+                ours.push_back(pf.file);
+                continue;
+            }
+            if (prog.cancel || pf.line) return line_failed(k, pf.error);
+            // (what came is not what the list says: the whole pack instead, for all of its files and not only the missing)
+            Log("pack %s: fetched whole: %s", c.name.c_str(), pf.error.c_str());
+            DeleteFileW(pf.file.c_str());
+            p.have = pf.info.have;
+            prog.dl_total = prog.dl_total + c.whole_bytes;
+            prog.dl_pack_done = 0;
+            prog.dl_pack_total = c.whole_bytes;
+            if (free < SatAdd(SatAdd(fetch, installed), SatAdd(c.whole_bytes, 16u << 20)))
+                return fail(kExitNoSpace, "The drive has " + HumanBytes(free) + " free, too little for the whole of " + c.name + ": nothing was installed or changed.");
+        }
+        Log("pack %s: %zu part(s), %s, %s to download", c.name.c_str(), c.lp.parts.size(), HumanBytes(c.lp.bytes).c_str(), HumanBytes(c.whole_bytes).c_str());
         const double tp = Now();
         Fetched f = FetchPack(http, c, work, prog, opt.test_cancel_after);
         if (!f.ok) {
@@ -1294,16 +1622,8 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
         // (every part read from beside the setup: the pack came from there, nothing was downloaded for it)
         if (std::none_of(f.in_work.begin(), f.in_work.end(), [](bool w) { return w; })) res.beside.push_back(c.name);
         else res.fetched.push_back(c.name);
-        PackInfo p;
         p.parts = f.paths;
         p.path = f.paths.front();
-        p.file = c.name + " (downloaded)";
-        p.name = c.name;
-        p.kind = c.kind;
-        p.list_name = c.lp.name;
-        p.list_kind = c.lp.kind;
-        p.pack_sha256 = c.lp.sha256;
-        p.ok = true;
         packs.push_back(p);
         Hold hd;
         hd.paths = f.paths;
@@ -1364,6 +1684,8 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
                 held_bytes += hd.sizes[j];
                 if (!hd.part_sha[j].empty() && part.Hex() != hd.part_sha[j]) why = "is not the part the list names (its sha256 changed after it was checked)";
             }
+            if (why.empty())
+                for (auto& s : hd.spans) if (HashSpan(h, s.from, s.to) != s.sha) why = "is not what the list names (its sha256 changed after it was checked)";
             if (!why.empty()) {
                 release();
                 if (hd.ours[j]) DeleteFileW(path.c_str());  // (a wrong part of the setup's own: fetched again next time)

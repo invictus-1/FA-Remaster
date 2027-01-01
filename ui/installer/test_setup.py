@@ -3157,6 +3157,213 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     srv.stop()
 
 
+def pieces_tests(W, base_exe, faf, logs, inst, rb):
+    """An update in pieces (2026-12-31, download.cpp PackFetch): of a newer pack only the files that have changed are fetched.
+    Two versions of a split pair made by package.py pack; the older list as an earlier release has it, the newer one as
+    package.py publish --before writes it. Every result is compared with package.py unpack of the whole new packs."""
+    sys.path.insert(0, SIDE_TOOLS)
+    import test_packs2 as tp2
+    std = ["/silent", "/noregistry", "/noshortcuts"]
+    Q = os.path.join(W, "pieces")
+    os.makedirs(Q)
+    lg = lambda n: os.path.join(Q, n + ".log")
+    ping = open(os.path.join(os.environ["SystemRoot"], "System32", "PING.EXE"), "rb").read()
+    work, _, _ = tp2.make_world(os.path.join(Q, "world"))
+    at = lambda u, *r: os.path.join(work, u, "export", "moho64", *r)
+    write(at("XSL0001", "XSL0001_gone.scm"), rb(30000))
+    write(at("XSL0001", "XSL0001_kept.scm"), b"this one is copied later on " * 900)
+    write(at("XSL0001", "XSL0001_wide.scm"), rb(3 << 20))  # (what an update of the whole would bring again)
+    packs, setups, pubs = {}, {}, {}
+    for v in (1, 2):
+        if v == 2:
+            # What the newer version changes: a texture with its full size in the other pack, a model, a new file, a new copy of a
+            # file that stays, and one file goes.
+            write(at("UEL0001", "textures", "UEL0001_lab_ao.dds"), tp2.dds("BC7", 2048, 2048, seed=511))
+            write(at("UAL0001", "UAL0001_lod0.scm"), rb(45000))
+            write(at("UAL0001", "UAL0001_new.scm"), rb(12000))
+            write(at("UAL0001", "UAL0001_copy.scm"), b"this one is copied later on " * 900)
+            os.remove(at("XSL0001", "XSL0001_gone.scm"))
+        d = os.path.join(Q, f"packs{v}")
+        os.makedirs(d)
+        packs[v] = [os.path.join(d, "ut2.fapack"), os.path.join(d, "ut2-hd.fapack")]
+        c, out = package("pack", "--kind", "units", "--from", work, "--out", packs[v][0], "--split-top", packs[v][1], "--made", f"2027-01-0{v} 12:00 -0700", "--workers", "2")
+        st = os.path.join(Q, f"stage{v}")
+        make_stage(st, {"FA Remastered.exe": ping, "README.txt": b"one\n" if v == 1 else b"two\n", "data/lua/whatsnew.lua": b"Entries = {\n}\n"},
+                   date=f"2027-01-0{v}", commit=f"abcdef{v:06d}")
+        setups[v] = os.path.join(Q, f"v{v}", "FARemasteredSetup.exe")
+        os.makedirs(os.path.dirname(setups[v]))
+        build_setup.append_payload(base_exe, st, setups[v], W)
+        pubs[v] = os.path.join(Q, f"pub{v}")
+        before = [] if v == 1 else ["--before", os.path.join(pubs[1], "packs.json"), "--before-url", "http://127.0.0.1:9/v1", "--before-packs", os.path.join(Q, "packs1")]
+        c2, out2 = publish("--packs", *packs[v], "--setup", setups[v], "--out", pubs[v], "--part-bytes", str(1 << 20), *before)
+        check(f"pieces: version {v} packed and published", c == 0 and c2 == 0, (out + out2).strip()[-300:] if c or c2 else "")
+    doc1, doc2 = (json.load(open(os.path.join(pubs[v], "packs.json"), encoding="utf-8")) for v in (1, 2))
+    new = {p["name"]: p for p in doc2["packs_now"]}
+    plain = lambda p: {k: v for k, v in p.items() if k != "parts"}
+    check("pieces: the newer list names the earlier release's packs at that release's address under 'packs', its own under 'packs_now', with about how much has changed",
+          [plain(p) for p in doc2["packs"]] == [plain(p) for p in doc1["packs"]] and all(q["url"] == "http://127.0.0.1:9/v1/" + q["name"] for p in doc2["packs"] for q in p["parts"])
+          and all(len(p["from"]) == 1 and 0 < p["from"][0]["bytes"] < p["bytes"] for p in new.values()) and "packs_now" not in doc1,
+          str({n: (p["from"][0], p["bytes"]) for n, p in new.items()}))
+    # (the reference client: the newest packs whole, from the same list)
+    ft = os.path.join(Q, "fetched")
+    os.makedirs(ft)
+    c, out = package("fetch", "--list", os.path.join(pubs[2], "packs.json"), "--into", ft, "--all")
+    ref = {}
+    for how, n in (("standard", 1), ("full", 2)):
+        ref[how] = os.path.join(Q, "ref_" + how)
+        os.makedirs(ref[how])
+        package("unpack", "--pack", *packs[2][:n], "--into", ref[how])
+
+    def units(t):
+        return {k: v for k, v in snapshot(t).items() if k.startswith("units" + os.sep)}
+
+    def records(t):
+        r = {}
+        for n in sorted(os.listdir(os.path.join(t, "packs"))):
+            if n.endswith(".json"):
+                r[n] = {k: v for k, v in json.load(open(os.path.join(t, "packs", n), encoding="utf-8")).items()
+                        if k not in ("installed", "pack_file", "pack_sha256", "already_full")}
+        return r
+
+    is_new = lambda t, how: units(t) == units(ref[how]) and records(t) == records(ref[how]) and not os.path.exists(os.path.join(t, "packs", "download")) and \
+        not os.path.exists(os.path.join(t, ".fa-setup-work")) and "missing 0, changed 0, not listed 0, records disagreeing 0" in package("verify", "--folder", t)[1]
+    check("pieces: package.py fetch takes the newest packs out of that list", c == 0 and units(ft) == units(ref["full"]), out.strip()[-200:] if c else "")
+
+    def fresh(name, how, v=1):
+        t = os.path.join(inst, "q_" + name)
+        c, _ = run(setups[v], *std, "/dir=" + t, "/faf=" + faf, "/list=" + os.path.join(pubs[v], "packs.json"), "/packs=ut2", "/textures=" + how, "/log=" + lg(name + "_install"))
+        if c:
+            check(f"pieces: the install for '{name}'", False, f"exit {c}")
+        return t
+
+    def act(t, name, *args):
+        return run(os.path.join(t, LAUNCHER), "/silent", *args, "/log=" + lg(name))[0]
+
+    def sent(lines, stem="ut2"):
+        return sum(int(m.group(1)) for l in lines if stem in l for m in [re.search(r"sent=(\d+)", l)] if m)
+
+    whole = {"standard": new["ut2"]["bytes"], "full": new["ut2"]["bytes"] + new["ut2-hd"]["bytes"]}
+    about = {"standard": new["ut2"]["from"][0]["bytes"], "full": new["ut2"]["from"][0]["bytes"] + new["ut2-hd"]["from"][0]["bytes"]}
+    ends = sum(p["head_bytes"] + p["bytes"] - p["tail_at"] for p in new.values())
+    # A. The update, standard and full, through redirects.
+    for how in ("standard", "full"):
+        t = fresh("a_" + how, how)
+        srv = PackServer(pubs[2], os.path.join(Q, f"srv_a_{how}.log"), "--redirect")
+        c = act(t, "a_" + how, "/update", "/list=" + srv.list)
+        got = sent(srv.lines())
+        check(f"pieces A ({how} textures): the update is the new packs as unpack makes them (files, records), verifies, nothing left behind", c == 0 and is_new(t, how), f"exit {c}")
+        check(f"pieces A ({how} textures): and only what changed was fetched, about what the list says", 0 < got <= about[how] + ends + (600 << 10) and got < whole[how] * 0.7,
+              f"{got} bytes of {whole[how]}, the list said {about[how]} and {ends} for the contents")
+        n0 = len(srv.lines())
+        c = act(t, "a_again_" + how, "/update", "/list=" + srv.list)
+        check(f"pieces A ({how} textures): again: nothing to do, only the list is read", c == 0 and "nothing to do" in log_text(lg("a_again_" + how)) and all("packs.json" in l for l in srv.lines()[n0:]), f"exit {c}")
+        # B. Files damaged or gone: put right from their own pieces alone.
+        u = os.path.join(t, "units")
+        hit = [next(os.path.join(r, n) for r, _, ns in os.walk(u) for n in ns if n == w) for w in ("UEL0001_lab_masks.dds", "XSL0001_kept.scm", "UAL0001_copy.scm", "UEL0001_lod1.scm")]
+        b = bytearray(open(hit[0], "rb").read())
+        b[len(b) // 2] ^= 255
+        write(hit[0], bytes(b))
+        for h in hit[1:]:
+            os.remove(h)
+        n0 = len(srv.lines())
+        c = act(t, "b_" + how, "/repair", "/list=" + srv.list)
+        got = sent(srv.lines()[n0:])
+        check(f"pieces B ({how} textures): a damaged file and three that are gone are put right, and only they are fetched", c == 0 and is_new(t, how) and 0 < got < whole[how] * 0.7
+              and "4 not as installed" in log_text(lg("b_" + how)), f"exit {c}, {got} bytes of {whole[how]}")
+        c = act(t, "back_" + how, "/goback")
+        check(f"pieces A ({how} textures): back to the version before: the program's files go back, the newer parts stay", c == 0 and open(os.path.join(t, "README.txt"), "rb").read() == b"one\n"
+              and is_new(t, how), f"exit {c}")
+        srv.stop()
+    # C. Files that are not as the older version left them: one that changes, one that stays, one that goes, one that is new
+    # and already there; the update sets every one right.
+    t = fresh("c", "full")
+    find = lambda w: next(os.path.join(r, n) for r, _, ns in os.walk(os.path.join(t, "units")) for n in ns if n == w)
+    for w in ("UAL0001_lod0.scm", "XSL0001_kept.scm", "UEL0001_lab_spec.dds"):
+        write(find(w), b"something else")
+    write(os.path.join(os.path.dirname(find("UAL0001_lod0.scm")), "UAL0001_new.scm"), b"the player's own")
+    srv = PackServer(pubs[2], os.path.join(Q, "srv_c.log"))
+    c = act(t, "c", "/update", "/list=" + srv.list)
+    yours = [os.path.join(r, n) for r, _, ns in os.walk(t) for n in ns if open(os.path.join(r, n), "rb").read(20) == b"the player's own"]
+    check("pieces C: files changed since the install are set right by the update, the player's own file in the way is put aside",
+          c == 0 and units(t) == units(ref["full"]) and len(yours) == 1, f"exit {c}, {yours}")
+    srv.stop()
+    # D. A line that breaks; a Cancel in the middle, then the rest.
+    t = fresh("d", "full")
+    srv = PackServer(pubs[2], os.path.join(Q, "srv_d.log"), "--redirect", "--drop-after", "150000:2")
+    before = snapshot(t)
+    c = act(t, "d_cancel", "/update", "/list=" + srv.list, "/cancelafter=" + str(int(os.path.getsize(base_exe) + 900000)))
+    here = {k: v for k, v in snapshot(t).items() if not k.startswith(os.path.join("packs", "download"))}
+    n0 = len(srv.lines())
+    first = sent(srv.lines())
+    check("pieces D: a Cancel in the middle of the pieces: the install is as it was, what came is kept", c == 7 and here == before and
+          any(n.endswith(".pieces") for n in os.listdir(os.path.join(t, "packs", "download"))), f"exit {c}")
+    c = act(t, "d_rest", "/update", "/list=" + srv.list)
+    second = sent(srv.lines()[n0:])
+    check("pieces D: the next run fetches the rest, over a line that breaks", c == 0 and is_new(t, "full") and first > 0 and second < about["full"] + (600 << 10), f"exit {c}; {first} then {second} bytes")
+    srv.stop()
+    # E. What comes is wrong: once (fetched again), always (nothing installed).
+    changed = [q["name"] for p in new.values() for q in p["parts"]]
+    t = fresh("e", "full")
+    before = snapshot(t)
+    for name, times, want in (("always", "always", 12), ("once", "once", 0)):
+        srv = PackServer(pubs[2], os.path.join(Q, f"srv_e_{name}.log"), *[x for q in changed for x in ("--corrupt", q + ":" + times)])
+        c = act(t, "e_" + name, "/update", "/list=" + srv.list)
+        here = {k: v for k, v in snapshot(t).items() if not k.startswith(os.path.join("packs", "download"))}
+        check(f"pieces E: parts that come wrong {name}: " + ("nothing is installed" if want else "fetched again, installed"),
+              c == want and (here == before if want else is_new(t, "full")), f"exit {c}; " + log_text(lg("e_" + name)).strip()[-160:])
+        srv.stop()
+    # F. A server that knows no pieces sends whole parts: the same result.
+    t = fresh("f", "full")
+    srv = PackServer(pubs[2], os.path.join(Q, "srv_f.log"), "--no-range")
+    c = act(t, "f", "/update", "/list=" + srv.list)
+    check("pieces F: a server without Range: whole parts are taken, the same result", c == 0 and is_new(t, "full"), f"exit {c}")
+    srv.stop()
+    # G. A list whose sums for the pieces are wrong, and one that names no pieces: the whole packs, the same result.
+    for name, change in (("wrong", lambda p: p.update(tail_sha256="0" * 64)), ("none", lambda p: [p.pop(k) for k in ("head_bytes", "head_sha256", "tail_at", "tail_sha256", "from")]),
+                         ("short", lambda p: p.update(tail_at=p["bytes"] - 30, tail_sha256=hashlib.sha256(b"".join(open(os.path.join(pubs[2], q["name"]), "rb").read() for q in p["parts"])[-30:]).hexdigest()))):
+        pub = os.path.join(Q, "pub2_" + name)
+        os.makedirs(pub)
+        for n in os.listdir(pubs[2]):
+            if n != "packs.json":
+                os.link(os.path.join(pubs[2], n), os.path.join(pub, n))
+        d = json.loads(json.dumps(doc2))
+        for p in d["packs_now"]:
+            change(p)
+        write(os.path.join(pub, "packs.json"), json.dumps(d).encode())
+        t = fresh("g_" + name, "full")
+        c = act(t, "g_" + name, "/update", "/list=" + os.path.join(pub, "packs.json"))
+        check(f"pieces G: a list whose pieces are {name}: the whole packs are fetched, the same result", c == 0 and is_new(t, "full") and ("fetched whole" in log_text(lg("g_" + name))) == (name != "none"),
+              f"exit {c}")
+    # H. Full textures chosen in the same run as the update; standard ones over full.
+    lst = "/list=" + os.path.join(pubs[2], "packs.json")
+    for name, was, will in (("up", "standard", "full"), ("down", "full", "standard")):
+        t = fresh("h_" + name, was)
+        c, _ = run(setups[2], *std, "/dir=" + t, "/faf=" + faf, lst, "/packs=ut2", "/textures=" + will, "/log=" + lg("h_" + name))
+        check(f"pieces H: the newer setup over the older install, {was} textures made {will}", c == 0 and is_new(t, will), f"exit {c}")
+    # I. A fresh install with the newer setup takes the newest packs, whole.
+    t = fresh("i", "full", 2)
+    check("pieces I: a fresh install with the newer setup has the newest packs", is_new(t, "full"))
+    # J. Too little room: said before anything is installed.
+    t = fresh("j", "full")
+    before = snapshot(t)
+    c = act(t, "j", "/update", lst, "/testfree=200000")
+    here = {k: v for k, v in snapshot(t).items() if not k.startswith(os.path.join("packs", "download"))}
+    check("pieces J: too little room on the drive: refused, nothing changed", c == 4 and here == before, f"exit {c}")
+    # K. A folder of the install that leads elsewhere: nothing is kept or written through it.
+    t = fresh("k", "standard")
+    away = os.path.join(Q, "away")
+    unit = os.path.join(t, "units", "XSL0001")
+    if os.path.isdir(unit):
+        os.rename(unit, away)
+        subprocess.run(["cmd", "/c", "mklink", "/J", unit, away], stdout=subprocess.DEVNULL, check=True)
+        before = snapshot(away)
+        c = act(t, "k", "/update", lst)
+        check("pieces K: a folder of the install that is a junction to elsewhere: refused, what it leads to untouched", c != 0 and snapshot(away) == before, f"exit {c}")
+        os.rmdir(unit)
+    else:
+        check("pieces K: the unit's folder is where the test looks for it", False, str(os.listdir(os.path.join(t, "units"))[:6]))
+
+
 def real2_run(set_dir, rel_exe, out):
     """The real "fapack 2" packs, measured: units-faf and units-cybran beside the setup (hard links: a second name in
     `out`, never a copy and never a write in the set's folder), first STANDARD, then their hd packs on top (FULL);
@@ -3280,6 +3487,7 @@ def main():
     ap.add_argument("--review2-only", action="store_true", help="only the second review's cases and the release build's set")
     ap.add_argument("--pack2-only", action="store_true", help="only the fapack 2 cases (base, hd, both, damage, fuzz, downloads)")
     ap.add_argument("--launcher-only", action="store_true", help="only the launcher's cases")
+    ap.add_argument("--pieces-only", action="store_true", help="only the updates in pieces")
     ap.add_argument("--round4-only", action="store_true", help="only the cases of Chris's first real install (2026-12-04)")
     ap.add_argument("--downloads-only", action="store_true", help="only the download cases (against pack_server.py on 127.0.0.1)")
     ap.add_argument("--safety-only", action="store_true", help="only the three cases of what the setup deletes (safe against an older exe)")
@@ -3451,6 +3659,11 @@ def main():
         return 1 if FAILED else 0
     if a.launcher_only:
         launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb)
+        stop_servers()
+        print(f"TEST done: {len(FAILED)} failed ({len(OK)} ok)")
+        return 1 if FAILED else 0
+    if a.pieces_only:
+        pieces_tests(W, base_exe, faf, logs, inst, rb)
         stop_servers()
         print(f"TEST done: {len(FAILED)} failed ({len(OK)} ok)")
         return 1 if FAILED else 0
@@ -3806,6 +4019,7 @@ def main():
 
     # ---- 7h. The launcher (2026-12-22).
     launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb)
+    pieces_tests(W, base_exe, faf, logs, inst, rb)
     stop_servers()
 
     # ---- 8. A setup without payload (a development build) installs the packs and its own files only.

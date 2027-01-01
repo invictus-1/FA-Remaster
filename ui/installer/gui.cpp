@@ -442,7 +442,7 @@ struct App {
         uint64_t n = payload.present ? payload.bytes : 0;
         std::vector<int> nb = NeededBy();
         for (size_t i = 0; i < choices.size(); ++i)
-            if (Chosen(i, nb)) n += choices[i].installed_bytes + (Downloads(choices[i]) ? choices[i].download_bytes : 0);
+            if (Chosen(i, nb)) n += choices[i].writes + (Downloads(choices[i]) ? choices[i].download_bytes : 0);
         return n;
     }
     // What this run downloads (the switches as they are).
@@ -877,7 +877,7 @@ std::vector<ListRow> InstallRows(App& a, bool finished) {
     int dls = fake ? a.fake_dl_state : a.prog ? a.prog->dl_state.load() : 0;
     uint64_t pd = fake ? a.fake_dl_pack_done : a.prog ? a.prog->dl_pack_done.load() : 0;
     uint64_t pt = fake ? a.fake_dl_pack_total : a.prog ? a.prog->dl_pack_total.load() : 0;
-    const bool downloading = !finished && (dls == 1 || dls == 2);
+    const bool downloading = !finished && (dls == 1 || dls == 2), look = !fake && a.prog && a.prog->look_total.load();
     auto install_state = [&](int idx) { return finished || (phase >= 2 && phase != 4) || cur > idx ? 2 : cur == idx && phase == 1 ? 1 : 0; };
     std::vector<ListRow> rows;
     if (a.payload.present) {
@@ -907,6 +907,7 @@ std::vector<ListRow> InstallRows(App& a, bool finished) {
         ListRow r{c.title, kind,
                   c.FromBeside() ? L"from beside the setup"
                   : !dl          ? L"on disk · " + HumanBytesW(c.installed_bytes)
+                  : c.by_pieces  ? (c.download_bytes ? L"about " + HumanBytesW(c.download_bytes) + L" has changed" : L"nothing has changed")
                   : c.download_bytes == 0 ? L"downloaded · " + HumanBytesW(c.installed_bytes)
                                           : L"download " + HumanBytesW(c.download_bytes),
                   0};
@@ -914,7 +915,8 @@ std::vector<ListRow> InstallRows(App& a, bool finished) {
             if (dl && dli == (int)i) {
                 r.state = 1;
                 r.busy_text = true;
-                if (dls == 2) r.size = L"checking the parts already here";
+                if (dls == 2 && look) r.size = L"looking at what has changed";
+                else if (dls == 2) r.size = L"checking the parts already here";
                 else {
                     double sp = fake ? 48.0 * 1048576 : a.speed;
                     r.size = HumanBytesW(pd) + L" of " + HumanBytesW(pt);
@@ -1343,6 +1345,8 @@ void PageInstalling(Draw& d) {
         done = fake ? a.fake_dl_done : a.prog->dl_done.load();
         total = fake ? a.fake_dl_total : a.prog->dl_total.load();
     }
+    const uint64_t look = !fake && downloading && a.prog ? a.prog->look_total.load() : 0;
+    if (look) done = a.prog->look_done, total = look;  // (an update in pieces: what is here is looked at first)
     int phase = fake ? a.fake_phase : a.prog ? a.prog->phase.load() : 0;
     std::string item = fake ? a.fake_item : a.prog ? a.prog->Item() : "";
     bool cancelling = phase == 4 || (a.prog && a.prog->cancel && !fake);
@@ -1359,7 +1363,7 @@ void PageInstalling(Draw& d) {
     const bool rebuilding = !un && (fake ? a.fake_rebuilding : a.prog && a.prog->rebuilding.load());
     const wchar_t* ph = a.checking ? (cancelling ? L"Cancelling" : L"Looking at the files")
                       : cancelling ? (downloading ? L"Cancelling: the parts fetched so far are kept" : L"Cancelling: removing what this run wrote")
-                      : downloading ? (dls == 2 ? L"Checking the parts already here" : a.args.launcher ? L"Downloading" : L"Downloading the art packs")
+                      : downloading ? (look ? L"Looking at what has changed" : dls == 2 ? L"Checking the parts already here" : a.args.launcher ? L"Downloading" : L"Downloading the art packs")
                       : phase == 0 ? L"Preparing"
                       : phase == 1 ? (un ? L"Removing files" : rebuilding ? L"Rebuilding the full textures" : L"Copying and checking files")
                       : phase == 2 ? L"Putting the files in place"
@@ -1386,7 +1390,7 @@ void PageInstalling(Draw& d) {
     if (!item.empty()) d.Text(FitPath(d, Widen(item), F_PathSmall, kR - kL), D2D1::RectF(kL, by + 22, kR, by + 42), F_PathSmall, C(kGrey));
     if (!un) {
         double sp = a.fake_progress ? (downloading ? 48.0 : 412.0) * 1048576 : a.speed;
-        std::wstring stats = HumanBytesW(done) + L" of " + HumanBytesW(total) + (downloading ? L" downloaded" : L"");
+        std::wstring stats = HumanBytesW(done) + L" of " + HumanBytesW(total) + (look ? L" looked at" : downloading ? L" downloaded" : L"");
         if (phase == 2 && !downloading && !cancelling) {
             // (putting in place: the files placed so far, of how many; the line above names the file)
             uint64_t pl = fake ? a.fake_placed : a.prog ? a.prog->placed.load() : 0, tp = fake ? a.fake_to_place : a.prog ? a.prog->to_place.load() : 0;

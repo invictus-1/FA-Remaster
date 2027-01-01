@@ -420,6 +420,9 @@ def fetch_list(src):
         doc = json.loads(body.decode("utf-8"))
     except (ValueError, RecursionError) as e:
         raise FetchError(EXIT_LIST, f"the list {src} is not JSON: {e}")
+    # (this release's packs, where "packs" names an earlier one's for the launchers that came with it: package.py publish)
+    if isinstance(doc, dict) and "packs_now" in doc:
+        doc["packs"] = doc.pop("packs_now")
     try:
         check_list(doc, src)
         for q in (q for p in doc["packs"] for q in p["parts"]):

@@ -388,25 +388,6 @@ bool KeptVersion(const std::wstring& target, Payload& out, std::string& why) {
 
 // ---- Packs -------------------------------------------------------------------------------------------------------
 
-// One file of a pack, as pack-files.json lists it (in its order): its entry in the zip (none for a copy), its path,
-// size and sha256 as it lands on disk, and the fields of "fapack 2" (docs/ui-answers.md).
-struct PackFile {
-    size_t entry = SIZE_MAX;     // SIZE_MAX: a copy (no entry of its own)
-    std::string rel, sha256;
-    uint64_t bytes = 0;
-    FilterKind filter = FilterKind::None;
-    uint32_t header = 0;         // the filter's DDS header length (128 or 148)
-    std::string copy_of;         // a copy: the file of this pack it is written from
-    bool reduced = false;        // a base pack's reduced file
-    Json reduced_json;           // its "reduced" block, as the record carries it
-    std::string full_sha256;     // (reduced, and an hd entry) the original's sha256
-    uint64_t full_bytes = 0;
-    // An hd pack's entry: the file it completes, its header length, the reduced file it is put together with.
-    std::string top_of, reduced_sha256;
-    uint32_t header_bytes = 0;
-    uint64_t reduced_bytes = 0;
-};
-
 // The largest file the setup holds in memory to undo a filter (the largest of the real set is about 90 MB).
 constexpr uint64_t kMaxFilteredFile = 1ull << 30;
 
@@ -672,6 +653,28 @@ std::wstring KindWords(const std::string& kind) {
     if (kind == "units-faf") return L"FAF units";
     if (kind == "units-mods") return L"Mod units";
     return Widen(kind);
+}
+
+bool ReadPackFiles(ZipReader& z, PackInfo& info, std::vector<PackFile>& files) { return ValidatePack(z, info, nullptr, &files, nullptr); }
+
+bool EntryIsRight(ZipReader& z, const PackFile& f, std::vector<uint8_t>& buf) {
+    Sha256 h;
+    std::string why;
+    const ZipEntry& e = z.Entries()[f.entry];
+    if (f.filter == FilterKind::None) return z.Extract(e, [&](const uint8_t* d, size_t n) { h.Update(d, n); return true; }, why) && h.Hex() == f.sha256;
+    Unfilter u;
+    u.Begin(f.filter, f.header, f.bytes, buf);
+    if (!z.Extract(e, [&](const uint8_t* d, size_t n) { return u.Feed(d, n); }, why) || !u.Complete()) return false;
+    h.Update(buf.data(), (size_t)f.bytes);
+    return h.Hex() == f.sha256;
+}
+
+bool StampOf(const std::wstring& p, FileStamp& s) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a) || (a.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) return false;
+    s.bytes = ((uint64_t)a.nFileSizeHigh << 32) | a.nFileSizeLow;
+    s.written = ((uint64_t)a.ftLastWriteTime.dwHighDateTime << 32) | a.ftLastWriteTime.dwLowDateTime;
+    return true;
 }
 
 PackInfo ScanPack(const std::wstring& path) {
@@ -1640,10 +1643,11 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     if (std::string p = RunningHere(target, known); !p.empty()) return fail(kExitFailed, RunningText(p));
     std::vector<Item> items;
     std::map<std::string, size_t> planned;  // lower-case path -> item
+    std::set<std::string> kept;  // (FoldKey of the files kept: never planned, for removal neither)
     std::string err;
     auto plan = [&](Item it) {
         std::string key = FoldKey(it.rel);
-        if (planned.count(key)) { err = it.rel + " would be written twice (by two sources)"; return false; }
+        if (planned.count(key) || kept.count(key)) { err = it.rel + " would be written twice (by two sources)"; return false; }
         it.dest = Join(target, Widen(it.rel));
         planned[key] = items.size();
         items.push_back(std::move(it));
@@ -1654,7 +1658,6 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     // is kept as it is: not written again, not renamed (Chris's first real install, 2026-12-04: an "Add full
     // textures" run wrote all 1,991 program files again, unchanged).
     ZipReader pz;
-    std::set<std::string> kept;  // (FoldKey of the files kept: never planned for removal either)
     uint64_t kept_bytes = 0;
     const double t_keep = Now();
     // Files of the setup's own that go or stay with <target>\previous (below).
@@ -1795,22 +1798,40 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
     for (size_t pi = 0; pi < plans.size(); ++pi) {
         PackPlan& P = plans[pi];
         if (P.info.group != "hd") {
+            std::map<std::string, const PackFile*> holders;  // (the files with an entry of their own)
+            for (auto& f : P.files) if (f.copy_of.empty()) holders[f.rel] = &f;
+            std::map<std::wstring, bool> safe;
+            uint64_t here = 0;
             for (int pass = 0; pass < 2; ++pass)
                 for (auto& f : P.files) {
                     if ((pass == 0) != f.copy_of.empty()) continue;
+                    if (auto h = P.info.have.find(FoldKey(f.rel)); h != P.info.have.end()) {
+                        // (found right before the downloads, in this run: it must be that file still)
+                        const std::wstring at = Join(target, Widen(f.rel));
+                        FileStamp now;
+                        if (!PathSafe(at, target, safe)) return fail(kExitFailed, "A folder inside " + Narrow(target) + " leads outside it (a link or junction), on the way to " + f.rel + ".");
+                        if (!StampOf(at, now) || !(now == h->second)) return fail(kExitFailed, "The file " + f.rel + " changed while the update ran: start it again.");
+                        if (planned.count(h->first) || !kept.insert(h->first).second) return fail(kExitPackRefused, f.rel + " would be written twice (by two sources)");
+                        ++here;
+                        continue;
+                    }
+                    // (a copy whose file is kept is written from that file's entry itself)
+                    const PackFile& own = f.copy_of.empty() ? f : *holders.at(f.copy_of);
+                    const auto from = f.copy_of.empty() ? P.item_of.end() : P.item_of.find(f.copy_of);
                     Item it;
-                    it.kind = f.copy_of.empty() ? Item::FromPack : Item::CopyOf;
+                    it.kind = from == P.item_of.end() ? Item::FromPack : Item::CopyOf;
                     it.source = (int)pi;
-                    it.entry = f.entry;
-                    it.filter = f.filter;
-                    it.header = f.header;
-                    if (!f.copy_of.empty()) it.from = P.item_of.at(f.copy_of);
+                    it.entry = it.kind == Item::FromPack ? own.entry : f.entry;
+                    it.filter = it.kind == Item::FromPack ? own.filter : f.filter;
+                    it.header = it.kind == Item::FromPack ? own.header : f.header;
+                    if (it.kind == Item::CopyOf) it.from = from->second;
                     it.rel = f.rel;
                     it.sha256 = f.sha256;
                     it.bytes = f.bytes;
                     P.item_of[f.rel] = items.size();
                     if (!plan(std::move(it))) return fail(kExitPackRefused, err);
                 }
+            if (here) Log("pack %s: %llu of its %zu files are here already, byte for byte: kept", P.info.name.c_str(), (unsigned long long)here, P.files.size());
             continue;
         }
         // An hd pack: its base in this run (before it), or installed here with a record naming this hd pack.
@@ -1859,6 +1880,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             rb.obj.emplace_back("bytes", JNum(f.full_bytes));
             rb.obj.emplace_back("sha256", JStr(f.full_sha256));
             P.rebuilt.arr.push_back(std::move(rb));
+            if (bi >= 0 && plans[bi].info.have.count(FoldKey(t))) { ++P.already; continue; }  // (the original is there, and kept)
             const PackFile& holder = f.copy_of.empty() ? f : *blobs.at(f.copy_of);
             Item it;
             it.kind = Item::Rebuild;
