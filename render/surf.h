@@ -452,9 +452,9 @@ class Surf {
   // nothing on a map with wide flat beaches, which that height took in whole (0.05 still left blotches on them: Chris, 2027-01-01):
   // there it goes over from soaked to dry between 0.12 and 0.04 under the water (GroundBandLower), so that a dip of a few hundredths
   // in the flat land, in which no water stands, is no dark dashed line on the snow; what lies above is soaked by the water's pass
-  // (flat_beach.h).
-  float GroundBand() const { return flat_ ? 0.08f : 0.3f; }
-  float GroundBandLower() const { return flat_ ? 0.12f : 0.0f; }
+  // (flat_beach.h). `soaks`: the water's pass soaks the bed (Water::shoreSoak, soakFixed); without it as on every map.
+  float GroundBand(bool soaks) const { return flat_ && soaks ? 0.08f : 0.3f; }
+  float GroundBandLower(bool soaks) const { return flat_ && soaks ? 0.12f : 0.0f; }
   // Whether the map has wide flat beaches (known from SetMap on: the water's shader is made for it, flat_beach.h).
   bool FlatBeaches() const { return flat_; }
 

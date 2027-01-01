@@ -24,18 +24,25 @@ inline bool ApplyFlatBeach(std::string* source) {
        "    return s;\n"
        "  }\n"},
       // (the modern water) a pixel's samples whose ground stands a hand's breadth out of the water kept as well: left out they
-      // showed the dry sand
+      // showed the dry sand. The map's own ground alone, not a hull's side
       {"      if (i.world.y + level - WorldAt(i.position.xy, SCENE_DEPTH(pixel, k)).y <= 0) coverage &= ~(1u << k);\n",
-       "      if (i.world.y + level - WorldAt(i.position.xy, SCENE_DEPTH(pixel, k)).y <= -(0.1 + grain * 0.5)) coverage &= ~(1u << k);\n"},
+       "      float3 dry = WorldAt(i.position.xy, SCENE_DEPTH(pixel, k));\n"
+       "      float out0 = dry.y - (i.world.y + level), room = min(0.1 + grain * 0.5, 0.35);\n"
+       "      [branch] if (out0 >= 0) {\n"
+       "        if (out0 > room || groundInfo.x <= 0 || dry.y - GroundUnder(dry.xz) > room) coverage &= ~(1u << k);\n"
+       "      }\n"},
       {"  float3 under = behind.SampleLevel(samplerLinearClamp, bent, 0).rgb;\n",
        "  float3 under = behind.SampleLevel(samplerLinearClamp, bent, 0).rgb;\n"
        "  float wetEdge = 1;  // how dark the sand is that the last of the water thins out to\n"},
-      // the bed soaked as WetBeach has it, over what the ground's band laid there (its formula)
+      // the bed soaked as WetBeach has it, over what the ground's band laid there (its formula); in rain and under lying snow
+      // less at the water's edge, as WetBeach there
       {"      soaked /= 0.6;\n",
        "      float had = lerp(1, 0.6, saturate(1 - (soakGround - shore.y + (CloudNoise(float3(bedBent.xz * 0.7, 2.5)) - 0.5) * shore.z * 0.8) / shore.z) *\n"
        "                                   (1 - smoothstep(0, kSoakDepth, shore.y - soakGround)));\n"
-       "      float want = lerp(1, soaked, SurfWetAt(bedBent.xz, soakGround, surfaceColor.w, mapSize.xy, surfArea, surfLook, surfLook2).wet * surfLook3.y);\n"
-       "      soaked = wetEdge = min(want, had) / had;\n"},
+       "      float weathered = lerp((1 - 0.25 * weather.x) * (1 - weather.y), 1, saturate((1 - had) / 0.4));\n"
+       "      float want = lerp(1, soaked, SurfWetAt(bedBent.xz, soakGround, surfaceColor.w, mapSize.xy, surfArea, surfLook, surfLook2).wet * surfLook3.y * weathered);\n"
+       "      soaked = min(want, had) / had;\n"
+       "      wetEdge = lerp(1, soaked, onBed * (1 - smoothstep(0, kSoakDepth, soakDeep)));\n"},
       {"  color = lerp(behind.SampleLevel(samplerLinearClamp, uv, 0).rgb, ThroughAirTo(color, i.world), saturate(deep / 0.035));\n",
        "  color = lerp(behind.SampleLevel(samplerLinearClamp, uv, 0).rgb * wetEdge, ThroughAirTo(color, i.world), saturate(deep / 0.035));\n"},
   };

@@ -315,7 +315,7 @@ Surf::~Surf() {
   if (field_) device_->Destroy(field_);
 }
 
-// [flatbeach] Whether a map has wide flat beaches: over 1,000 square units of ground less than 0.3 over the water, 6 to 16 units
+// [flatbeach] Whether a map has wide flat beaches: over 1,500 square units of ground less than 0.3 over the water, 6 to 16 units
 // from it. On cells of two units (more on the largest maps, at most 513 cells a side): some milliseconds at the map's opening.
 static bool HasFlatBeaches(const MapData* map) {
   if (!map || !map->water.present || map->width <= 0 || map->height <= 0 || map->heights.empty()) return false;
@@ -339,7 +339,7 @@ static bool HasFlatBeaches(const MapData* map) {
     const float inland = (std::sqrt(toWet[i]) - 0.5f) * cell;
     if (inland > 6 && inland < 15.9f) ++many;
   }
-  return static_cast<float>(many) * cell * cell > 1000.0f;
+  return static_cast<float>(many) * cell * cell > 1500.0f;
 }
 
 void Surf::SetMap(const MapData* map) {
@@ -447,6 +447,31 @@ void Surf::WorkOutField(FieldWork* work, int debug) {
       wet[at] = ground[at] < level ? 1 : 0;
       dry[at] = 1 - wet[at];
     }
+  // [flatbeach] (a dip in the flat land a few hundredths under the sea's level showed as a small pool with a white rim, in the middle
+  // of the snow: Chris, 2027-01-01. Water of less than 150 square units and nowhere 0.15 deep counts as dry land there; the
+  // run-up's fall over the land, flat_beach.h, takes the water's surface below it)
+  if (work->flat) {
+    std::vector<uint8_t> seen(count, 0);
+    std::vector<size_t> body;
+    for (size_t first = 0; first < count; ++first) {
+      if (!wet[first] || seen[first]) continue;
+      body.assign(1, first);
+      seen[first] = 1;
+      float deepest = 0;
+      for (size_t n = 0; n < body.size(); ++n) {
+        const size_t at = body[n];
+        deepest = std::max(deepest, level - ground[at]);
+        const int x = static_cast<int>(at % static_cast<size_t>(w)), z = static_cast<int>(at / static_cast<size_t>(w));
+        for (int nz = std::max(z - 1, 0); nz <= std::min(z + 1, h - 1); ++nz)
+          for (int nx = std::max(x - 1, 0); nx <= std::min(x + 1, w - 1); ++nx) {
+            const size_t next = static_cast<size_t>(nz) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+            if (wet[next] && !seen[next]) seen[next] = 1, body.push_back(next);
+          }
+      }
+      if (static_cast<float>(body.size()) * cell * cell < 150.0f && deepest < 0.15f)
+        for (size_t at : body) wet[at] = 0, dry[at] = 1;
+    }
+  }
   // the nearest dry cell to each wet one and the nearest wet cell to each dry one: both lie on the waterline
   std::vector<float> toDry, toWet;
   std::vector<int> nearDry, nearWet;
