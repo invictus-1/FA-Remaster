@@ -1662,6 +1662,7 @@ class World {
   // [fogwar] Is that unit kind (FrameUnit::blueprint, its id) a structure: its blueprint's Physics.MotionType none (the
   // id's third letter 'b' where the blueprint cannot be read). What the fog of war remembers as it was last seen.
   bool IsStructure(uint32_t blueprint, const std::string& id);
+  void Learn(const Frame& frame, const std::vector<Vec3>& armyColors);  // [settingshold] (a frame of the game that is not drawn: what is remembered of it)
   void RememberForTest(uint32_t id, uint32_t blueprint, const Vec3& at) { remembered_[id] = Remembered{blueprint, at, {1, 1, 1}, {}, 1, 0xffffffffu, {}}; }  // (--fault-test: a building gone unseen)
   int RememberedCount() const { return static_cast<int>(remembered_.size()); }  // all it keeps, gone or not
   Shafts shafts;          // lamps' beams seen in the air
@@ -2524,6 +2525,7 @@ class World {
   std::vector<BlueprintLook> looksKept_;
   std::unordered_map<uint64_t, FramePropEvent> propsKept_;
   std::unordered_map<uint32_t, Remembered> remembered_;
+  void Remember(const Frame& frame, const FrameUnit& u, const Vec3& color);
   // [wrecksseen] the made props held back now (each as propsKept_ has it, with who has seen it); the switch and the
   // focus army they were last judged by; propReveal_: ApplyPropEvent is laying one of propsKept_ again, not a change
   std::unordered_set<uint32_t> heldProps_;

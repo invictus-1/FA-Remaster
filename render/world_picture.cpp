@@ -1124,9 +1124,11 @@ void WorldPicture::Impl::KeepKnown(double tick) {
     seen.swap(seenNow);
     seenCells = cells;
     hold.sight = true;  // (the world's own at the end: EndHold)
+    world->sight.Learn(seen, seenCells);
   }
   frames.FrameAt(std::clamp(tick - 1, static_cast<double>(frames.FirstTick()), static_cast<double>(frames.LastTick())), &frame);
   world->Raise(&frame);  // [lift]
+  world->Learn(frame, armyColors);  // (others' buildings seen now and not at the end: remembered as they were, or known to be gone)
 }
 
 void WorldPicture::Impl::EndHold(double tick) {

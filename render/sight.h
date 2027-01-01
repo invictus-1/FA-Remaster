@@ -24,6 +24,10 @@ class SightShade {
   // What is seen: `cells` x `cells` values over the whole map, row by row from z = 0, each the
   // bits of SightBits (frame.h). An empty grid: nothing is darkened.
   void Set(const std::vector<uint8_t>& grid, int cells);
+  // [settingshold] The same grid's values alone, for SeenAt, its picture as it is (a frame of it may be recorded and not made yet).
+  void Learn(const std::vector<uint8_t>& grid, int cells) {
+    if (On() && cells == cells_ && grid.size() == grid_.size()) grid_ = grid;
+  }
   bool On() const { return static_cast<bool>(texture_); }
   gfx::Texture Map() const { return texture_; }  // (red: seen now; green: seen at some time)
   // The last grid's pixels into the picture: once a frame, within it (after the device's BeginFrame) and outside any
