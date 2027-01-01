@@ -437,26 +437,8 @@ function GameSettingWarningsChecksAndInitialChatMessages(aiBrain)
         M28Chat.SendMessage(aiBrain, 'UnnecessaryMods', 'No other AI detected, These AI mods can be disabled: '..sUnnecessaryAIMod, 1, 10)
     end
     if M28Utilities.bSteamActive then
-        local bUsingForNormal = false
-        local bUsingForEasy = false
-        local sMessage
-        for iBrain, oBrain in ArmyBrains do
-            if oBrain.M28AI then
-                if oBrain.M28Easy then
-                    bUsingForEasy = true
-                else
-                    bUsingForNormal = true
-                end
-            end
-        end
-        if bUsingForEasy and bUsingForNormal then
-            sMessage = 'M28AI and M28EasyAI are active.' --FA Remastered variant: M28's own two lobby entries (here and below; the original names AI: Normal and AI: Easy)
-        elseif bUsingForEasy then
-            sMessage = 'M28EasyAI is active.'
-        else
-            sMessage = 'M28AI is active.'
-        end
-        sMessage = sMessage..'  This is FA Remastered\'s changed version of M28AI by maudlin27 (https://github.com/maudlin27/M28AI).  If you come across issues with it, please report them to FA Remastered, not to maudlin27.' --FA Remastered variant: our changes are not theirs to answer for
+        --FA Remastered variant: short enough for the original's chat window, and our changes are not maudlin27's to answer for (the original text names AI: Normal and AI: Easy)
+        local sMessage = 'This is M28AI by maudlin27, changed by FA Remastered. Problems? Please tell FA Remastered.'
         M28Chat.SendMessage(aiBrain, 'SteamCompatibility', sMessage, 2, 10)
     elseif M28Utilities.bLoudModActive or M28Utilities.bQuietModActive then
         --Probably done enough testing that can drop the warning now

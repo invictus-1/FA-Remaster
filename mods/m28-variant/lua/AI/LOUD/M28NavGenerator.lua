@@ -1841,7 +1841,8 @@ function Generate()
     LabelIdentifier = 0
 
     local start = GetSystemTimeSecondsOnlyForProfileUse()
-    print(string.format(" -- Navigational mesh generator -- "))
+    --FA Remastered variant: these lines go to the log only, not over the middle of the player's screen (here and twice below)
+    SPEW(" -- Navigational mesh generator -- ")
 
     NavLayerData = Shared.CreateEmptyNavLayerData()
 
@@ -1900,14 +1901,12 @@ function Generate()
     end
 
     local infoMessage = string.format("Generated in %.2f seconds", GetSystemTimeSecondsOnlyForProfileUse() - start)
-    print(infoMessage)
     SPEW(infoMessage)
 
     local allocatedSizeGrids = debug.allocatedrsize(NavGrids) / (1024 * 1024)
     local allocatedSizeLabels = debug.allocatedrsize(NavLabels, { Node = true }) / (1024 * 1024)
 
     local infoMessage = string.format("Allocating %.1fmb memory", allocatedSizeGrids)
-    print(infoMessage)
     SPEW(infoMessage)
 
     SPEW(string.format("Allocated megabytes for labels: %f", allocatedSizeLabels))
