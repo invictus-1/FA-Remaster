@@ -1,0 +1,33 @@
+// [mapwater] A map's own water colours: "water" in its overlay's materials.json. The modern water has one set of depth colours,
+// chosen for Seton's turquoise sea; a map whose water is another (a yellow-green swamp, rust, slate) names its own here:
+//   "water": {"shallow": [r, g, b], "deep": [r, g, b], "fall": u, "hidden": u, "kept": [r, g, b]}
+//   shallow, deep  the water's own colour over the shallows and where it is deep (linear light, 0 to 4)
+//   fall           over how much water the first goes over into the second (world units, 0.05 to 1000, as the next two)
+//   hidden         how soon it hides the bed
+//   kept           how far red, green and blue come through it
+// A key that is missing, or not as expected, stays as it is on every other map. A map without "water" keeps the very shaders it
+// had: the block goes into the modern water's text only where a map has one (Water::ModernPipeline), its values in constants.
+// Not the classic look's water (that one reads the map's own colour table) and not the streams'.
+#pragma once
+
+#include <string>
+
+#include "json.h"
+
+namespace render {
+
+struct WaterColours {
+  bool given = false;
+  float shallow[3] = {0.027f, 0.672f, 0.604f}, deep[3] = {0.001f, 0.019f, 0.058f}, kept[3] = {3, 8, 10};
+  float fall = 5, hidden = 7.5f;
+};
+WaterColours ReadWaterColours(const JsonValue& json);
+// The JSON object ReadWaterColours reads.
+std::string WriteWaterColours(const WaterColours& water);
+
+// Puts the colours' constants in the place of the numbers in the modern water's assembled source (after clear_water.h's pieces, which
+// `clear`, their bits, names). All of it or nothing: false, with a line on stderr and the source as it was, when a place is not
+// there exactly once.
+bool ApplyWaterColours(std::string* source, int clear);
+
+}  // namespace render

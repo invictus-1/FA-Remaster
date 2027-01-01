@@ -2663,8 +2663,24 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     return s;
   };
   const std::string folder = kRemasteredTerrain;
+  // [groundmissing] the materials of ours the map names that are not there (not among remap.json's, or without their textures), and how
+  // many layers stay the original's for it: one line a map (the ui's tools look for its words)
+  std::string missing;
+  int missed = 0;
+  auto miss = [&](const std::string& name) {
+    ++missed;
+    if ((", " + missing + ",").find(", " + name + ",") == std::string::npos) missing += (missing.empty() ? "" : ", ") + name;
+  };
+  auto sayMissing = [&] {
+    if (missed) fprintf(stderr, "render: the ground %s of %s is not installed: the original's ground stays (%d layers)\n", missing.c_str(), mapPath.c_str(), missed);
+  };
   auto file = textures_->ReadFile(folder + "/remap.json");
-  if (!file) return;
+  if (!file) {
+    for (size_t i = 0; i < 10; ++i)
+      if (!looks.layers[i].material.empty()) miss(looks.layers[i].material);
+    sayMissing();
+    return;
+  }
   JsonValue remap;
   std::string why;
   if (!ReadJson(*file, &remap, &why)) {
@@ -2711,7 +2727,10 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
       }
     }
     const std::string dir = remap["materials"][name]["dir"].StringOr(std::string());
-    if (name.empty() || dir.empty()) continue;
+    if (name.empty() || dir.empty()) {
+      if (!name.empty()) miss(name);
+      continue;
+    }
     groundGiven_[i] = entry["ground"].StringOr(groundGiven_[i]);  // (deep tracks: the layer's kind of ground, where it says)
     std::string base = folder + dir + "/" + name + "_";
     // [groundtier] (2026-11-28, the ui's request 60: the 8k tier may be shipped apart, as an "Ultra ground" pack) A
@@ -2726,16 +2745,22 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
         tierOf = "4k";
         ++ultraMissing;
       } else {
-        fprintf(stderr, "render: the remastered ground's %s has no %s set\n", name.c_str(), tierOf);
         // [seasons] a season's material without any set: summer's material as it is
         const std::string summer = entry["material"].StringOr(std::string());
         const std::string summerDir = remap["materials"][summer]["dir"].StringOr(std::string());
-        if (name == summer || summerDir.empty()) continue;
+        if (name == summer || summerDir.empty()) {
+          miss(name);
+          continue;
+        }
+        fprintf(stderr, "render: the remastered ground's %s has no %s set\n", name.c_str(), tierOf);
         name = summer;
         tierOf = tier;
         base = folder + summerDir + "/" + name + "_";
         if (!textures_->ReadFile(base + "albedo_" + tier + ".dds")) {
-          if (!fourOf(base, tierOf)) continue;
+          if (!fourOf(base, tierOf)) {
+            miss(name);
+            continue;
+          }
           tierOf = "4k";
           ++ultraMissing;
         }
@@ -2757,6 +2782,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     }
     ++remasteredLayers_;
   }
+  sayMissing();  // [groundmissing]
   if (remasteredLayers_) printf("render: %d of the map's ground layers remastered (%s)\n", remasteredLayers_, tier);
   if (ultraMissing)  // [groundtier]
     printf("render: the ground's %s tier is absent for %d of those layers: their 4k sets are drawn\n", tier, ultraMissing);

@@ -1814,6 +1814,7 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   ApplySetonsAstraMisc(&modern, AstraMiscPart::kWater, astraMap);  // [setonsastra] (nothing when off)
   ApplyShoreFoam(&modern, shoreFoam);  // [m1foam] (nothing when off)
   ApplyClearWater(&modern, clearWaterBuilt_, ocean);  // [clearwater] (nothing when off)
+  if (colours.given) ApplyWaterColours(&modern, clearWaterBuilt_);  // [mapwater]
   // [lean] (after what is laid in, which looks for its places in the full text; never leaner than is wanted now: a variant first
   // asked for while a switch back to the full ones is under way, KeepClear)
   if (const int thin = std::min(leanBuilt_, lean)) modern = WithHeldOff(modern, thin > 1), plain = WithHeldOff(plain, thin > 1);
@@ -2226,6 +2227,10 @@ void Water::DrawWith(const View& view, const Camera* camera, gfx::Texture behind
     c.groundInfo[1] = shoreSoak ? 1.0f : 0.0f;    // [bigtest]
     c.groundInfo[2] = static_cast<float>(shoreFoam);  // [m1foam] (0: none, as before)
     c.groundInfo[3] = strongMirror ? 1.0f : 0.0f;  // [seamirror]
+    if (colours.given) {  // [mapwater] (in the places of numbers the modern water does not read)
+      for (int k = 0; k < 3; ++k) c.lerpAndFresnel[k] = colours.shallow[k], c.reflection[k] = colours.deep[k], c.sunColor[k] = colours.kept[k];
+      c.lerpAndFresnel[3] = colours.fall, c.reflection[3] = colours.hidden;
+    }
     if (fxMirror) {  // [fxmirror]
       c.fxMirror[0] = 1;
       c.fxMirror[1] = fxMirrorReach;

@@ -205,7 +205,9 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   if (legacyMap) printf("render: %s in the campaign's own look (no remaster's surround, overlay or ground)\n", mapPath.c_str());
   // [m1finish] the overlay's prop finishes (map_look.h), from its materials.json's props as OpenOverlay reads that file: here,
   // before the models' shaders are made, which take their blocks only when some prop has one (not in the campaign's own look)
+  // [mapwater] and its water's own colours (map_water.h), by which the water's pipelines are made
   meshes.finishes = PropFinishes{};
+  water.colours = WaterColours{};
   if (mapOverlay && !legacyMap && mapPath.find_last_of('/') != std::string::npos) {
     auto read = [&](const char* name) {  // ("": none)
       if (overlayFrom.empty()) return vfs_->ReadFile(mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/" + name).value_or(std::string());
@@ -216,7 +218,11 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     if (materials.empty()) materials = read("materials.json");
     JsonValue json;
     std::string why;
-    if (!materials.empty() && ReadJson(materials, &json, &why)) meshes.finishes = ReadPropFinishes(json["props"]);
+    if (!materials.empty() && ReadJson(materials, &json, &why)) {
+      meshes.finishes = ReadPropFinishes(json["props"]);
+      water.colours = ReadWaterColours(json["water"]);
+      if (water.colours.given) printf("render: the map's own water colours: %s\n", WriteWaterColours(water.colours).c_str());
+    }
   }
   // [m1look] the map's look file (map_look.h), in the map's folder as its surround's json is beside it: read before the
   // pipelines are made, the decals' ([m1road]) and the water's ([m1foam]) taking it; not in the campaign's own look; none
@@ -2512,6 +2518,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const bool soft = beyondLand || softEdge;
     if (soft) distantLand.SetView(&c);  // (beyondland) the soft edge (beyond_land.h)
     if (soft && (!beyondLand || !modern)) c.beyondSea[0] = 0;  // [softedge] (the edge alone: the far sea belongs to the far land)
+    if (water.colours.given) c.beyondSea[0] = 0;  // [mapwater] (the far sea is Seton's blue: the horizon's haze in its place)
     // [edgeband] past a sculpted surround's edge the dimming comes in over a short band (surroundEdgeBand), so that
     // where units cannot go reads from the game's height: over the soft edge's own 60 units nothing told the two apart
     if (soft && sculpted && surroundEdgeBand > 0) c.beyondLand[1] = std::max(surroundEdgeBand, 0.01f);

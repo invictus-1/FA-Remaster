@@ -7,6 +7,7 @@
 
 #include "camera.h"
 #include "gfx.h"
+#include "map_water.h"  // [mapwater]
 #include "ocean.h"
 #include "ripples.h"
 #include "scmap.h"
@@ -22,6 +23,9 @@ class Water {
   // [m1foam] The shore's foam of the map's look file (map_look.h; World::Open sets it before Load): 1, 2 or 3 puts its block
   // into the modern water's shaders and gives them the mode in groundInfo.z; 0 (none) leaves both as before.
   int shoreFoam = 0;
+  // [mapwater] The map's own water colours (map_water.h; World::Open sets them before Load, and `given` no more after it: the
+  // pipelines are made by it, the numbers are read each frame). Not given: the shaders every other map has.
+  WaterColours colours;
   // [clearwater] ON by default (Chris, 2026-12-16, on the films beside the old water: "the new looks really good"; 0: the
   // water as before): clear_water.h, its pieces by their bits (1 the shallows' optics, 2 the waves' net of light on
   // the bed, 4 the wind's lanes, 8 crossing waves; 15 all). Built into the modern pipelines (KeepVariants). Viewer --clear-water [bits].
