@@ -1,6 +1,7 @@
 #include "terrain.h"
 
 #include "cinematic.h"  // [cinematic]
+#include "core/vfs.h"  // [owndecals]
 
 #include <algorithm>
 #include <cctype>
@@ -2663,19 +2664,49 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     return s;
   };
   const std::string folder = kRemasteredTerrain;
+  // [groundmissing] the materials of ours the map names that are not there (not among remap.json's, or without their textures), and how
+  // many layers stay the original's for it: one line a map (the ui's tools look for its words)
+  std::string missing;
+  int missed = 0;
+  auto miss = [&](const std::string& name) {
+    ++missed;
+    if ((", " + missing + ",").find(", " + name + ",") == std::string::npos) missing += (missing.empty() ? "" : ", ") + name;
+  };
+  auto sayMissing = [&] {
+    if (missed) fprintf(stderr, "render: the ground %s of %s is not installed: the original's ground stays (%d layers)\n", missing.c_str(), mapPath.c_str(), missed);
+  };
   auto file = textures_->ReadFile(folder + "/remap.json");
-  if (!file) return;
   JsonValue remap;
   std::string why;
-  if (!ReadJson(*file, &remap, &why)) {
+  const bool pack = file && ReadJson(*file, &remap, &why);  // ([groundmissing] without it: what the map names is still read, and said)
+  if (file && !pack) {
     fprintf(stderr, "render: the remastered ground's remap.json cannot be read: %s\n", why.c_str());
-    return;
+    remap = JsonValue();
   }
   const JsonValue layers = GroundEntry(remap, mapPath, [this](const std::string& file) {  // [landmaker]
     return textures_->Exists(file) ? textures_->ReadFile(file) : std::nullopt;
   });
   if (layers.kind != JsonValue::Object && !looks.Materials()) return;
+  groundByMap_ = layers.kind == JsonValue::Object && remap["maps"][lower(mapPath)].kind != JsonValue::Object;  // [ownupper]
   mapDecalsGiven_ = layers["decals"].StringOr(std::string());  // (which of the map's own decals are drawn, where it says)
+  if (!pack && mapDecalsGiven_ != "own") mapDecalsGiven_.clear();  // (only "own" does not hang on our ground being there)
+  for (const auto& [theirs, given] : layers["decal_pictures"].members) {  // [owndecals]
+    constexpr const char* kOwnPictures = "/maps/vx_core/";
+    std::string ours = moho::Vfs::Normalize(given.StringOr(std::string()));
+    if (!ours.starts_with(kOwnPictures) || !ours.ends_with(".dds") || !textures_->Exists(ours)) {
+      if (mapDecalsGiven_ == "own") fprintf(stderr, "render: the decal picture %s of %s is not installed: its decals are not laid\n", given.StringOr("(no name)").c_str(), mapPath.c_str());
+      ours.clear();
+    }
+    mapDecalPictures_[moho::Vfs::Normalize(theirs)] = ours;
+  }
+  if (!pack) {
+    for (size_t i = 0; i < 10; ++i) {
+      const std::string& given = looks.layers[i].material;
+      if (const std::string name = given.empty() ? layers[lower(m.albedo[i].texture)]["material"].StringOr(std::string()) : given; !name.empty()) miss(name);
+    }
+    sayMissing();
+    return;
+  }
   softBlend_ = layers["blend"].StringOr(std::string()) == "soft";  // [softblend]
   seasonLook_.Read(layers, season);  // [seasons] (nothing for summer, or where the entry has no block for the season)
   // the plants' card atlas and table, where the map's entry names one ([seasons] the season's, where it names its own)
@@ -2711,7 +2742,10 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
       }
     }
     const std::string dir = remap["materials"][name]["dir"].StringOr(std::string());
-    if (name.empty() || dir.empty()) continue;
+    if (name.empty() || dir.empty()) {
+      if (!name.empty()) miss(name);
+      continue;
+    }
     groundGiven_[i] = entry["ground"].StringOr(groundGiven_[i]);  // (deep tracks: the layer's kind of ground, where it says)
     std::string base = folder + dir + "/" + name + "_";
     // [groundtier] (2026-11-28, the ui's request 60: the 8k tier may be shipped apart, as an "Ultra ground" pack) A
@@ -2726,16 +2760,23 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
         tierOf = "4k";
         ++ultraMissing;
       } else {
-        fprintf(stderr, "render: the remastered ground's %s has no %s set\n", name.c_str(), tierOf);
         // [seasons] a season's material without any set: summer's material as it is
         const std::string summer = entry["material"].StringOr(std::string());
         const std::string summerDir = remap["materials"][summer]["dir"].StringOr(std::string());
-        if (name == summer || summerDir.empty()) continue;
+        if (name == summer || summerDir.empty()) {
+          miss(name);
+          continue;
+        }
+        fprintf(stderr, "render: the remastered ground's %s has no %s set\n", name.c_str(), tierOf);
+        const std::string asked = name;  // [groundmissing]
         name = summer;
         tierOf = tier;
         base = folder + summerDir + "/" + name + "_";
         if (!textures_->ReadFile(base + "albedo_" + tier + ".dds")) {
-          if (!fourOf(base, tierOf)) continue;
+          if (!fourOf(base, tierOf)) {
+            miss(asked);
+            continue;
+          }
           tierOf = "4k";
           ++ultraMissing;
         }
@@ -2757,6 +2798,7 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
     }
     ++remasteredLayers_;
   }
+  sayMissing();  // [groundmissing]
   if (remasteredLayers_) printf("render: %d of the map's ground layers remastered (%s)\n", remasteredLayers_, tier);
   if (ultraMissing)  // [groundtier]
     printf("render: the ground's %s tier is absent for %d of those layers: their 4k sets are drawn\n", tier, ultraMissing);
@@ -3165,6 +3207,8 @@ bool Terrain::Load(const MapData* map, std::string* error) {
     mudMetres_ = 0;
     std::fill(layerUnitsPerMetre_, layerUnitsPerMetre_ + 10, 0.0f);
     mapDecalsGiven_.clear();
+    mapDecalPictures_.clear();  // [owndecals]
+    groundByMap_ = false;  // [ownupper]
     softBlend_ = false;
     // [ground mud] [rain ground] (Remaster finds them again; their textures read again when first wanted)
     mudMaskFile_.clear();
@@ -3725,13 +3769,29 @@ bool Terrain::UpperByLayer(float out[9][4], const std::string* upperFile) const 
   for (int n = 0; n < 9; ++n) std::fill(out[n], out[n] + 4, 0.0f);
   if (!map_ || map_->albedo[9].texture.empty()) return false;
   std::optional<std::string> own;
-  if (!upperFile) own = textures_->ReadFile(map_->albedo[9].texture);  // ([surahead] else the caller's)
+  bool ours = UpperFile() != map_->albedo[9].texture;  // [ownupper]
+  if (!upperFile) own = textures_->ReadFile(UpperFile());  // ([surahead] else the caller's)
+  if (ours && !upperFile) {  // (ours missing, or packed as the processor does not read it: the map's own, as it was)
+    DdsImage seen;
+    std::string no;
+    using F = gfx::Format;
+    const bool reads = own && ParseDds(*own, &seen, &no) &&
+                       (seen.format == F::RGBA8 || seen.format == F::BGRA8 || seen.format == F::BC1 || seen.format == F::BC2 || seen.format == F::BC3);
+    if (!reads) ours = false, own = textures_->ReadFile(map_->albedo[9].texture);
+  }
   const std::string* file = upperFile ? upperFile : own ? &*own : nullptr;
   if (!file) return false;
   std::string why;
   DdsImage upper, low, high;
   std::vector<uint8_t> u, l, h;
-  if (!ParseDds(*file, &upper, &why) || !DecodeRgba(upper, 0, &u)) return false;
+  if (!ParseDds(*file, &upper, &why)) return false;
+  for (; ours && upper.layers == 1 && upper.mips > 1 && upper.width > 512; --upper.mips) {  // [ownupper] (a mean: a small level of ours will do)
+    const size_t unit = static_cast<size_t>(gfx::BytesPerPixelOrBlock(upper.format)), across = static_cast<size_t>(upper.width), down = static_cast<size_t>(upper.height);
+    upper.data += gfx::IsBlockCompressed(upper.format) ? (across + 3) / 4 * ((down + 3) / 4) * unit : across * down * unit;
+    upper.width = std::max(1, upper.width / 2);
+    upper.height = std::max(1, upper.height / 2);
+  }
+  if (!DecodeRgba(upper, 0, &u)) return false;
   if (!ParseDds(map_->maskLow, &low, &why) || !DecodeRgba(low, 0, &l)) return false;
   const bool eight = shaderKind_ == 1 && ParseDds(map_->maskHigh, &high, &why) && DecodeRgba(high, 0, &h);
   const int across = 256;
@@ -3743,6 +3803,11 @@ bool Terrain::UpperByLayer(float out[9][4], const std::string* upperFile) const 
   for (int j = 0; j < across; ++j)
     for (int i = 0; i < across; ++i) {
       const uint8_t* c = at(u, upper, i, j, across);
+      if (ours && albedoScale_[9] > 0) {  // [ownupper] (ours repeats over the map: its texel at this place)
+        const double tx = (i + 0.5) / across * map_->width / albedoScale_[9], tz = (j + 0.5) / across * map_->height / albedoScale_[9];
+        const int px = std::min(upper.width - 1, static_cast<int>((tx - std::floor(tx)) * upper.width)), pz = std::min(upper.height - 1, static_cast<int>((tz - std::floor(tz)) * upper.height));
+        c = u.data() + (static_cast<size_t>(pz) * static_cast<size_t>(upper.width) + static_cast<size_t>(px)) * 4;
+      }
       const uint8_t* a = at(l, low, i, j, across);
       const uint8_t* b = eight ? at(h, high, i, j, across) : nullptr;
       // each layer's share: the lower layer, then each stratum laid over what is there by its mask (mask * 2 - 1)

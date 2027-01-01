@@ -9,6 +9,7 @@
 #pragma once
 #include <algorithm>  // [shadowtri] (LowestIn)
 #include <limits>
+#include <map>  // [owndecals]
 #include <string>
 #include <utility>
 #include <vector>
@@ -376,7 +377,10 @@ class Terrain {
   // read on the processor.
   // ([surahead] `upperFile`: the upper layer's file's bytes, where the caller has read them: then nothing but the open
   // map is read here, and it may be called from another thread once the map is loaded)
+  // ([ownupper] `upperFile` is UpperFile()'s: the upper layer's picture as the map is drawn with. On a map whose ground is given by its
+  // own ground.json, ours where that replaces it; else the map's own, also where remap.json's entry replaces it, as it always was)
   bool UpperByLayer(float out[9][4], const std::string* upperFile = nullptr) const;
+  std::string UpperFile() const { return !map_ ? std::string() : groundByMap_ ? layerFile_[9] : map_->albedo[9].texture; }
   // (surround) [snowsur] The lying snow as the ground's last scene drawing laid it (Draw, by its snow pipeline), for
   // what lays snow as the ground does beside it (the map's surround, surround.h): its constants as the ground's shader
   // has them (snowInfo, snowSlice, snowWind, snowTune), the snow's normals and thin cover bound at `normalsSlot` (the
@@ -416,11 +420,17 @@ class Terrain {
   const float* LayerKind(int i) const { return groundKind_[i]; }
 
   // Which of the map's own decals remap.json's entry for the map asks to be drawn ("decals": all, normals, albedo
-  // or off; World::Options::mapDecals); empty where it says nothing (Load reads it).
+  // off, or own; World::Options::mapDecals); empty where it says nothing (Load reads it).
   const std::string& MapDecalsGiven() const { return mapDecalsGiven_; }
+  // [owndecals] With "decals": "own": the entry's "decal_pictures", a relief or painted decal's picture (as Vfs::Normalize has it) -> ours laid
+  // in its place. Only ours that are there, from the folder of our own maps' pictures (kOwnPictures); one the entry names that is not
+  // has "" here: its decals are not laid (never the game's picture in place of ours).
+  const std::map<std::string, std::string>& MapDecalPictures() const { return mapDecalPictures_; }
 
  private:
   std::string mapDecalsGiven_;
+  std::map<std::string, std::string> mapDecalPictures_;  // [owndecals]
+  bool groundByMap_ = false;  // [ownupper] the ground's entry is the map's own ground.json, not one of remap.json's
   bool softBlend_ = false;  // [softblend] the map's entry says "blend": "soft": its layers fade into each other by their masks' own width
   gfx::Texture albedo_[10], normal_[9];
   // [layerlooks] what the layers are without `looks` (Load), the coloured copies, what was last applied

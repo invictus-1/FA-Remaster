@@ -16,6 +16,7 @@
 #include "../camera.h"
 #include "../json.h"
 #include "../layer_looks.h"
+#include "../map_water.h"  // [mapwater]
 #include "../planet_light.h"
 #include "../world_picture.h"
 #include "core/vfs.h"
@@ -318,6 +319,7 @@ class MapCommands {
   // game's own ground or other decals are asked for. False: that failed.
   bool ShowGround(bool* again);
   render::LayerLooks Shown() const { return ground_.shown == "ours" ? ground_.layers : render::LayerLooks(); }
+  render::WaterColours ShownWater() const { return ground_.shown == "ours" ? ground_.water : render::WaterColours(); }  // [mapwater]
   bool OpenMap(const std::string& path);
   // The heights as ground_ says, and the protected ground's colour: on the map shown now (`fresh`: just opened, with the file's).
   void ShowHeights(bool fresh);
@@ -640,6 +642,7 @@ class MapCommands {
     std::string shown = "ours";     // ours: the map with the changes; map: without them; game: the game's own ground
     std::string decals;             // which of the map's own decals (World::Options::mapDecals; empty: as listed for the map)
     render::PlanetLight planet;     // under our day's light
+    render::WaterColours water;     // [mapwater] the overlay's own water colours: shown and saved as they were read
     render::PropLooks propLooks;    // the props' changed colours
     // [savemark] Whether something is not saved. Each state of the map has a number of its own (`now`); `saved` is the one last saved or
     // read. A change of the map's gives it a new number, and undo and redo bring back the number before or after a change, so the mark

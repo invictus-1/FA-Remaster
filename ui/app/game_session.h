@@ -520,6 +520,8 @@ class GameSession {
   // mapSeconds, deviceTries, props, effects, looks, world, loadBegunAgain}}), world = the switches this program sets on
   // the game's world as that world has them now, stats = the last frame's numbers, backdrop = the menu background's.
   void PushDeviceState(lua_State* L);
+  // For how long the game's picture has been held for changed graphics settings, in seconds (0: it is not).
+  double SettingsHeld() const;
   // The card's memory as the picture shown sees it (the renderer's WorldPicture::CardMemory: its own, or the imitated
   // card's; the system's budget for the program; its use), for the Options' graphics-memory strip (ours, Chris's wish
   // of 2026-11-14, ui/REQUESTS 57). False without a picture of the world drawn on this thread.

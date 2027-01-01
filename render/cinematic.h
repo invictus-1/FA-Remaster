@@ -31,6 +31,10 @@ inline bool setonsAstraLight = false;
 // campaign's look, the legacy one a player's choice (the interface's "Legacy Campaign Look"; the viewer's --legacy-campaign).
 // Set it only with no world shown or loading, as setonsAstraLight.
 inline bool legacyCampaignLook = false;
+// [legacycore] The same for the game's own skirmish maps (SCMP_*, X1MP_*): our ground, scenery, light, water colours and land
+// outside left out, the map as the original has it (the interface's "Legacy Map Look"; the viewer's --legacy-maps). Off by
+// default; SETONS_R and other maps are not touched. Read as legacyCampaignLook is, as a map is begun.
+inline bool legacyCoreLook = false;
 
 // [lightproto] Astra's lighting as ONE player's choice in the game (Chris 12-16: "have it be a option I can mess with in game ...
 // add these as astras as a new cinematic prototype so when I do the big test I get another look"). kOff: ours. kCinematic: her

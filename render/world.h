@@ -118,7 +118,7 @@ class World {
   struct Options {
     std::string displayTable;        // the engine's tools/dump_display.lua log, or empty (models.h)
     float lodPixels = 0;             // the ground's quad size on screen; 0: the default
-    // normals | all | albedo | off | corner (main.cpp says what each is); empty: as the map's entry in the remastered
+    // normals | all | albedo | off | corner | own (main.cpp says what each is); empty: as the map's entry in the remastered
     // ground's remap.json says ("decals"), else normals
     std::string mapDecals;
     std::string decalFilter;         // only the map's decals whose texture's name holds this
@@ -621,6 +621,7 @@ class World {
   bool planetWeather = true;  // [planetair] its ash, crystal dust and aurora (a player's switch; false: none of them)
   PlanetLight planet;  // [planet] the light of the planet the map is on, under our sky (planet_light.h)
   std::string mapDecalsWanted;  // (the map tool's: Options::mapDecals for a map opened by BeginMap; set before it opens)
+  WaterColours waterColoursWanted;  // [mapwater] (the map tool's too: its own overlay's, the map's not being read there)
   std::vector<Figure> figures;
   // Meshes the interface's script places in the world (placed.h): rally points, cursor marks,
   // the mark where an order lands.
@@ -935,6 +936,7 @@ class World {
   MapLook mapLook;
   // (legacyCampaignLook as it was where the world was asked for: set by its maker, on that thread, before Open)
   bool legacyCampaign = false;
+  bool legacyCore = false;  // [legacycore] (legacyCoreLook, likewise)
   Terrain terrain;
   Water water;
   ModelCache models;
@@ -1568,6 +1570,7 @@ class World {
   // frames are, its icons, life bars and hidden outlines too, though a photo's frame (so that what they make the first time is
   // made unseen). Off at first.
   bool warmAll = false;
+  bool warmAtShare = false;  // ([settingshold] an unseen frame at the share of the window's size the next shown one has)
   // (photomode) A frame drawn for a tile of a photo (WorldPicture::StartPhoto, photo.h): the photo's own camera, round
   // which what is placed for the camera is placed in every tile of it (the sun's and the lamps' shadows, the grass, the
   // rain's box, the bounce light's probes, the smoke's shadow, lightning, deep tracks, the hot things' lights), so that
@@ -1659,6 +1662,7 @@ class World {
   // [fogwar] Is that unit kind (FrameUnit::blueprint, its id) a structure: its blueprint's Physics.MotionType none (the
   // id's third letter 'b' where the blueprint cannot be read). What the fog of war remembers as it was last seen.
   bool IsStructure(uint32_t blueprint, const std::string& id);
+  void Learn(const Frame& frame, const std::vector<Vec3>& armyColors);  // [settingshold] (a frame of the game that is not drawn: what is remembered of it)
   void RememberForTest(uint32_t id, uint32_t blueprint, const Vec3& at) { remembered_[id] = Remembered{blueprint, at, {1, 1, 1}, {}, 1, 0xffffffffu, {}}; }  // (--fault-test: a building gone unseen)
   int RememberedCount() const { return static_cast<int>(remembered_.size()); }  // all it keeps, gone or not
   Shafts shafts;          // lamps' beams seen in the air
@@ -2521,6 +2525,7 @@ class World {
   std::vector<BlueprintLook> looksKept_;
   std::unordered_map<uint64_t, FramePropEvent> propsKept_;
   std::unordered_map<uint32_t, Remembered> remembered_;
+  void Remember(const Frame& frame, const FrameUnit& u, const Vec3& color);
   // [wrecksseen] the made props held back now (each as propsKept_ has it, with who has seen it); the switch and the
   // focus army they were last judged by; propReveal_: ApplyPropEvent is laying one of propsKept_ again, not a change
   std::unordered_set<uint32_t> heldProps_;

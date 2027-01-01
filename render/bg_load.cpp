@@ -337,25 +337,25 @@ gfx::Structure LoadingDevice::FinishGeometry(std::unique_ptr<Prepared> prepared)
 // --- letting go: here, or queued for the frames' thread (Destroy is deferred until the card is done anyway) ---
 
 void LoadingDevice::Destroy(gfx::Buffer buffer) {
-  if (Recording()) return Keep(kDestroyBuffer, buffer.id);  // [warmtarget] (in its place among the frame's calls)
+  if (Recording() || KeepsForReplay()) return Keep(kDestroyBuffer, buffer.id);  // [warmtarget] (in its place among the frame's calls)
   Gone(kBuffers, buffer.id);
   if (Direct()) real_->Destroy(buffer);
   else Queue("Destroy", [this, buffer] { real_->Destroy(buffer); });
 }
 void LoadingDevice::Destroy(gfx::Texture texture) {
-  if (Recording()) return Keep(kDestroyTexture, texture.id);  // [warmtarget] (in its place among the frame's calls)
+  if (Recording() || KeepsForReplay()) return Keep(kDestroyTexture, texture.id);  // [warmtarget] (in its place among the frame's calls)
   Gone(kTextures, texture.id);
   if (Direct()) real_->Destroy(texture);
   else Queue("Destroy", [this, texture] { real_->Destroy(texture); });
 }
 void LoadingDevice::Destroy(gfx::Pipeline pipeline) {
-  if (Recording()) return Keep(kDestroyPipeline, pipeline.id);  // [warmtarget] (in its place among the frame's calls)
+  if (Recording() || KeepsForReplay()) return Keep(kDestroyPipeline, pipeline.id);  // [warmtarget] (in its place among the frame's calls)
   Gone(kPipelines, pipeline.id);
   if (Direct()) real_->Destroy(pipeline);
   else Queue("Destroy", [this, pipeline] { real_->Destroy(pipeline); });
 }
 void LoadingDevice::Destroy(gfx::Structure structure) {
-  if (Recording()) return Keep(kDestroyStructure, structure.id);  // [warmtarget] (in its place among the frame's calls)
+  if (Recording() || KeepsForReplay()) return Keep(kDestroyStructure, structure.id);  // [warmtarget] (in its place among the frame's calls)
   Gone(kStructures, structure.id);
   if (Direct()) real_->Destroy(structure);
   else Queue("Destroy", [this, structure] { real_->Destroy(structure); });

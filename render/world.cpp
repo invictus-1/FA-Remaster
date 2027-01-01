@@ -196,16 +196,20 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   // [setonsdefault] (before anything of this map is made)
   astraMap = setonsAstraMap && astra_misc::IsSetonsR(mapPath);
   terrain.astraMap = water.astraMap = meshes.astraMap = grass.astraMap = streams.astraMap = surround.astraMap = astraMap;
-  // [legacycampaign] an original campaign map in its own look: /maps/scca_* or /maps/x1ca_* (cinematic.h)
-  legacyMap = legacyCampaign && [&] {
-    std::string low = moho::Vfs::Normalize(mapPath);
-    return low.compare(0, 11, "/maps/scca_") == 0 || low.compare(0, 11, "/maps/x1ca_") == 0;
-  }();
+  // [legacycampaign] an original campaign map in its own look: /maps/scca_* or /maps/x1ca_* (cinematic.h); [legacycore] one of
+  // the game's skirmish maps: /maps/scmp_* or /maps/x1mp_*
+  const std::string lowPath = moho::Vfs::Normalize(mapPath);
+  const bool campaignMap = lowPath.starts_with("/maps/scca_") || lowPath.starts_with("/maps/x1ca_");
+  const bool coreMap = lowPath.starts_with("/maps/scmp_") || lowPath.starts_with("/maps/x1mp_");
+  legacyMap = (legacyCampaign && campaignMap) || (legacyCore && coreMap);
   terrain.legacyLook = legacyMap;
-  if (legacyMap) printf("render: %s in the campaign's own look (no remaster's surround, overlay or ground)\n", mapPath.c_str());
+  if (legacyMap)
+    printf("render: %s in the %s own look (no remaster's surround, overlay or ground)\n", mapPath.c_str(), coreMap ? "original's" : "campaign's");
   // [m1finish] the overlay's prop finishes (map_look.h), from its materials.json's props as OpenOverlay reads that file: here,
   // before the models' shaders are made, which take their blocks only when some prop has one (not in the campaign's own look)
+  // [mapwater] and its water's own colours (map_water.h), by which the water's pipelines are made
   meshes.finishes = PropFinishes{};
+  water.colours = waterColoursWanted;  // (the map tool's; else none)
   if (mapOverlay && !legacyMap && mapPath.find_last_of('/') != std::string::npos) {
     auto read = [&](const char* name) {  // ("": none)
       if (overlayFrom.empty()) return vfs_->ReadFile(mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/" + name).value_or(std::string());
@@ -216,7 +220,11 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     if (materials.empty()) materials = read("materials.json");
     JsonValue json;
     std::string why;
-    if (!materials.empty() && ReadJson(materials, &json, &why)) meshes.finishes = ReadPropFinishes(json["props"]);
+    if (!materials.empty() && ReadJson(materials, &json, &why)) {
+      meshes.finishes = ReadPropFinishes(json["props"]);
+      water.colours = ReadWaterColours(json["water"]);
+      if (water.colours.given) printf("render: the map's own water colours: %s\n", WriteWaterColours(water.colours).c_str());
+    }
   }
   // [m1look] the map's look file (map_look.h), in the map's folder as its surround's json is beside it: read before the
   // pipelines are made, the decals' ([m1road]) and the water's ([m1foam]) taking it; not in the campaign's own look; none
@@ -451,7 +459,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     decals.hotMetal = false;  // (hot metal: the map's own scorches are no fresh marks; Begin sets it again)
     const std::string mapDecals = !options.mapDecals.empty() ? options.mapDecals
                                   : !mapDecalsWanted.empty() ? mapDecalsWanted  // [maptool]
-                                  : !terrain.MapDecalsGiven().empty() ? terrain.MapDecalsGiven() : std::string("normals");
+                                  : !terrain.MapDecalsGiven().empty() ? terrain.MapDecalsGiven() : std::string(legacyMap && coreMap ? "all" : "normals");  // ([legacycore] the painted ones too, as the original lays them)
     if (mapDecals != "off") {
       int laid = 0;
       for (const MapDecal& d : map.decals) {
@@ -459,8 +467,15 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         if (!options.decalFilter.empty() && d.textures[0].find(options.decalFilter) == std::string::npos) continue;
         // [m1streets] (with the default mode, the normal decals alone: the albedo decals the map's look file names as its
         // streets laid too)
-        const bool street = mapDecals == "normals" && d.type == 1 && mapLook.Street(d.textures[0]);
+        const bool own = mapDecals == "own";  // [owndecals] (the decals the map's entry has a picture of ours for, laid with it; no other)
+        const bool street = (mapDecals == "normals" || own) && d.type == 1 && mapLook.Street(d.textures[0]);
         if ((mapDecals == "albedo" && d.type != 1) || (mapDecals == "normals" && d.type != 2 && !street)) continue;  // one kind alone
+        const std::string* picture = &d.textures[0];
+        if (own && !street) {
+          const auto ours = terrain.MapDecalPictures().find(moho::Vfs::Normalize(d.textures[0]));
+          if (ours == terrain.MapDecalPictures().end() || ours->second.empty()) continue;  // (not named, or ours not installed: never the game's)
+          picture = &ours->second;
+        }
         const float heading = d.rotation.y * options.decalTurn;
         Vec3 centre = d.position;
         if (mapDecals == "corner") {  // the position as the corner the decal is turned about
@@ -469,8 +484,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
           centre.z += -hx * s + hz * c;
         }
         centre.y = map.Height(Clamp(centre.x, 0, static_cast<float>(map.width)), Clamp(centre.z, 0, static_cast<float>(map.height)));
-        const bool ok = d.type == 2 ? decals.AddNormal(d.textures[0], centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange)
-                                    : decals.Add(d.textures[0], centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange);
+        const bool ok = d.type == 2 ? decals.AddNormal(*picture, centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange)
+                                    : decals.Add(*picture, centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange);
         if (ok && d.nearCutoffLod > 0) decals.SetNearCutoff(decals.LastAdded(), d.nearCutoffLod * options.decalRange);  // [decalfade]
         if (ok && street) decals.SetStreet(decals.LastAdded());  // [m1streets]
         if (ok) ++laid;
@@ -1480,6 +1495,42 @@ void World::MarkOutline(const Model* model, Vec3 position, Vec3 color, bool buil
   meshes.MarkLast(model, outlines.Mark(color, building, id, outlines.Strength(radius, away, camera.fovY, icon)));
 }
 
+void World::Remember(const Frame& frame, const FrameUnit& u, const Vec3& color) {
+  Remembered& r = remembered_[u.id];
+  r.blueprint = u.blueprint, r.position = {u.position[0], u.position[1], u.position[2]}, r.color = color;
+  r.orientation = {u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
+  r.fractionComplete = u.fractionComplete, r.stamp = frameStamp_;
+  r.bones.assign(frame.bones.begin() + std::min<size_t>(u.firstBone, frame.bones.size()),
+                 frame.bones.begin() + std::min<size_t>(static_cast<size_t>(u.firstBone) + u.boneCount, frame.bones.size()));
+  r.treads[0] = u.treads[0], r.treads[1] = u.treads[1];
+  r.health = u.health, r.maxHealth = u.maxHealth;
+  r.wearKept = false;
+}
+
+// [settingshold] What the focus army sees of others' buildings in a frame that is not drawn: kept, and let go of, as AddFrame does.
+void World::Learn(const Frame& frame, const std::vector<Vec3>& armyColors) {
+  if (focusArmy < 0 || focusArmy != rememberedFor_) return;  // (the next frame drawn begins afresh)
+  constexpr uint32_t kHere = 0xfffffffeu, kGone = 0xfffffffdu;  // (Remembered::stamp: no frame's)
+  for (auto& r : remembered_) r.second.stamp = kGone;
+  for (const FrameUnit& u : frame.units) {
+    if (u.recon == 0xff || u.blueprint >= frame.blueprints->size()) continue;
+    if (u.dead) {
+      if (u.Seen()) remembered_.erase(u.id);
+    } else if ((u.recon & 0x10) && u.Seen() && IsStructure(u.blueprint, (*frame.blueprints)[u.blueprint])) {
+      Remember(frame, u, armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[u.Army() % armyColors.size()]);
+      remembered_[u.id].stamp = kHere;
+    } else if (auto kept = remembered_.find(u.id); kept != remembered_.end()) {
+      kept->second.stamp = kHere;
+    }
+  }
+  for (auto it = remembered_.begin(); it != remembered_.end();) {  // (gone, and its place seen)
+    const Vec3& at = it->second.position;
+    const bool gone = it->second.stamp == kGone &&
+                      (!haveMap_ || !sight.On() || sight.SeenAt(at.x / static_cast<float>(map.width), at.z / static_cast<float>(map.height)));
+    it = gone ? remembered_.erase(it) : std::next(it);
+  }
+}
+
 // [fogwar] A structure: its blueprint's Physics.MotionType is none (RULEUMT_None, or not given); a blueprint that cannot be
 // read goes by the third letter of its id, "ueb0101", the game's own way of naming structures. Asked once per kind.
 bool World::IsStructure(uint32_t blueprint, const std::string& id) {
@@ -2266,7 +2317,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   // screen - icons, bars, the points the interface asks about - at the screen's own)
   screenWidth_ = width;
   screenHeight_ = height;
-  const float share = photo ? 1.0f : std::clamp(upscale, 0.25f, 1.0f);  // (cinecam: a photo at its own size)
+  const float share = photo && !warmAtShare ? 1.0f : std::clamp(upscale, 0.25f, 1.0f);  // (cinecam: a photo at its own size)
   const int sceneWidth = share < 0.999f ? std::max(16, static_cast<int>(std::lround(static_cast<float>(width) * share))) : width;
   const int sceneHeight = share < 0.999f ? std::max(16, static_cast<int>(std::lround(static_cast<float>(height) * share))) : height;
   view = View::Make(camera, sceneWidth, sceneHeight, time);
@@ -2512,6 +2563,7 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
     const bool soft = beyondLand || softEdge;
     if (soft) distantLand.SetView(&c);  // (beyondland) the soft edge (beyond_land.h)
     if (soft && (!beyondLand || !modern)) c.beyondSea[0] = 0;  // [softedge] (the edge alone: the far sea belongs to the far land)
+    if (water.colours.given && !water.colours.NearSeaBlue()) c.beyondSea[0] = 0;  // [mapwater] (the far sea is a dark blue: the horizon's haze in its place, but for a map whose own is as dark)
     // [edgeband] past a sculpted surround's edge the dimming comes in over a short band (surroundEdgeBand), so that
     // where units cannot go reads from the game's height: over the soft edge's own 60 units nothing told the two apart
     if (soft && sculpted && surroundEdgeBand > 0) c.beyondLand[1] = std::max(surroundEdgeBand, 0.01f);
@@ -3807,7 +3859,7 @@ void World::ReadSurroundAhead() {
       if (!surround.Open(map, *json, [&](const std::string& file) { return vfs_->ReadFile(folder + file); }, &why)) {
         fprintf(stderr, "render: %s: %s (beyond the edge the map laid out again is drawn)\n", name.c_str(), why.c_str());
       } else if (surround.HasMasks() && !map.albedo[9].texture.empty()) {
-        if (const auto upper = vfs_->ReadFile(moho::Vfs::Normalize(map.albedo[9].texture))) r.upper = terrain.UpperByLayer(r.upperOf, &*upper);
+        if (const auto upper = vfs_->ReadFile(moho::Vfs::Normalize(terrain.UpperFile()))) r.upper = terrain.UpperByLayer(r.upperOf, &*upper);
       }
     }
     r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
@@ -5692,7 +5744,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   for (const FrameUnit& u : frame.units) {
     if (u.recon == 0xff) noFocus = true;
     if (u.dead) {
-      if (u.Seen()) remembered_.erase(u.id);  // (the army saw it go)
+      if (u.Seen() && !warmAtShare) remembered_.erase(u.id);  // (the army saw it go; [settingshold] not by a frame made again and again: Learn)
       if (!clearings_.empty()) {  // [underfoot] (a structure dying still stands over what it took until its death is over)
         auto clearing = clearings_.find(u.id);
         if (clearing != clearings_.end()) clearing->second.stamp = frameStamp_, stoodWalk_ = true;
@@ -5763,14 +5815,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     const Remembered* photo = nullptr;
     if (u.recon != 0xff && (u.recon & 0x10) && (u.Seen() ? building : remembered)) {
       if (u.Seen()) {
-        Remembered& r = remembered_[u.id];
-        r.blueprint = u.blueprint, r.position = position, r.color = color, r.orientation = orientation;
-        r.fractionComplete = fractionComplete, r.stamp = frameStamp_;
-        r.bones.assign(frame.bones.begin() + std::min<size_t>(u.firstBone, frame.bones.size()),
-                       frame.bones.begin() + std::min<size_t>(static_cast<size_t>(u.firstBone) + u.boneCount, frame.bones.size()));
-        r.treads[0] = u.treads[0], r.treads[1] = u.treads[1];
-        r.health = u.health, r.maxHealth = u.maxHealth;
-        r.wearKept = false;
+        if (!warmAtShare) Remember(frame, u, color);
       } else {
         auto kept = remembered_.find(u.id);
         if (kept != remembered_.end()) {
