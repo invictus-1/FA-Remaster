@@ -1271,6 +1271,7 @@ int main(int argc, char** argv) {
       render::denseBranchShields = ui::Looks().denseShields;
       render::SetLightPrototype(static_cast<render::LightPrototype>((std::min)(2, (std::max)(0, ui::Looks().lightPrototype))));
       render::legacyCampaignLook = ui::Looks().legacyCampaign;  // (the Legacy Campaign Look: taken at Open, per map)
+      render::legacyCoreLook = ui::Looks().legacyMaps;          // (and the Legacy Map Look)
     }
 #endif
     ui::TakeWantedCard();  // (once, before the first picture)

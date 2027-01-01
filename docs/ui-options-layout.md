@@ -165,7 +165,7 @@ finish of the picture:
 | Display & Performance | Frame Rate, Low Latency, Graphics API, Upscaling (FSR 1), Temporal Upscaling (FSR 3), Frame Generation, Texture Streaming (2026-12-18) | 7 |
 | Preset | Remastered Preset, Look | 2 |
 | Sky & Light | Atmosphere, Deeper Clouds (2026-12-22), Cloud Layout, Storm Clouds, Night Sky, Haze & Mist, Soft Shadows, Ray Tracing | 7 |
-| Ground & Weather | Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Snow Bake, Weather Effects, Season, Legacy Campaign Look | 7 |
+| Ground & Weather | Rich Ground on Remastered Maps, Ground Detail, Tracks in Snow, Snow Bake, Weather Effects, Season, Legacy Campaign Look, Legacy Map Look | 8 |
 | Water | Water Ripples, Ocean Glitter, Sea Sparkle, Shore Soak | 4 |
 | Effects & Battle | Remastered Effects, Effects Quality, Shell Tracers, Battle Effects, Aeon Construction, Seraphim Construction (2026-12-24), Light of Fires and Shots (both others 2026-12-22), Scorch Glow, Energy Shields, Shield Bending, Remastered Gateway | 8 |
 | Units & Readability | Close-up Detail, Unit Glow at Night, Unit Glow Colour, Hidden Unit Outlines, Ghost Look, Guide over Grass, Cloak Look, Stealth Veil | 8 |
@@ -673,6 +673,12 @@ pixel at Astra's 8 cameras.
 - **Default:** off (the remaster).
 
 Tests: `options_tabs.lua` (off at first; on and off by the console), `keys.lua` (the `remaster_l` names) and the rows' count, now 69 (Clear Water 2026-12-16, the three after it 2026-12-17).
+
+## "Legacy Map Look" (built 2027-01-01; render::legacyCoreLook)
+
+**Legacy Map Look** (`remaster_legacy_maps`, console the same, 0|1; OFF by default; Ground & Weather, after Legacy Campaign
+Look; in no preset): on, the game's own skirmish maps (`/maps/scmp_*`, `/maps/x1mp_*`) are drawn in the original's own look,
+none of our files for them taken. Set, taken and tested as Legacy Campaign Look above; the two are apart.
 
 ## "Texture Streaming" (built 2026-12-18; the renderer's [texstream] / [streamon], WorldPicture::SetTextureStreaming on main)
 

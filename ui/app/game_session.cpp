@@ -4783,6 +4783,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
   // (the Legacy Campaign Look: the renderer takes it for the world as the map is begun, world_picture.cpp; set before
   // every map, on this thread: a campaign map in the look the player chose, from the next map; others never read it)
   if (render::legacyCampaignLook != Looks().legacyCampaign) render::legacyCampaignLook = Looks().legacyCampaign;
+  if (render::legacyCoreLook != Looks().legacyMaps) render::legacyCoreLook = Looks().legacyMaps;  // (the Legacy Map Look, the same way)
   NewLooks(p, Looks());  // (the player's, the menus' maps too: a game may take this world over)
   const bool begun = p.BeginMap(map, before);
   // (the game's hour and weather for the warm frames: the sky, clouds and light shafts made for them while it opens,
@@ -6074,6 +6075,7 @@ void GameSession::PushDeviceState(lua_State* L) {
   // (the Legacy Campaign Look's switch as it is now, read by the next map begun; and what the window's picture is opening
   // behind the world it shows: "game", "menu" or "": for the test that a recovered world keeps its own look)
   boolean("legacyCampaignNow", render::legacyCampaignLook);
+  boolean("legacyMapsNow", render::legacyCoreLook);
   str("windowPending", !windowPicture_ ? std::string()
                        : windowPicture_->pending == WindowPicture::Kind::Game ? std::string("game")
                        : windowPicture_->pending == WindowPicture::Kind::Menu ? std::string("menu") : std::string());
@@ -6131,6 +6133,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     boolean("originalUnits", w->originalUnits);
     boolean("unitsChanging", w->UnitsChanging());  // (asked for, the other units not shown yet)
     boolean("edgeChanging", w->EdgeChanging());    // (the same of the map's edge)
+    boolean("legacyCore", w->legacyCore);  // (the Legacy Map Look, likewise)
     boolean("legacyCampaign", w->legacyCampaign);  // (the Legacy Campaign Look as this world was opened with it; a recovery keeps it)
     boolean("legacyMap", w->legacyMap);  // (and whether it applied: a campaign map in its own look)
     boolean("tracers", w->ribbons.tracers);
@@ -6382,6 +6385,7 @@ void GameSession::OpenPicture() {
   }
   if (Looks().lightPrototype != 0) pic->picture.SetLightPrototype(Looks().lightPrototype);
   if (render::legacyCampaignLook != Looks().legacyCampaign) render::legacyCampaignLook = Looks().legacyCampaign;  // (taken at Open: per map)
+  if (render::legacyCoreLook != Looks().legacyMaps) render::legacyCoreLook = Looks().legacyMaps;
   TakeWantedCard();  // (once in a run, before the first picture)
   pic->picture.SetVulkan(Looks().vulkan);  // (the player's Graphics API)
   if (!shaderCache.empty()) pic->picture.SetShaderCache(shaderCache);  // (checks: --shader-cache)

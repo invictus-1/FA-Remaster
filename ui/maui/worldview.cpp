@@ -1779,7 +1779,10 @@ class WorldView : public Control {
       if (composite_) target.DrawPixels(pixels_, compositeW_, compositeH_, 0, 0);
       else target.DrawPixels(pixels_, compositeW_, compositeH_, static_cast<int>(r.x0), static_cast<int>(r.y0));
     }
-    if (picture && !UserState::From(L)->photoMode.open) {  // (none of the interface's texts over the world in the photo mode)
+    // (none of the interface's texts over the world in the photo mode, nor while the picture stands still for changed
+    // graphics settings: the camera and the units go on, so they would part from the ground they stand for)
+    const auto& settingsHeld = UserState::From(L)->config().settingsHeld;
+    if (picture && !UserState::From(L)->photoMode.open && !(settingsHeld && settingsHeld() > 0.3)) {
       DrawCustomNames(L, target, r);
       DrawEconomyOverlay(L, target, r);
       DrawOrderEtas(L, target, r);  // (the last: 0x86ef29, after the names of 0x85b6e0 and the economy of 0x858d80)
