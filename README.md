@@ -39,7 +39,7 @@ The same units, orders and camera in both. FA Remastered runs with its Ultra pre
 
 ## Download
 
-You need **Supreme Commander: Forged Alliance** (Steam) on your PC, started once. FAF is optional.
+You need **Supreme Commander: Forged Alliance** on your PC, started once: from Steam, and GOG is reported to work too. FAF is optional.
 
 1. Get `FARemasteredSetup.exe` from the [newest release](https://github.com/invictus-1/FA-Remaster/releases/latest) and start it.
    It isn't signed yet, so Windows may say it doesn't know the program: *More info*, then *Run anyway*.
@@ -49,10 +49,13 @@ You need **Supreme Commander: Forged Alliance** (Steam) on your PC, started once
 
 | | |
 |---|---|
-| **Space** | about 17 GB with everything in standard textures, about 48 GB with FAF's units, the full textures and the Ultra ground; the download is about 9 GB or 28 GB |
+| **Space** | about 18 GB with everything in standard textures, about 50 GB with FAF's units, the full textures and the Ultra ground; the download is about 10 GB or 29 GB |
 | **Graphics** | Direct3D 12 or Vulkan. The game measures your card and picks the settings. 8 GB of graphics memory or more is best; with 4 GB, big battles can get slow |
 | **Your own game** | is only read, never changed. Your saves and settings live in their own folder |
 | **Updates** | the launcher looks for them and asks before it downloads anything |
+
+**No internet on that PC?** Every release since 1.2 has a list, `FILES_WITHOUT_INTERNET.txt`. Download those files elsewhere, put them in one
+folder and start the setup there. It names any file that is missing.
 
 The download holds none of the original game's files; what the game needs of them it takes from your own copy.
 Something wrong? **Report a Problem** in the main menu (or Ctrl+F1) puts one zip on your desktop, ready for an
@@ -65,9 +68,9 @@ Something wrong? **Report a Problem** in the main menu (or Ctrl+F1) puts one zip
 | **Playable now** | Skirmish against AI, the campaign, replays, mods, saving and loading |
 | **Same game as the original** | 16 test replays play out identically to their last beat, 22 high-level FAF games over their first 18 minutes |
 | **Remastered units** | **All four factions:** every unit and building you can build in the original game, and their wrecks |
-| **Remastered maps** | Seton's Clutch, with new mountains and cliffs, and two bigger versions of it: 20 km and 40 km |
-| **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): from three teams on, each team thinks on a core of its own |
-| **Next** | The original's own maps remastered, then fixes |
+| **Remastered maps** | All of the original game's own skirmish maps: new ground, plants and water, their shape unchanged. And our own Seton's Clutch, with new mountains and cliffs, in three sizes |
+| **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): from three teams on, each team thinks on a core of its own. M28AI works with and without FAF |
+| **Next** | Fixes |
 | **Platform** | Windows, and **a test version for Linux**; a Mac version may follow later. [Where they stand](docs/details.md#platforms) |
 
 The campaign has been finished by test scripts on every difficulty with every faction, but not yet played through by
@@ -83,6 +86,7 @@ on an old Linux laptop. Expect rough edges.
   lamps and fine detail up close. Aeon and Seraphim buildings take shape in a glow of their own.
 - **Playing:** a replay timeline with bookmarks, a second screen, a follow camera, saved games, a unit cap of up to
   10,000, the original's best-known cheats, bug reports with one key.
+- **Maps:** the original game's own skirmish maps in new looks; *Legacy Map Look* brings the old ones back.
 - **Takumi:** our own [map and unit texture tool](render/maptool/README.md), in a first version.
 
 **It's your choice.** Nearly every new look has its own switch, there are presets, and one option called Look brings
@@ -96,7 +100,8 @@ included. None of it changes how the game plays.
   water, effects and battle, units, picture and camera.
 - **In the lobby:** time of day, length of a day, weather, what lies beyond the map's edge, the simulation's order, the
   unit cap, and whether walls and storage count toward it.
-- **Remastered maps** stand beside the originals in the map list, so both are there.
+- **Our own Seton's maps** stand beside the original in the map list. The original game's maps keep their place there; *Legacy Map Look* shows them as
+  they were.
 
 Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and-how-to-switch-it).
 </details>
@@ -179,7 +184,7 @@ short video helps a lot.
 ## Build
 
 You need your own copy of Forged Alliance, on Steam for example. FAF is your choice (since 22 December 2026): with
-it you also get M28AI and FAF's mods; without it, the original game and its own AIs.
+it you also get FAF's units, AIs and mods; without it, the original game, its own AIs and M28AI.
 
 You need [Python 3](https://www.python.org/downloads/) and [Git](https://git-scm.com/downloads). The compiler
 is Zig 0.16.0, which comes as a Python package; no Visual Studio and no Windows SDK. In a terminal:

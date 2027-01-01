@@ -12,7 +12,8 @@ quietly.
   itself still starts straight into its own menu, and never needs the launcher: no lobby client, no FAF-style
   loading screen.
 - **The release's list.** The setup and the launcher read `packs.json` from the newest GitHub release; a file of that
-  name beside the setup is used only when `/list=` names it. So every release marked "latest" carries `packs.json`
+  name beside the setup is used when `/list=` names it, when the online list cannot be read, or with `/offline`; then
+  nothing is asked of the net, and only what lies beside the setup is offered. So every release marked "latest" carries `packs.json`
   AND the setup, together. A setup tried before its release is public needs `/list=<packs.json>`.
 - **Only our own files ship**: the engine and our assets (models, textures, sounds, interface). No original Gas
   Powered Games file is shipped.
