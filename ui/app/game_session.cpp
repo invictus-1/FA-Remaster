@@ -252,8 +252,10 @@ void EdgeOnWorld(render::World& w, const std::string& edge) {
 // A game's sky on its world (GameSession::Sky): the map's edge, and a kind of weather that stays set with the values
 // the renderer's own kinds have (render/weather.cpp, kKinds) and with what that weather has done to the ground by now
 // (weather that changes by itself is the renderer's, by the game's seed and clock: WorldPicture::SetDayAndWeather).
-void SkyOnWorld(render::World& w, const std::string& edge, float startHour, const std::string& kind) {
+// `unexplored`: ground the player's army has never seen is black (Sky::unexplored); no menu's world has any.
+void SkyOnWorld(render::World& w, const std::string& edge, float startHour, const std::string& kind, bool unexplored = false) {
   EdgeOnWorld(w, edge);
+  w.unexplored = unexplored;
   if (startHour < 0) return;
   struct Kind {
     const char* name;
@@ -2182,7 +2184,7 @@ void GameSession::WarmMenuMap(WindowPicture& wp) {
   PictureLooks(wp.picture, looks);
   WorldLooks(*w, looks, true);
   SkyAsOpened(*w, wp.shownSky);
-  SkyOnWorld(*w, EdgeNow(), skyNow_.startHour, skyNow_.weather);
+  SkyOnWorld(*w, EdgeNow(), skyNow_.startHour, skyNow_.weather, skyNow_.unexplored);
   // (the picture's own day is the flight's evening until now: the game's, as DressGamePicture's; below 0 the map's own light)
   const bool changing = skyNow_.startHour >= 0 && WeatherByItself(skyNow_.weather);
   wp.picture.SetPlanetWeather(changing);
@@ -2750,6 +2752,7 @@ void GameSession::ReadLookOptions(lua_State* L, int options) {
   const std::string edge = option("RemasterMapEdge");
   if (edge == "frame" || edge == "beyond" || edge == "mirror") skyNow_.edge = edge;
   else if (edge == "surround") skyNow_.edge = "beyond";  // (the choice of 2026-11-09, the default since the 10th)
+  skyNow_.unexplored = option("FogOfWar") == "unexplored";  // (the simulation takes it as "explored": fog of war is on)
 }
 
 namespace {
@@ -4732,7 +4735,7 @@ void GameSession::BeginWindowMap(bool game, const std::string& map) {
     const Sky sky = skyNow_;
     before = [looks, sky](render::World& w) {
       WorldLooks(w, looks, true);
-      SkyOnWorld(w, looks.mapEdge.empty() ? sky.edge : looks.mapEdge, sky.startHour, sky.weather);
+      SkyOnWorld(w, looks.mapEdge.empty() ? sky.edge : looks.mapEdge, sky.startHour, sky.weather, sky.unexplored);
     };
   } else if (wp.shows == Kind::Game) {
     // (behind a game's world that is over, ServeWindowMap: the menus' lighting bundles held for the map, so that it
@@ -5894,7 +5897,7 @@ void GameSession::RedressGameWorld(Picture& pic) {
   if (!w) return;
   // (the game's sky and the map's edge, as DressGamePicture's: a map opened behind had them in its `before` too, which
   // the renderer has run again, but a picture of its own and the menu flight's world taken over have them from here)
-  SkyOnWorld(*w, EdgeNow(), skyNow_.startHour, skyNow_.weather);
+  SkyOnWorld(*w, EdgeNow(), skyNow_.startHour, skyNow_.weather, skyNow_.unexplored);
   // (the player's looks as the picture last had them, the Photographic Look's grade with them: SetScene gives the
   // grade only when it changes, and it has not. The rest it gives again with every scene, as the deposits' icons, but
   // a frame drawn while a beat runs has no scene: all of it here, so that the first frame shown is right.)
@@ -6139,6 +6142,7 @@ void GameSession::PushDeviceState(lua_State* L) {
     num("headLampStrength", w->headLampStrength);
     num("hullGlow", w->hullGlow);
     num("decalFadeFraction", w->decalFadeFraction);
+    boolean("unexplored", w->unexplored);
     boolean("worldBeyond", w->worldBeyond);  // (the game's sky and the map's edge: SkyOnWorld)
     boolean("frame", w->frame);
     boolean("mapSurround", w->mapSurround);
@@ -6212,7 +6216,8 @@ void GameSession::DressGamePicture(Picture& pic) {
   // The picture is the player's: other armies' units show as the player's army knows them.
   pic.picture.SetFocusArmy(sim_->focusArmy + 1);
   pictureFocus_ = sim_->focusArmy;
-  if (render::World* w = pic.picture.world()) SkyOnWorld(*w, EdgeNow(), skyNow_.startHour, skyNow_.weather);
+  if (render::World* w = pic.picture.world()) SkyOnWorld(*w, EdgeNow(), skyNow_.startHour, skyNow_.weather, skyNow_.unexplored);
+  if (skyNow_.unexplored) Logf(LogLevel::Info, "moho64ui: session: ground the player's army has never seen is black");
   Logf(LogLevel::Info, "moho64ui: session: the map's edge: %s",
        EdgeNow() == "frame" ? "the original's frame of machinery"
        : EdgeNow() == "mirror" ? "no machinery, the map laid out again mirrored beyond"

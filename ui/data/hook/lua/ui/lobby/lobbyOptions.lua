@@ -138,6 +138,16 @@ for at, option in globalOpts do
     end
 end
 
+-- Fog of War with black ground (asked for on GitHub, issue 15; Chris, 2026-12-31): a third value behind the game's own two,
+-- which keep their places. The simulation takes every value but 'none' as fog of war on, so the game is the same as with
+-- 'explored'; the program reads the key for the picture (ui/app/game_session.cpp).
+for _, option in globalOpts do
+    if option.key == 'FogOfWar' then
+        table.insert(option.values, { text = "Black until Seen", help = "Ground your army has never seen is black, on the minimap too. Units need sight or radar as usual", key = 'unexplored' })
+        break
+    end
+end
+
 -- Without FAF: the original's lobby knows neither a value given by its key alone nor an option without a setting's
 -- name (`pref`: the player's choice is kept under it, by its place in the list, and its help text is looked for by it).
 -- Nor does it read `help`: it looks in the game's list of help texts, for the option by `pref` and for the value chosen by
@@ -155,6 +165,9 @@ if not DiskGetFileInfo('/lua/version.lua') then
                 Tooltips['lob_' .. option.key .. '_' .. value.key] = { title = value.text, description = value.help }
             end
             Tooltips[option.pref] = { title = option.label, description = option.help }
+        elseif option.key == 'FogOfWar' then  -- (the game's own; its last value is ours, and so are the words for it)
+            local value = option.values[table.getn(option.values)]
+            if value.key == 'unexplored' then Tooltips.lob_FogOfWar_unexplored = { title = value.text, description = value.help } end
         elseif option.key == 'UnitCap' then  -- (the game's own; its high values are ours)
             for _, value in option.values do
                 local tip = 'lob_UnitCap_' .. value.key

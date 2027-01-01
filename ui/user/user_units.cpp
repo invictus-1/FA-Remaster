@@ -2440,8 +2440,9 @@ bool CanReclaimOnRay(lua_State* L, const ReclaimRay& ray) {
 }
 
 // moho64ui_WrecksOnceSeen() -> whether the view holds wrecks back now (the option on and a focus army).
-// moho64ui_PropSeen(id) -> whether the view has that prop (an entity id as its text, as the scripts have it): false only for a
-// unit's wreck that the focus army and its allies have not seen while the view holds wrecks back. Our hook of FAF's
+// (or a match with black ground: UserState::groundSeen).
+// moho64ui_PropSeen(id [, x, z]) -> whether the view has that prop (an entity id as its text, as the scripts have it): false only for
+// a unit's wreck that the focus army and its allies have not seen while the view holds wrecks back, and for anything on black ground. Our hook of FAF's
 // reclaim labels asks it (ui/data/hook/lua/ui/game/reclaim.lua), in the sync's and the beat's own calls, where the
 // simulation stands still (elsewhere the call waits for the beat's end).
 // (An entity id from a script: its text, as the scripts have them, read whole. A Lua number here is a 32-bit float
@@ -2451,7 +2452,8 @@ uint32_t EntityIdArg(lua_State* L, int index) {
   return static_cast<uint32_t>(lua_tonumber(L, index));
 }
 int l_WrecksOnceSeen(lua_State* L) {
-  lua_pushboolean(L, UserState::From(L)->HasSim() && WrecksViewMask(L) != 0);
+  UserState* user = UserState::From(L);
+  lua_pushboolean(L, user->HasSim() && (WrecksViewMask(L) != 0 || !user->groundSeen.empty()));
   return 1;
 }
 int l_PropSeen(lua_State* L) {
@@ -2460,6 +2462,8 @@ int l_PropSeen(lua_State* L) {
   if (mask && lua_isnumber(L, 1)) {  // (a text that is a number counts: the scripts' entity ids are texts)
     if (Sim* sim = TheSim(L)) seen = (PropSeenBy(*sim, EntityIdArg(L, 1)) & mask) != 0;
   }
+  if (seen && lua_isnumber(L, 2) && lua_isnumber(L, 3))
+    seen = UserState::From(L)->GroundSeenAt(static_cast<float>(lua_tonumber(L, 2)), static_cast<float>(lua_tonumber(L, 3)));
   lua_pushboolean(L, seen);
   return 1;
 }

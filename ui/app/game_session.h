@@ -209,6 +209,10 @@ class GameSession {
     // map brings one; "mirror" is the look before that, the map laid out again mirrored on every
     // map. ("surround", that land's own choice for a day, is read as "beyond".)
     std::string edge = "beyond";
+    // The game's option FogOfWar "unexplored" (a value of ours in the lobby's list; the original's lobby offers "explored" and
+    // "none"): ground the player's army has never seen stays black until it does (the renderer's World::unexplored). Only
+    // seen: the simulation knows fog of war on or off. Asked for on GitHub, issue 15; Chris, 2026-12-31.
+    bool unexplored = false;
   };
   // The map's edge of the match shown now: the player's own choice (LookSettings::mapEdge), else the lobby's.
   const std::string& EdgeNow() const;

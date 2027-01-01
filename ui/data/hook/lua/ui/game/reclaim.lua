@@ -7,6 +7,8 @@
 -- (moho64ui_PropSeen: the engine's record of which armies have had a wreck's place in sight). Trees, rocks and the
 -- map's own wrecks count as seen by everyone. Judged again every beat for the held ones, and for every label when the
 -- option is switched or the view goes to another army (a replay). Nothing here changes what the simulation does.
+-- In a match with Fog of War "Black until Seen" (2026-12-31) the labels of everything on ground never seen are held back
+-- the same way, trees and rocks too, whatever the option says.
 do
     local GameUpdateReclaim = UpdateReclaim
     local all, held = {}, {}    -- every point the simulation has told of, and those held back, by the prop's id
@@ -19,6 +21,13 @@ do
         return false
     end
 
+    -- (a point's place, as the game's own labels have it: Prop.lua, Sync.Reclaim)
+    local function Seen(id, point)
+        local at = type(point) == 'table' and point.position
+        if at then return moho64ui_PropSeen(id, at[1], at[3]) end
+        return moho64ui_PropSeen(id)
+    end
+
     local function Beat()
         local view = View()
         local out, any = {}, false
@@ -26,7 +35,7 @@ do
             -- the option switched, or another army's eyes: every label judged anew
             viewNow = view
             for id, point in all do
-                local seen = (not view) or moho64ui_PropSeen(id)
+                local seen = (not view) or Seen(id, point)
                 if seen and held[id] then
                     held[id] = nil
                     out[id] = point
@@ -39,7 +48,7 @@ do
             end
         elseif view then
             for id, point in held do
-                if moho64ui_PropSeen(id) then
+                if Seen(id, point) then
                     held[id] = nil
                     out[id] = point
                     any = true
@@ -67,7 +76,7 @@ do
                 pass[id] = false
             else
                 all[id] = point
-                if moho64ui_PropSeen(id) then
+                if Seen(id, point) then
                     held[id] = nil
                     pass[id] = point
                 else

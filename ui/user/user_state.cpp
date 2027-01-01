@@ -395,15 +395,17 @@ bool UserState::BuildSite(const std::string& blueprint, const float at[3], float
 
 bool UserState::Reclaimable(const float at[3], float within, ReclaimableView* out, uint32_t armyMask) {
   if (!config_.liveSim) return false;
-  if (auto snap = config_.liveSim->snapshots().Reclaim()) return moho::ReclaimableAt(*snap, at, within, out, armyMask);
+  auto seen = [&] { return GroundSeenAt(out->position[0], out->position[2]); };  // (nothing is told of black ground)
+  if (auto snap = config_.liveSim->snapshots().Reclaim()) return moho::ReclaimableAt(*snap, at, within, out, armyMask) && seen();
   Sim* sim = LiveSim("the reclaimable prop (before the first copy)");
-  return sim && moho::ReclaimableAt(*sim, at, within, out, armyMask);
+  return sim && moho::ReclaimableAt(*sim, at, within, out, armyMask) && seen();
 }
 bool UserState::Reclaimable(const ReclaimRay& ray, ReclaimableView* out, uint32_t armyMask) {
   if (!config_.liveSim) return false;
-  if (auto snap = config_.liveSim->snapshots().Reclaim()) return moho::ReclaimableOnRay(*snap, ray, out, armyMask);
+  auto seen = [&] { return GroundSeenAt(out->position[0], out->position[2]); };
+  if (auto snap = config_.liveSim->snapshots().Reclaim()) return moho::ReclaimableOnRay(*snap, ray, out, armyMask) && seen();
   Sim* sim = LiveSim("the reclaimable prop under the mouse (before the first copy)");
-  return sim && moho::ReclaimableOnRay(*sim, ray, out, armyMask);
+  return sim && moho::ReclaimableOnRay(*sim, ray, out, armyMask) && seen();
 }
 
 UserState* UserState::From(lua_State* L) { return static_cast<UserState*>(lua_getextra(L, 1)); }
