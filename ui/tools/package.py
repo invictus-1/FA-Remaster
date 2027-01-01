@@ -33,10 +33,13 @@ do). Seven subcommands (publish and fetch at the end):
         (--deflate: zipfile's deflate, no filters). docs/ui-answers.md, "fapack 2", has the format field by field.
 
     py ui/tools/package.py packset --units <visuals/work> [--units-faf <visuals/work_mods/faf_base>] [--maps <visuals/maps>]
-                                   [--new-maps <terrain/ship>] --out <folder> [--workers 8] [--made <text>]
+                                   [--new-maps <terrain/ship>] [--core-maps <folder> ...] --out <folder> [--workers 8] [--made <text>]
         Today's whole set under fixed names: maps-setons_r, maps-campaign and maps-game (side files for the campaign's and the game's own maps), shared (_effects, _terrain, _ui, _maps) + shared-hd, ground-ultra (the ground's 8k tier,
         optional, group "ultra"), units-<faction> + units-<faction>-hd for each faction that holds a unit, units-faf +
-        units-faf-hd; with --new-maps the terrain tool's maps: maps-setons_new, ground-setons_new + ground-setons_new-hd; a table of files, bytes, pack bytes, times; packset.json.
+        units-faf-hd; with --new-maps the terrain tool's maps: maps-setons_new, ground-setons_new + ground-setons_new-hd;
+        with --core-maps (folders with maps/, one of them with _terrain/) the game's own maps in new ground: those side files with the scenery they
+        share take the place of --maps' own in maps-game, their ground goes into ground-setons_new + ground-setons_new-hd (a pack players have
+        already keeps the textures they chose, which a new one would not); a table of files, bytes, pack bytes, times; packset.json.
 
     py ui/tools/package.py unpack --pack <file>.fapack [<file>.fapack ...] --into <installed folder>
         What the installer does with a pack (a reference and for tests), for each pack in the order given: every check
@@ -88,7 +91,7 @@ import urllib.parse, zipfile, zlib
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 from fapack import (  # noqa: E402,F401  (the player's half, one file on its own; the tests take some of these from here)
-    BC7_MODE, CHUNK, DDS_HEADERS, FILTERS, FORMAT1, FORMAT2, FORMATS, GROUPS, HD_SUFFIX, KINDS, LIST_FORMAT, LIST_NAME, PACK_NAME,
+    BC7_MODE, CHUNK, DDS_HEADERS, FILTERS, FORMAT1, FORMAT2, FORMAT3, FORMATS, GROUPS, HD_SUFFIX, KINDS, LIST_FORMAT, LIST_NAME, PACK_NAME,
     RELEASE_MAX_BYTES, RELEASE_MAX_FILES, RUNS, SHA256_TEXT, FetchError, cmd_fetch, cmd_unpack, cmd_verify, fail, install_from_parts,
     now_text, pack_name_ok, read_mods_json, safe_name, say, sha256_of, unfilter_body, unfilter_entry, walk_all)
 
@@ -289,8 +292,9 @@ def readme_text(commit, date, made, stamp):
         "  dxcompiler.dll, Microsoft's DirectX Shader Compiler, is under the LLVM Release License (University of",
         "  Illinois/NCSA Open Source License): dxcompiler-LICENSE.txt in this folder.",
         "",
-        "  The bushes, trees and grasses of our own large maps (maps\\TX_SCENERY) were grown with TreeGen Studio by",
-        "  SamG-Coder and contributors, which is under the MIT licence: its text comes with them, in that folder.",
+        "  The bushes, trees and grasses of our own large maps (maps\\TX_SCENERY) and of the game's own maps",
+        "  (maps\\TX_CORE) were grown with TreeGen Studio by SamG-Coder and contributors, which is under the MIT",
+        "  licence: its text comes with them, in those folders.",
         "",
         "  mods\\ultra-shields-fix is our fix for FreyaGroup's Ultra Shields mod; it holds none of that mod's",
         "  files and does nothing unless that mod is installed and enabled.",
@@ -314,6 +318,11 @@ def readme_text(commit, date, made, stamp):
     return "\r\n".join(lines)
 
 
+# The number of the program a release brings (1.2: 12, 1.3: 13), on both systems: a pack says with "needs_program" which it needs at
+# least. The setup knows its own from ui/installer/install.h (kProgram: the same number, test_packs2.py looks).
+PROGRAM = 12
+
+
 def write_manifest(stage, commit, date, made, extra):
     files = []
     total = 0
@@ -324,7 +333,7 @@ def write_manifest(stage, commit, date, made, extra):
         size = os.path.getsize(p)
         total += size
         files.append({"path": rel, "bytes": size, "sha256": sha256_of(p)})
-    man = {"product": "FA Remastered", "commit": commit, "commit_date": date, "made": made, **extra,
+    man = {"product": "FA Remastered", "program": PROGRAM, "commit": commit, "commit_date": date, "made": made, **extra,
            "file_count": len(files), "bytes": total, "files": files}
     with open(os.path.join(stage, "manifest.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(man, f, indent=1)
@@ -950,7 +959,8 @@ def select_files(a):
     entries = []  # (source file, name in the pack)
     if kind == "maps":
         left_out = []  # (files of a map's folder that are not packed, with their sizes: pack.json's "left_out")
-        names = sorted(n for n in os.listdir(src) if os.path.isdir(os.path.join(src, n)))
+        places = getattr(a, "places", None) or {}  # (packset --core-maps: {map folder: the folder it lies in, instead of --from})
+        names = sorted({n for n in os.listdir(src) if os.path.isdir(os.path.join(src, n))} | set(places))
         if only:
             missing = [o for o in only if o not in names]
             if missing:
@@ -963,7 +973,7 @@ def select_files(a):
         for name in names:
             if PRIVATE in name.lower():
                 fail(f"maps/{name}: the private faction's: never in any package")
-            folder = os.path.join(src, name)
+            folder = os.path.join(places.get(name, src), name)
             own = name.lower() + ".scmap"
             if name.upper() in STOCK_MAPS and any(f.lower().endswith(".scmap") for f in walk_files(folder)):
                 fail(f"maps/{name}: a stock map's name with a .scmap in it: a stock map ships only as side files, never "
@@ -974,9 +984,9 @@ def select_files(a):
                 if bad:
                     fail(f"maps/{name}: the shared scenery holds {', '.join(bad[:6])}: only {', '.join(sorted(SCENERY_TYPES))} and LICENSE_<name>.txt at its top, never a map or a script")
                 texts = [r for r in files if LICENCE_TEXT.fullmatch(r.lower())]
-                if not texts:
+                if not texts and name.upper() in GROWN_SCENERY:
                     fail(f"maps/{name}: no LICENSE_<name>.txt at its top: the program's README says the licence of what its plants were made with comes along")
-                say(f"maps/{name}: with the licence text(s) {', '.join(texts)}")
+                say(f"maps/{name}: with the licence text(s) {', '.join(texts) or '(none: public domain by its records)'}")
                 entries.extend((os.path.join(folder, r), f"{arc_root}/{name}/{r}") for r in files)
                 extra.setdefault("scenery", []).append(name)
                 say(f"maps/{name}: scenery that maps of ours share ({len(files)} files), not a map")
@@ -1141,7 +1151,7 @@ def select_files(a):
         say(f"--files {files_in_ or '(all)'} --except-files {files_out or '(none)'}: {len(entries)} of {before} files")
         extra["files"] = files_in_
         extra["except_files"] = files_out
-    roots = [src] if kind == "maps" else []
+    roots = [src, *sorted(set((getattr(a, "places", None) or {}).values()))] if kind == "maps" else []
     instead = getattr(a, "maps_instead", None)
     if instead:
         if kind != "maps":
@@ -1342,9 +1352,11 @@ def maps_instead(entries, folder, map_root):
 
 # Maps that stand on none of the game's (upper case): only these are not held against an original. (The terrain tool's, 2026-12-23: its own
 # ground, held by it against the game's Seton's with nothing found.)
-OWN_MAPS = {"TX_SETONS40", "TX_SETONS20", "TX_SCENERY"}
+OWN_MAPS = {"TX_SETONS40", "TX_SETONS20", "TX_SCENERY", "TX_CORE", "VX_CORE"}
 # Folders under /maps that are no map: models and pictures which maps of ours share. No scenario and no .scmap, so the lobby does not list them.
-SCENERY = {"TX_SCENERY"}
+SCENERY = {"TX_SCENERY", "TX_CORE", "VX_CORE"}
+CORE_SCENERY = {"TX_CORE", "VX_CORE"}  # (of the game's own maps: in maps-game; TX_SCENERY: in maps-setons_new)
+GROWN_SCENERY = {"TX_SCENERY", "TX_CORE"}  # (plants grown with a tool whose licence text comes along)
 SCENERY_TYPES = SIDE_FILE_TYPES | {".bp"}
 GROUND_PICTURES = {".png", ".jpg", ".dds"}
 
@@ -1945,6 +1957,8 @@ def make_pack2(a, kind, arc_root, entries, extra):
     if getattr(a, "label", None):
         info["label"] = a.label
     info.update(extra)
+    if info.get("needs_program"):
+        info["format"] = FORMAT3  # (1.1 reads no "needs_program" and would put the pack beside its own program; this form it refuses)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     base = PackOut(out, info, made_dt)
     hd = None
@@ -2147,7 +2161,7 @@ def news_entries(lua, most=12):
     return [e for e in out if e["lines"]][:most]
 
 
-def core_entry(path, name, base_url):
+def core_entry(path, name, base_url, needs=0):
     """The list's "core": the release's setup, so that the launcher fetches of it only what a player's install lacks
     (ui/installer/download.h): its beginning (the setup's own program and the payload's manifest.json, the payload's first
     entry) and its end (the payload's directory and the trailer) with their sha256, and each program file's size, sha256
@@ -2172,6 +2186,8 @@ def core_entry(path, name, base_url):
             lua = z.read("data/lua/whatsnew.lua").decode("utf-8") if "data/lua/whatsnew.lua" in ends else ""
         if "-dirty" in man.get("commit", ""):
             fail(f"--setup {path}: made from changed files ({man['commit']}); never published")
+        if man.get("program", 0) < needs:
+            fail(f"--setup {path}: its program is number {man.get('program', 0)}, and a pack of this list needs {needs}: nobody could take it")
 
         def sha(a_, b_):
             f.seek(a_)
@@ -2272,10 +2288,23 @@ def cmd_publish(a):
         lost = [m for m in p["info"].get("ground_materials_needed") or [] if m not in known]
         if lost:
             fail(f"{n} brings the ground of maps whose materials ({', '.join(lost[:4])}) no pack given names: the shared pack must be made in the same "
-                 "packset run with --new-maps, or those maps would show plain ground")
-    tables = {p["info"]["ground_table"]: n for n, p in packs.items() if p["info"].get("ground_table")}
-    if len(tables) > 1:
-        fail(f"{' and '.join(sorted(tables.values()))} were made from different tables of the new maps' ground: make them in one packset run")
+                 "packset run with --new-maps / --core-maps, or those maps would show plain ground")
+    for n, p in packs.items():  # (the full textures of a day before: a player who has them would keep the new pictures in the small form)
+        if p["group"] != "hd" or p["base"] not in packs:
+            continue
+        small = {f["path"]: f["reduced"].get("full_sha256") for f in packs[p["base"]]["listing"].get("files", []) if f.get("reduced")}
+        tops = {f["top_of"]: f.get("full_sha256") for f in p["listing"].get("files", []) if "top_of" in f}
+        if small != tops:
+            odd = sorted(k for k in set(small) | set(tops) if small.get(k) != tops.get(k))
+            fail(f"{n} does not hold the full textures of this {p['base']}: {len(odd)} file(s) differ ({', '.join(odd[:3])}): the two must be made in one run")
+    for key in ("ground_table", "ground_table_core"):
+        tables = {p["info"][key]: n for n, p in packs.items() if p["info"].get(key)}
+        if len(tables) > 1:
+            fail(f"{' and '.join(sorted(tables.values()))} were made from different tables of the new maps' ground: make them in one packset run")
+        for n, p in packs.items():  # (and maps beside the ground pack, or the shared one, of a day before theirs was in it)
+            for r in requires.get(n, []) if p["info"].get(key) and p["info"].get("kind") == "maps" else []:
+                if packs[r]["info"].get("kind") != "maps" and not packs[r]["info"].get(key):
+                    fail(f"{r} was made without the ground of the maps in {n}: those maps would show the game's own ground. Make them in one packset run")
     setup = os.path.abspath(a.setup) if a.setup else None
     if setup and not os.path.isfile(setup):
         fail(f"--setup {setup}: no such file")
@@ -2287,10 +2316,11 @@ def cmd_publish(a):
     if a.before:
         with open(a.before, encoding="utf-8") as f:
             earlier = json.load(f)
-        if earlier.get("format") != LIST_FORMAT or "packs_now" in earlier or not earlier.get("packs"):
-            fail(f"--before {a.before}: not a list whose packs are its own release's")
-        for q in (q for p in earlier["packs"] for q in p["parts"]):
-            q["url"] = a.before_url.rstrip("/") + "/" + urllib.parse.quote(q["name"])
+        if earlier.get("format") != LIST_FORMAT or "packs_all" in earlier or not earlier.get("packs"):
+            fail(f"--before {a.before}: not a list of 1.0 or 1.1 (from 1.2 on the packs say the program they need: keep its packs and packs_now)")
+        for q in (q for key in ("packs", "packs_now") for p in earlier.get(key, []) for q in p["parts"]):
+            if "packs_now" not in earlier or "://" not in q["url"]:  # (else the address of the release that carries it)
+                q["url"] = a.before_url.rstrip("/") + "/" + urllib.parse.quote(q["name"])
     nfiles = sum(p["nparts"] for p in packs.values()) + 1 + bool(setup)
     if nfiles > RELEASE_MAX_FILES:
         fail(f"the release would hold {nfiles} files ({nfiles - 1} parts and {LIST_NAME}): GitHub takes at most "
@@ -2303,7 +2333,7 @@ def cmd_publish(a):
         try:
             with open(list_path, encoding="utf-8") as f:
                 doc = json.load(f)
-                old = {p["name"]: p for p in doc.get("packs_now", doc.get("packs", []))}
+                old = {p["name"]: p for p in doc.get("packs_all", doc.get("packs_now", doc.get("packs", [])))}
         except (OSError, ValueError, KeyError, TypeError) as e:
             say(f"WARNING: the {LIST_NAME} already there is unreadable ({e}): every pack's parts are written")
     commit, _ = commit_info()
@@ -2338,6 +2368,7 @@ def cmd_publish(a):
             "installed_bytes": sum(int(f["full_bytes"] if "top_of" in f else f["bytes"]) for f in files), "file_count": len(files),
             "pack_made": p["info"].get("made", ""), "pack_commit": p["info"].get("commit", ""),
             "requires": requires.get(name, []), "optional": name in optional, "group": p["group"], "base": p["base"],
+            **({"needs_program": p["info"]["needs_program"]} if p["info"].get("needs_program") else {}),
             "parts": parts, **pack_pieces(p["path"])})
         come = {}
         for olds in (os.path.join(d, os.path.basename(p["path"])) for d in a.before_packs or []):
@@ -2348,16 +2379,17 @@ def cmd_publish(a):
                     say(f"{name}: an update from {olds}: about {come[was]['bytes'] / 1e6:.1f} MB")
         if come:
             entries[-1]["from"] = [{"sha256": k, **v} for k, v in come.items()]
-        was = next((x["sha256"] for x in earlier["packs"] if x["name"] == name), whole) if earlier else whole
+        was = next((x["sha256"] for x in earlier.get("packs_now", earlier["packs"]) if x["name"] == name), whole) if earlier else whole
         if was != whole and was not in come:
             say(f"WARNING: {name}: the list cannot say how much an update from the earlier release's brings (its pack is not in --before-packs)")
         states.append((name, state, parts))
         say(f"{name}: {state} ({len(parts)} parts, {p['size'] / 1e6:.1f} MB, sha256 {whole[:16]}...)")
     doc = {"format": LIST_FORMAT, "product": "FA Remastered", "made": utc_text(), "commit": commit, "packs": entries}
     if earlier:
-        doc.update(packs=earlier["packs"], packs_now=entries)
+        doc.update({"packs": earlier["packs"], "packs_now": earlier["packs_now"], "packs_all": entries} if "packs_now" in earlier
+                   else {"packs": earlier["packs"], "packs_now": entries})
     if setup:
-        doc["core"] = core_entry(setup, SETUP_NAME, a.base_url)
+        doc["core"] = core_entry(setup, SETUP_NAME, a.base_url, max([p["info"].get("needs_program", 0) for p in packs.values()], default=0))
         there = os.path.join(out, SETUP_NAME)
         if not os.path.samefile(setup, there) if os.path.isfile(there) else True:
             shutil.copyfile(setup, there + ".new")
@@ -2384,7 +2416,7 @@ def pack_args(**kw):
     d = {"kind": "units", "from": None, "out": None, "name": None, "only": None, "except_": None, "files": None,
          "except_files": None, "faction": None, "mods_json": None, "format": 2, "workers": 1, "level": DEFLATE_LEVEL,
          "split_top": None, "hd_name": None, "group": None, "requires_pack": None, "made": None, "deflate": False,
-         "title": None, "label": None, "maps_unverified": False, "maps_instead": None, "game": None, "moves": None, "no_moves": False, "faf_points": False, "names_only": False, "faf_from": None}
+         "title": None, "label": None, "maps_unverified": False, "maps_instead": None, "game": None, "moves": None, "no_moves": False, "faf_points": False, "names_only": False, "faf_from": None, "places": None}
     d.update(kw)
     return argparse.Namespace(**d)
 
@@ -2396,19 +2428,34 @@ SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "maps-setons_new": 
               "units-cybran": "Cybran units", "units-aeon": "Aeon units", "units-seraphim": "Seraphim units", "units-faf": "FAF's own units",
               "units-other": "Other units", "ground-ultra": "Ultra ground (8k)"}
 SET_LABELS = {"shared": "Shared", "ground-setons_new": "Shared"}
+CORE_TITLES = {"maps-game": "The game's own maps, remastered", "ground-setons_new": "Ground of the New Seton's and the game's own maps"}  # (with --core-maps)
 
 
-MAP_NAMES = re.compile(rb"/maps/[a-z0-9_]+/[a-z0-9_./-]+?\.(?:bp|dds|scm|sca|json|bin|png|scmap|lua)(?![a-z0-9_])", re.I)
+MAP_NAMES = re.compile(rb"/maps/[a-z0-9_]+/[a-z0-9_./-]+?\.(?:bp|dds|scm|sca|json|bin|png|jpg|scmap|lua)(?![a-z0-9_])", re.I)
 # (in a .bin the next name's length follows at once, and that byte may look like a letter: no look at what comes after)
-MAP_NAMES_BIN = re.compile(rb"/maps/[a-z0-9_]+/[a-z0-9_./-]+?\.(?:bp|dds|scmap|scm|sca|json|bin|png|lua)", re.I)
+MAP_NAMES_BIN = re.compile(rb"/maps/[a-z0-9_]+/[a-z0-9_./-]+?\.(?:bp|dds|scmap|scm|sca|json|bin|png|jpg|lua)", re.I)
 MAP_NAMES_IN = {".json", ".bin", ".bp", ".lua", ".scmap"}  # (what names other files)
 
 
-def check_map_names(selected):
+def needs_of(plan):
+    """{pack: itself and every pack it needs, followed through}, from the plan's --requires-pack."""
+    direct = {name: set(name_list(args.requires_pack)) for name, args, _ in plan}
+
+    def all_of(n, seen):
+        if n not in seen:
+            seen.add(n)
+            for r in direct.get(n, ()):
+                all_of(r, seen)
+        return seen
+    return {n: all_of(n, set()) for n in direct}
+
+
+def check_map_names(selected, needs=None):
     """Every file under /maps/ that a map's files name (props of the surround, materials, a prop's textures) must lie in one of
     the set's packs: under maps/<map>/ or, drawn only, units/_maps/<map>/. (The Linux port, 12-22: a pack of Mission 1's look
-    without the shared one showed its edge nearly bare, and only the game's log said so.) `selected`: [(pack, entries)]."""
-    have, texts = set(), []
+    without the shared one showed its edge nearly bare, and only the game's log said so.) `selected`: [(pack, entries)]. With `needs`
+    (needs_of) a maps pack must also need the pack that holds the file: else a player has the one without the other."""
+    have, texts = {}, []
     for pack, entries in selected:
         for source, arc in entries:
             low = arc.lower()
@@ -2416,10 +2463,11 @@ def check_map_names(selected):
             name = "/maps/" + low[at + 7:] if at >= 0 else "/" + low if low.startswith("maps/") else None
             if name is None:
                 continue
-            have.add(name)
+            have.setdefault(name, set()).add(pack)
             if os.path.basename(low) == STOCK_BUILDS:  # (the blueprints built on the player's PC: checked by stock_builds)
                 with open(source, encoding="utf-8-sig") as f:
-                    have.update(name[:-len(STOCK_BUILDS)] + str(rel).replace("\\", "/").lower() for rel in json.load(f)["files"])
+                    for rel in json.load(f)["files"]:
+                        have.setdefault(name[:-len(STOCK_BUILDS)] + str(rel).replace("\\", "/").lower(), set()).add(pack)
             if os.path.splitext(low)[1] in MAP_NAMES_IN:
                 texts.append((pack, arc, source))
     missing = {}
@@ -2431,7 +2479,11 @@ def check_map_names(selected):
                 data = f.read()
         for name in {m.group(0).decode("ascii").lower() for m in (MAP_NAMES_BIN if arc.lower().endswith(".bin") else MAP_NAMES).finditer(data)}:
             stem = name.split("/")[2]
-            if name in have or (stem.upper() in STOCK_MAPS and "/" not in name[len(stem) + 7:]):  # (the player's own map, script, save)
+            if stem.upper() in STOCK_MAPS and re.fullmatch(re.escape(stem) + r"(\.scmap|_\w+\.lua)", name[len(stem) + 7:]):  # (the player's own map, scenario, script, save)
+                continue
+            if name in have:
+                if needs and pack.startswith("maps-") and not have[name] & needs[pack]:
+                    missing.setdefault(f"{name}, which lies in {' and '.join(sorted(have[name]))}, a pack {pack} does not need", f"{pack}: {arc}")
                 continue
             missing.setdefault(name, f"{pack}: {arc}")
     if missing:
@@ -2444,44 +2496,80 @@ REMAP = "units/_terrain/export/moho64/remap.json"
 GROUND_ROLES = ("albedo", "normal", "arh")
 
 
-def add_materials(shared, ground, maps, folder):
+def file_data(source):
+    """An entry's bytes: its own, or its file's."""
+    if isinstance(source, bytes):
+        return source
+    with open(source, "rb") as f:
+        return f.read()
+
+
+def add_materials(shared, ground, maps, folder, key="ground_table", asked="--new-maps", files=None):
     """The new maps' ground materials (FOLDER/_terrain/remap_materials.json: {name: entry}) go into the packed remap.json, the one file
     that names every material. Their pictures lie in a pack of their own; an entry whose pictures are not installed is never read, as only
     those maps name it. A name that is there already with other words is refused. `shared`, `ground`, `maps`: what select_files gave
     for the three packs; the pack.json of the first two say the names, those of all three a sum over the table, so that publish never
-    lets the ground out beside a shared pack without them, nor the maps beside the ground of another day's table."""
+    lets the ground out beside a shared pack without them, nor the maps beside the ground of another day's table. `key`: that sum's
+    name in pack.json, one for each family of maps (the New Seton's: ground_table; the game's own maps: ground_table_core). `files`: the
+    entries of their ground, each counted into the sum (not done for the New Seton's: 1.1's packs carry the sum of the list alone)."""
     path = os.path.join(folder, "_terrain", "remap_materials.json")
     if not os.path.isfile(path):
-        fail(f"--new-maps: no {path}")
+        fail(f"{asked}: no {path}")
     with open(path, encoding="utf-8-sig") as f:
         more = json.load(f)
     entries = shared[2]
     i = next((i for i, (_, arc) in enumerate(entries) if arc == REMAP), None)
     if i is None:
-        fail(f"--new-maps: the shared pack has no {REMAP} to add its materials to")
-    with open(entries[i][0], encoding="utf-8-sig") as f:
-        remap = json.load(f)
+        fail(f"{asked}: the shared pack has no {REMAP} to add its materials to")
+    if isinstance(entries[i][0], bytes):  # (with another family's materials in it already)
+        remap = json.loads(entries[i][0].decode("utf-8"))
+    else:
+        with open(entries[i][0], encoding="utf-8-sig") as f:
+            remap = json.load(f)
     for name, entry in more.items():
         if remap["materials"].setdefault(name, entry) != entry:
-            fail(f"--new-maps: the ground material {name} is in remap.json already, and says something else there")
+            fail(f"{asked}: the ground material {name} is in remap.json already, and says something else there")
     entries[i] = (json.dumps(remap, indent=1).encode("utf-8"), REMAP)
     refuse_bought([entries[i]])  # (select_files looked at the file before these were in it)
-    shared[3]["ground_materials"] = ground[3]["ground_materials_needed"] = sorted(more)
+    shared[3]["ground_materials"] = sorted({*shared[3].get("ground_materials", []), *more})
+    ground[3]["ground_materials_needed"] = sorted({*ground[3].get("ground_materials_needed", []), *more})
     table = hashlib.sha256(json.dumps(more, sort_keys=True).encode("utf-8")).hexdigest()
+    if files is not None:  # (and every file of that ground: maps of another day may name one that this ground has not, or has in another form)
+        sums = {arc: hashlib.sha256(file_data(s)).hexdigest() for s, arc in files}
+        table = hashlib.sha256(json.dumps([table, sums], sort_keys=True).encode("utf-8")).hexdigest()
     for part in (shared, ground, maps):  # (publish: the three belong together, made in one run or not)
-        part[3]["ground_table"] = table
-    say(f"remap.json: {len(more)} ground materials of the new maps in it")
+        part[3][key] = table
+    say(f"remap.json: {len(more)} ground materials of the new maps in it ({asked})")
 
 
-def check_ground_names(selected):
+def stock_game():
+    import game_text
+    return game_text.STEAM
+
+
+def check_ground_names(selected, needs=None, game=None, must_hold=()):
     """What the ground of the set's maps names must be in the set, as the renderer looks for it (render/terrain.cpp, seasons.cpp,
     layer_looks.cpp): a map's entry in the packed remap.json ("maps") or its own ground.json, and the materials of its overlay. Each
     material is in remap.json under exactly that name, with its 4k pictures (<dir>/<name>_<role>_4k.dds; the 8k ones are ground-ultra's);
     every file under /env/remaster/ is there (the grass, the snow's cover), with what a .json among them names in turn. A ground.json's
     layers must be the map's own (the .scmap names them), as the renderer looks them up. The masks and the cover's own pictures are read
     under the ground's folder whatever they begin with, so they must be there just so; and a file the renderer reads begins with no byte
-    order mark: it reads none of such a one. `selected`: [(pack, entries)]."""
-    at = {arc.lower(): source for _, entries in selected for source, arc in entries}
+    order mark: it reads none of such a one. `selected`: [(pack, entries)]. With `needs` (needs_of) the map's pack must need the pack
+    that holds each of them. A side folder's layers are held against the player's own map in `game`, where it is there; for the
+    maps in `must_hold` (upper case) it must be."""
+    at, twice = {}, {}
+    for pack, entries in selected:
+        for source, arc in entries:
+            if arc.lower().startswith("maps/") and arc.lower() in at:
+                twice[arc] = pack
+            at[arc.lower()] = source
+    if twice:
+        fail(f"{len(twice)} file(s) of maps are in two packs: {', '.join(sorted(twice)[:4])}")
+    owner = {arc.lower(): pack for pack, entries in selected for _, arc in entries}
+    allowed = None  # (the packs the map looked at may lean on)
+
+    def has(arc):
+        return arc in at and (allowed is None or owner[arc] in allowed)
     root = REMAP[:-len("/remap.json")].lower()
 
     def data(source):
@@ -2498,7 +2586,7 @@ def check_ground_names(selected):
 
     def under(v, by, keys):  # (the values of these keys, at any depth: files under the ground's folder)
         for k, x in v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ():
-            if k in keys and isinstance(x, str) and re.search(r"\.(dds|json)$", x, re.I) and root + x.lower() not in at:  # (else a note's words)
+            if k in keys and isinstance(x, str) and re.search(r"\.(dds|json)$", x, re.I) and not has(root + x.lower()):  # (else a note's words)
                 missing.setdefault(f"{x} (as {k})", by)
             under(x, by, keys)
 
@@ -2522,7 +2610,7 @@ def check_ground_names(selected):
         if isinstance(entry.get("tiers"), list) and "4k" not in entry["tiers"]:
             missing.setdefault(f"the ground material {name}'s 4k set (its tiers: {', '.join(map(str, entry['tiers']))})", by)
         base = f"{root}{entry['dir']}/{name}_".lower()
-        there = [r for r in GROUND_ROLES if f"{base}{r}_4k.dds" in at]
+        there = [r for r in GROUND_ROLES if has(f"{base}{r}_4k.dds")]
         if albedo_only and there == ["albedo"]:
             return
         for role in GROUND_ROLES:
@@ -2536,7 +2624,7 @@ def check_ground_names(selected):
             if f.lower() in seen:
                 continue
             seen.add(f.lower())
-            if root + f.lower() not in at:
+            if not has(root + f.lower()):
                 missing.setdefault(f, by)
             elif f.lower().endswith(".json"):
                 doc = read(root + f.lower())
@@ -2544,14 +2632,27 @@ def check_ground_names(selected):
                 todo += [(x, f) for x in strings(doc) if x.lower().startswith("/env/remaster/")]
 
     maps = sorted({arc.split("/")[1] for arc in at if arc.startswith("maps/")})
-    looked = 0
+    looked, unheld = 0, []
     for name in maps:
+        pack = next(owner[arc] for arc in at if arc.startswith(f"maps/{name}/"))
+        allowed = needs.get(pack) if needs else None
         listed = (remap.get("maps") or {}).get(f"/maps/{name}/{name}.scmap")
         own = f"maps/{name}/ground.json"
         doc, by = (listed, f"remap.json, {name}") if isinstance(listed, dict) else (read(own), own) if own in at else (None, "")
+        if isinstance(listed, dict) and own in at:
+            fail(f"{own}: the map is in remap.json's \"maps\" too, and the game reads that one: take one of them away")
         if doc is not None:
             looked += 1
-            layers = set(re.findall(rb"/[ -~]+(?=\0)", data(at[f"maps/{name}/{name}.scmap"]).lower())) if by == own and f"maps/{name}/{name}.scmap" in at else None
+            layers = None
+            if by == own:
+                theirs = os.path.join(game or stock_game(), "maps", name, name + ".scmap")
+                source = at.get(f"maps/{name}/{name}.scmap") or (theirs if name.upper() in STOCK_MAPS and os.path.isfile(theirs) else None)
+                if source is not None:
+                    layers = set(re.findall(rb"/[ -~]+(?=\0)", data(source).lower()))
+                elif name.upper() in must_hold:
+                    fail(f"{own}: the game's own {theirs} is not there, so nobody can say whether its layers are the map's (--game names the game's folder)")
+                else:
+                    unheld.append(name)
             for key, v in doc.items():
                 if key.lower().startswith(("/env/", "/maps/")) and not (isinstance(v, dict) and isinstance(v.get("material"), str)):
                     missing.setdefault(f"a material for the layer {key}", by)
@@ -2582,7 +2683,59 @@ def check_ground_names(selected):
     if missing:
         fail(f"{len(missing)} thing(s) that the maps' ground names are in no pack of this set: "
              + "; ".join(f"{n} (named by {by})" for n, by in sorted(missing.items())[:8]))
-    say(f"the maps' ground: every material and file it names is in the set ({looked} maps)")
+    say(f"the maps' ground: every material and file it names is in the set ({looked} maps"
+        + (f"; the layers of {', '.join(unheld)} not held against the game's map, which is not here" if unheld else "") + ")")
+
+
+GAME_MAPS = r"(scmp|x1mp)_\d+"  # (the campaign's, X1CA_, have a pack of their own)
+
+
+def core_maps(folders):
+    """packset --core-maps: each folder holds maps/ (side files for the game's own maps, and the scenery they share), one of them their
+    ground in _terrain/. ({map folder: the maps/ it lies in}, the folder with _terrain/)."""
+    places, ground = {}, []
+    for top in map(os.path.abspath, folders):
+        m = os.path.join(top, "maps")
+        if not os.path.isdir(m):
+            fail(f"--core-maps {top}: no folder maps in it")
+        for d in sorted(d for d in os.listdir(m) if os.path.isdir(os.path.join(m, d))):
+            if d.upper() not in CORE_SCENERY and not (d.upper() in STOCK_MAPS and re.fullmatch(GAME_MAPS, d, re.I)):
+                fail(f"--core-maps {top}: maps/{d} is neither one of the game's own maps (SCMP_, X1MP_) nor scenery they share ({', '.join(sorted(CORE_SCENERY))})")
+            if d.upper() in {n.upper() for n in places}:
+                fail(f"--core-maps: two folders hold maps/{d}")
+            places[d] = m
+        if os.path.isdir(os.path.join(top, "_terrain")):
+            ground.append(top)
+    if folders and not {d.upper() for d in places} - CORE_SCENERY:
+        fail("--core-maps: no map in the folders given")
+    if places and len(ground) != 1:
+        fail(f"--core-maps: {len(ground)} of the folders hold the maps' ground (_terrain/): exactly one must, or the maps would show the game's own")
+    return places, ground[0] if ground else None
+
+
+def core_ground_in(chosen, core):
+    """The ground of the game's own maps (`core`: what select_files gave) into the New Seton's ground pack. A file that is in both is
+    taken once, when its bytes are the same; other bytes under one name, or a file of the shared ground, stop the set."""
+    ground, entries = chosen["ground-setons_new"], core[2]
+    if any("_8k" in e[1].lower() for e in entries):
+        fail("--core-maps: an 8k ground picture: that tier has a pack of its own, which these maps are not in")
+    both = sorted({e[1].lower() for e in chosen["shared"][2]} & {e[1].lower() for e in entries})
+    if both:
+        fail(f"--core-maps: {len(both)} file(s) are in the shared ground too, so two packs would hold them: {', '.join(both[:4])}")
+    new = {e[1].lower(): e[0] for e in ground[2]}
+    twice = [e for e in entries if e[1].lower() in new]
+    other = [e[1] for e in twice if file_data(e[0]) != file_data(new[e[1].lower()])]
+    if other:
+        fail(f"--core-maps: {len(other)} file(s) are in the New Seton's ground with other bytes: {', '.join(other[:4])}: give one of them another name")
+    add = [e for e in entries if e[1].lower() not in new]
+    ground[2].extend(add)
+    pictures = len(ground_pictures([e[1] for e in ground[2]]))  # (each was looked at by the select_files that gave it)
+    if pictures:
+        ground[3]["game_ground_checked"] = pictures
+    for k, v in core[3].items():  # (the counts of what the licence check marked, a file of both grounds in both; the rest says the same of both)
+        if k.startswith("maps_stock_") and isinstance(v, int):
+            ground[3][k] = ground[3].get(k, 0) + v
+    say(f"ground-setons_new: {len(add)} file(s) of the game's own maps' ground in it too; {len(twice)} were there already")
 
 
 def cmd_packset(a):
@@ -2610,9 +2763,14 @@ def cmd_packset(a):
         if campaign:
             plan.append(("maps-campaign", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(campaign), requires_pack="shared", maps_instead=a.maps_instead, **common), None))
         # (the light of the game's own maps, 2026-12-24: side files of a few KB each, a small pack of their own)
-        stock = sorted((d for d in os.listdir(a.maps) if re.fullmatch(r"(scmp|x1mp)_\d+", d, re.I) and os.path.isdir(os.path.join(a.maps, d))), key=str.lower)
+        stock = sorted((d for d in os.listdir(a.maps) if re.fullmatch(GAME_MAPS, d, re.I) and os.path.isdir(os.path.join(a.maps, d))), key=str.lower)
+        places, core_ground = core_maps(a.core_maps or [])
+        stock = sorted([d for d in stock if d.upper() not in {n.upper() for n in places}] + list(places), key=str.lower)
         if stock:
-            plan.append(("maps-game", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(stock), requires_pack="shared", **common), None))
+            plan.append(("maps-game", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only=",".join(stock), places=places,
+                                                requires_pack="shared,ground-setons_new" if places else "shared", **common), None))
+    if a.core_maps and not (a.maps and a.new_maps):
+        fail("--core-maps needs --maps and --new-maps: their ground goes into the New Seton's ground pack")
     new = os.path.abspath(a.new_maps) if a.new_maps else None
     if new:
         # (the terrain tool's maps, 2026-12-23: FOLDER/maps and FOLDER/_terrain, their ground in a pack of its own, as only they use it: two packs
@@ -2622,8 +2780,8 @@ def cmd_packset(a):
         if not os.path.isdir(os.path.join(new, "maps")):
             fail(f"--new-maps {new}: no folder maps in it")
         have = sorted(d for d in os.listdir(os.path.join(new, "maps")) if os.path.isdir(os.path.join(new, "maps", d)))
-        if not have or any(d.upper() not in OWN_MAPS for d in have):
-            fail(f"--new-maps {new}: maps/ holds {', '.join(have) or 'nothing'}: only {', '.join(sorted(OWN_MAPS))} are known as wholly ours")
+        if not have or any(d.upper() not in OWN_MAPS - CORE_SCENERY for d in have):
+            fail(f"--new-maps {new}: maps/ holds {', '.join(have) or 'nothing'}: only {', '.join(sorted(OWN_MAPS - CORE_SCENERY))} are known as wholly ours")
         plan.append(("maps-setons_new", pack_args(kind="maps", **{"from": os.path.join(new, "maps")},
                                                   requires_pack="shared,maps-setons_r,ground-setons_new", **common), None))
         plan.append(("ground-setons_new", pack_args(kind="units", **{"from": new}, only="_terrain", requires_pack="shared",
@@ -2647,7 +2805,13 @@ def cmd_packset(a):
         plan.append(("units-faf", pack_args(kind="units-faf", **{"from": os.path.abspath(a.units_faf)},
                                             mods_json=a.mods_json_faf, faf_from=units, **{k: v for k, v in common.items() if k != "mods_json"}),
                      "units-faf-hd"))
-    chosen = {name: select_files(args) for name, args, _ in plan if name.startswith(("shared", "maps-", "ground-setons"))}
+    newer = name_pairs(a.needs_program, "--needs-program")
+    for n, v in newer.items():
+        if n not in {x[0] for x in plan} or not v.isdigit() or not int(v):
+            fail(f"--needs-program {n}={v}: a pack of this set and a whole number ({', '.join(x[0] for x in plan)})")
+    chosen = {name: select_files(args) for name, args, _ in plan if name.startswith(("shared", "maps-", "ground-setons")) or name in newer}
+    for n, v in newer.items():
+        chosen[n][3]["needs_program"] = int(v)
     if new:
         add_materials(chosen["shared"], chosen["ground-setons_new"], chosen["maps-setons_new"], new)
         both = {e[1].lower() for e in chosen["shared"][2]} & {e[1].lower() for e in chosen["ground-setons_new"][2]}
@@ -2655,15 +2819,21 @@ def cmd_packset(a):
             fail("--new-maps: an 8k ground picture: that tier has a pack of its own, which these maps are not in")
         if both:
             fail(f"--new-maps: {len(both)} file(s) are in the shared ground too, so two packs would hold them: {', '.join(sorted(both)[:4])}")
+    if a.core_maps and places:
+        core = select_files(pack_args(kind="units", **{"from": core_ground}, only="_terrain",
+                                      **{**common, "mods_json": a.mods_json or os.path.join(os.path.dirname(units), "work_mods", "MODS.json")}))
+        core_ground_in(chosen, core)
+        add_materials(chosen["shared"], chosen["ground-setons_new"], chosen["maps-game"], core_ground, "ground_table_core", "--core-maps", core[2])
     if a.maps:  # (without the maps' packs nobody can say what they bring)
-        check_map_names([(name, c[2]) for name, c in chosen.items()])
-        check_ground_names([(name, c[2]) for name, c in chosen.items()])
+        needs = needs_of(plan)
+        check_map_names([(name, c[2]) for name, c in chosen.items()], needs)
+        check_ground_names([(name, c[2]) for name, c in chosen.items()], needs, a.game, {n.upper() for n in places} - CORE_SCENERY)
     rows = []
     for name, args, hd in plan:
         args.out = os.path.join(out, name + ".fapack")
         args.name = name
         # (the player's words for each pack; an hd pack: "Full textures: " + its base's title)
-        args.title = SET_TITLES.get(name)
+        args.title = (CORE_TITLES if a.core_maps else {}).get(name) or SET_TITLES.get(name)
         args.label = SET_LABELS.get(name)
         if hd:
             args.split_top = os.path.join(out, hd + ".fapack")
@@ -2763,6 +2933,9 @@ def main():
     p.add_argument("--mods-json-faf", help="MODS.json for --units-faf (default <units-faf>/../MODS.json)")
     p.add_argument("--maps-instead", help="as pack's, for the campaign's maps (visuals/maps_pack_masks)")
     p.add_argument("--new-maps", help="the terrain tool's maps: a folder with maps/ and _terrain/ (packs maps-setons_new and ground-setons_new)")
+    p.add_argument("--needs-program", nargs="+", metavar="PACK=NUMBER", help="packs an older program than this must not take (1.2: 12)")
+    p.add_argument("--core-maps", action="append", help="the game's own maps in new ground: a folder with maps/ (side files and their scenery), one of them with "
+                   "_terrain/ too (packs maps-game and ground-setons_new); more than once for more folders")
     p.add_argument("--game", help="as pack's")
     p.add_argument("--moves", help="as pack's")
     p.add_argument("--no-moves", action="store_true", help="as pack's")
@@ -2784,7 +2957,7 @@ def main():
     p.add_argument("--setup", help="the release's setup (build_setup.py --payload): copied into --out as " + SETUP_NAME +
                                    " and named in the list, so that the launcher can update the program from it")
     p.add_argument("--before", help="an earlier release's packs.json, whose launcher knows whole packs only: its packs stay listed under "
-                                    "\"packs\", this release's go under \"packs_now\"")
+                                    "\"packs\", this release's go under \"packs_now\" (with a list that has \"packs_now\" already: both stay, this release's go under \"packs_all\")")
     p.add_argument("--before-url", help="that release's download address (its parts stay there)")
     p.add_argument("--before-packs", nargs="+", help="the folders of earlier releases' pack files (same file names): the list then says about how "
                                                      "much of each pack has changed since")

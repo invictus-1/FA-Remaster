@@ -75,8 +75,9 @@ def read_mods_json(path):
         return json.load(f)
 
 
-FORMAT1, FORMAT2 = "fapack 1", "fapack 2"
-FORMATS = (FORMAT1, FORMAT2)
+# ("fapack 3": form 2 with "needs_program", the least program it may lie beside: a client before 1.2 refuses the form)
+FORMAT1, FORMAT2, FORMAT3 = "fapack 1", "fapack 2", "fapack 3"
+FORMATS = (FORMAT1, FORMAT2, FORMAT3)
 FILTERS = ("t16", "t8", "bc7m")
 DDS_HEADERS = (128, 148)  # (a DDS header: 128 bytes, or 148 with the DX10 extension)
 HD_SUFFIX = ".fatop"    # (an hd pack's entry: <the file's path>.fatop = the file's header and its top level)
@@ -420,9 +421,10 @@ def fetch_list(src):
         doc = json.loads(body.decode("utf-8"))
     except (ValueError, RecursionError) as e:
         raise FetchError(EXIT_LIST, f"the list {src} is not JSON: {e}")
-    # (this release's packs, where "packs" names an earlier one's for the launchers that came with it: package.py publish)
-    if isinstance(doc, dict) and "packs_now" in doc:
-        doc["packs"] = doc.pop("packs_now")
+    # (this release's packs, where "packs" and "packs_now" name earlier ones' for the launchers that came with them: package.py publish)
+    if isinstance(doc, dict):
+        now, every = doc.pop("packs_now", None), doc.pop("packs_all", None)
+        doc["packs"] = every if every is not None else now if now is not None else doc.get("packs")
     try:
         check_list(doc, src)
         for q in (q for p in doc["packs"] for q in p["parts"]):
@@ -460,6 +462,8 @@ def check_list(doc, src):
             bad(f"{n}: sha256 is not 64 hex digits")
         if not isinstance(p.get("requires", []), list) or not all(isinstance(r, str) for r in p.get("requires", [])):
             bad(f"{n}: requires is not a list of names")
+        if not isinstance(p.get("needs_program", 0), int) or isinstance(p.get("needs_program"), bool) or p.get("needs_program", 0) < 0:
+            bad(f"{n}: needs_program is not a whole number")
         if p.get("group", "") not in GROUPS:
             bad(f"{n}: group {p.get('group')!r} is not one this script knows")
         if not isinstance(p.get("base", ""), str) or (p.get("group") == "hd" and not p.get("base")):
@@ -877,6 +881,13 @@ def install_zip(z, into, label, name_want, kind_want, pack_sha256, still=lambda:
     fmt = info.get("format")
     if fmt not in FORMATS or not isinstance(info.get("kind"), str) or info["kind"] not in KINDS or info.get("root") != KINDS[info["kind"]]:
         bad(f"pack.json is not one this script knows ({fmt}, {info.get('kind')}, {info.get('root')})")
+    needs = info.get("needs_program", 0)
+    if not isinstance(needs, int) or isinstance(needs, bool) or needs < 0 or (fmt == FORMAT3) != (needs > 0):
+        bad("its format and the program it needs do not fit")
+    if needs > program_here(into) and os.path.isfile(os.path.join(into, "manifest.json")):
+        bad("it needs a newer FA Remastered than the one here (get the new version first)")
+    if fmt == FORMAT3:  # (read as form 2, and so is its record)
+        fmt = info["format"] = FORMAT2
     name = str(info.get("name", ""))
     if not pack_name_ok(name):
         bad(f"its name {name!r} cannot be a file name")
@@ -1340,6 +1351,32 @@ def one_at_a_time(into):
     return fd
 
 
+def program_here(into):
+    """The number of the program in this folder (manifest.json "program"; before 1.2 it said none: 0)."""
+    try:
+        with open(os.path.join(into, "manifest.json"), encoding="utf-8") as f:
+            n = json.load(f).get("program", 0)
+        return n if isinstance(n, int) and not isinstance(n, bool) else 0
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def leave_newer(doc, program):
+    """Takes out of the list what needs a newer program than this one ("needs_program"), and what requires it. Their names."""
+    out = {p["name"] for p in doc["packs"] if p.get("needs_program", 0) > program}
+    while True:
+        more = {p["name"] for p in doc["packs"] if set(p.get("requires", [])) & out} - out
+        if not more:
+            break
+        out |= more
+    gone = [p for p in doc["packs"] if p["name"] in out]
+    doc["packs"] = [p for p in doc["packs"] if p["name"] not in out]
+    return gone
+
+
+NEWER = "{}: needs a newer FA Remastered than this one. Get the new version first, then run get-art.sh again."
+
+
 def cmd_get(a):
     """Says what would be taken, asks, takes it: the packs of a list into the program's folder."""
     into = os.path.abspath(a.into)
@@ -1356,10 +1393,19 @@ def cmd_get(a):
     if not a.list:
         one_at_a_time(into)
     doc, base = fetch_list(src)
+    newer = leave_newer(doc, program_here(into))
+    asked = {n.strip() for n in (a.only or "").split(",")} & {p["name"] for p in newer}
+    if asked:
+        sys.exit("\n".join(NEWER.format(n) for n in sorted(asked)))
+    for p in newer:
+        if p.get("group", "") == "":
+            say(NEWER.format(p["name"]))
     by, order = chosen(doc, a.only, a.all, a.full)
-    # (a base pack comes with standard textures: where the full ones are installed they are taken again after it)
+    # (a base pack comes with standard textures: where the full ones are installed they are taken again after it; a pack that is
+    # new here comes as all the others here are)
+    rest = {t for t in (record_of(n, into).get("textures") for n, p in by.items() if not p.get("group")) if t}
     for n in list(order):
-        if record_of(n, into).get("textures") == "full":
+        if record_of(n, into).get("textures") == "full" or rest == {"full"} and not by[n].get("group") and not record_of(n, into):
             full = [m for m, p in by.items() if p.get("group") == "hd" and p.get("base") == n]
             order += [m for m in full if m not in order]
             if not full and not whole_here(by[n], into):

@@ -51,12 +51,12 @@ def art(t):
     return {k: v for k, v in t.items() if k != "packs" and k != "packs/download" and not k.startswith("packs/download/")}
 
 
-def pack(name, files, extra=(), wrong=None, kind="units"):
+def pack(name, files, extra=(), wrong=None, kind="units", more=None):
     """A pack's bytes: files {path: bytes}; extra: entries (ZipInfo or path, bytes) that no list names; wrong: a path whose
     listed sha256 is another file's."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("pack.json", json.dumps({"format": "fapack 1", "name": name, "kind": kind, "root": kind}))
+        z.writestr("pack.json", json.dumps({"format": "fapack 1", "name": name, "kind": kind, "root": kind, **(more or {})}))
         for p, b in files.items():
             info = p if isinstance(p, zipfile.ZipInfo) else zipfile.ZipInfo(p)
             info.compress_type = zipfile.ZIP_DEFLATED
@@ -174,6 +174,43 @@ class Slow(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+def test_program():
+    """A pack that needs a newer program: left out with a word, never beside an older one; taken with the newer."""
+    src = os.path.join(T, "ahead")
+    new = {"units/UEL0009/a.txt": b"new"}
+    need = {"format": "fapack 3", "needs_program": 12}
+    publish(src, {"uef": (pack("uef", {"units/UEL0001/a.txt": b"old"}), {}), "new": (pack("new", new, more=need), {"needs_program": 12}),
+                  "over": (pack("over", {"units/UEL0008/a.txt": b"over"}), {"requires": ["new"]})})
+    hidden = os.path.join(T, "ahead_hidden")  # (a list that does not say it: the pack itself does)
+    publish(hidden, {"new": (pack("new", new, more=need), {})})
+
+    def numbered(n):
+        top = program()
+        p = os.path.join(top, "manifest.json")
+        with open(p, encoding="utf-8") as f:
+            m = json.load(f)
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump({**m, **({} if n is None else {"program": n})}, f)
+        return top
+    for n in (None, 11):
+        top = numbered(n)
+        code, text = run(top, "--from", src, "--yes")
+        t = tree(top)
+        check(code == 0 and "units/UEL0001/a.txt" in t and "units/UEL0009/a.txt" not in t and "units/UEL0008/a.txt" not in t and "new: needs a newer FA Remastered" in text
+              and "over: needs a newer FA Remastered" in text, f"program {n}: what needs 12 is left out and named, the rest taken", text)
+        before = tree(top)
+        code, text = run(top, "--from", src, "--only", "over", "--yes")
+        check(code != 0 and "over: needs a newer FA Remastered" in text and tree(top) == before, f"program {n}: asked for by name: refused, nothing done", text)
+        code, text = run(top, "--from", hidden, "--yes")
+        check(code != 0 and "needs a newer FA Remastered than the one here" in text and art(tree(top)) == art(before), f"program {n}: a list that hides it: the pack itself is refused", text)
+    top = numbered(12)
+    code, text = run(top, "--from", src, "--yes")
+    with open(os.path.join(top, "packs", "new.json"), encoding="utf-8") as f:
+        rec = json.load(f)
+    check(code == 0 and "units/UEL0009/a.txt" in tree(top) and "units/UEL0008/a.txt" in tree(top) and rec["format"] == "fapack 2" and rec["needs_program"] == 12,
+          "program 12: all taken; the record is of form 2 and keeps the number", text)
 
 
 def test_good():
@@ -623,6 +660,7 @@ def main():
     T = os.path.join(os.path.abspath(a.out), "art-" + time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(T)
     t0 = time.time()
+    test_program()
     src, want = test_good()
     test_net(src, want)
     test_kept()

@@ -35,7 +35,7 @@ SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "ch
          "installing_placing", "done_beside", "uninstall_done",
          "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf", "launcher_said",
          "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",
-         "launcher_help_fine", "launcher_updating", "launcher_checking", "launcher_failed"]
+         "launcher_help_fine", "launcher_help_back", "launcher_updating", "launcher_checking", "launcher_failed"]
 LAUNCHER = "FA Remastered Launcher.exe"  # (install.h kLauncherName)
 MARKER_NAME = "FA Remastered setup work folder.marker"  # (install.cpp kWorkMarker)
 STRIPS = ["transition_welcome_to_checks_strip.png", "transition_options_to_installing_strip.png"]
@@ -1308,6 +1308,30 @@ def download_tests(W, setup, dist, faf, logs, inst, rb):
               f"exit {c}; {stalls} stalls; {secs:.0f} s; partials {len(partials)}")
         srv.stop()
 
+        # O2. A line that was quick and falls to a trickle above that rule (40 KB a second after the first 12 MB; the rule's
+        # 16 KB in 2 s never fires): broken off once, the rest over a new connection, which is quick again. Left alone,
+        # with one request a part: a line that is slow from its start (O3), one from a server without Range, where the file
+        # would begin anew (O4), and one with a single dip (O5: 5 s, so one whole window of 2 s is under the rule).
+        for name, flags, want, what in (("o2", ("--crawl", "12582912:40"), 1, "a quick line that falls to a trickle is broken off and the rest comes over a new one"),
+                                        ("o3", ("--slow", "1500"), 0, "a line that is slow all the time is left alone"),
+                                        ("o4", ("--crawl", "17825792:80", "--no-range"), 0, "a fallen line is left alone when the server cannot go on in the middle"),
+                                        ("o5", ("--crawl", "12582912:40:5"), 0, "a quick line with one short dip is left alone")):
+            srv = PackServer(one, os.path.join(D, f"srv_{name}.log"), *flags)
+            to = os.path.join(inst, "dl_" + name)
+            os.environ["FAR_SETUP_STALL"] = "1000:262144" if name == "o3" else "2000:16384"
+            try:
+                t0 = time.time()
+                c, _ = run(sx, *std, "/dir=" + to, "/faf=" + faf, "/list=" + srv.list, "/packs=Maps TESTMAP", "/log=" + os.path.join(dl_logs, name + ".log"))
+                secs = time.time() - t0
+            finally:
+                del os.environ["FAR_SETUP_STALL"]
+            lt = log_text(os.path.join(dl_logs, name + ".log"))
+            fell, stalled = len(re.findall(r"net: GET \S+: a line fallen to a trickle: \d+ KB in", lt)), lt.count("a stalled line")
+            asked = len(re.findall(r"net: GET \S*maps-test\.fapack\.\S* range=\S+ -> 20\d", lt))  # (the server writes its own line only after its last pause)
+            check(f"dl {name.upper()}: {what}", c == 0 and fell == want and asked == 1 + want and not stalled and records_equal_unpack(to, ["Maps TESTMAP"]),
+                  f"exit {c}; fell {fell}, stalled {stalled}, requests {asked}; {secs:.0f} s")
+            srv.stop()
+
         # Journal across a download run: a hard end in the middle of the commit of downloaded packs; the next run rolls back.
         srv = PackServer(pub, os.path.join(D, "srv_j2.log"))
         tjr = os.path.join(inst, "dl_journal")
@@ -2497,6 +2521,49 @@ def pack2_tests(W, base_exe, faf, logs, inst):
               c1 == 0 and c2 == 0 and vc == 0 and "ut2: textures standard" in vo and not any("ut2-hd" in l for l in srv.lines()[n0:]), f"exits {c1} {c2}; verify {vc}")
     finally:
         srv.stop()
+    # ---- a part that is NEW here and only needed by the one asked for: with the textures the install has (until 2027-01-01 always standard)
+    more, pub3 = os.path.join(P2, "more_work"), os.path.join(P2, "pub3")
+    tp2.unit(more, "UEL0201", seed=210)
+    n1, _ = package("pack", "--kind", "units", "--from", more, "--out", os.path.join(new_, "ut3.fapack"), "--made", MADE, "--split-top", os.path.join(new_, "ut3-hd.fapack"),
+                    "--mods-json", os.path.join(mods, "MODS.json"))
+    n2, _ = publish("--packs", *[os.path.join(out, f) for f in ("ut2.fapack", "ut2-hd.fapack", "whole.fapack")], os.path.join(new_, "ut3.fapack"), os.path.join(new_, "ut3-hd.fapack"),
+                    "--requires", "whole=ut3", "--out", pub3, "--part-bytes", str(1 << 20))
+    srv = PackServer(pub3, os.path.join(P2, "srv3.log"))
+    try:
+        for have, word, want in (("full", "", "full"), ("standard", "", "standard"), ("full", "standard", "standard")):
+            t5 = os.path.join(inst, "p2_new_" + have + word)
+            c1, _ = run(sx, *std, "/dir=" + t5, "/faf=" + faf, "/offline", "/packs=ut2", "/textures=" + have, "/log=" + os.path.join(pl, "new1.log"))
+            n0 = len(srv.lines())
+            c2, _ = run(sdx, *std, "/dir=" + t5, "/faf=" + faf, "/list=" + srv.list, "/packs=whole", *(["/textures=" + word] if word else []), "/log=" + os.path.join(pl, "new2.log"))
+            vc, vo = verify_text(t5)
+            check(f"p2 14: a pack added that needs a part new here, over {have} textures{' with /textures=' + word if word else ''}: the new part is {want}, the other stays {have}",
+                  n1 == 0 and n2 == 0 and c1 == 0 and c2 == 0 and vc == 0 and "ut3: textures " + want in vo and "ut2: textures " + have in vo
+                  and any("ut3-hd" in l for l in srv.lines()[n0:]) == (want == "full"), f"exits {n1} {n2} {c1} {c2}; verify {vc}")
+        # ---- three lists in one, and a pack that needs a newer program: it and what requires it are left out, the rest goes on
+        lp = os.path.join(pub3, "packs.json")
+        doc = json.load(open(lp, encoding="utf-8"))
+        full = doc["packs"]
+        for p in full:
+            if p["name"] == "ut3":
+                p["needs_program"] = 99
+        write(lp, json.dumps({**doc, "packs": [], "packs_now": [], "packs_all": full}).encode())
+        t6 = os.path.join(inst, "p2_program")
+        c1, _ = run(sdx, *std, "/dir=" + t6, "/faf=" + faf, "/list=" + srv.list, "/packs=all", "/log=" + os.path.join(pl, "prog1.log"))
+        vc, vo = verify_text(t6)
+        c2, _ = run(sdx, *std, "/dir=" + t6, "/faf=" + faf, "/list=" + srv.list, "/packs=whole", "/log=" + os.path.join(pl, "prog2.log"))
+        here = sorted(f for f in os.listdir(os.path.join(t6, "packs")) if f.endswith(".json"))
+        check("p2 15: packs_all is read before the two others; a pack that needs a newer program is not taken, nor the one that requires it; the rest is",
+              c1 == 0 and vc == 0 and here == ["ut2.json"] and log_text(os.path.join(pl, "prog1.log")).count("needs a newer program than this: not offered") == 3, f"exit {c1}; verify {vc}; {here}")
+        check("p2 15: asked for by name: refused in words, nothing taken", c2 != 0 and sorted(f for f in os.listdir(os.path.join(t6, "packs")) if f.endswith(".json")) == here and "needs a newer FA Remastered than this one" in log_text(os.path.join(pl, "prog2.log")), f"exit {c2}")
+        for p in full:
+            if p["name"] == "ut3":
+                p["needs_program"] = 12
+        write(lp, json.dumps({**doc, "packs": [], "packs_all": full}).encode())
+        c3, _ = run(sdx, *std, "/dir=" + t6, "/faf=" + faf, "/list=" + srv.list, "/packs=whole", "/log=" + os.path.join(pl, "prog3.log"))
+        vc, _ = verify_text(t6)
+        check("p2 15: one that needs this program: taken", c3 == 0 and vc == 0 and os.path.isfile(os.path.join(t6, "packs", "ut3.json")), f"exit {c3}; verify {vc}")
+    finally:
+        srv.stop()
 
 
 def round4_tests(W, setup, base_exe, faf, logs, inst):
@@ -2665,6 +2732,67 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
           and json.load(open(os.path.join(t, "setup.json"), encoding="utf-8")).get("commit") == "abcdef000001", f"exit {c}")
     c = act(t, "forth", "/goback")
     check("launcher: and forth to version two", c == 0 and is_v(t, v2) and gone(t, "data/lua/old.lua") and verified(t), f"exit {c}")
+
+    # A part that needs the newer program (form 3): never beside an older one.
+    k = os.path.join(L, "ahead")
+    os.makedirs(os.path.join(k, "pub")), os.makedirs(os.path.join(k, "v12"))
+    st = os.path.join(k, "stage")
+    make_stage(st, v2, date="2027-01-12", commit="abcdef000012")
+    m = json.load(open(os.path.join(st, "manifest.json"), encoding="utf-8"))
+    write(os.path.join(st, "manifest.json"), json.dumps(dict(m, program=12)).encode())
+    s12 = os.path.join(k, "v12", "FARemasteredSetup.exe")
+    build_setup.append_payload(base_exe, st, s12, W)
+    new_, over = os.path.join(k, "test-new.fapack"), os.path.join(k, "test-over.fapack")
+    hand_pack(new_, "test-new", "units", {"units/N/n.bin": rb(30000)}, more={"needs_program": 12, "title": "The new ones"}, fmt="fapack 3")
+    hand_pack(over, "test-over", "units", {"units/O/o.bin": rb(20000)}, more={"requires": ["test-new"]})
+    c, out = publish("--packs", packs["u2"], packs["m"], new_, over, "--setup", s12, "--out", os.path.join(k, "pub"))
+    lp = os.path.join(k, "pub", "packs.json")
+    doc = json.load(open(lp, encoding="utf-8"))
+    check("ahead: the list says which program the pack needs", c == 0 and [p.get("needs_program") for p in doc["packs"] if p["name"] == "test-new"] == [12], out.strip()[-160:])
+    t9 = fresh("ahead")
+    names = lambda t: sorted(f[:-5] for f in os.listdir(os.path.join(t, "packs")) if f.endswith(".json"))
+    snap = snapshot(t9)
+    dev = os.path.join(k, "v12", "parts", "Setup.exe")  # (a setup without the program: parts alone, as a player adds them)
+    os.makedirs(os.path.dirname(dev)), shutil.copy(base_exe, dev), shutil.copy(new_, os.path.dirname(dev))
+    c, _ = run(dev, *std, "/dir=" + t9, "/faf=" + faf, "/offline", "/packs=test-new", "/log=" + lg("ahead_alone"))
+    check("ahead: the pack alone over an older program: refused in words, nothing changed", c != 0 and "update first" in log_text(lg("ahead_alone")) and snapshot(t9) == snap, f"exit {c}")
+    c = act(t9, "ahead_up", "/update", "/list=" + lp)
+    c2, _ = run(s12, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=all", "/log=" + lg("ahead_all"))
+    check("ahead: with the newer program: taken; its record is of the form every launcher reads", c == 0 and c2 == 0 and names(t9) == ["test-maps", "test-new", "test-over", "test-units"] and verified(t9)
+          and json.load(open(os.path.join(t9, "packs", "test-new.json"), encoding="utf-8"))["format"] == "fapack 2", f"exits {c} {c2}; {names(t9)}")
+    rec = os.path.join(t9, "packs", "test-over.json")
+    was = open(rec, "rb").read()
+    write(rec, was.replace(json.loads(was)["pack_sha256"].encode(), b"0" * 64))  # (not the listed one: it is put in anew)
+    snap = snapshot(t9)
+    c, _ = run(setups[2], *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=test-over", "/log=" + lg("ahead_torn"))
+    check("ahead: an older setup that would put a part in and take away the one it requires: refused, nothing changed",
+          c != 0 and "needs test-new, and the one installed here needs a newer version" in log_text(lg("ahead_torn")) and
+          {n: v for n, v in snapshot(t9).items() if not n.replace("\\", "/").startswith("packs/download")} == snap, f"exit {c}")
+    write(rec, was)
+    shutil.rmtree(os.path.join(t9, "packs", "download"), ignore_errors=True)  # (what the refused run fetched: kept for a next one, by design)
+    c, out = publish("--packs", packs["u2"], packs["m"], new_, over, "--setup", setups[2], "--out", os.path.join(k, "pub_low"))
+    check("ahead: publish refuses a pack that needs a newer program than the setup's", c != 0 and "nobody could take it" in out, out.strip()[-160:])
+    write(os.path.join(t9, "packs", "test-new-hd.json"), json.dumps({"format": "fapack 2", "name": "test-new-hd", "kind": "units", "group": "hd", "base": "test-new",
+                                                                     "made": "2026-11-28 12:00 +0000", "files": [], "rebuilt": []}).encode())
+    c = act(t9, "ahead_back", "/goback")
+    check("ahead: going back takes it away, and what requires it; the rest stays, and it is said", c == 0 and is_v(t9, v1) and names(t9) == ["test-maps", "test-units"] and verified(t9) and clean(t9)
+          and gone(t9, "units/N/n.bin", "units/O/o.bin") and "Taken away, as it needs the newer version: The new ones, test-over" in log_text(lg("ahead_back")), f"exit {c}; {names(t9)}")
+    # (a repair there: a damaged part whose listed version needs the newer program is named and left, the others are put right)
+    lp2 = os.path.join(k, "pub", "packs_maps12.json")
+    write(lp2, json.dumps({**doc, "packs": [dict(p, needs_program=12) if p["name"] == "test-maps" else p for p in doc["packs"]]}).encode())
+    write(os.path.join(t9, "maps", "M", "m.bin"), b"broken"), write(os.path.join(t9, "units", "T1", "b.bin"), b"broken")
+    c = act(t9, "ahead_repair", "/repair", "/list=" + lp2)
+    check("ahead: a repair leaves and names the part that needs the newer program, and puts the other right", c == 0 and "The part test-maps was left as it is" in log_text(lg("ahead_repair"))
+          and os.path.getsize(os.path.join(t9, "units", "T1", "b.bin")) == 20000 and os.path.getsize(os.path.join(t9, "maps", "M", "m.bin")) == 6, f"exit {c}")
+    c = act(t9, "ahead_repair2", "/repair", "/list=" + lp)
+    check("ahead: and a list that fits puts that one right too", c == 0 and verified(t9), f"exit {c}")
+    snap = snapshot(t9)
+    c, _ = run(dev, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=test-over", "/log=" + lg("ahead_add"))
+    check("ahead: added again over the older program: refused, nothing changed", c != 0 and "update first" in log_text(lg("ahead_add")) and
+          {n: v for n, v in snapshot(t9).items() if not n.replace("\\", "/").startswith("packs/download")} == snap, f"exit {c}")  # (what was fetched is kept for the next run)
+    c = act(t9, "ahead_forth", "/goback")
+    c2, _ = run(dev, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=test-over", "/log=" + lg("ahead_again"))
+    check("ahead: forth, and added again: there", c == 0 and c2 == 0 and names(t9) == ["test-maps", "test-new", "test-over", "test-units"] and verified(t9), f"exits {c} {c2}; {names(t9)}")
     with open(os.path.join(t, "previous", "README.txt"), "wb") as f:
         f.write(b"six\n")  # (as long as the file it was: its sum tells, not its size)
     snap = snapshot(t)

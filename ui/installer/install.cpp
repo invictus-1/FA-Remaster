@@ -300,6 +300,7 @@ static bool ReadManifest(const std::string& text, Payload& p, std::map<std::stri
     p.date = j.Str("commit_date", j.Str("date"));
     p.commit = j.Str("commit");
     p.made = j.Str("made");
+    p.program = std::max<int64_t>(0, j.Int("program", 0));
     const Json* files = j.Find("files");
     if (!files || files->type != Json::Array) { p.problem = "its manifest has no file list"; return false; }
     for (auto& f : files->arr) {
@@ -386,6 +387,37 @@ bool KeptVersion(const std::wstring& target, Payload& out, std::string& why) {
     return true;
 }
 
+std::vector<std::pair<std::string, std::string>> PartsAhead(const std::wstring& target, int64_t program, const std::set<std::string>& replaced) {
+    std::map<std::string, Json> all;
+    WIN32_FIND_DATAW fd;
+    HANDLE f = FindFirstFileExW(Join(target, L"packs\\*.json").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, 0);
+    if (f != INVALID_HANDLE_VALUE) {
+        do {
+            std::string text, err;
+            Json j;
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !ReadSmallFile(Join(target, L"packs\\" + std::wstring(fd.cFileName)), text, 256u << 20) ||
+                !ParseJson(text, j, err) || j.type != Json::Object || j.Str("name").empty()) continue;
+            const std::string name = j.Str("name");
+            all[name] = std::move(j);
+        } while (FindNextFileW(f, &fd));
+        FindClose(f);
+    }
+    std::set<std::string> ahead;
+    for (bool more = true; more;) {
+        more = false;
+        for (auto& [name, r] : all) {
+            if (ahead.count(name) || replaced.count(name) || r.Str("kind") == "units-mods") continue;
+            bool it = r.Int("needs_program", 0) > program || (r.Str("group") == "hd" && ahead.count(r.Str("base")));
+            if (const Json* q = r.Find("requires"); q && q->type == Json::Array)
+                for (auto& x : q->arr) it = it || (x.type == Json::String && ahead.count(x.str));
+            if (it) ahead.insert(name), more = true;
+        }
+    }
+    std::vector<std::pair<std::string, std::string>> out;
+    for (auto& n : ahead) out.emplace_back(n, Printable(all[n].Str("title", n)));
+    return out;
+}
+
 // ---- Packs -------------------------------------------------------------------------------------------------------
 
 // The largest file the setup holds in memory to undo a filter (the largest of the real set is about 90 MB).
@@ -399,7 +431,8 @@ const char* const kPackJsonFields[] = {"format", "name", "kind", "root", "made",
                                        // (what the packer checked or left to be made on the player's PC: for a reader of the pack)
                                        "game_models", "game_moves", "effect_pictures", "effect_builds", "stock_builds",
                                        "game_ground_checked", "maps_licence_checked", "maps_stock_heights", "maps_stock_data",
-                                       "maps_stock_skeleton", "lab_only"};
+                                       "maps_stock_skeleton", "lab_only", "side_maps", "scenery", "ground_table", "ground_table_core",
+                                       "ground_materials", "ground_materials_needed", "needs_program"};
 
 // Reads and checks a pack as ui/tools/package.py `pack` writes it and `unpack` (install_zip, the reference) reads it:
 // pack.json ("fapack 1" or "fapack 2", a known kind whose "root" is the kind's folder, a name usable as a file name,
@@ -417,13 +450,21 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
         return false;
     }
     std::string format = j.Str("format");
-    if (format != "fapack 1" && format != "fapack 2") {
-        info.problem = "Its format \"" + Printable(format) + "\" is not one this setup knows (fapack 1, fapack 2).";
+    // ("fapack 3": form 2, and the least program it may lie beside. A setup before 1.2 knows no such field and would put it
+    // beside an older program; the form it refuses.)
+    if (format != "fapack 1" && format != "fapack 2" && format != "fapack 3") {
+        info.problem = "Its format \"" + Printable(format) + "\" is not one this setup knows (fapack 1, 2, 3).";
         return false;
     }
-    info.format = format == "fapack 2" ? 2 : 1;
+    info.format = format == "fapack 1" ? 1 : 2;
     info.group = info.format == 2 ? j.Str("group") : "";
     if (info.group != "" && info.group != "hd" && info.group != "ultra") { info.problem = "Its group \"" + Printable(info.group) + "\" is not one this setup knows."; return false; }
+    if (j.Find("needs_program") && (j.Int("needs_program", -1) < 0 || j.Int("needs_program", -1) > kProgram)) {
+        info.problem = "It needs a newer FA Remastered than this one.";
+        return false;
+    }
+    info.needs_program = j.Int("needs_program", 0);
+    if ((format == "fapack 3") != (info.needs_program > 0)) { info.problem = "Its format and the program it needs do not fit."; return false; }
     info.base = j.Str("base");
     info.hd_pack = j.Str("hd_pack");
     // (words for a page: printable, cut short; the window falls back to the name, and to the kind's word)
@@ -1778,6 +1819,9 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         if (!opened) return fail(kExitPackRefused, "The pack " + info.file + " " + err + ".");
         std::string mods;
         if (!ValidatePack(*z, info, &P.pj, &P.files, &mods)) return fail(kExitPackRefused, "The pack " + info.file + " was refused: " + info.problem);
+        // (the program it will lie beside: this run's, or the one installed, which may have gone back to an older one)
+        if (Payload here; info.needs_program > (pay.present ? pay.program : InstalledVersion(target, here) ? here.program : HasMarker(target) ? 0 : kProgram))
+            return fail(kExitPackRefused, "The part " + info.name + " needs a newer version of FA Remastered than the one installed here: update first.");
         if (!info.list_name.empty() && (info.name != info.list_name || info.kind != info.list_kind))
             return fail(kExitPackRefused, "The pack " + info.file + " names itself " + info.name + " (" + info.kind + "), the list " +
                                               info.list_name + " (" + info.list_kind + ").");
@@ -1990,6 +2034,7 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
         Item rec;
         rec.kind = Item::Generated;
         rec.rel = "packs/" + P.info.name + ".json";
+        if (pj.Str("format") == "fapack 3") SetField(pj, "format", JStr("fapack 2"));  // (a record every launcher reads)
         rec.content = WriteJson(pj) + "\n";
         rec.bytes = rec.content.size();
         if (std::find(pack_records.begin(), pack_records.end(), rec.rel) == pack_records.end()) pack_records.push_back(rec.rel);
@@ -2073,6 +2118,27 @@ InstallResult RunInstall(const Payload& pay, const InstallOptions& opt, Progress
             const PackInfo& in = plans[i].info;
             if (removing.count(in.name) || removing.count(in.base))
                 return fail(kExitPackRefused, "The part " + in.name + " is to be installed and taken away in one run.");
+        }
+        // (a program is put in place that some parts here are too new for: going back. They go with the newer one.)
+        if (pay.present) {
+            std::string names;
+            std::set<std::string> anew;
+            for (auto& P : plans) anew.insert(P.info.name);
+            for (auto& [n, title] : PartsAhead(target, pay.program, anew)) {
+                if (!known.old_packs.count(n) || removing.count(n)) continue;
+                removing.insert(n);
+                Log("the part %s needs a newer program than the one put in place: taken away", n.c_str());
+                if (record(n).Str("group") != "hd") names += (names.empty() ? "" : ", ") + title;
+            }
+            if (!names.empty()) res.left_out = "Taken away, as it needs the newer version: " + names + ". It can be added again there.";
+            if (!names.empty()) Log("%s", res.left_out.c_str());
+            // (and no part of this run without one it requires)
+            for (auto& P : plans) {
+                std::string lost = removing.count(P.info.base) ? P.info.base : "";
+                if (const Json* q = P.pj.Find("requires"); q && q->type == Json::Array)
+                    for (auto& x : q->arr) if (x.type == Json::String && removing.count(x.str)) lost = x.str;
+                if (!lost.empty()) return fail(kExitPackRefused, "The part " + P.info.name + " needs " + lost + ", and the one installed here needs a newer version of FA Remastered than this setup's.");
+            }
         }
         for (auto& n : removing) pack_records.erase(std::remove(pack_records.begin(), pack_records.end(), "packs/" + n + ".json"), pack_records.end());
     }

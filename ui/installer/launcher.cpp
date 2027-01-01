@@ -130,17 +130,29 @@ Offer LookForUpdate(const PackList& list, const std::vector<Choice>& choices, co
     if (!list.ok) return o;
     o.program = CoreIsNewer(list.core, installed);
     if (o.program) o.download = CoreDownload(list.core, installed);
+    std::string want;
     for (auto& c : choices)
         if (c.listed && c.state == Choice::Update) {
             o.parts.push_back(c.name);
-            o.download += c.download_bytes;
+            want += (want.empty() ? "" : ",") + c.name;
         }
+    // (with what they need that is not here yet, as PlanAct takes it: said before the click, not met in the download)
+    if (!want.empty())
+        for (size_t i : Select(choices, want, &list).order) o.download += choices[i].download_bytes;
     return o;
 }
 
 Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& choices, const Payload& have) {
     Plan p;
     auto fail = [&](int code, const std::string& m) { p.code = code; p.error = m; return p; };
+    // (this launcher may stand beside an older program: one gone back to. Said before anything is downloaded.)
+    auto too_new = [&]() -> std::string {
+        if (!p.program)
+            for (size_t i : p.order)
+                if (choices[i].listed && choices[i].lp.needs_program > have.program)
+                    return "The part " + choices[i].name + " needs a newer version of FA Remastered than the one installed here: update first.";
+        return "";
+    };
     if (act.kind == Act::GoBack || act.kind == Act::Remove) return p;
     if (!list || !list->ok)
         return fail(kExitListUnreachable, "The list of the newest version and its parts could not be read" +
@@ -158,12 +170,20 @@ Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& ch
                 return (size_t)SIZE_MAX;
             };
             const size_t b = at([&](const Choice& c) { return c.name == name; });
+            if (b == SIZE_MAX && list->waiting.count(name)) {
+                p.left_out += (p.left_out.empty() ? "" : " ") + std::string("The part ") + name + " was left as it is: the one offered for download needs the new version. Update first.";
+                continue;
+            }
             if (b == SIZE_MAX) return fail(kExitPackRefused, "The part " + name + " is damaged, and the list does not name it any more: take it away under Parts.");
             const size_t h = choices[b].textures == "full" ? at([&](const Choice& c) { return c.group == "hd" && c.base == name; }) : SIZE_MAX;
             // (never the older one in its place without a word: the rest is put right, and this one named)
             if (choices[b].newer_here) {
                 p.left_out += (p.left_out.empty() ? "" : " ") + std::string("The part ") + name +
                               " was left as it is: the one offered for download is older. Take it away under Parts and add it again, or wait for the next version.";
+                continue;
+            }
+            if (!p.program && choices[b].lp.needs_program > have.program) {  // (beside a program gone back to)
+                p.left_out += (p.left_out.empty() ? "" : " ") + std::string("The part ") + name + " was left as it is: the one offered for download needs the new version. Update first.";
                 continue;
             }
             p.order.push_back(b);
@@ -182,6 +202,7 @@ Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& ch
         if (!sel.error.empty()) return fail(sel.code, sel.error + ".");
         p.order = sel.order;
     }
+    if (std::string w = too_new(); !w.empty()) return fail(kExitPackRefused, w);
     return p;
 }
 
@@ -236,7 +257,7 @@ InstallResult RunAct(const Act& act, const std::wstring& target, const PackList*
         return bad;
     }
     InstallResult r = RunWithDownloads(none, o, choices, p.order, false, prog, p.program ? list : nullptr);
-    r.left_out = p.left_out;
+    if (!p.left_out.empty()) r.left_out += (r.left_out.empty() ? "" : " ") + p.left_out;
     if (!r.left_out.empty()) Log("launcher: %s", r.left_out.c_str());
     return r;
 }

@@ -288,7 +288,8 @@ void PageHelp(Draw& d) {
               : a.list_state == 1 ? (bad == 1 ? L"It is downloaded again. Your settings and saved games are not touched." : L"They are downloaded again. Your settings and saved games are not touched.") : L"Putting that right needs a connection: look for a new version first.",
               can && a.list_state == 1, C(kWarn));
     if (a.has_kept) line(kIdGoBack, a.sure == kIdGoBack ? L"Really go back?" : L"Go back", L"The version before: " + LongDate(a.kept.date),
-                         L"It was kept by the last update. You can come back to this one the same way.", can, C(kGrey));
+                         a.back_takes.empty() ? std::wstring(L"It was kept by the last update. You can come back to this one the same way.")
+                                              : L"It cannot show these new parts, so they are taken away: " + a.back_takes + L".", can, C(kGrey));
     else line(kIdGoBack, L"Go back", L"The version before", a.kept_why.empty() ? L"None is kept. An update keeps the one it replaces, if its files are as they were installed." : Widen(a.kept_why), false, C(kGrey));
     line(kIdProblem, L"Report a problem", L"Found a bug?", L"In the game, Ctrl + F1 makes a report file on your Desktop. Attach it on the project's page.", true, C(kGrey));
     line(kIdProject, L"Open the page", L"The project's page", L"github.com/invictus-1/FA-Remaster. FA Remastered is free; if you paid for it, someone tricked you.", true, C(kGrey));

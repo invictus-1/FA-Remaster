@@ -9,6 +9,7 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <set>
 
 namespace fas {
 
@@ -69,6 +70,7 @@ struct Payload {
     // the install as they were (KeptVersion).
     std::wstring folder;
     std::string made;        // the manifest's "made", as package.py writes it
+    int64_t program = 0;     // the program's number ("program"; before 1.2 none was told: 0)
     // What an install of it writes at most, where that is known (an update: the changed files); 0: `bytes`.
     uint64_t to_write = 0;
 };
@@ -87,6 +89,9 @@ bool InstalledVersion(const std::wstring& target, Payload& out);
 // The version kept in <target>\previous by the last update, ready for RunInstall. False: none is kept; `why` is set when
 // one is there and cannot be used.
 bool KeptVersion(const std::wstring& target, Payload& out, std::string& why);
+// The installed parts that must not lie beside a program of this number, and what requires them: (name, title). Going back
+// to it takes them away. `replaced`: parts a run puts in anew, whose records here no longer count.
+std::vector<std::pair<std::string, std::string>> PartsAhead(const std::wstring& target, int64_t program, const std::set<std::string>& replaced = {});
 // Whether the file at `p` is there with this size and sha256 (a link never is).
 bool SameFile(const std::wstring& p, uint64_t size, const std::string& sha256);
 
@@ -100,6 +105,10 @@ struct FileStamp {
     bool operator==(const FileStamp&) const = default;
 };
 bool StampOf(const std::wstring& p, FileStamp& s);  // false: no plain file is there
+
+// The number of this release's program (1.2: 12, 1.3: 13; before 1.2 none was told). The Linux package's manifest.json says the
+// same under "program".
+constexpr int kProgram = 12;
 
 struct PackInfo {
     std::wstring path;
@@ -116,6 +125,7 @@ struct PackInfo {
     // "fapack 2": the form (1 or 2); the group ("", "hd" for a pack of the top levels, "ultra" for the 8k ground); an
     // hd pack's base; a base pack's hd pack.
     int format = 1;
+    int64_t needs_program = 0;  // the least program it may lie beside (kProgram; 0: any)
     std::string group, base, hd_pack;
     // pack.json's words for the player (since 2026-12-04): its title, and a label the window shows for its kind.
     std::string title, label;
@@ -294,7 +304,7 @@ struct InstallResult {
     uint64_t stale_removed = 0;        // files of an older install the new one no longer has
     std::vector<std::string> removed;  // the packs taken away
     std::string kept_version;          // the date of the version kept in <target>\previous by this run ("": none)
-    std::string left_out;              // (the launcher's repair) damaged parts it left alone, and why
+    std::string left_out;              // parts a repair left alone, or going back took away, and why
     std::string not_kept;              // why the version that was replaced is not kept ("": it is, or there was none)
     bool launcher_changed = false;     // the launcher's own file was replaced: a running one is the old one
     std::vector<std::wstring> shortcuts;

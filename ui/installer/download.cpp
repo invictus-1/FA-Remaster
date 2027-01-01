@@ -349,7 +349,8 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
     if (j.Str("format") != "fapack-list 1") return bad("its format is not \"fapack-list 1\"");
     L.made = j.Str("made");
     L.commit = j.Str("commit");
-    const Json* packs = j.Find("packs_now");  // (this release's, where "packs" names an earlier one's: download.h)
+    const Json* packs = j.Find("packs_all");  // (this release's, where "packs" and "packs_now" name earlier ones': download.h)
+    if (!packs) packs = j.Find("packs_now");
     if (!packs) packs = j.Find("packs");
     if (!packs || packs->type != Json::Array) return bad("it holds no packs");
     std::set<std::string> seen, part_names;
@@ -383,6 +384,12 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
                 if (x.type != Json::String) return bad(lp.name + ": needs is not a list of names");
                 lp.needs.push_back(x.str);
             }
+        }
+        if (p.Find("needs_program")) {
+            const int64_t n = p.Int("needs_program", -1);
+            if (n < 0) return bad(lp.name + ": needs_program is not a whole number");
+            lp.needs_program = n;
+            if (n > kProgram) L.waiting.insert(lp.name);
         }
         const Json* parts = p.Find("parts");
         if (!parts || parts->type != Json::Array || parts->arr.empty()) return bad(lp.name + ": no parts");
@@ -438,6 +445,14 @@ PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<boo
         if (!lp.base.empty() && std::find(lp.needs.begin(), lp.needs.end(), lp.base) == lp.needs.end())
             return bad(lp.name + ": its base " + lp.base + " is not among its requires");
     }
+    for (bool more = !L.waiting.empty(); more;) {  // (and what requires them, at any depth)
+        more = false;
+        for (auto& lp : L.packs)
+            for (auto& r : lp.needs)
+                if (L.waiting.count(r) && L.waiting.insert(lp.name).second) more = true;
+    }
+    for (auto& n : L.waiting) Log("list: the pack %s needs a newer program than this: not offered", n.c_str());
+    L.packs.erase(std::remove_if(L.packs.begin(), L.packs.end(), [&](const ListPack& lp) { return L.waiting.count(lp.name) != 0; }), L.packs.end());
     if (const Json* c = j.Find("core"); c && c->type == Json::Object) L.core = ReadCore(*c, IsUrl(L.source));
     L.ok = true;
     L.brief.clear();
@@ -481,7 +496,8 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
         bool have_rec = !target.empty() && !removing && ReadSmallFile(Join(target, L"packs\\" + Widen(c.name) + L".json"), text, 256u << 20) && ParseJson(text, rec, err);
         std::string rec_sha = have_rec ? rec.Str("pack_sha256") : "";
         // (as CoreIsNewer: a list that names an older one, of an earlier release, does not take the newer one here back)
-        c.newer_here = have_rec && c.listed && rec_sha != c.lp.sha256 && !c.lp.pack_made.empty() && c.lp.pack_made < rec.Str("made");
+        c.newer_here = have_rec && c.listed && rec_sha != c.lp.sha256 && !c.lp.pack_made.empty() && c.lp.pack_made < rec.Str("made") &&
+                       rec.Int("needs_program", 0) <= kProgram;  // (one this setup's program is too old for: the list's takes its place)
         if (c.listed) c.state = rec_sha == c.lp.sha256 || c.newer_here ? Choice::Installed : have_rec ? Choice::Update : Choice::New;
         else c.state = have_rec ? Choice::Update : Choice::New;
         c.textures = have_rec ? rec.Str("textures") : "";
@@ -619,6 +635,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
             }
             if (hit == SIZE_MAX) {
                 if (list && !list->ok) { s.error = "the pack " + n + " is not beside the setup, and the list of art packs could not be read (" + list->error + ")"; s.code = kExitListUnreachable; }
+                else if (list && std::any_of(list->waiting.begin(), list->waiting.end(), [&](const std::string& w) { return LowerA(w) == LowerA(n); })) { s.error = "the pack " + n + " needs a newer FA Remastered than this one: get the new version first"; s.code = kExitPackRefused; }
                 else { s.error = "the pack " + n + " is neither beside the setup nor in the list"; s.code = kExitPackRefused; }
                 return s;
             }
@@ -648,10 +665,18 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
                     if (choices[bases[n]].group == "hd" && r == choices[bases[n]].base && choices[k].state != Choice::New) continue;
                     bases.push_back(k);
                 }
+        // (a pack that is new here, with no word about the textures, on an install whose packs are all full: full too, as the player chose)
+        bool all_full = false;
+        for (auto& c : choices)
+            if (c.group.empty() && c.state != Choice::New && !c.textures.empty()) {
+                all_full = c.textures == "full";
+                if (!all_full) break;
+            }
         for (size_t i : bases) {
             const Choice& b = choices[i];
             if (!b.group.empty() || (b.state == Choice::Installed && !in(named, i))) continue;  // (only needed, and up to date: left as it is)
-            const bool full = so.textures == "full" || (so.textures.empty() && b.textures == "full");
+            const bool as_rest = so.textures.empty() && b.state == Choice::New && all_full;
+            const bool full = so.textures == "full" || (so.textures.empty() && b.textures == "full") || as_rest;
             if (!full) continue;
             bool there = false;
             for (size_t k = 0; k < choices.size(); ++k)
@@ -660,7 +685,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
                     if (in(asked, k) || in(more, k)) continue;
                     more.push_back(k);
                     s.lines.push_back(choices[k].name + ": chosen, the full textures of " + b.name +
-                                      (so.textures == "full" ? " (/textures=full)" : " (installed full now: kept full)"));
+                                      (so.textures == "full" ? " (/textures=full)" : as_rest ? " (every part here is full: this one too)" : " (installed full now: kept full)"));
                 }
             if (!there && b.textures == "full" && b.state != Choice::Installed)
                 s.lines.push_back(b.name + ": installed full now, but its full textures are neither in the list nor beside the setup: it becomes standard");

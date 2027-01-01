@@ -319,6 +319,8 @@ HttpResult Http::Get(const std::wstring& start, uint64_t range_from, const HttpH
             bool too_long = false;
             r.content_range = Narrow(header(WINHTTP_QUERY_CONTENT_RANGE, too_long));
         }
+        bool long_value = false;
+        const bool goes_on = status == 206 || Narrow(header(WINHTTP_QUERY_ACCEPT_RANGES, long_value)).find("bytes") != std::string::npos;
         if (head && !head(r)) { close(); return r; }
         // The body as it arrives: WinHttpQueryDataAvailable waits for some bytes, then only those are read (at most one
         // 1 MB buffer), so progress, a Cancel and a resume point are as fine as the line delivers them.
@@ -326,17 +328,28 @@ HttpResult Http::Get(const std::wstring& start, uint64_t range_from, const HttpH
         // A line that still brings a byte now and then never reaches the receive timeout: under 64 KB in 30 s counts as
         // broken too, and the caller goes on with a Range (a loopback body crawled at ~2 KB a second in a test of
         // 2026-11-28, both ends idle).
+        // And a line that was quick and has fallen to a trickle just above that (a loopback body of 2027-01-01: 400 MB in
+        // the first seconds, then 5 KB a second for ten minutes, while a new connection ran at full speed beside it):
+        // under 1 MB in 30 s and under a twentieth of this same connection's best 30 s, twice running (one short dip, or a
+        // PC back from sleep, is no such line), and only from a server that goes on with a Range (from any other the
+        // whole file would begin anew). A line that is slow from its start has no such best, so it is left alone.
         const Stall stall = StallRule();
         ULONGLONG window_t = GetTickCount64();
-        uint64_t window_b = 0;
+        uint64_t window_b = 0, best = 0;
+        int low = 0;
         for (;;) {
             DWORD avail = 0, got = 0;
             ULONGLONG now = GetTickCount64();
             if (now - window_t >= stall.ms) {
-                if (r.body - window_b < stall.bytes) {
+                const uint64_t came = r.body - window_b;
+                low = goes_on && came < stall.bytes * 16 && came < best / 20 ? low + 1 : 0;
+                const bool fell = low >= 2;
+                best = std::max(best, came);
+                if (came < stall.bytes || fell) {
                     r.broken = true;
-                    r.error = "a stalled line: under " + std::to_string(stall.bytes / 1024) + " KB in " + std::to_string(stall.ms / 1000) +
-                              " s, after " + std::to_string(r.body) + " bytes";
+                    r.error = (came < stall.bytes ? "a stalled line: under " + std::to_string(stall.bytes / 1024) + " KB in "
+                                                  : "a line fallen to a trickle: " + std::to_string(came / 1024) + " KB in ") +
+                              std::to_string(stall.ms / 1000) + " s, after " + std::to_string(r.body) + " bytes";
                     Log("net: GET %s: %s", Narrow(url).c_str(), r.error.c_str());
                     break;
                 }
