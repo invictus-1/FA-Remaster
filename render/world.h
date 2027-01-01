@@ -936,6 +936,7 @@ class World {
   MapLook mapLook;
   // (legacyCampaignLook as it was where the world was asked for: set by its maker, on that thread, before Open)
   bool legacyCampaign = false;
+  bool legacyCore = false;  // [legacycore] (legacyCoreLook, likewise)
   Terrain terrain;
   Water water;
   ModelCache models;
