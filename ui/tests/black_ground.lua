@@ -41,20 +41,6 @@ ForkThread(function()
     check("the match's own option", SessionGetScenarioInfo().Options.FogOfWar == (black and "unexplored" or "explored"), SessionGetScenarioInfo().Options.FogOfWar)
     local world = (moho64ui_DeviceState() or {}).world or {}
     check("the picture has it", world.unexplored == black, world.unexplored)
-    -- a wreck made out of sight is held back until it is seen, in the picture and under the mouse, whatever the player's option says
-    check("the player's own option is off", moho64ui_Looks().wrecksOnceSeen == false, moho64ui_Looks().wrecksOnceSeen)
-    check("the picture holds unseen wrecks back with black ground alone", world.wrecksOnceSeen == black, world.wrecksOnceSeen)
-    check("and so does the mouse", moho64ui_WrecksOnceSeen() == black, moho64ui_WrecksOnceSeen())
-    if Arg("/next") then
-        if not second then
-            SetPreference("black_ground_next", 1)
-            SavePreferences()
-            if failed == 0 then ExitGame() return end
-        end
-        LOG("TEST done: " .. failed .. " failed")
-        ExitApplication()
-        return
-    end
     local view = import("/lua/ui/game/worldview.lua").viewLeft
     local cam = GetCamera("WorldCamera")
     local size = SessionGetScenarioInfo().size
@@ -74,6 +60,23 @@ ForkThread(function()
             end
         end
         return sum / n
+    end
+    -- a wreck made out of sight is held back until it is seen, in the picture and under the mouse, whatever the player's option says
+    bright(p)  -- (a run without a window draws the world at the first question for a point: the switches are laid on it then)
+    world = (moho64ui_DeviceState() or {}).world or {}
+    check("the player's own option is off", moho64ui_Looks().wrecksOnceSeen == false, moho64ui_Looks().wrecksOnceSeen)
+    check("the picture holds unseen wrecks back with black ground alone", world.wrecksOnceSeen == black, world.wrecksOnceSeen)
+    local held = black and GetFocusArmy() > 0  -- (a watcher without an army has every wreck)
+    check("and so does the mouse", moho64ui_WrecksOnceSeen() == held, moho64ui_WrecksOnceSeen())
+    if Arg("/next") then
+        if not second then
+            SetPreference("black_ground_next", 1)
+            SavePreferences()
+            if failed == 0 then ExitGame() return end
+        end
+        LOG("TEST done: " .. failed .. " failed")
+        ExitApplication()
+        return
     end
     -- how bright a place is on the minimap (a grid of nine points round it)
     local mini = import("/lua/ui/game/minimap.lua").controls.miniMap
