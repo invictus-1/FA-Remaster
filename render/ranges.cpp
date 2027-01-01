@@ -130,6 +130,24 @@ float4 PS(float4 position : SV_Position) : SV_Target {
 }
 )hlsl";
 
+// The outlines on ground never seen, over its black (LayOnBlack). lineInfo.xy: 1 / the map's size. (the edges as sight.cpp's SightKeeps)
+const char kLayOnBlackShader[] = R"hlsl(
+Texture2D lines : register(t0);
+Texture2D sight : register(t2);
+float4 PS(float4 position : SV_Position) : SV_Target {
+  float4 c = lines.Load(int3(position.xy, 0));
+  if (c.a <= 0) discard;
+  float depth = DepthAt(int2(position.xy));
+  if (depth <= 0) discard;
+  float2 uv = WorldAt(position.xy, depth).xz * lineInfo.xy;
+  if (any(uv < 0) || any(uv > 1)) discard;
+  float2 grid = sight.SampleLevel(samplerLinearClamp, uv, 0).rg;  // seen now; seen at some time
+  float black = (1 - smoothstep(0.2, 0.8, grid.r)) * (1 - smoothstep(0.2, 0.8, grid.g));
+  if (black <= 0) discard;
+  return c * black;
+}
+)hlsl";
+
 }  // namespace
 
 bool Ranges::Init(std::string* error) {
@@ -163,6 +181,11 @@ bool Ranges::Init(std::string* error) {
   pd.alphaWrite = false;
   lay_ = device_->CreatePipeline(pd, error);
   if (!lay_) return false;
+  const std::string blackSource = head + kFullScreen + kLayOnBlackShader;
+  pd.name = "range outlines on ground never seen";
+  pd.vertexSource = pd.pixelSource = blackSource;
+  layOnBlack_ = device_->CreatePipeline(pd, error);
+  if (!layOnBlack_) return false;
   // a cube from -1 to 1, its faces wound counter-clockwise seen from outside (as decals.cpp has it)
   std::vector<float> v;
   const Vec3 axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
@@ -302,6 +325,21 @@ void Ranges::Lay(const View& view, const Camera& camera, gfx::Texture sceneDepth
   device_->SetConstants(1, constants, sizeof constants);
   device_->SetTexture(0, lines_);
   device_->SetTexture(1, sceneDepth);
+  device_->Draw(3);
+}
+
+void Ranges::LayOnBlack(const View& view, const Camera& camera, gfx::Texture sceneDepth, gfx::Texture sight, float mapWidth, float mapHeight) {
+  if (!built_ || !sight || mapWidth <= 0 || mapHeight <= 0) return;
+  float constants[28] = {};
+  CameraConstants(view, camera, constants);
+  constants[12] = 1 / mapWidth;
+  constants[13] = 1 / mapHeight;
+  device_->SetPipeline(layOnBlack_);
+  device_->SetConstants(0, &view.constants, sizeof view.constants);
+  device_->SetConstants(1, constants, sizeof constants);
+  device_->SetTexture(0, lines_);
+  device_->SetTexture(1, sceneDepth);
+  device_->SetTexture(2, sight);
   device_->Draw(3);
 }
 

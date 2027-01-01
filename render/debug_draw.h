@@ -24,7 +24,8 @@ class DebugDraw {
   // what lies on the ground (a building's guide) shows over the ground cover round it.
   void WideLine(Vec3 a, Vec3 b, uint32_t color, float pixels, float pull = 0);
   void Box(Vec3 center, Vec3 halfSize, uint32_t color);
-  void Flush(const View& view);
+  void Flush(const View& view, bool keep = false);  // (keep: what was drawn stays, to be drawn into another picture too)
+  void Clear() { solidVertices_.clear(), lineVertices_.clear(), wideVertices_.clear(), wide_lines_.clear(); }
   bool Any() const { return !solidVertices_.empty() || !lineVertices_.empty() || !wide_lines_.empty() || !wideVertices_.empty(); }
 
  private:
