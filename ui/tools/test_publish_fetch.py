@@ -523,6 +523,21 @@ def synthetic():
         check(code == 0 and len([l for l in s.lines() if "fapack" in l[1]]) == len(la["packs"][0]["parts"]), "fetch of a list on disk with absolute urls: the parts from the server")
         same_install(inst, refs["units"], "units-t", "fetch with absolute urls")
 
+    # -- files: the same list as a plain text of addresses; an address no player can fetch is refused
+    text_file = os.path.join(T, "files.txt")
+    L = json.load(open(os.path.join(pub_abs, "packs.json"), encoding="utf-8"))
+    L["core"] = {"url": "FARemasteredSetup.exe", "bytes": 5, "sha256": "0" * 64}
+    for q in L["packs"][0]["parts"]:
+        q["url"] = "https://example.org/r1/" + q["name"]
+    at = os.path.join(mk("files"), "packs.json")
+    json.dump(L, open(at, "w", encoding="utf-8"))
+    code, text = pkg("files", at, "--url", "https://example.org/r2/packs.json", "--out", text_file)
+    got = open(text_file, encoding="utf-8").read().splitlines() if code == 0 else []
+    check([l for l in got if l and l[0] != "#"] == ["https://example.org/r2/FARemasteredSetup.exe", "https://example.org/r2/packs.json"] + [q["url"] for q in L["packs"][0]["parts"]]
+          and all(any(l == f"# {q['name']}  {q['bytes']} bytes  {q['sha256']}" for l in got) for q in L["packs"][0]["parts"]), "files: every file of the list, an address a line, with its size and sha256")
+    code, text = pkg("files", os.path.join(pub_abs, "packs.json"), "--url", "http://127.0.0.1/packs.json", "--out", text_file + "2")
+    check(code != 0 and not os.path.exists(text_file + "2"), "files: a list of no release is refused")
+
     # -- the refusals of publish
     code, text = pkg("publish", "--packs", p_units, "--out", os.path.join(T, "pub_2g"), "--part-bytes", str(2 * GiB))
     check(code != 0 and "2 GiB" in text and not os.path.exists(os.path.join(T, "pub_2g")), "publish --part-bytes 2147483648: refused, nothing written")

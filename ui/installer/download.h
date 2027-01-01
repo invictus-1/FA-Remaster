@@ -84,19 +84,29 @@ struct PackList {
     std::string error;       // why it could not be read, in one sentence
     std::string brief;       // the same in a few words, for the window ("no connection?")
     std::wstring source;     // what was asked for (an address or a file)
+    bool beside = false;     // the packs.json beside the setup, taken without being named: nothing is asked of the net (ReadSetupList)
+    std::string online;      // (beside) why the release's own list was not read, in a few words; empty with /offline
     std::string made, commit;
     std::vector<ListPack> packs;
     std::set<std::string> waiting;  // packs of the list that need a newer program than this, and what requires them: left out of `packs`
     CoreEntry core;          // (core.ok false: the list names no program, or not one that can be read)
 };
 
-// Where the list is read: `given` (/list=), else the release's own address; empty with /offline. A packs.json that lies
-// beside the setup is not taken without being named: it may be an earlier release's.
-std::wstring ListSource(const std::wstring& given, bool offline, const std::wstring& setup_dir);
+// Where the list is read: `given` (/list=), else the release's own address; empty with /offline.
+std::wstring ListSource(const std::wstring& given, bool offline);
 
 // Reads and checks the list (an http(s) address, through net.h, or a file). Checks as package.py fetch does. `cancel`
 // (may be null) stops it, also in the middle of a request (net.h AbortNet) or of a wait between attempts.
 PackList ReadPackList(const std::wstring& src, Http& http, const std::atomic<bool>* cancel = nullptr);
+// The setup's list (GitHub issue 38: an install from files fetched by hand, without a connection): ListSource's; where
+// that is the release's own and cannot be read, or with /offline, a packs.json that lies beside the setup. Of such a list
+// only what lies beside the setup is offered (Choice::absent), and no part of it is asked of the net. The release's own
+// list wins whenever it can be read: the one beside the setup may be an earlier release's.
+// (`source` empty and ok false: /offline, and none is there)
+PackList ReadSetupList(const std::wstring& given, bool offline, const std::wstring& setup_dir, Http& http, const std::atomic<bool>* cancel = nullptr);
+struct Choice;
+// What of the list does not lie beside the setup, a line a file: its name, size and pack (ReadSetupList).
+std::vector<std::string> MissingFiles(const std::vector<Choice>& choices);
 // Where a part is: an address, or a file beside the list file.
 std::wstring PartSource(const std::wstring& list_source, const std::string& url);
 
@@ -122,8 +132,12 @@ struct Choice {
     PackInfo disk;
     bool beside_matches = false;    // that file is the listed pack (same size and sha256): used instead of the net
     std::vector<std::wstring> beside_parts;  // per listed part: a file of that name and size beside the setup, else empty
+    std::vector<bool> part_here;    // per listed part: whether it lies there, or in the download folder
     enum State { New, Installed, Update } state = New;
     bool newer_here = false;        // (Installed) the one installed is newer than the list's
+    bool local_only = false;        // (ReadSetupList) its parts come from beside the setup or not at all
+    std::vector<const ListPart*> Missing() const;  // those of its parts that are neither beside the setup nor fetched by an earlier run
+    bool absent = false;            // (local_only) not to be installed now: a part is missing, of it or of a pack it goes with
     bool old_hd = false;            // (hd) full textures of a part older than the one here: they do not fit it, never offered
     uint64_t download_bytes = 0;    // still to fetch (0: on disk already); of an update in pieces, about that
     uint64_t whole_bytes = 0;       // still to fetch of the whole pack

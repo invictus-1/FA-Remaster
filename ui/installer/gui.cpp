@@ -408,10 +408,10 @@ struct App {
                         choices[k].state != Choice::Installed) { nb[k] = by; mark(k, by); }
         };
         for (size_t i = 0; i < choices.size(); ++i)
-            if ((i < on.size() && on[i] && !Switched(i)) || (choices[i].group == "ultra" && ultra_ground)) mark(i, (int)i);
+            if ((i < on.size() && on[i] && !Switched(i)) || (choices[i].group == "ultra" && ultra_ground && !choices[i].absent)) mark(i, (int)i);
         return nb;
     }
-    bool Usable(size_t i) const { return !choices[i].old_hd && (choices[i].listed || (choices[i].beside && choices[i].disk.ok)); }
+    bool Usable(size_t i) const { return !choices[i].old_hd && !choices[i].absent && (choices[i].listed || (choices[i].beside && choices[i].disk.ok)); }
     // Whether a row's pack goes into this run: ticked, or needed by a ticked one; never one installed already.
     bool ChosenRow(size_t i, const std::vector<int>& nb) const {
         return Usable(i) && ((i < on.size() && on[i]) || nb[i] >= 0) && choices[i].state != Choice::Installed;
@@ -436,8 +436,8 @@ struct App {
         for (size_t i = 0; i < choices.size(); ++i) if (!Switched(i)) r.push_back(i);
         return r;
     }
-    bool HasHd() const { for (auto& c : choices) if (c.group == "hd" && !c.old_hd) return true; return false; }
-    bool HasUltra() const { for (auto& c : choices) if (c.group == "ultra") return true; return false; }
+    bool HasHd() const { for (auto& c : choices) if (c.group == "hd" && !c.old_hd && !c.absent) return true; return false; }
+    bool HasUltra() const { for (auto& c : choices) if (c.group == "ultra" && !c.absent) return true; return false; }
     // (a listed pack whose bytes all lie beside the setup is not a download: its file, or all its parts, are there)
     bool Downloads(const Choice& c) const { return c.listed && !c.FromBeside(); }
     uint64_t NeedBytes() const {
@@ -1238,6 +1238,13 @@ void PageOptions(Draw& d) {
                               : c.download_bytes == 0 ? L"downloaded · " + HumanBytesW(c.installed_bytes)
                               : L"download " + HumanBytesW(c.download_bytes) + L" · " + HumanBytesW(c.installed_bytes) + L" installed";
             d.Text(size, D2D1::RectF(r.right - 300, mid - 9, r.right - 16, mid + 10), F_SmallRight, C(kGrey));
+        } else if (c.absent) {
+            // (a list from beside the setup, and not all of this part lies there)
+            const size_t gone = c.Missing().size();
+            d.Ring(kL + 23, mid, 9, C(kDim, 0.8f), 1.4f);
+            d.Text(c.title, D2D1::RectF(kL + 44, mid - 10, kL + 44 + d.Width(c.title, F_Body) + 4, mid + 10), F_Body, C(kDim));
+            d.Text(!gone ? L"goes with a part that is not here" : std::to_wstring(gone) + (gone == 1 ? L" file is" : L" files are") + L" not beside the setup",
+                   D2D1::RectF(r.right - 340, mid - 9, r.right - 16, mid + 10), F_SmallRight, C(kWarn));
         } else {
             d.Ring(kL + 23, mid, 9, C(kBad, 0.8f), 1.4f);
             d.Cross(kL + 23, mid, 15, 1, C(kBad), 1.8f);
@@ -1268,6 +1275,30 @@ void PageOptions(Draw& d) {
         const float tw = d.Width(t, F_Tiny);
         d.Text(t, D2D1::RectF(lx + 20, ly, lx + 24 + tw, ly + 18), F_Tiny, C(kGrey));
         Button(d, kIdListSkip, D2D1::RectF(lx + tw + 32, ly - 4, lx + tw + 172, ly + 20), L"Go on without art", Btn::Ghost);
+    } else if (a.list_state == 1 && a.list.beside) {
+        // No connection: the files beside the setup; those that are missing by name, as many as the line holds.
+        // (the full textures and the 8k ground are extras: that they are not here is no warning)
+        std::vector<std::wstring> gone;
+        bool no_hd = false;
+        for (auto& c : a.choices)
+            if (c.absent && c.optional) no_hd = no_hd || c.group == "hd";
+            else if (c.local_only && c.state != Choice::Installed) for (const ListPart* q : c.Missing()) gone.push_back(Widen(q->name));
+        const float room = kR - lx - 104;
+        std::wstring t = a.list.online.empty() ? L"From the files beside the setup." : L"No online list: from the files beside the setup.";
+        if (!gone.empty()) {
+            size_t k = 0;
+            std::wstring names;
+            auto line = [&](size_t n, const std::wstring& s) { return t + L" Missing: " + s + (n < gone.size() ? L" and " + std::to_wstring(gone.size() - n) + L" more (see the log)" : L"") + L"."; };
+            for (; k < gone.size(); ++k) {
+                const std::wstring more = (k ? names + L", " : L"") + gone[k];
+                if (k && d.Width(line(k + 1, more), F_Tiny) > room) break;
+                names = more;
+            }
+            t = line(k, names);
+        } else if (no_hd) t += a.HasHd() ? L" Some of the full textures are not here." : L" The full textures are not here.";
+        const float tw = d.Width(t, F_Tiny);
+        d.Text(t, D2D1::RectF(lx, ly, lx + tw + 4, ly + 18), F_Tiny, C(gone.empty() ? kDim : kWarn));
+        Button(d, kIdListRetry, D2D1::RectF(lx + tw + 12, ly - 4, lx + tw + 100, ly + 20), L"Try again", Btn::Ghost);
     } else if (a.list_state == 1) {
         d.Text(L"List of art packs read from " + a.list_from, D2D1::RectF(lx, ly, kR, ly + 18), F_Tiny, C(kDim));
     } else if (a.list_state == 2) {
@@ -1826,13 +1857,14 @@ void StartList(App& a) {
             return;
         }
         try {
-            const std::wstring here = Parent(exe), src = ListSource(args.list, args.offline, here);
+            const std::wstring here = Parent(exe);
+            Http http;
+            r->list = ReadSetupList(args.list, args.offline, here, http, stop.get());
+            const std::wstring src = r->list.source;
             if (src.empty()) {
                 r->state = 3;
                 r->choices = BuildChoices(nullptr, packs, here, target);
             } else {
-                Http http;
-                r->list = ReadPackList(src, http, stop.get());
                 r->state = r->list.ok ? 1 : 2;
                 // (the host of an address; for a file, whether it is the packs.json lying beside the setup or another)
                 r->from = IsUrl(src) ? HostOf(src)
@@ -1864,7 +1896,7 @@ void SkipList(App& a) {
 // the setup that the list does not name stays unticked.
 std::vector<bool> DefaultOn(const std::vector<Choice>& cs) {
     std::vector<bool> on(cs.size(), false);
-    for (size_t i = 0; i < cs.size(); ++i) on[i] = cs[i].listed && !cs[i].optional && cs[i].state != Choice::Installed;
+    for (size_t i = 0; i < cs.size(); ++i) on[i] = cs[i].listed && !cs[i].optional && !cs[i].absent && cs[i].state != Choice::Installed;
     return on;
 }
 
@@ -2204,6 +2236,10 @@ void Command(App& a, int id) {
     }
     if (id == kIdListSkip) { SkipList(a); return; }
     if (id == kIdListRetry) {
+        // (what the files beside the setup offered goes with their list: "Go on without art" means none of it)
+        a.choices.clear();
+        a.on.clear();
+        a.list = PackList();
         StartList(a);
         return;
     }
@@ -2646,6 +2682,7 @@ struct Window {
                 a.pack_scroll = 0;
                 Log("list: %s%s", a.list_state == 1 ? "read from " : a.list_state == 3 ? "none (offline)" : "could not be read: ",
                     a.list_state == 1 ? Narrow(a.list_from).c_str() : a.list_error.c_str());
+                if (a.list.beside) for (auto& m : MissingFiles(a.choices)) Log("not beside the setup: %s", m.c_str());
                 return 0;
             }
             case WM_APP_FAF: {
@@ -2928,7 +2965,7 @@ App ShotApp(const std::string& state) {
     // "fapack 2": the real set's packs and sizes (docs/ui-answers.md, the table of 2026-11-28): the base packs as rows,
     // the hd packs under "Full textures", the 8k ground under "Ultra ground".
     if (state.rfind("options_textures", 0) == 0 || state == "options_add_full" || state == "installing_rebuilding" || state == "done_standard" ||
-        state == "done_full" || state == "options_beside" || state == "installing_add_full" || state == "installing_placing" || state == "done_beside") {
+        state == "done_full" || state == "options_beside" || state == "options_missing" || state == "installing_add_full" || state == "installing_placing" || state == "done_beside") {
         auto pk = [&](const char* name, const char* title, const char* kind, uint64_t packed, uint64_t inst, const char* group, const char* base) {
             Choice c = pack(name, title, kind, inst);
             c.lp.bytes = c.download_bytes = packed;
@@ -2966,6 +3003,20 @@ App ShotApp(const std::string& state) {
             }
         }
         a.on = {true, true, true, true, true, false, false, false, false, false};
+        if (state == "options_missing") {  // (issue 38: no connection, and some of the files were not fetched)
+            a.list.beside = true;
+            a.list.online = "no connection?";
+            for (auto& c : a.choices) {
+                c.local_only = true;
+                for (int k = 1; k <= 2; ++k) c.lp.parts.push_back({c.name + ".fapack.00" + std::to_string(k), "", "", c.lp.bytes / 2});
+                const bool gone = c.name == "units-cybran" || c.group == "ultra" || c.name == "units-cybran-hd";
+                c.part_here = {!gone, c.name != "units-faf" && !gone};
+                c.beside_parts = {gone ? L"" : L"x", gone || c.name == "units-faf" ? L"" : L"x"};
+                c.absent = !c.Missing().empty();
+                if (!c.absent) c.download_bytes = 0;
+            }
+            a.on = DefaultOn(a.choices);
+        }
         a.page = Page::Options;
         if (state == "options_textures_full") a.full_textures = a.ultra_ground = true;
         if (state == "options_add_full") {
@@ -3365,7 +3416,7 @@ int RunShots(const std::wstring& folder, const std::wstring& films) {
                                    "options_list_failed", "options_from_list", "options_download_cancelled", "installing_40",
                                    "installing_downloading", "installing_checking", "done", "done_downloaded", "failed", "failed_part",
                                    "uninstall_confirm", "uninstall_no_install", "uninstall_left", "options_textures_standard", "options_textures_full",
-                                   "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside",
+                                   "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "options_missing",
                                    "installing_add_full", "installing_placing", "done_beside", "uninstall_done",
                                    "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf",
                                    "launcher_said", "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",

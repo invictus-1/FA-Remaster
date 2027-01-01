@@ -31,7 +31,7 @@ SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "ch
          "options_six_packs", "options_six_packs_scrolled", "options_reading_list", "options_skipped", "options_list_failed", "options_from_list",
          "options_download_cancelled", "installing_40", "installing_downloading", "installing_checking", "done", "done_downloaded",
          "failed", "failed_part", "uninstall_confirm", "uninstall_no_install", "uninstall_left", "options_textures_standard", "options_textures_full",
-         "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "installing_add_full",
+         "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "options_missing", "installing_add_full",
          "installing_placing", "done_beside", "uninstall_done",
          "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf", "launcher_said",
          "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",
@@ -85,8 +85,8 @@ def snapshot(root, skip=()):
 
 
 def run(exe, *args, timeout=900):
-    """A run of the setup. A packs.json lying beside it is not taken without being named (the check "beside" plants
-    one): where a test put its list there, it is named here."""
+    """A run of the setup. A packs.json lying beside it is taken only where the release's own list cannot be read:
+    where a test put its list there, it is named here."""
     beside = os.path.join(os.path.dirname(exe), "packs.json")
     if os.path.isfile(beside) and "/offline" not in args and not any(x.startswith("/list=") for x in args):
         args = (*args, "/list=" + beside)
@@ -664,13 +664,13 @@ def review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, fi
     why = re.search(r"base-test\.fapack: REFUSED: (.*)", log_text(os.path.join(logs, "r8_base.log")))
     check("review 8: full textures whose base is a path, not a pack's name: refused whole (exit 5)", c5 == 5 and why is not None, f"exit {c5}; {why.group(1).strip() if why else ''}")
 
-    # A packs.json beside the setup that nobody named (an earlier release's): not read, nothing of it installed.
+    # A packs.json beside the setup, the net refused: that list is taken, and with "none" nothing of it is installed.
     tb = os.path.join(inst, "r8_beside")
     lb = os.path.join(logs, "r8_beside.log")
-    cb = [subprocess.run([e8, *std, "/dir=" + tb, "/faf=" + faf, "/packs=" + w, "/log=" + lb]).returncode for w in ("all", "none")]
-    check("review 8: a packs.json beside the setup is not used unless it is named: the release's own list is asked for, nothing of the other one installed",
-          cb == [0, 0] and not os.path.exists(os.path.join(tb, "packs")) and "the packs.json beside the setup is not used" in log_text(lb)
-          and "REFUSED https://github.com/" in log_text(lb) and "listed pack" not in log_text(lb), f"exits {cb}")
+    cb = [subprocess.run([e8, *std, "/dir=" + tb, "/faf=" + faf, "/packs=" + w, "/log=" + lb]).returncode for w in ("none", "none")]
+    check("review 8: a packs.json beside the setup is used only after the release's own list was asked for; with /packs=none nothing of it is installed",
+          cb[1] == 0 and not os.path.exists(os.path.join(tb, "packs")) and "the packs.json beside the setup, and only the files" in log_text(lb)
+          and "REFUSED https://github.com/" in log_text(lb), f"exits {cb}")
 
     # 9. Targets: through \\?\ into the game's folder, a drive root, the profile folder itself.
     cases = [("\\\\?\\" + os.path.join(game, "FA Remastered"), "\\\\?\\ into the game's folder", os.path.join(game, "FA Remastered")),
@@ -1267,6 +1267,47 @@ def download_tests(W, setup, dist, faf, logs, inst, rb):
         c, _ = run(sx, *std, "/dir=" + os.path.join(inst, "dl_k"), "/faf=" + faf, "/offline", "/log=" + os.path.join(dl_logs, "k.log"))
         check("dl K: /offline asks nothing of the net (the server's log stays empty), installs no pack (exit 0)", c == 0 and not srv.lines()
               and "/offline: no list" in log_text(os.path.join(dl_logs, "k.log")), f"exit {c}")
+        srv.stop()
+
+        # K2. Without a connection (GitHub issue 38): the packs.json and its parts beside the setup. The release's own address is
+        # refused here (the no-net switch), or not asked for (/offline); the addresses in the list are never asked.
+        srv = PackServer(pub, os.path.join(D, "srv_k3.log"))
+        sk = os.path.join(D, "setup_alone")
+        os.makedirs(sk)
+        shutil.copy(setup, sk)
+        doc = json.load(open(os.path.join(pub, "packs.json"), encoding="utf-8"))
+        names = [q["name"] for p in doc["packs"] for q in p["parts"]]
+        for q in [q for p in doc["packs"] for q in p["parts"]]:
+            q["url"] = srv.list.rsplit("/", 1)[0] + "/" + q["name"]
+        json.dump(doc, open(os.path.join(sk, "packs.json"), "w", encoding="utf-8"))
+        for n in names:
+            shutil.copy(os.path.join(pub, n), sk)
+        every = [p["name"] for p in doc["packs"]]
+        def alone(tag, *more):
+            t, lg = os.path.join(inst, "dl_k_" + tag), os.path.join(dl_logs, f"k_{tag}.log")
+            c = subprocess.run([os.path.join(sk, "FARemasteredSetup.exe"), *std, "/dir=" + t, "/faf=" + faf, "/log=" + lg, *more]).returncode
+            return c, t, log_text(lg)
+        for tag, more in (("refused", ()), ("offline", ("/offline",))):
+            c, t, lt = alone(tag, *more)
+            check(f"dl K2: no connection ({tag}): all files beside the setup are installed, nothing asked of the net", c == 0 and not srv.lines()
+                  and records_equal_unpack(t, every) and verify(t) and ("REFUSED https://github.com/" in lt) == (tag == "refused"), f"exit {c}")
+        away, last = os.path.join(sk, names[-1]), doc["packs"][-1]["name"]
+        os.rename(away, away + ".away")
+        c, t, lt = alone("missing")
+        check("dl K2: one file missing: it is named, nothing is installed (exit 11), nothing asked of the net",
+              c == 11 and not srv.lines() and "not beside the setup: " + names[-1] in lt and not os.path.exists(os.path.join(t, "FA Remastered.exe")), f"exit {c}")
+        c, t, lt = alone("named", "/packs=" + doc["packs"][0]["name"])
+        check("dl K2: a pack that lies there whole installs when it is named", c == 0 and not srv.lines() and records_equal_unpack(t, [doc["packs"][0]["name"]]), f"exit {c}")
+        c, t, lt = alone("named_gone", "/packs=" + last)
+        check("dl K2: the one that does not is refused (exit 11)", c == 11 and not srv.lines() and "does not lie whole beside the setup" in lt, f"exit {c}")
+        c, t, lt = alone("capitals", "/packs=ALL")
+        check("dl K2: /packs=ALL is the same as all (exit 11)", c == 11 and not srv.lines(), f"exit {c}")
+        b = bytearray(open(away + ".away", "rb").read())
+        b[len(b) // 2] ^= 1
+        open(away, "wb").write(b)
+        c, t, lt = alone("damaged")
+        check("dl K2: one file damaged: it is named, nothing is installed (exit 12), nothing asked of the net",
+              c == 12 and not srv.lines() and f"the file {names[-1]} beside the setup is damaged" in lt and not os.path.exists(os.path.join(t, "FA Remastered.exe")), f"exit {c}")
         srv.stop()
 
         # L. The no-net switch: a made-up outside host is refused before any name lookup or connection.
@@ -3403,6 +3444,37 @@ def pieces_tests(W, base_exe, faf, logs, inst, rb):
         check(f"pieces A ({how} textures): back to the version before: the program's files go back, the newer parts stay", c == 0 and open(os.path.join(t, "README.txt"), "rb").read() == b"one\n"
               and is_new(t, how), f"exit {c}")
         srv.stop()
+    # B2. Without a connection, over an install of the version before (GitHub issue 38): a part whose full textures are not among the
+    # files beside the setup stays as it is, and its files are named; with them it is the new one. The list's addresses are never asked.
+    srv = PackServer(pubs[2], os.path.join(Q, "srv_b2.log"))
+    sk = os.path.join(Q, "alone")
+    os.makedirs(sk)
+    shutil.copy(setups[2], sk)
+    doc = json.load(open(os.path.join(pubs[2], "packs.json"), encoding="utf-8"))
+    for q in [q for p in doc["packs_now"] for q in p["parts"]]:
+        q["url"] = srv.list.rsplit("/", 1)[0] + "/" + q["name"]
+    json.dump(doc, open(os.path.join(sk, "packs.json"), "w", encoding="utf-8"))
+    alone = lambda t, n, *more: subprocess.run([os.path.join(sk, "FARemasteredSetup.exe"), *std, "/dir=" + t, "/faf=" + faf, "/log=" + lg(n), *more]).returncode
+    full, standard = fresh("b2_full", "full"), fresh("b2_standard", "standard")
+    was = units(full)
+    hd = [q["name"] for q in new["ut2-hd"]["parts"]]
+    c = alone(full, "b2_none", "/packs=ut2")
+    check("pieces B2: none of the files is there: refused, nothing changed, nothing asked of the net", c == 11 and units(full) == was and not srv.lines(), f"exit {c}")
+    for q in new["ut2"]["parts"]:
+        shutil.copy(os.path.join(pubs[2], q["name"]), sk)
+    for n, more in (("all", ()), ("named", ("/packs=ut2",)), ("offline", ("/offline",))):
+        c = alone(full, "b2_" + n, *more)
+        check(f"pieces B2 ({n}): only the full textures are missing: refused, they are named, nothing changed, nothing asked of the net",
+              c == 11 and units(full) == was and not srv.lines() and all("not beside the setup: " + h in log_text(lg("b2_" + n)) for h in hd), f"exit {c}")
+    c = alone(standard, "b2_std", "/packs=ut2")
+    check("pieces B2: an install with standard textures gets the new version", c == 0 and is_new(standard, "standard") and not srv.lines(), f"exit {c}")
+    c = alone(standard, "b2_std_full", "/packs=ut2", "/textures=full")
+    check("pieces B2: full textures asked for that are not there: refused", c == 11 and is_new(standard, "standard") and not srv.lines(), f"exit {c}")
+    for h in hd:
+        shutil.copy(os.path.join(pubs[2], h), sk)
+    c = alone(full, "b2_full", "/packs=ut2")
+    check("pieces B2: with them there the full install is the new version, full", c == 0 and is_new(full, "full") and not srv.lines(), f"exit {c}")
+    srv.stop()
     # C. Files that are not as the older version left them: one that changes, one that stays, one that goes, one that is new
     # and already there; the update sets every one right.
     t = fresh("c", "full")
@@ -3648,6 +3720,7 @@ def main():
     ap.add_argument("--pack2-only", action="store_true", help="only the fapack 2 cases (base, hd, both, damage, fuzz, downloads)")
     ap.add_argument("--launcher-only", action="store_true", help="only the launcher's cases")
     ap.add_argument("--pieces-only", action="store_true", help="only the updates in pieces")
+    ap.add_argument("--rest-only", action="store_true", help="everything that none of the other \"only\" switches runs (test_setup_all.py runs all of them side by side)")
     ap.add_argument("--round4-only", action="store_true", help="only the cases of Chris's first real install (2026-12-04)")
     ap.add_argument("--downloads-only", action="store_true", help="only the download cases (against pack_server.py on 127.0.0.1)")
     ap.add_argument("--safety-only", action="store_true", help="only the three cases of what the setup deletes (safe against an older exe)")
@@ -4162,25 +4235,26 @@ def main():
     # ---- 7c. The independent review's findings, one test each (each fails on the code before the fixes).
     review_tests(W, base_exe, setup, setup3, dist, faf, game, logs, inst, rb, files)
 
-    # ---- 7d. The packs from the list: downloads against pack_server.py on 127.0.0.1.
-    if a.no_big:
-        os.environ["TEST_SETUP_NO_BIG"] = "1"
-    download_tests(W, setup, dist, faf, logs, inst, rb)
+    if not a.rest_only:
+        # ---- 7d. The packs from the list: downloads against pack_server.py on 127.0.0.1.
+        if a.no_big:
+            os.environ["TEST_SETUP_NO_BIG"] = "1"
+        download_tests(W, setup, dist, faf, logs, inst, rb)
 
-    # ---- 7e. The second review's findings (journal recovery first), one test each; and the release build's own set.
-    review2_tests(W, setup, setup3, dist, faf, logs, inst, rb, files)
-    release_tests(W, rel_exe, stage, dist, faf, logs, inst)
+        # ---- 7e. The second review's findings (journal recovery first), one test each; and the release build's own set.
+        review2_tests(W, setup, setup3, dist, faf, logs, inst, rb, files)
+        release_tests(W, rel_exe, stage, dist, faf, logs, inst)
 
-    # ---- 7f. "fapack 2": filters, copies, base + hd (standard / full), damage, fuzz, downloads of a split pair.
-    pack2_tests(W, base_exe, faf, logs, inst)
+        # ---- 7f. "fapack 2": filters, copies, base + hd (standard / full), damage, fuzz, downloads of a split pair.
+        pack2_tests(W, base_exe, faf, logs, inst)
 
-    # ---- 7g. Chris's first real install (2026-12-04): titles, the label, "beside the setup", the program kept.
-    round4_tests(W, setup, base_exe, faf, logs, inst)
+        # ---- 7g. Chris's first real install (2026-12-04): titles, the label, "beside the setup", the program kept.
+        round4_tests(W, setup, base_exe, faf, logs, inst)
 
-    # ---- 7h. The launcher (2026-12-22).
-    launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb)
-    pieces_tests(W, base_exe, faf, logs, inst, rb)
-    stop_servers()
+        # ---- 7h. The launcher (2026-12-22).
+        launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb)
+        pieces_tests(W, base_exe, faf, logs, inst, rb)
+        stop_servers()
 
     # ---- 8. A setup without payload (a development build) installs the packs and its own files only.
     t3 = os.path.join(inst, "nopayload")

@@ -12,7 +12,7 @@ Entries = {
         -- (the first line of the newest entry: the launcher shows it beside its Update button)
         "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
         "M28AI plays without FAF too: pick AI: M28 Adaptive or AI: M28 Easy for a place in a skirmish. Nothing to download or switch on, and the game's own AIs stay as they are. M28AI is by maudlin27, and this is our faster version of it.",
-        "Changing graphics settings in a match no longer freezes the game on older graphics cards: the picture stands still while the new settings are prepared, a small line says so, and the match goes on.",
+        "Changing graphics settings in a match no longer freezes the game for so long on weaker PCs: the picture stands still while the new settings are prepared, a small line says so, and the match goes on.",
     } },
     { date = "2026-12-31", lines = {
         "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
