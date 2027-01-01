@@ -86,6 +86,15 @@ rest of an older text behind sessionMods, which is two bytes long without mods),
 address when the process's heap happens to lie near 0x320_00000000. A text of unprintable bytes or an empty one is not
 known to the list as a text: read its first byte (twice the length) before chasing such a word.
 
+### Third pass (2026-12-31: a 16-minute match played in the interface, saved after questions of every kind)
+
+One real gap, found by ui before this pass: a grid the Sim keeps (RebuildPropGrid) was first built by the interface's question,
+outside the block; the loaded game crashed when it was left. Mended with the same for the entity grid, the navigation, a new path
+grid, its late changes and the effects' lists (simheap::InGame). The 82 words still marked OURS, read by kind: records of 32 bytes
+with a word at +24 are HPathTables::StaleMade, whose last member is a bool and seven bytes of padding (the word's low byte is 00:
+false); one word in each of a few large arrays has the form of a hash table's first bucket, which points at the table itself (a table in a
+simheap::Kept lies in its thread's own memory and is renewed after a load; concluded from the bytes, not traced); the rest are ends of short texts.
+
 ## What it has to do
 
 - Play N beats, save, load in a new process, play on: the same game as one never saved, by the fingerprint
