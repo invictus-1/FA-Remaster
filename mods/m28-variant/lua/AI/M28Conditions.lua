@@ -4153,7 +4153,7 @@ function ACULikelyToWantCombatUpgradeOrShield(oACU)
                     if not(tLZOrWZTeamData[M28Map.reftClosestFriendlyBase]) then
                         tLZOrWZData, tLZOrWZTeamData = M28Map.GetLandOrWaterZoneData(M28Map.GetPlayerStartPosition(aiBrain), true, iTeam)
                     end
-                    --FA Remastered variant: no enemy base known (all enemies gone, or a start place without a zone) stopped the script here; now it counts as far away
+                    --FA Remastered variant: no enemy base known stopped the script here; now it counts as far away
                     local iDistBetweenBases = 10000
                     if M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftClosestFriendlyBase]) == false and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftClosestEnemyBase]) == false then
                         iDistBetweenBases = M28Utilities.GetDistanceBetweenPositions(tLZOrWZTeamData[M28Map.reftClosestFriendlyBase], tLZOrWZTeamData[M28Map.reftClosestEnemyBase])

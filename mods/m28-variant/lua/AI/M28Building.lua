@@ -6708,7 +6708,8 @@ function GEMobileShieldTeleDefence(oTeleportingUnit, tTeleportDestination, iTeam
 
         local oFirstM28Brain = M28Team.GetFirstActiveM28Brain(iTeam)
         if oFirstM28Brain then
-            local teleport = import('/lua/shared/teleport.lua')
+            --FA Remastered variant: FAF's file, asked for first (without FAF there is none, and the script stopped here)
+            local teleport = M28Utilities.FileIsValid('/lua/shared/teleport.lua') and import('/lua/shared/teleport.lua')
             local energyCost, time, teleDelay
             if teleport and rawget(teleport, 'TeleportCostFunction') then
                 if bDebugMessages == true then LOG(sFunctionRef..': calculating precise teleport time for FAF') end
