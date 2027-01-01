@@ -23,6 +23,7 @@ Entries = {
         "Lakes no longer turn flat white when the sun or the moon shines on them: you see the water and a soft sheen. On the open sea and in bays the sun and moon keep their bright path, and from high up the hard white dots of sunlight have become a soft shimmer.",
         "Sound: when many units fire at the same moment, the same shot plays once and not many times over. A large base hums more quietly, and the sound stops while the game is minimised.",
         "Fixed: without FAF, buildings made no working sound. In a replay with FAF, buildings of an army you no longer looked through could still be heard.",
+        "Fixed: in rare cases the game crashed when you left a match loaded from a saved game.",
         "Fixed: with Map Edge on the original's machinery, some of the trees on the map lay bent to the ground.",
     } },
     { date = "2026-12-30", lines = {
