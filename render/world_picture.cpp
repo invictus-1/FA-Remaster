@@ -826,6 +826,7 @@ bool WorldPicture::Open(const moho::Vfs* vfs, const std::string& mapPath, std::s
   m.world->mapOverlay = m.mapOverlay;
   m.world->planetWeather = m.planetWeather;
   m.world->legacyCampaign = legacyCampaignLook;  // [legacycampaign]
+  m.world->legacyCore = legacyCoreLook;          // [legacycore]
   Impl::ApplyMapLooksTo(*m.world, m.BundlesNow());  // [newlooks]
   Impl::ApplyBundlesTo(*m.world, m.BundlesNow());  // (the lighting options, as set before Open; held or not)
   if (!m.world->Open(mapPath, World::Options{}, error)) return false;
@@ -850,7 +851,7 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
   Impl::Load* l = load.get();
   // (all of it on the loading thread, the world's making too: its parts' making took half a second on the frames' thread;
   // `before` there as well; the picture's settings as they are now)
-  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, streamOption = m.textureStreaming, season = m.season, overlay = m.mapOverlay, legacy = legacyCampaignLook, bundles = m.BundlesNow(), before = std::move(before)] {
+  l->thread = std::thread([l, vfs = m.vfs, detail = m.textureDetail, streamOption = m.textureStreaming, season = m.season, overlay = m.mapOverlay, legacy = legacyCampaignLook, legacyCore = legacyCoreLook, bundles = m.BundlesNow(), before = std::move(before)] {
     gRayShadersHere = l->rays ? 1 : 0;
     l->world = std::make_unique<World>(l->device.get(), vfs);
     World& w = *l->world;
@@ -860,6 +861,7 @@ bool WorldPicture::BeginMap(const std::string& mapPath, std::function<void(World
     w.season = season;
     w.mapOverlay = overlay;
     w.legacyCampaign = legacy;  // [legacycampaign] (as it was when the map was begun)
+    w.legacyCore = legacyCore;  // [legacycore] (likewise)
     Impl::ApplyMapLooksTo(w, bundles);  // [newlooks]
     Impl::ApplyBundlesTo(w, bundles);  // (the lighting options, as set when it was begun)
     if (before) before(w);
@@ -1160,8 +1162,9 @@ void WorldPicture::Impl::LetGoForRecovery() {
   r.before = m.shownBefore;
   // [legacycampaign] the shown world opened again in the look it was opened in, not legacyCampaignLook as it is now (set
   // meanwhile for the next map: BeginMap reads it, and `before` runs after that)
-  if (r.hadWorld) r.before = [legacy = m.world->legacyCampaign, was = m.shownBefore](World& w) {
+  if (r.hadWorld) r.before = [legacy = m.world->legacyCampaign, core = m.world->legacyCore, was = m.shownBefore](World& w) {
     w.legacyCampaign = legacy;
+    w.legacyCore = core;  // [legacycore]
     if (was) was(w);
   };
   Impl::Recovery::Behind& behind = r.behind;

@@ -196,13 +196,15 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   // [setonsdefault] (before anything of this map is made)
   astraMap = setonsAstraMap && astra_misc::IsSetonsR(mapPath);
   terrain.astraMap = water.astraMap = meshes.astraMap = grass.astraMap = streams.astraMap = surround.astraMap = astraMap;
-  // [legacycampaign] an original campaign map in its own look: /maps/scca_* or /maps/x1ca_* (cinematic.h)
-  legacyMap = legacyCampaign && [&] {
-    std::string low = moho::Vfs::Normalize(mapPath);
-    return low.compare(0, 11, "/maps/scca_") == 0 || low.compare(0, 11, "/maps/x1ca_") == 0;
-  }();
+  // [legacycampaign] an original campaign map in its own look: /maps/scca_* or /maps/x1ca_* (cinematic.h); [legacycore] one of
+  // the game's skirmish maps: /maps/scmp_* or /maps/x1mp_*
+  const std::string lowPath = moho::Vfs::Normalize(mapPath);
+  const bool campaignMap = lowPath.starts_with("/maps/scca_") || lowPath.starts_with("/maps/x1ca_");
+  const bool coreMap = lowPath.starts_with("/maps/scmp_") || lowPath.starts_with("/maps/x1mp_");
+  legacyMap = (legacyCampaign && campaignMap) || (legacyCore && coreMap);
   terrain.legacyLook = legacyMap;
-  if (legacyMap) printf("render: %s in the campaign's own look (no remaster's surround, overlay or ground)\n", mapPath.c_str());
+  if (legacyMap)
+    printf("render: %s in the %s own look (no remaster's surround, overlay or ground)\n", mapPath.c_str(), coreMap ? "original's" : "campaign's");
   // [m1finish] the overlay's prop finishes (map_look.h), from its materials.json's props as OpenOverlay reads that file: here,
   // before the models' shaders are made, which take their blocks only when some prop has one (not in the campaign's own look)
   // [mapwater] and its water's own colours (map_water.h), by which the water's pipelines are made
@@ -457,7 +459,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     decals.hotMetal = false;  // (hot metal: the map's own scorches are no fresh marks; Begin sets it again)
     const std::string mapDecals = !options.mapDecals.empty() ? options.mapDecals
                                   : !mapDecalsWanted.empty() ? mapDecalsWanted  // [maptool]
-                                  : !terrain.MapDecalsGiven().empty() ? terrain.MapDecalsGiven() : std::string("normals");
+                                  : !terrain.MapDecalsGiven().empty() ? terrain.MapDecalsGiven() : std::string(legacyMap && coreMap ? "all" : "normals");  // ([legacycore] the painted ones too, as the original lays them)
     if (mapDecals != "off") {
       int laid = 0;
       for (const MapDecal& d : map.decals) {
