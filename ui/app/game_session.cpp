@@ -6036,6 +6036,13 @@ bool GameSession::SetSpeedTest(const std::string& text) {
   return false;
 }
 
+double GameSession::SettingsHeld() const {
+#ifdef MOHO64UI_WORLD_PICTURE
+  if (const render::WorldPicture* shown = picture_ ? &picture_->picture : windowPicture_ ? &windowPicture_->picture : nullptr) return shown->SettingsHeld();
+#endif
+  return 0;
+}
+
 void GameSession::PushDeviceState(lua_State* L) {
   auto num = [L](const char* k, double v) {
     lua_pushstring(L, k);

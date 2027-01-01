@@ -1206,6 +1206,7 @@ int main(int argc, char** argv) {
   // (tests: moho64ui_RecoverDevice, moho64ui_DeviceState; the graphics device's recovery, GameSession::ServeDevice)
   cfg.recoverDevice = [&session](const std::string& mode, std::string* why) { return session.AskDeviceRecovery(mode, why); };
   cfg.deviceState = [&session](lua_State* L) { session.PushDeviceState(L); };
+  cfg.settingsHeld = [&session] { return session.SettingsHeld(); };
   cfg.cardMemoryNow = [&session](double* total, double* budget, double* used) { return session.CardMemoryNow(total, budget, used); };
   cfg.suggestedPreset = [&session](int presetNow, int streamingSide, float asUpscale, int asTemporal, ui::PresetAdvice* a) {
     return session.SuggestedPreset(presetNow, streamingSide, asUpscale, asTemporal, &a->preset, &a->textureLevel, &a->shadowQuality, &a->reason, &a->pending, &a->cardMs,

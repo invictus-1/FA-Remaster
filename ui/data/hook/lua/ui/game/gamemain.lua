@@ -269,6 +269,7 @@ function OnFirstUpdate()
     import("/moho64ui/lua/savedgame.lua").HoldViewsUnderCover()  -- (after the game's own unlock: a loaded game's views)
     RemasterFirstShown()  -- (a campaign's screen is never hidden at the start: shown now)
     ForkThread(RemasterFirstStartCheck)
+    import("/moho64ui/lua/settingsline.lua").Create()
     if SessionIsReplay() and rawget(_G, 'moho64ui_ReplayTimeline') then
         import("/moho64ui/lua/timeline.lua").Create()
         local opened, why = pcall(function() return import("/moho64ui/lua/reportopen.lua").OnReplayStart() end)

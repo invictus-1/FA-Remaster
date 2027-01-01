@@ -210,6 +210,9 @@ class UserState {
     // PushDeviceState behind moho64ui_RecoverDevice and moho64ui_DeviceState); unset: both return nil.
     std::function<bool(const std::string& mode, std::string* why)> recoverDevice;
     std::function<void(lua_State* L)> deviceState;
+    // For how many seconds the game's picture has been held while changed graphics settings are made ready (the
+    // renderer's WorldPicture::SettingsHeld; 0: it is not), behind moho64ui_SettingsHeld; unset: 0.
+    std::function<double()> settingsHeld;
     // The card's memory as the picture shown sees it (GameSession::CardMemoryNow; moho64ui_CardMemoryNow, the Options'
     // graphics-memory strip). Unset, or false from it: none known.
     std::function<bool(double* totalMB, double* budgetMB, double* usedMB)> cardMemoryNow;
