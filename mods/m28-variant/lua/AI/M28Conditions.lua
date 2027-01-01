@@ -4153,7 +4153,11 @@ function ACULikelyToWantCombatUpgradeOrShield(oACU)
                     if not(tLZOrWZTeamData[M28Map.reftClosestFriendlyBase]) then
                         tLZOrWZData, tLZOrWZTeamData = M28Map.GetLandOrWaterZoneData(M28Map.GetPlayerStartPosition(aiBrain), true, iTeam)
                     end
-                    local iDistBetweenBases = M28Utilities.GetDistanceBetweenPositions(tLZOrWZTeamData[M28Map.reftClosestFriendlyBase], tLZOrWZTeamData[M28Map.reftClosestEnemyBase])
+                    --FA Remastered variant: without FAF an enemy base may not be known, which stopped the script here; now it counts as far away. (With FAF as it was: recorded games play on)
+                    local iDistBetweenBases = 10000
+                    if M28Utilities.bFAFActive or M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftClosestFriendlyBase]) == false and M28Utilities.IsTableEmpty(tLZOrWZTeamData[M28Map.reftClosestEnemyBase]) == false then
+                        iDistBetweenBases = M28Utilities.GetDistanceBetweenPositions(tLZOrWZTeamData[M28Map.reftClosestFriendlyBase], tLZOrWZTeamData[M28Map.reftClosestEnemyBase])
+                    end
                     if bDebugMessages == true then LOG(sFunctionRef..': iDistBetweenBases='..iDistBetweenBases..'; aiBrain[M28Map.refbCanPathToEnemyBaseWithLand]='..tostring(aiBrain[M28Map.refbCanPathToEnemyBaseWithLand])..'; Cur T3 mex='..aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT3Mex)) end
                     if iDistBetweenBases <= 300 or (aiBrain[M28Map.refbCanPathToEnemyBaseWithLand] and iDistBetweenBases <= 500) then
                         if aiBrain:GetCurrentUnits(M28UnitInfo.refCategoryT3Mex) < 3 then

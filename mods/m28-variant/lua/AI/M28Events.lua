@@ -1787,7 +1787,11 @@ function OnWeaponFired(oWeapon)
                 --T2 bombers - call OnBombFired event (doesnt fire properly normally since it fires missiles)
                 if (oUnit.UnitId == 'dra0202' or (not(M28Utilities.bFAFActive) and (oWeapon.Label or oWeapon.Blueprint.Label or oWeapon.bp.Label) == 'Bomb')) and (not(oUnit[M28UnitInfo.refiLastBombFired]) or GetGameTimeSeconds() - oUnit[M28UnitInfo.refiLastBombFired] > 0.1) then
                     if bDebugMessages == true then LOG(sFunctionRef..': Will call onbombfired as a redundancy') end
-                    OnBombFired(oWeapon, nil, oUnit.UnitId == 'dra0202')
+                    --FA Remastered variant: without FAF every bomber comes here, and dodging a bomb may wait a tick, which a shot told to players that
+                    --think apart cannot: there it runs as a thread. With FAF (the Corsair only) it stays as it was, so that recorded games play on
+                    if M28Utilities.bFAFActive then OnBombFired(oWeapon, nil, oUnit.UnitId == 'dra0202')
+                    else ForkThread(OnBombFired, oWeapon, nil, oUnit.UnitId == 'dra0202')
+                    end
                 end
             end
         end

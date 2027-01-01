@@ -450,13 +450,13 @@ function GameSettingWarningsChecksAndInitialChatMessages(aiBrain)
             end
         end
         if bUsingForEasy and bUsingForNormal then
-            sMessage = 'M28AI active for AI: Normal and M28EasyAI for AI: Easy.'
+            sMessage = 'M28AI and M28EasyAI are active.' --FA Remastered variant: M28's own two lobby entries (here and below; the original names AI: Normal and AI: Easy)
         elseif bUsingForEasy then
-            sMessage = 'M28EasyAI active for AI: Easy.'
+            sMessage = 'M28EasyAI is active.'
         else
-            sMessage = 'M28AI active for AI: Normal.'
+            sMessage = 'M28AI is active.'
         end
-        sMessage = sMessage..'  See https://github.com/maudlin27/M28AI for the latest version; play M28AI on FAF for the best experience.  If you come across issues playing in steam please send maudlin27 a message on discord along with the replay.'
+        sMessage = sMessage..'  This is FA Remastered\'s changed version of M28AI by maudlin27 (https://github.com/maudlin27/M28AI).  If you come across issues with it, please report them to FA Remastered, not to maudlin27.' --FA Remastered variant: our changes are not theirs to answer for
         M28Chat.SendMessage(aiBrain, 'SteamCompatibility', sMessage, 2, 10)
     elseif M28Utilities.bLoudModActive or M28Utilities.bQuietModActive then
         --Probably done enough testing that can drop the warning now
@@ -502,6 +502,7 @@ function DelayedCampaignRestrictionsCheck()
         WaitSeconds(60)
         M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerStart)
         if bDebugMessages == true then LOG(sFunctionRef..': Checking at time='..GetGameTimeSeconds()..'; Is GetRestrictions empty='..tostring(M28Utilities.IsTableEmpty(import("/lua/game.lua").GetRestrictions()))) end
+        if not(M28Utilities.bFAFActive) then break end --FA Remastered variant: GetRestrictions is FAF's; without it the script stopped here
         if M28Utilities.IsTableEmpty(import("/lua/game.lua").GetRestrictions()) == false then bUnitRestrictionsArePresent = true break end
         if GetGameTimeSeconds() >= 600 then break end
     end
@@ -3512,7 +3513,7 @@ function ConsiderSteamMessageIfNoM28()
             if oBrain.M28AI then bHaveM28InGame = true break end
         end
         if not(bHaveM28InGame) and oFirstBrain then
-            M28Chat.SendMessage(oFirstBrain, 'SteamAIIssue', 'M28AI mod is active, but no AI have been selected that use M28AI.  Please use either the AI: Easy or AI: Normal AI to apply M28EasyAI or M28AI respectively', 1, 1000, false, false)
+            M28Chat.SendMessage(oFirstBrain, 'SteamAIIssue', 'M28AI mod is active, but no AI have been selected that use M28AI.  Please pick AI: M28 Adaptive or AI: M28 Easy in the lobby', 1, 1000, false, false)
         end
     end
 end

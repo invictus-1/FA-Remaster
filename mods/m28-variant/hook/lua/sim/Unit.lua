@@ -324,6 +324,13 @@ do --Per Balthazaar - encasing the code in do .... end means that you dont have 
         OnCreate = function(self)
             M28VariantBuildCache.MarkUnitSafe(self) --FA Remastered variant: a new unit that is not mobile can block build locations near it (before the skirt is flattened)
             M28OldUnit.OnCreate(self)
+            --FA Remastered variant: without FAF a unit has no UnitId and no EntityId of its own. M28 gives it both in its own OnCreate,
+            --which starts a moment later; a unit met before that stopped scripts. So it has both at once (M28 asks for UnitId only and
+            --then sets the two together: never one without the other). With FAF they are there already
+            if not(self.UnitId) then
+                if not(self.EntityId) then self.EntityId = self:GetEntityId() end
+                self.UnitId = self:GetBlueprint().BlueprintId
+            end
             if M28OldUnit.OnCreate then ForkThread(M28Events.OnCreate, self) end
         end,
         --FA Remastered variant: a unit that is not mobile and moves, turns, changes its collision shape or is attached to

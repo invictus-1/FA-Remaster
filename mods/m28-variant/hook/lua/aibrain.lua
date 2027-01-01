@@ -23,12 +23,13 @@ AIBrain = Class(M28AIBrainClass) {
     OnCreateAI = function(self, planName)
         if M28Utilities.bSteamActive then
             local M28Conditions = import('/mods/m28-variant/lua/AI/M28Conditions.lua')
-            --Only apply M28 to easy and normal
+            --FA Remastered variant: without FAF M28 plays the two lobby entries of its own, 'm28ai' and 'm28aie' (Easy). The original M28AI
+            --takes the places of the game's own 'easy' and 'medium' there; here those stay what they are
             LOG('Brain OnCreateAI for brain'..self.Nickname..' with personality '..(self.Personality or ScenarioInfo.ArmySetup[self.Name].AIPersonality or 'nil'))
             local sPersonality = self.Personality or ScenarioInfo.ArmySetup[self.Name].AIPersonality
-            if not(M28Conditions.IsCivilianBrain(self)) and (sPersonality == 'easy' or sPersonality == 'medium') then
+            if not(M28Conditions.IsCivilianBrain(self)) and (sPersonality == 'm28ai' or sPersonality == 'm28aie') then
                 self.M28AI = true
-                if sPersonality == 'easy' then self.M28Easy = true end
+                if sPersonality == 'm28aie' then self.M28Easy = true end
                 M28Utilities.bM28AIInGame = true
                 ForkThread(M28Events.OnCreateBrain, self, planName, false)--]]
             else
