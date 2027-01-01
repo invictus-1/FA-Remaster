@@ -183,12 +183,7 @@ SurfHere SurfAt(float2 xz, float grain, float level, float2 mapSize, float4 area
   float d = f.r;
   s.shown = open * saturate((kSurfFar - d) / 10) * saturate((d + 6) / 2);
   s.lap = lerp(1, kSurfLapCalm, onMap);  // [coast] (a sheltered shore's: the waves', below)
-  [branch] if (s.shown <= 0) {
-    // [flatbeach] (Surf::GroundBand: a map with wide flat beaches) the run-up's fall over the land here too: without it the swell
-    // stood over ground a few hundredths above the level again from 6 units inland on, bright ragged spots on the wet edge
-    if (shore.x > 1.5 && shore.z < 0.1) s.lift = clamp(min(d, 0) * kSurfSwash, -0.2, 0) * onMap;
-    return s;
-  }
+  [branch] if (s.shown <= 0) return s;
   float steep = f.b;
   float rough = look2.x;
   // which way the sea lies (the distance's slope, from the field's neighbours a world unit off)
@@ -457,9 +452,11 @@ class Surf {
   // nothing on a map with wide flat beaches, which that height took in whole (0.05 still left blotches on them: Chris, 2027-01-01):
   // there it goes over from soaked to dry between 0.12 and 0.04 under the water (GroundBandLower), so that a dip of a few hundredths
   // in the flat land, in which no water stands, is no dark dashed line on the snow; what lies above is soaked by the water's pass
-  // (water.cpp, [flatbeach], which knows such a map by this band being under 0.1).
+  // (flat_beach.h).
   float GroundBand() const { return flat_ ? 0.08f : 0.3f; }
   float GroundBandLower() const { return flat_ ? 0.12f : 0.0f; }
+  // Whether the map has wide flat beaches (known from SetMap on: the water's shader is made for it, flat_beach.h).
+  bool FlatBeaches() const { return flat_; }
 
   // The waves' timing (the shader's SurfOffset, SurfStrength): how far ahead a place's waves are (cycles), how big
   // wave n is at a place. [coast] For a place on the waterline (the spray's): its stretch of shore's timing and size of
@@ -536,7 +533,7 @@ class Surf {
     std::vector<uint16_t> texels;
     std::vector<Spot> spots;
     float ms = 0;
-    bool flat = false;  // [flatbeach] (the map has wide flat beaches: surf.cpp)
+    bool flat = false;  // [flatbeach] (the map has wide flat beaches: Surf::flat_)
     bool ok = false;
   };
   static void WorkOutField(FieldWork* work, int debug);
@@ -552,7 +549,7 @@ class Surf {
 
   gfx::Device* device_;
   const MapData* map_ = nullptr;
-  bool flat_ = false;       // [flatbeach] (TakeField)
+  bool flat_ = false;       // [flatbeach] (SetMap)
   bool tried_ = false;      // the field worked out (or found to need none)
   gfx::Texture field_;
   float area_[4] = {0, 0, 1, 1};

@@ -13,6 +13,7 @@
 #include "json.h"
 #include "lighting.h"
 #include "clear_water.h"  // [clearwater]
+#include "flat_beach.h"  // [flatbeach]
 #include "map_look.h"  // [m1foam]
 #include "ocean.h"
 #include "ray_scene.h"
@@ -925,16 +926,9 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
 #if SURF
   // [surf] (with the sheet higher, a sample of the land just above the water passed the test at the start: only the
   // samples whose ground the water covers now are kept, so that the waterline's edge stays where it was)
-#if SURF_WET
-  // ([flatbeach] on a map with wide flat beaches (Surf::GroundBand) also those whose ground stands a hand's breadth out of it:
-  // left out they showed the dry sand, which nothing wets there, as a pale line between the water and the wet beach)
-  const float dryOut = shore.z < 0.1 ? -(0.1 + grain * 0.5) : 0;
-#else
-  const float dryOut = 0;
-#endif
   [unroll] for (int k = 0; k < SAMPLES; ++k)
     if ((coverage >> k) & 1u) {
-      if (i.world.y + level - WorldAt(i.position.xy, SCENE_DEPTH(pixel, k)).y <= dryOut) coverage &= ~(1u << k);
+      if (i.world.y + level - WorldAt(i.position.xy, SCENE_DEPTH(pixel, k)).y <= 0) coverage &= ~(1u << k);
     }
   if (coverage == 0) discard;
 #endif
@@ -968,9 +962,6 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   float through = min(length(bedBent - i.world), 80);
   float deepBent = max(i.world.y + level - bedBent.y, 0);
   float3 under = behind.SampleLevel(samplerLinearClamp, bent, 0).rgb;
-#if SURF_WET
-  float wetEdge = 1;  // [flatbeach] (how dark the sand is that the last of the water thins out to, below)
-#endif
   // [bigtest] (Water::shoreSoak, with World::waterDetail) the bed under the shallows soaked as the beach the waves wet just
   // above it (Chris's big test, 2026-11-01: "zooming close to water seems like its floating"): the ground's pass darkens the
   // wet band over the water's level (terrain.cpp: albedo times 0.6) and, with the surf, WetBeach an exposed beach darker
@@ -1000,17 +991,6 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
       soakGround = groundInfo.x > 0 ? GroundUnder(bedBent.xz) : bedBent.y;
       soakDeep = max(i.world.y + level - soakGround, 0);
       onBed = saturate(1 - (bedBent.y - soakGround - 0.5) / 0.4);
-#if SURF_WET
-      // [flatbeach] (Surf::GroundBand: the ground's pass has soaked nothing near the water's level there) the sand the waves run
-      // over as wet as WetBeach has it beside them, over what the ground's band laid (its formula); else a pale line along the
-      // waterline
-      [branch] if (shore.z < 0.1) {
-        float had = lerp(1, 0.6, saturate(1 - (soakGround - shore.y + (CloudNoise(float3(bedBent.xz * 0.7, 2.5)) - 0.5) * shore.z * 0.8) / shore.z) *
-                                     (1 - smoothstep(0, kSoakDepth, shore.y - soakGround)));
-        float want = lerp(1, soaked, SurfWetAt(bedBent.xz, soakGround, surfaceColor.w, mapSize.xy, surfArea, surfLook, surfLook2).wet * surfLook3.y);
-        soaked = wetEdge = min(want, had) / had;
-      } else
-#endif
       soaked /= 0.6;
     }
     under *= lerp(1, soaked, onBed * (1 - smoothstep(0, kSoakDepth, soakDeep)));
@@ -1733,11 +1713,7 @@ float4 PS(VOut i, out uint coverage : SV_Coverage) : SV_Target {
   }
 #endif
   // at its very edge the water thins out to nothing over what is behind it
-#if SURF_WET
-  color = lerp(behind.SampleLevel(samplerLinearClamp, uv, 0).rgb * wetEdge, ThroughAirTo(color, i.world), saturate(deep / 0.035));
-#else
   color = lerp(behind.SampleLevel(samplerLinearClamp, uv, 0).rgb, ThroughAirTo(color, i.world), saturate(deep / 0.035));
-#endif
   return float4(BeyondMap(color, i.world), 1);  // ([edgesea] with EDGE_SEA over the water's own band: BEYOND_BAND)
 }
 )hlsl";
@@ -1840,6 +1816,8 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   ApplyShoreFoam(&modern, shoreFoam);  // [m1foam] (nothing when off)
   ApplyClearWater(&modern, clearWaterBuilt_, ocean);  // [clearwater] (nothing when off)
   if (colours.given) ApplyWaterColours(&modern, clearWaterBuilt_);  // [mapwater]
+  if (surf && wet && this->surf.FlatBeaches() && !ApplyFlatBeach(&modern))  // [flatbeach]
+    fprintf(stderr, "render: the water's source is not as expected: a flat beach's wet edge is left as it was\n");
   // [lean] (after what is laid in, which looks for its places in the full text; never leaner than is wanted now: a variant first
   // asked for while a switch back to the full ones is under way, KeepClear)
   if (const int thin = std::min(leanBuilt_, lean)) modern = WithHeldOff(modern, thin > 1), plain = WithHeldOff(plain, thin > 1);
