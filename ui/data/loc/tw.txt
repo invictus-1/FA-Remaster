@@ -2294,11 +2294,11 @@ tr: 前燈亮度
 en: How bright the head lamps of the remastered units are at night, their beams and the light on the ground. 100: as made. 0: no beams. 200: brightest.
 tr: 重製版單位的前燈在夜間有多亮，包括光束和照在地面上的光。100：原樣。0：無光束。200：最亮。
 
-en: First release: expect bugs
-tr: 首個版本：可能會有錯誤
+en: Still young: you may find some bugs
+tr: 仍在成長：您可能會遇到一些錯誤
 
-en: It is very playable, but not finished. It may crash, show visual glitches or run slowly, above all on an older PC.
-tr: 遊戲完全可以玩，但尚未完善。它可能會當機、出現畫面錯誤或執行緩慢，尤其是在較舊的電腦上。
+en: It is very playable, and much of what players reported since the first release is fixed. An older PC may still show visual glitches or run slowly.
+tr: 遊戲完全可以玩，首個版本發布以來玩家回報的許多問題已經修復。在較舊的電腦上仍可能出現畫面錯誤或執行緩慢。
 
 en: If you spot something, please report it: Report a Problem in the main menu%s.
 tr: 如果您發現問題，請回報：主選單中的「回報問題」%s。

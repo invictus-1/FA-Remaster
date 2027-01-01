@@ -1,4 +1,4 @@
--- The first release's word on the main menu, in red, once and never again (/moho64ui/lua/releasenotice.lua; Chris, 2026-12-29).
+-- A young program's word on the main menu, once and never again (/moho64ui/lua/releasenotice.lua; Chris, 2026-12-29).
 -- Starts on one profile that has not seen it, `-- /turn <n>`: 1 it comes by itself, before the other boxes, inside the window; the
 -- click (`/by ok|escape|beside`) closes it and is kept; 2 a later start: it does not come; `/by report|news`: it waits while the player has opened
 -- the report's question or What's new, and comes when that is closed.
