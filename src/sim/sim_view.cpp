@@ -402,6 +402,12 @@ void Sim::PropsSeenBeat() {
     s.work.push_back(PropsSeenState::Work{h, e->id, 0});
   }
   s.made.clear();
+  // (ground never seen stays black, FogOfWar "unexplored": the map's own wrecks too are seen only once explored)
+  if (fog && tick_ <= kMapWreckTicks && KeepsUnexplored(*this))
+    for (Prop* p : props) {
+      if (p->destroyQueued || !p->blueprint || s.wreckBps.find(p->blueprint) == s.wreckBps.end() || !s.armies.emplace(p->id, 0).second) continue;
+      s.work.push_back(PropsSeenState::Work{p->handle, p->id, 0});
+    }
   const auto t1 = std::chrono::steady_clock::now();
   // every wreck not yet seen by all: its place against each army's vision now (a wreck gone has left the table with
   // its destroy pass, and leaves the list here; one destroy-queued goes at the next pass and is not tested)
@@ -449,6 +455,7 @@ void Sim::PropsSeenBeat() {
     }
     checkMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
   }
+  OnlyExplored(*this, pts, &seen);  // (FogOfWar "unexplored")
   // the sets grow; PropsSeen's list gets every wreck whose set grew and every wreck made since the last beat
   auto listIt = [&](uint32_t id, uint32_t armies) {
     auto it = s.eventAt.find(id);

@@ -1009,6 +1009,39 @@ void ArmiesSeeingPoints(const Sim& sim, const std::vector<Vec3>& pts, std::vecto
   }
 }
 
+bool KeepsUnexplored(const Sim& sim) {  // (intel.h)
+  for (const ArmyIntel& d : IS(sim).armies)
+    if (!d.everSeen.empty()) return true;
+  return false;
+}
+
+void OnlyExplored(const Sim& sim, const std::vector<Vec3>& pts, std::vector<uint32_t>* seen) {  // (intel.h)
+  if (!KeepsUnexplored(sim)) return;
+  const auto& armies = sim.armies();
+  const std::vector<ArmyIntel>& dbs = IS(sim).armies;
+  const size_t n = std::min(armies.size(), dbs.size());
+  for (size_t i = 0; i < pts.size() && i < seen->size(); ++i) {
+    uint32_t& bits = (*seen)[i];
+    for (size_t a = 0; a < n && a < 32 && bits; ++a) {
+      if (!(bits & (1u << a))) continue;
+      bool known = false;
+      for (size_t j = 0; j < n && !known; ++j) {
+        if (j != a && combat::Relation(armies[j].get(), armies[a].get()) != 2) continue;
+        const ArmyIntel& d = dbs[j];
+        if (!d.fog || d.everSeen.empty() || !d.g[0]) {
+          known = j == a;
+          continue;
+        }
+        const Grid& g = *d.g[0];
+        const int cx = g.Cell(pts[i].x), cz = g.Cell(pts[i].z);
+        known = cx >= 0 && cx < g.W && cz >= 0 && cz < g.H &&
+                d.everSeen[static_cast<size_t>(cx) * static_cast<size_t>(g.H) + static_cast<size_t>(cz)] != 0;
+      }
+      if (!known) bits &= ~(1u << a);
+    }
+  }
+}
+
 bool FogOfWarOn(const Sim& sim) {
   const std::vector<ArmyIntel>& dbs = IS(sim).armies;
   for (const ArmyIntel& d : dbs)

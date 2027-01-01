@@ -4955,6 +4955,7 @@ void Sim::UpdateIdPools() {
 }
 
 void Sim::RebuildPropGrid() {
+  const simheap::InGame inGame(this);  // (a host's question may be the first: a saved game holds this grid)
   if (gridW_ == 0) RebuildUnitGrid();
   propGrid_.assign(static_cast<size_t>(gridW_) * gridH_, {});
   for (Prop* p : props) {
@@ -4968,16 +4969,21 @@ void Sim::RebuildPropGrid() {
 
 EntityGrid& Sim::entityGrid() {
   if (!egrid_) {
+    const simheap::InGame inGame(this);  // (as RebuildPropGrid)
     egrid_ = std::make_unique<EntityGrid>();
     egrid_->SetCanonical(order == SimOrder::kParallel);
     egrid_->SetCapped(fixes);
   }
-  if (!egrid_->ready() && map_) egrid_->Init(map_->width(), map_->height());
+  if (!egrid_->ready() && map_) {
+    const simheap::InGame inGame(this);
+    egrid_->Init(map_->width(), map_->height());
+  }
   return *egrid_;
 }
 
 Navigation& Sim::navigation() {
   if (!nav_) {
+    const simheap::InGame inGame(this);  // (as RebuildPropGrid)
     nav_ = std::make_unique<Navigation>(map_.get());
     nav_->SetWorkers(workers_.get());  // (a new path grid builds in bands on the pool)
     // blocking terrain types (TerrainTypes.lua: Blocking = true)
