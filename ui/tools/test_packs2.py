@@ -1093,7 +1093,7 @@ def test_program_number(work, mods, maps):
     spec = importlib.util.spec_from_file_location("package_for_test", PKG)
     package = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(package)
-    with open(os.path.join(os.path.dirname(PKG), "..", "installer", "download.h"), encoding="utf-8") as f:
+    with open(os.path.join(os.path.dirname(PKG), "..", "installer", "install.h"), encoding="utf-8") as f:
         m = re.search(r"constexpr int kProgram = (\d+);", f.read())
     check(bool(m) and int(m.group(1)) == package.PROGRAM, "the setup and the packages tell the same program number")
     d = mk("program_number")

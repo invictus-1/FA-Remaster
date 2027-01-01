@@ -29,10 +29,6 @@
 
 namespace fas {
 
-// The number of this release's program (1.2: 12, 1.3: 13; before 1.2 none was told). The Linux package's manifest.json says the
-// same under "program".
-constexpr int kProgram = 12;
-
 struct ListPart {
     std::string name, sha256, url;
     uint64_t bytes = 0;
