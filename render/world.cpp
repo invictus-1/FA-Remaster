@@ -7862,8 +7862,14 @@ void World::Render() {
   meshes.Draw(view, environment_, false, true);
   meshes.ghostTurn = 0;
   meshes.cloakBehind = {};
-  if (!placed.empty() || placedDraw.AnyTaken())  // [pings] (and the CommandFeedback models taken: placed.h)
-    placedDraw.Draw(view, placed, lights.night, PlacedMeshes::DepthPull(camera.zNear, placing.distance));
+  // (with `unexplored` what the interface itself stands on the ground - the marks of an order, pings, the building about to be
+  // placed - comes after the fog of war's pass: before it, it was black with the ground never seen)
+  const bool marksOverFog = unexplored && haveMap_ && sight.On() && sightShown;
+  const auto drawPlaced = [&] {
+    if (!placed.empty() || placedDraw.AnyTaken())  // [pings] (and the CommandFeedback models taken: placed.h)
+      placedDraw.Draw(view, placed, lights.night, PlacedMeshes::DepthPull(camera.zNear, placing.distance));
+  };
+  if (!marksOverFog) drawPlaced();
   if (glowNow_) {  // [glowlight] the picture as it is before the fire, the shots and the sparks
     // (after the shields: a dome under fire fills much of the picture, lit the ground round it white and hid what stood in it)
     if ((hide.find("bands") == std::string::npos && (ribbons.Any() || ribbons.tracks.Any())) || (hide.find("particles") == std::string::npos && particles.Gathered() > 0) || volumesDrawn_ ||
@@ -7969,7 +7975,7 @@ void World::Render() {
     post.ContinueScene();
     lights.Bind();
   }
-  if (!ghosts.empty()) {  // [formlook] the interface's ghosts, over the smoke and the fire as the original's
+  const auto drawGhosts = [&] {  // [formlook] the interface's ghosts, over the smoke and the fire as the original's
     Stage("ghosts");
     // [formsee] (a held formation's places go by how bright it is behind them)
     if (std::any_of(ghosts.begin(), ghosts.end(), [](const Ghost& g) { return g.formation; }) && post.CopyBehind()) {
@@ -8006,8 +8012,11 @@ void World::Render() {
     }
     meshes.cloakBehind = {};
     meshes.ghostTurn = 0;
-  } else if (temporalNow_) {
-    ghostsBefore_ = 0;
+  };
+  if (ghosts.empty()) {
+    if (temporalNow_) ghostsBefore_ = 0;
+  } else if (!marksOverFog) {
+    drawGhosts();
   }
   Stage("rain, snow");
   // (cinecam) what falls is drawn in a box round what the game's camera looks at, as large as that is far off; a
@@ -8063,6 +8072,12 @@ void World::Render() {
     if (volumesDrawn_ && volumes.DrawFog(post.Behind(), view, post.Depth(), camera.zNear, &sight, camera, static_cast<float>(map.width), static_cast<float>(map.height))) {
       post.BeginColorOnly();
       volumes.FogLay(post.Behind());
+    }
+    if (marksOverFog) {
+      post.ContinueScene();
+      lights.Bind();
+      drawPlaced();
+      if (!ghosts.empty()) drawGhosts();
     }
   }
   if (haveMap_ && playable[2] > playable[0]) {  // what lies beyond the part of the map that can be played now
