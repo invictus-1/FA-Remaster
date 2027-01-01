@@ -2760,10 +2760,16 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     c2, _ = run(s12, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=all", "/log=" + lg("ahead_all"))
     check("ahead: with the newer program: taken; its record is of the form every launcher reads", c == 0 and c2 == 0 and names(t9) == ["test-maps", "test-new", "test-over", "test-units"] and verified(t9)
           and json.load(open(os.path.join(t9, "packs", "test-new.json"), encoding="utf-8"))["format"] == "fapack 2", f"exits {c} {c2}; {names(t9)}")
+    rec = os.path.join(t9, "packs", "test-over.json")
+    was = open(rec, "rb").read()
+    write(rec, was.replace(json.loads(was)["pack_sha256"].encode(), b"0" * 64))  # (not the listed one: it is put in anew)
     snap = snapshot(t9)
     c, _ = run(setups[2], *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=test-over", "/log=" + lg("ahead_torn"))
     check("ahead: an older setup that would put a part in and take away the one it requires: refused, nothing changed",
-          c != 0 and "needs test-new, and the one installed here needs a newer version" in log_text(lg("ahead_torn")) and snapshot(t9) == snap, f"exit {c}")
+          c != 0 and "needs test-new, and the one installed here needs a newer version" in log_text(lg("ahead_torn")) and
+          {n: v for n, v in snapshot(t9).items() if not n.replace("\\", "/").startswith("packs/download")} == snap, f"exit {c}")
+    write(rec, was)
+    shutil.rmtree(os.path.join(t9, "packs", "download"), ignore_errors=True)  # (what the refused run fetched: kept for a next one, by design)
     c, out = publish("--packs", packs["u2"], packs["m"], new_, over, "--setup", setups[2], "--out", os.path.join(k, "pub_low"))
     check("ahead: publish refuses a pack that needs a newer program than the setup's", c != 0 and "nobody could take it" in out, out.strip()[-160:])
     write(os.path.join(t9, "packs", "test-new-hd.json"), json.dumps({"format": "fapack 2", "name": "test-new-hd", "kind": "units", "group": "hd", "base": "test-new",
