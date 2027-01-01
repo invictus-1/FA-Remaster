@@ -1495,6 +1495,42 @@ void World::MarkOutline(const Model* model, Vec3 position, Vec3 color, bool buil
   meshes.MarkLast(model, outlines.Mark(color, building, id, outlines.Strength(radius, away, camera.fovY, icon)));
 }
 
+void World::Remember(const Frame& frame, const FrameUnit& u, const Vec3& color) {
+  Remembered& r = remembered_[u.id];
+  r.blueprint = u.blueprint, r.position = {u.position[0], u.position[1], u.position[2]}, r.color = color;
+  r.orientation = {u.orientation[0], u.orientation[1], u.orientation[2], u.orientation[3]};
+  r.fractionComplete = u.fractionComplete, r.stamp = frameStamp_;
+  r.bones.assign(frame.bones.begin() + std::min<size_t>(u.firstBone, frame.bones.size()),
+                 frame.bones.begin() + std::min<size_t>(static_cast<size_t>(u.firstBone) + u.boneCount, frame.bones.size()));
+  r.treads[0] = u.treads[0], r.treads[1] = u.treads[1];
+  r.health = u.health, r.maxHealth = u.maxHealth;
+  r.wearKept = false;
+}
+
+// [settingshold] What the focus army sees of others' buildings in a frame that is not drawn: kept, and let go of, as AddFrame does.
+void World::Learn(const Frame& frame, const std::vector<Vec3>& armyColors) {
+  if (focusArmy < 0 || focusArmy != rememberedFor_) return;  // (the next frame drawn begins afresh)
+  constexpr uint32_t kHere = 0xfffffffeu, kGone = 0xfffffffdu;  // (Remembered::stamp: no frame's)
+  for (auto& r : remembered_) r.second.stamp = kGone;
+  for (const FrameUnit& u : frame.units) {
+    if (u.recon == 0xff || u.blueprint >= frame.blueprints->size()) continue;
+    if (u.dead) {
+      if (u.Seen()) remembered_.erase(u.id);
+    } else if ((u.recon & 0x10) && u.Seen() && IsStructure(u.blueprint, (*frame.blueprints)[u.blueprint])) {
+      Remember(frame, u, armyColors.empty() ? Vec3{0.6f, 0.6f, 0.6f} : armyColors[u.Army() % armyColors.size()]);
+      remembered_[u.id].stamp = kHere;
+    } else if (auto kept = remembered_.find(u.id); kept != remembered_.end()) {
+      kept->second.stamp = kHere;
+    }
+  }
+  for (auto it = remembered_.begin(); it != remembered_.end();) {  // (gone, and its place seen)
+    const Vec3& at = it->second.position;
+    const bool gone = it->second.stamp == kGone &&
+                      (!haveMap_ || !sight.On() || sight.SeenAt(at.x / static_cast<float>(map.width), at.z / static_cast<float>(map.height)));
+    it = gone ? remembered_.erase(it) : std::next(it);
+  }
+}
+
 // [fogwar] A structure: its blueprint's Physics.MotionType is none (RULEUMT_None, or not given); a blueprint that cannot be
 // read goes by the third letter of its id, "ueb0101", the game's own way of naming structures. Asked once per kind.
 bool World::IsStructure(uint32_t blueprint, const std::string& id) {
@@ -5708,7 +5744,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
   for (const FrameUnit& u : frame.units) {
     if (u.recon == 0xff) noFocus = true;
     if (u.dead) {
-      if (u.Seen()) remembered_.erase(u.id);  // (the army saw it go)
+      if (u.Seen() && !warmAtShare) remembered_.erase(u.id);  // (the army saw it go; [settingshold] not by a frame made again and again: Learn)
       if (!clearings_.empty()) {  // [underfoot] (a structure dying still stands over what it took until its death is over)
         auto clearing = clearings_.find(u.id);
         if (clearing != clearings_.end()) clearing->second.stamp = frameStamp_, stoodWalk_ = true;
@@ -5779,14 +5815,7 @@ void World::AddFrame(const Frame& frame, const std::vector<Vec3>& armyColors) {
     const Remembered* photo = nullptr;
     if (u.recon != 0xff && (u.recon & 0x10) && (u.Seen() ? building : remembered)) {
       if (u.Seen()) {
-        Remembered& r = remembered_[u.id];
-        r.blueprint = u.blueprint, r.position = position, r.color = color, r.orientation = orientation;
-        r.fractionComplete = fractionComplete, r.stamp = frameStamp_;
-        r.bones.assign(frame.bones.begin() + std::min<size_t>(u.firstBone, frame.bones.size()),
-                       frame.bones.begin() + std::min<size_t>(static_cast<size_t>(u.firstBone) + u.boneCount, frame.bones.size()));
-        r.treads[0] = u.treads[0], r.treads[1] = u.treads[1];
-        r.health = u.health, r.maxHealth = u.maxHealth;
-        r.wearKept = false;
+        if (!warmAtShare) Remember(frame, u, color);
       } else {
         auto kept = remembered_.find(u.id);
         if (kept != remembered_.end()) {

@@ -61,8 +61,9 @@ bool WaterColours::NearSeaBlue() const {
 WaterColours ReadWaterColours(const JsonValue& json) {
   WaterColours w;
   // (each read by itself: | , not ||)
-  w.given = Three(json["shallow"], 0, 4, w.shallow) | Three(json["deep"], 0, 4, w.deep) | Three(json["kept"], 0.05, 1000, w.kept) |
-            Number(json["fall"], 0.05, 1000, &w.fall) | Number(json["hidden"], 0.05, 1000, &w.hidden);
+  for (const bool read : {Three(json["shallow"], 0, 4, w.shallow), Three(json["deep"], 0, 4, w.deep), Three(json["kept"], 0.05, 1000, w.kept),
+                          Number(json["fall"], 0.05, 1000, &w.fall), Number(json["hidden"], 0.05, 1000, &w.hidden)})
+    w.given = w.given || read;
   return w;
 }
 
