@@ -751,10 +751,9 @@ bool Decals::IsScar(const std::string& texture) {
 
 bool Decals::Add(const std::string& texture, Vec3 centre, float sizeX, float sizeZ, float heading, float cutoff, double born, float seconds) {
   if (scarSize != 1 && IsScar(texture)) sizeX *= scarSize, sizeZ *= scarSize;  // [deathtest]
-  {  // a resource deposit's mark: remembered, for its icon from far up
-    bool hydrocarbon = false;
-    if (IsDepositMark(texture, &hydrocarbon) && seconds <= 0 && deposits_.size() < 4096) deposits_.push_back({centre, hydrocarbon, cutoff});
-  }
+  bool hydrocarbon = false;
+  const bool deposit = IsDepositMark(texture, &hydrocarbon) && seconds <= 0;
+  if (deposit && deposits_.size() < 4096) deposits_.push_back({centre, hydrocarbon, cutoff});  // (remembered, for its icon from far up)
   gfx::Texture relief;
   bool ours = false;
   const gfx::Texture t = Resolve(texture, &relief, &ours, &lastFile_);
@@ -766,6 +765,7 @@ bool Decals::Add(const std::string& texture, Vec3 centre, float sizeX, float siz
   decals_.push_back({t, {}, centre, sizeX * 0.5f, sizeZ * 0.5f, heading, cutoff, born, seconds});
   decals_.back().relief = relief;
   decals_.back().ours = ours;
+  decals_.back().deposit = deposit;
   if (battleScars && seconds > 0 && IsScar(texture)) {  // a battle scar: kept; past the most, the oldest fades out
     decals_.back().scar = true;
     decals_.back().name = ScarName(texture);  // [settled]
@@ -1006,6 +1006,7 @@ float Decals::ScarAlpha(const Decal& d, double now) const {
 // A decal as the shader draws it this frame (Draw's, and [settled] LaySettled's for the settled scars).
 bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, Visible* out) {
   if (Unseen(d, now)) return false;
+  if (d.deposit && neverSeen && neverSeen(d.centre.x, d.centre.z)) return false;
   const bool modernNormals = modernRelief && normalsModern_;  // [scars]
   const float reach = std::max(std::fabs(d.halfX), std::fabs(d.halfZ)) * 1.5f;
   // the ground under a decal may rise and fall across it: the box is tall for its width

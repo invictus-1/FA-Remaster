@@ -53,7 +53,7 @@ class Decals {
   };
   const std::vector<Deposit>& Deposits() const { return deposits_; }
   // Is that texture one of the two marks a game lays on its resource deposits? (They belong to the
-  // map: every army sees every deposit from the first moment, as the original shows them.)
+  // map: every army sees every deposit from the first moment, as the original shows them; but see `neverSeen`.)
   static bool IsDepositMark(const std::string& texture, bool* hydrocarbon = nullptr);
   // Snow and the marks: the host says each frame how much snow lies (0..1) and how hard it snows
   // (0..1). A mark laid on lying snow (a tread's print, a footprint, a scorch) shows ON the snow,
@@ -282,6 +282,9 @@ class Decals {
   // given far from the ground (the campaign's objective areas are made at a height of 0) is put
   // on the ground there. `waterLevel`: where the water's surface is (the map's; none: very low).
   std::function<float(float, float)> groundHeight;
+  // Is that place one the army the picture is for has never seen, in a game that keeps such ground black (World::NeverSeen)? A
+  // resource deposit's mark is not drawn there. (unset: nowhere)
+  std::function<bool(float, float)> neverSeen;
   float waterLevel = -1e9f;
   // A glow on the ground that adds its light for `seconds`, coloured by `ramp` along that time:
   // the light an explosion throws on its surroundings (the original's "light particle", there a
@@ -390,6 +393,7 @@ class Decals {
     bool mapOwn = false;    // [tarmac] one of the map's own (laid before the first frame)
     float nearCutoff = 0;   // [decalfade] (SetNearCutoff)
     bool street = false;    // [m1streets] (SetStreet)
+    bool deposit = false;   // a resource deposit's mark (IsDepositMark)
     mutable double seenAt = -1e30;  // [settled] when a view last showed it (Show; seconds of the wall's clock, wall_)
     uint16_t name = 0xffff;         // [settled] a scar's picture's name among scarNames_ (KeepScars)
   };
