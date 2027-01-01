@@ -1284,7 +1284,7 @@ void PageOptions(Draw& d) {
             if (c.absent && c.optional) no_hd = no_hd || c.group == "hd";
             else if (c.local_only && c.state != Choice::Installed) for (const ListPart* q : c.Missing()) gone.push_back(Widen(q->name));
         const float room = kR - lx - 104;
-        std::wstring t = a.list.online.empty() ? L"From the files beside the setup." : L"Not online: from the files beside the setup.";
+        std::wstring t = a.list.online.empty() ? L"From the files beside the setup." : L"No online list: from the files beside the setup.";
         if (!gone.empty()) {
             size_t k = 0;
             std::wstring names;
@@ -2236,6 +2236,10 @@ void Command(App& a, int id) {
     }
     if (id == kIdListSkip) { SkipList(a); return; }
     if (id == kIdListRetry) {
+        // (what the files beside the setup offered goes with their list: "Go on without art" means none of it)
+        a.choices.clear();
+        a.on.clear();
+        a.list = PackList();
         StartList(a);
         return;
     }

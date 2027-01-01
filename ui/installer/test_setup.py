@@ -1300,6 +1300,8 @@ def download_tests(W, setup, dist, faf, logs, inst, rb):
         check("dl K2: a pack that lies there whole installs when it is named", c == 0 and not srv.lines() and records_equal_unpack(t, [doc["packs"][0]["name"]]), f"exit {c}")
         c, t, lt = alone("named_gone", "/packs=" + last)
         check("dl K2: the one that does not is refused (exit 11)", c == 11 and not srv.lines() and "does not lie whole beside the setup" in lt, f"exit {c}")
+        c, t, lt = alone("capitals", "/packs=ALL")
+        check("dl K2: /packs=ALL is the same as all (exit 11)", c == 11 and not srv.lines(), f"exit {c}")
         b = bytearray(open(away + ".away", "rb").read())
         b[len(b) // 2] ^= 1
         open(away, "wb").write(b)
@@ -3442,6 +3444,37 @@ def pieces_tests(W, base_exe, faf, logs, inst, rb):
         check(f"pieces A ({how} textures): back to the version before: the program's files go back, the newer parts stay", c == 0 and open(os.path.join(t, "README.txt"), "rb").read() == b"one\n"
               and is_new(t, how), f"exit {c}")
         srv.stop()
+    # B2. Without a connection, over an install of the version before (GitHub issue 38): a part whose full textures are not among the
+    # files beside the setup stays as it is, and its files are named; with them it is the new one. The list's addresses are never asked.
+    srv = PackServer(pubs[2], os.path.join(Q, "srv_b2.log"))
+    sk = os.path.join(Q, "alone")
+    os.makedirs(sk)
+    shutil.copy(setups[2], sk)
+    doc = json.load(open(os.path.join(pubs[2], "packs.json"), encoding="utf-8"))
+    for q in [q for p in doc["packs_now"] for q in p["parts"]]:
+        q["url"] = srv.list.rsplit("/", 1)[0] + "/" + q["name"]
+    json.dump(doc, open(os.path.join(sk, "packs.json"), "w", encoding="utf-8"))
+    alone = lambda t, n, *more: subprocess.run([os.path.join(sk, "FARemasteredSetup.exe"), *std, "/dir=" + t, "/faf=" + faf, "/log=" + lg(n), *more]).returncode
+    full, standard = fresh("b2_full", "full"), fresh("b2_standard", "standard")
+    was = units(full)
+    hd = [q["name"] for q in new["ut2-hd"]["parts"]]
+    c = alone(full, "b2_none", "/packs=ut2")
+    check("pieces B2: none of the files is there: refused, nothing changed, nothing asked of the net", c == 11 and units(full) == was and not srv.lines(), f"exit {c}")
+    for q in new["ut2"]["parts"]:
+        shutil.copy(os.path.join(pubs[2], q["name"]), sk)
+    for n, more in (("all", ()), ("named", ("/packs=ut2",)), ("offline", ("/offline",))):
+        c = alone(full, "b2_" + n, *more)
+        check(f"pieces B2 ({n}): only the full textures are missing: refused, they are named, nothing changed, nothing asked of the net",
+              c == 11 and units(full) == was and not srv.lines() and all("not beside the setup: " + h in log_text(lg("b2_" + n)) for h in hd), f"exit {c}")
+    c = alone(standard, "b2_std", "/packs=ut2")
+    check("pieces B2: an install with standard textures gets the new version", c == 0 and is_new(standard, "standard") and not srv.lines(), f"exit {c}")
+    c = alone(standard, "b2_std_full", "/packs=ut2", "/textures=full")
+    check("pieces B2: full textures asked for that are not there: refused", c == 11 and is_new(standard, "standard") and not srv.lines(), f"exit {c}")
+    for h in hd:
+        shutil.copy(os.path.join(pubs[2], h), sk)
+    c = alone(full, "b2_full", "/packs=ut2")
+    check("pieces B2: with them there the full install is the new version, full", c == 0 and is_new(full, "full") and not srv.lines(), f"exit {c}")
+    srv.stop()
     # C. Files that are not as the older version left them: one that changes, one that stays, one that goes, one that is new
     # and already there; the update sets every one right.
     t = fresh("c", "full")

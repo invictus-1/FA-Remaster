@@ -490,10 +490,17 @@ std::wstring PartSource(const std::wstring& list_source, const std::string& url)
 // ---- Choices -----------------------------------------------------------------------------------------------------
 
 namespace {
-// Whether a pack may come in pieces: the list names them, no part of it lies beside the setup, and its files are all its own.
+// Whether a pack may come in pieces: the list names them, no part of it lies beside the setup, and its files are all its own
+// (never one of a list that asks nothing of the net).
 bool InPieces(const Choice& c) {
-    return c.listed && !c.beside_matches && c.lp.head_bytes && c.kind != "units-mods" &&
+    return c.listed && !c.local_only && !c.beside_matches && c.lp.head_bytes && c.kind != "units-mods" &&
            std::all_of(c.beside_parts.begin(), c.beside_parts.end(), [](const std::wstring& p) { return p.empty(); });
+}
+// (a list from beside the setup) A part installed with full textures that is due for a new version, and a file of those textures
+// is not here: with the new version they have to be put back, so it stays as it is.
+bool KeptForFull(const std::vector<Choice>& choices, const Choice& c) {
+    return c.local_only && c.state == Choice::Update && c.textures == "full" &&
+           std::any_of(choices.begin(), choices.end(), [&](const Choice& h) { return h.group == "hd" && h.base == c.name && !h.Missing().empty(); });
 }
 }  // namespace
 
@@ -563,14 +570,14 @@ void RefreshChoices(std::vector<Choice>& choices, const std::wstring& setup_dir,
     // (a list from beside the setup: what does not lie there whole is not offered, nor what goes with it. A part whose full
     // textures are missing stays as it is: with the standard ones of its new version it would lose them)
     for (auto& c : choices) c.absent = c.local_only && c.state != Choice::Installed && !c.Missing().empty();
+    for (auto& c : choices)
+        if (KeptForFull(choices, c)) c.absent = true;
     for (bool more = true; more;) {
         more = false;
         for (auto& c : choices)
             if (c.local_only && !c.absent && c.state != Choice::Installed)
                 for (auto& o : choices)
-                    if (o.absent && (std::find(c.needs.begin(), c.needs.end(), o.name) != c.needs.end() ||
-                                     (o.group == "hd" && o.base == c.name && c.state == Choice::Update && c.textures == "full")))
-                        c.absent = more = true;
+                    if (o.absent && std::find(c.needs.begin(), c.needs.end(), o.name) != c.needs.end()) c.absent = more = true;
     }
 }
 
@@ -585,7 +592,7 @@ std::vector<const ListPart*> Choice::Missing() const {
 std::vector<std::string> MissingFiles(const std::vector<Choice>& choices) {
     std::vector<std::string> out;
     for (auto& c : choices)
-        if (c.local_only && c.state != Choice::Installed)
+        if (c.local_only && (c.state != Choice::Installed || std::any_of(choices.begin(), choices.end(), [&](const Choice& b) { return b.name == c.base && KeptForFull(choices, b); })))
             for (const ListPart* q : c.Missing()) out.push_back(q->name + " (" + HumanBytes(q->bytes) + ", " + c.name + (c.optional ? ", optional)" : ")"));
     return out;
 }
@@ -654,12 +661,19 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
     Selection s;
     std::string want = LowerA(want_in);
     std::vector<size_t> asked;
+    // (a list from beside the setup, and a file of what was asked for is not there: not half of it without a word)
+    auto gone = [&](const Choice& c) {
+        s.error = c.name + " does not lie whole beside the setup, and nothing can be downloaded: nothing was installed. Put the missing files there, or name the packs to install (/packs=)";
+        s.code = kExitListUnreachable;
+        return s;
+    };
     auto usable = [](const Choice& c) { return !c.old_hd && !c.absent && (c.listed || (c.beside && c.disk.ok)); };
     if (want == "all") {
         // "all" is every pack of the list that is not optional. A pack beside the setup that the list does not name
         // (or with no list at all) is installed only when it is named: a file lying in a Downloads folder is not
         // chosen for the player.
         for (size_t i = 0; i < choices.size(); ++i) {
+            if (choices[i].absent && !choices[i].optional) return gone(choices[i]);
             if (choices[i].listed && !choices[i].optional) asked.push_back(i);
             else if (choices[i].beside && choices[i].disk.ok && !choices[i].listed)
                 s.lines.push_back(choices[i].name + ": beside the setup but not in the list: not chosen (name it with /packs= to install it)");
@@ -687,7 +701,7 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
                 return s;
             }
             if (choices[hit].old_hd) { s.error = "the pack " + n + " belongs to an older " + choices[hit].base + " than the one installed here"; s.code = kExitPackRefused; return s; }
-            if (choices[hit].absent) { s.error = "the pack " + n + " does not lie whole beside the setup, and there is no connection to fetch the rest"; s.code = kExitListUnreachable; return s; }
+            if (choices[hit].absent) return gone(choices[hit]);
             if (!usable(choices[hit])) { s.error = "the pack " + n + " is refused: " + choices[hit].disk.problem; s.code = kExitPackRefused; return s; }
             asked.push_back(hit);
         }
@@ -697,12 +711,14 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
     {
         const std::vector<size_t> named = asked;
         auto in = [](const std::vector<size_t>& v, size_t k) { return std::find(v.begin(), v.end(), k) != v.end(); };
-        if (so.ultra)
+        if (so.ultra) {
             for (size_t k = 0; k < choices.size(); ++k)
-                if (choices[k].group == "ultra" && usable(choices[k]) && !in(asked, k)) {
+                if (choices[k].group == "ultra" && choices[k].absent) return gone(choices[k]);
+                else if (choices[k].group == "ultra" && usable(choices[k]) && !in(asked, k)) {
                     asked.push_back(k);
                     s.lines.push_back(choices[k].name + ": chosen, the 8k ground (/ultraground)");
                 }
+        }
         std::vector<size_t> more, bases = asked;
         // (and the packs all of those need that go into this run with them, a part that is due for its new version among them: it was full,
         // it stays full. Not through an hd pack to a base that is here and stays as it is: the order's own rule, below)
@@ -728,7 +744,8 @@ Selection Select(const std::vector<Choice>& choices, const std::string& want_in,
             if (!full) continue;
             bool there = false;
             for (size_t k = 0; k < choices.size(); ++k)
-                if (choices[k].group == "hd" && choices[k].base == b.name && usable(choices[k])) {
+                if (choices[k].group == "hd" && choices[k].base == b.name && choices[k].absent && so.textures == "full") return gone(choices[k]);
+                else if (choices[k].group == "hd" && choices[k].base == b.name && usable(choices[k])) {
                     there = true;
                     if (in(asked, k) || in(more, k)) continue;
                     more.push_back(k);
@@ -987,7 +1004,8 @@ Fetched FetchPack(Http& http, const Choice& c, const std::wstring& work, Progres
         if (found) continue;
         if (c.local_only) {
             out.code = kExitPartFailed;
-            out.error = "the file " + q.name + " beside the setup is damaged or was changed (its sha256 is not the list's): please fetch it again";
+            const bool there = k < c.beside_parts.size() && FileSize(c.beside_parts[k]) == q.bytes;
+            out.error = "the file " + q.name + (there ? " beside the setup is damaged or was changed (its sha256 is not the list's): please fetch it again" : " is not beside the setup any more");
             return out;
         }
         std::wstring src = PartSource(c.list_source, q.url);
@@ -1728,6 +1746,7 @@ InstallResult RunWithDownloads(const Payload& given, InstallOptions opt, const s
         const double tp = Now();
         Fetched f = FetchPack(http, c, work, prog, opt.test_cancel_after);
         if (!f.ok) {
+            if (c.local_only && !f.cancelled) return fail(f.code, "The art could not be read: " + f.error + ". Nothing was installed or changed.");
             for (size_t m = k; m < cs.size(); ++m) if (cs[m].listed && !cs[m].beside_matches) res.missing.push_back(cs[m].name);
             res.downloaded = prog.dl_done;
             res.download_seconds = Now() - td;

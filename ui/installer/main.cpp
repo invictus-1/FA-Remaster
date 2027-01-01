@@ -213,17 +213,7 @@ int SilentInstall(const Args& a) {
     SelectOptions so;
     so.textures = a.textures;
     so.ultra = a.ultraground;
-    if (list.beside) {
-        const std::vector<std::string> gone = MissingFiles(choices);
-        for (auto& m : gone) Log("not beside the setup: %s", m.c_str());
-        // (every part of the list was asked for: not half of it without a word)
-        const bool all = !a.has_packs || Narrow(a.packs) == "all";
-        for (auto& c : choices)
-            if (c.absent && ((all && !c.optional) || (c.group == "hd" && a.textures == "full") || (c.group == "ultra" && a.ultraground))) {
-                Log("packs: %zu file(s) of the list do not lie beside the setup, and there is no connection: nothing was installed. Put them there, or name the packs to install (/packs=)", gone.size());
-                return kExitListUnreachable;
-            }
-    }
+    for (auto& m : MissingFiles(choices)) Log("not beside the setup: %s", m.c_str());
     Selection sel = Select(choices, a.has_packs ? Narrow(a.packs) : "all", lp, so);
     for (auto& l : sel.lines) Log("%s", l.c_str());
     if (!sel.error.empty()) { Log("packs: %s", sel.error.c_str()); return sel.code; }
