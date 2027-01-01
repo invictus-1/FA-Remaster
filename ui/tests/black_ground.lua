@@ -2,7 +2,8 @@
 -- picture and on the minimap; its own surroundings are not; a watcher without an army sees all of it. With /seen (a session with
 -- the game's usual value) nothing is black. /save <name>
 -- writes a saved game at the end; begun in the menus with /load <name> or /replay <a copy of a recording> the same is asked of
--- the loaded game or the replay (suite/black_ground.sh). The world is drawn:  game black_ground session_ai_cheats_black.lua black_ground 6000
+-- the loaded game or the replay (suite/black_ground.sh); with /jump <a recording> /then that match is jumped through: on to where
+-- the commander has left his first place, and back to before (this file runs again in the new interface). The world is drawn:  game black_ground session_ai_cheats_black.lua black_ground 6000
 local failed = 0
 local function check(what, ok, got)
     if ok then
@@ -18,7 +19,7 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then  -- (the menu
     ForkThread(function()
         WaitSeconds(0.5)
         local ok
-        if Arg("/load") then ok = LoadSavedGame(File(Arg("/load"))) else ok = LaunchReplaySession(Arg("/replay")) end
+        if Arg("/load") then ok = LoadSavedGame(File(Arg("/load"))) else ok = LaunchReplaySession(Arg("/replay") or Arg("/jump")) end
         check("it starts from the menus", ok and true or false, ok)
         if not ok then
             LOG("TEST done: " .. failed .. " failed")
@@ -68,6 +69,43 @@ ForkThread(function()
         end
         return sum / n
     end
+    if Arg("/jump") then
+        local Timeline = import("/moho64ui/lua/timeline.lua")
+        local function land()
+            for i = 1, 1200 do
+                local s = moho64ui_ReplayTimeline()
+                if s and not s.seeking then break end
+                WaitSeconds(0.1)
+            end
+            WaitSeconds(1.5)
+        end
+        local was, now = GetPreference("black_ground_was"), GetPreference("black_ground_now")
+        land()
+        if not GetPreference("black_ground_phase") then
+            ConExecute("SetFocusArmy 0")
+            SetPreference("black_ground_phase", 2)
+            SavePreferences()
+            WaitSeconds(1)
+            check("the place the commander goes to is black at first", bright(now) < 8, bright(now))
+            check("the jump forward is taken", moho64ui_ReplaySeek(now[4]), now[4])
+            land()
+            local b, n = bright(was), bright(now)
+            check("after it his first place is known, dim", b > 9 and b < 45, b)
+            check("and the place he is at is light", n > 20, n)
+            ConExecute("SetFocusArmy 0")  -- (the recording may be over here: then the whole map is shown)
+            WaitSeconds(1)
+            if failed == 0 then Timeline.Seek(60) return end
+        else
+            check("the jump back lands", GameTick() < now[4] - 20, GameTick())
+            check("the army watched is kept", GetFocusArmy() == 1, GetFocusArmy())
+            local b, n = bright(was), bright(now)
+            check("after it his first place is light", b > 20, b)
+            check("and the place he goes to later is black again", n < 8, n)
+        end
+        LOG("TEST done: " .. failed .. " failed")
+        ExitApplication()
+        return
+    end
     local near, away = bright(p), bright(far)
     local dot = onMinimap(far)
     if black then check("and black on the minimap", dot < 14, dot) else check("and dim on the minimap", dot > 20, dot) end
@@ -92,12 +130,31 @@ ForkThread(function()
     WaitSeconds(1)
     local watched = bright(far)
     check("a watcher without an army sees it", watched > 25, watched)
+    local spot  -- (the deposit nearest to the far place, which the army has not seen)
+    for _, d in GetDepositsAroundPoint(far[1], far[3], 3000, 1) do if not spot or d.Dist < spot.Dist then spot = d end end
+    local function icon()  -- the brightest point round the deposit's place, seen from high up: its icon, where it has one
+        local at = {(spot.X1 + spot.X2) / 2, far[2], (spot.Z1 + spot.Z2) / 2}
+        cam:SnapTo(at, nil, 300)
+        WaitSeconds(1.5)
+        local s, most = view:Project(at), 0
+        for x = -16, 16, 2 do
+            for y = -16, 16, 2 do
+                local px = moho64ui_PixelAt(view.Left() + s[1] + x, view.Top() + s[2] + y)
+                for i = 3, 7, 2 do most = math.max(most, tonumber(string.sub(px, i, i + 1), 16)) end
+            end
+        end
+        return most
+    end
+    local shown = icon()
+    check("a deposit has its icon for the watcher", shown > 120, shown)
     local all = deposits()
     if black then check("the army knows few of the deposits, a watcher all", known > 0 and known < all / 2, known .. " of " .. all)
     else check("the army knows every deposit", known == all, known .. " of " .. all) end
     ConExecute("SetFocusArmy 0")
     WaitSeconds(1)
     local again = bright(far)
+    local left = icon()
+    if black then check("no icon stands on black ground", left < 16, left) else check("and for the army", left > 120, left) end
     check("back with the army it is as before", math.abs(again - away) < 6, again)
     -- ground once seen stays known: after the commander has gone, for a watcher who comes back, and in the saved game
     if Arg("/load") then
@@ -135,6 +192,8 @@ ForkThread(function()
         b = bright(p)
         check("back with the army it is known", b > 9, b)
         SetPreference("black_ground_was", {p[1], p[2], p[3]})
+        local q = start:GetPosition()
+        SetPreference("black_ground_now", {q[1], q[2], q[3], GameTick()})
         SavePreferences()
         import("/lua/ui/game/gamemain.lua").QuickSave(Arg("/save"))
         local written
