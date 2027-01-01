@@ -734,7 +734,10 @@ struct EffectsState {
 };
 EffectsState& ES(const Sim& sim) {
   Sim& s = const_cast<Sim&>(sim);  // (the views come through a const sim; the lists are the sim's own)
-  if (!s.effectsState) s.effectsState = std::make_shared<EffectsState>();
+  if (!s.effectsState) {
+    const simheap::InGame inGame(&s);  // (a view may be the first to ask: a saved game holds the lists)
+    s.effectsState = std::make_shared<EffectsState>();
+  }
   return *s.effectsState;
 }
 

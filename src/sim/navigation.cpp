@@ -11,6 +11,7 @@
 
 #include "core/log.h"
 #include "core/profile.h"
+#include "core/sim_heap.h"
 #include "core/trace.h"
 #include "core/workers.h"
 #include "sim/terrain.h"
@@ -249,6 +250,7 @@ void PathGrid::TerrainChanged(int vx0, int vz0, int vx1, int vz1) {
 
 void PathGrid::ApplyTerrainChanges() const {
   if (!pendingAny_) return;
+  const simheap::InGame inGame(this);  // (as Navigation::Grid)
   // (a grid read first inside a parallel task would take its pending changes there, on several threads at once: the
   // stages that read grids on the pool take them first, Navigation::ApplyTerrainChanges. Said once, as a bug)
   if (InParallelTask()) {
@@ -472,6 +474,7 @@ bool Navigation::AnyStructureIn(int x0, int z0, int x1, int z1, uint8_t occ) con
 const PathGrid* Navigation::Grid(const NamedFootprint& fp) {
   if (!map_) return nullptr;
   if (const PathGrid* made = GridMade(fp)) return made;
+  const simheap::InGame inGame(this);  // (a host's question may be the first to need this grid)
   const std::string key = GridKey(fp);
   if (InParallelTask()) NoteLazyFillInTask("Navigation::Grid");
   MOHO_ZONE("path grid made");

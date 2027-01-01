@@ -74,6 +74,11 @@ void ReconGridPoints(const Sim& sim, int a, int w, int h, int water, std::vector
 // ... and of an entity: 0xF for the army's own and its allies', a unit's held recon flags (Unit::recon), the
 // point's answer for anything else.
 uint32_t ReconOfEntity(const Sim& sim, int a, const Entity* e);
+// The lobby option FogOfWar "unexplored": is ground never seen kept apart in this game; and, for the wrecks' seen sets, the bits
+// of (*seen)[i] taken out whose army (or an ally of now) has not explored pts[i] (ArmyIntel::everSeen: a script's look at the
+// whole map does not explore; with the army's fog taken off nothing is taken out). Without the option: false, nothing done.
+bool KeepsUnexplored(const Sim& sim);
+void OnlyExplored(const Sim& sim, const std::vector<Vec3>& pts, std::vector<uint32_t>* seen);
 // For the wrecks' seen sets (Sim::collectPropsSeen, sim/sim_view.cpp): out[i] = the armies (bit a for army index a,
 // a < 32) for which ReconAtPoint(sim, a, pts[i], 0) has the seen bit 8 now: the same rules on the same floats (the
 // army's and its allies' vision, the army's own vision counter-intel unless omni sees there; 0 outside the map),
