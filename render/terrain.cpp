@@ -2689,12 +2689,13 @@ void Terrain::Remaster(const MapData& m, std::vector<std::string>* arh) {
   if (layers.kind != JsonValue::Object && !looks.Materials()) return;
   groundByMap_ = layers.kind == JsonValue::Object && remap["maps"][lower(mapPath)].kind != JsonValue::Object;  // [ownupper]
   mapDecalsGiven_ = layers["decals"].StringOr(std::string());  // (which of the map's own decals are drawn, where it says)
-  if (!pack && mapDecalsGiven_ != "own") mapDecalsGiven_.clear();  // (only "own" does not hang on our ground being there)
+  const bool ownDecals = mapDecalsGiven_ == "own" || mapDecalsGiven_ == "mixed";  // [mixeddecals]
+  if (!pack && !ownDecals) mapDecalsGiven_.clear();  // (only those two do not hang on our ground being there)
   for (const auto& [theirs, given] : layers["decal_pictures"].members) {  // [owndecals]
     constexpr const char* kOwnPictures = "/maps/vx_core/";
     std::string ours = moho::Vfs::Normalize(given.StringOr(std::string()));
     if (!ours.starts_with(kOwnPictures) || !ours.ends_with(".dds") || !textures_->Exists(ours)) {
-      if (mapDecalsGiven_ == "own") fprintf(stderr, "render: the decal picture %s of %s is not installed: its decals are not laid\n", given.StringOr("(no name)").c_str(), mapPath.c_str());
+      if (ownDecals) fprintf(stderr, "render: the decal picture %s of %s is not installed: its decals are not laid\n", given.StringOr("(no name)").c_str(), mapPath.c_str());
       ours.clear();
     }
     mapDecalPictures_[moho::Vfs::Normalize(theirs)] = ours;

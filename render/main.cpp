@@ -28,11 +28,12 @@
 // --emit <emitter>  plays that particle emitter of the game over and over where placed units would stand
 //           (a name such as destruction_explosion_fire_01, or a blueprint's path); may be given several times
 // --emit-scale <n>  the size those emitters are played at
-// --map-decals normals|all|albedo|off|corner|own  which of the map's decals are drawn (without it: as the map's entry in
+// --map-decals normals|all|albedo|off|corner|own|mixed  which of the map's decals are drawn (without it: as the map's entry in
 //           the remastered ground's remap.json says, "decals", else normals): normals (the default: only
 //           the sculpting of cliffs and erosion), all (also the painted ground details, which as drawn
 //           today make the ground too busy), albedo (those alone), off; own: the normal ones the map's entry has a picture of
-//           ours for ("decal_pictures"), laid with it; corner: all, with a decal's position
+//           ours for ("decal_pictures"), laid with it; mixed: those, and the other normal ones with the
+//           game's own picture, as with normals; corner: all, with a decal's position
 //           taken as its corner (for finding out what the map file means)
 // --decal-turn 1|-1, --decal-range <n>  which way a map decal's heading turns; a factor on the distance up
 //           to which the map's decals are drawn

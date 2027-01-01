@@ -457,24 +457,30 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     wear.ForgetGround();  // [unit dirt] (the ground's kinds under the units: worked out again the first frame it is on)
     // the map's own decals: albedo ones (pictures over the ground's colour) and normal ones (its sculpting)
     decals.hotMetal = false;  // (hot metal: the map's own scorches are no fresh marks; Begin sets it again)
-    const std::string mapDecals = !options.mapDecals.empty() ? options.mapDecals
+    std::string mapDecals = !options.mapDecals.empty() ? options.mapDecals
                                   : !mapDecalsWanted.empty() ? mapDecalsWanted  // [maptool]
                                   : !terrain.MapDecalsGiven().empty() ? terrain.MapDecalsGiven() : std::string(legacyMap && coreMap ? "all" : "normals");  // ([legacycore] the painted ones too, as the original lays them)
+    if (const std::string_view known[] = {"normals", "all", "albedo", "off", "own", "mixed", "corner"}; std::find(std::begin(known), std::end(known), mapDecals) == std::end(known)) {
+      fprintf(stderr, "render: the map's decals \"%s\": not a word known here, laid as with \"normals\"\n", mapDecals.c_str());  // [mixeddecals]
+      mapDecals = "normals";
+    }
     if (mapDecals != "off") {
-      int laid = 0;
+      int laid = 0, withOurs = 0;
       for (const MapDecal& d : map.decals) {
         if (d.type != 1 && d.type != 2) continue;
         if (!options.decalFilter.empty() && d.textures[0].find(options.decalFilter) == std::string::npos) continue;
         // [m1streets] (with the default mode, the normal decals alone: the albedo decals the map's look file names as its
         // streets laid too)
-        const bool own = mapDecals == "own";  // [owndecals] (the decals the map's entry has a picture of ours for, laid with it; no other)
+        const bool mixed = mapDecals == "mixed";         // [mixeddecals] (as "own", and the relief ones without a picture of ours as with "normals")
+        const bool own = mapDecals == "own" || mixed;  // [owndecals] (the decals the map's entry has a picture of ours for, laid with it; no other)
         const bool street = (mapDecals == "normals" || own) && d.type == 1 && mapLook.Street(d.textures[0]);
         if ((mapDecals == "albedo" && d.type != 1) || (mapDecals == "normals" && d.type != 2 && !street)) continue;  // one kind alone
         const std::string* picture = &d.textures[0];
         if (own && !street) {
           const auto ours = terrain.MapDecalPictures().find(moho::Vfs::Normalize(d.textures[0]));
-          if (ours == terrain.MapDecalPictures().end() || ours->second.empty()) continue;  // (not named, or ours not installed: never the game's)
-          picture = &ours->second;
+          const bool named = ours != terrain.MapDecalPictures().end();
+          if (named ? ours->second.empty() : !(mixed && d.type == 2)) continue;  // (named, but ours not installed: never the game's; not named: a relief one of "mixed" alone)
+          if (named) picture = &ours->second, ++withOurs;
         }
         const float heading = d.rotation.y * options.decalTurn;
         Vec3 centre = d.position;
@@ -491,6 +497,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
         if (ok) ++laid;
       }
       printf("render: %d of the map's %zu decals laid\n", laid, map.decals.size());
+      if (withOurs) printf("render: of them with a picture of ours: %d (\"%s\")\n", withOurs, mapDecals.c_str());  // [mixeddecals]
     }
     for (const auto& cube : map.environmentCubemaps)
       if (cube.first == "<default>") environment_ = textures.Get(cube.second);
