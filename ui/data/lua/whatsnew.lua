@@ -9,6 +9,8 @@ local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
     { date = "2026-12-31", lines = {
+        -- (stays the first line of the newest entry until the release: the launcher shows that one beside its Update button)
+        "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
         "We went through the original again, point by point: what it shows over the battlefield, what a click finds and what you hear. The changes below bring this game closer to it. Several were asked for on GitHub, thank you!",
         "The bars over units have the original's height, colours and order, and aircraft show their fuel.",
         "Units that are still being built and aircraft aboard a carrier have no icon, and the icon under the mouse stands above all others.",
@@ -24,7 +26,6 @@ Entries = {
         "Sound: when many units fire at the same moment, the same shot plays once and not many times over. A large base hums more quietly, and the sound stops while the game is minimised.",
         "Fixed: without FAF, buildings made no working sound. In a replay with FAF, buildings of an army you no longer looked through could still be heard.",
         "Fixed: in rare cases the game crashed when you left a match loaded from a saved game.",
-        "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
         "Fixed: with Map Edge on the original's machinery, some of the trees on the map lay bent to the ground.",
     } },
     { date = "2026-12-30", lines = {
