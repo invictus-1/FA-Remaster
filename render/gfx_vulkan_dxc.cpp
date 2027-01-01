@@ -458,8 +458,8 @@ std::string CacheFile(const std::string& cacheDir, const char* version, const st
 }
 
 bool ReadWhole(const std::string& path, std::vector<uint8_t>* out);
-// [firststart] (gfx_vulkan_dxc.h) the shipped folder; a cached shader read from the player's cache, else from there under
-// the same name; whether one of the two has it
+// [firststart] (gfx_vulkan_dxc.h) the shipped folder; a cached shader read from there, else from the player's cache under
+// the same name ([shippedfirst]); whether one of the two has it
 std::string gShipped;
 std::mutex gDistrustedLock;
 std::set<std::string> gDistrusted;  // [lightcheck] (ForgetDxil: once a run; the shipped copy is not taken again either)
@@ -487,10 +487,26 @@ void DateRead(const std::string& cached) {
   const auto was = std::filesystem::last_write_time(p, ec);
   if (!ec && now - was > std::chrono::hours(24)) std::filesystem::last_write_time(p, now, ec);
 }
+// [shippedfirst] Whether a compiled shader's file looks whole: it starts as one, DXIL says its own size and does not end in
+// noughts alone (a power cut's; those shipped end in 12 at most), SPIR-V ends with its last function's end.
+bool LooksWhole(const std::vector<uint8_t>& b) {
+  uint32_t word = 0;
+  if (b.size() < 64) return false;
+  if (std::memcmp(b.data(), "DXBC", 4) == 0) {
+    std::memcpy(&word, b.data() + 24, 4);
+    return word == b.size() && std::any_of(b.end() - 64, b.end(), [](uint8_t v) { return v != 0; });
+  }
+  std::memcpy(&word, b.data(), 4);
+  if (word != 0x07230203u || b.size() % 4 != 0) return false;
+  std::memcpy(&word, b.data() + b.size() - 4, 4);
+  return word == ((1u << 16) | 56u);
+}
+// [shippedfirst] The shipped one comes first, the player's own only where none is shipped (or it is not whole): 1.0 kept what ANY
+// compiler library made under plain names, so a store filled then may hold another library's under the name of a shipped one.
 bool ReadCached(const std::string& cached, std::vector<uint8_t>* out) {
-  if (!Damaged(cached) && ReadWhole(cached, out)) return DateRead(cached), true;
   const std::string shipped = ShippedName(cached);
-  return !shipped.empty() && ReadWhole(shipped, out);
+  if (!shipped.empty() && ReadWhole(shipped, out) && LooksWhole(*out)) return true;
+  return !Damaged(cached) && ReadWhole(cached, out) && (DateRead(cached), true);
 }
 bool CachedThere(const std::string& cached) {
   for (const std::string& path : {cached, ShippedName(cached)}) {
