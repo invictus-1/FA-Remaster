@@ -158,6 +158,10 @@ Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& ch
                 return (size_t)SIZE_MAX;
             };
             const size_t b = at([&](const Choice& c) { return c.name == name; });
+            if (b == SIZE_MAX && list->waiting.count(name)) {
+                p.left_out += (p.left_out.empty() ? "" : " ") + std::string("The part ") + name + " was left as it is: the one offered for download needs the new version. Update first.";
+                continue;
+            }
             if (b == SIZE_MAX) return fail(kExitPackRefused, "The part " + name + " is damaged, and the list does not name it any more: take it away under Parts.");
             const size_t h = choices[b].textures == "full" ? at([&](const Choice& c) { return c.group == "hd" && c.base == name; }) : SIZE_MAX;
             // (never the older one in its place without a word: the rest is put right, and this one named)

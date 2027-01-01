@@ -400,7 +400,7 @@ const char* const kPackJsonFields[] = {"format", "name", "kind", "root", "made",
                                        "game_models", "game_moves", "effect_pictures", "effect_builds", "stock_builds",
                                        "game_ground_checked", "maps_licence_checked", "maps_stock_heights", "maps_stock_data",
                                        "maps_stock_skeleton", "lab_only", "side_maps", "scenery", "ground_table", "ground_table_core",
-                                       "ground_materials", "ground_materials_needed"};
+                                       "ground_materials", "ground_materials_needed", "needs_program"};
 
 // Reads and checks a pack as ui/tools/package.py `pack` writes it and `unpack` (install_zip, the reference) reads it:
 // pack.json ("fapack 1" or "fapack 2", a known kind whose "root" is the kind's folder, a name usable as a file name,
@@ -425,6 +425,10 @@ static bool ValidatePack(ZipReader& z, PackInfo& info, Json* pack_json, std::vec
     info.format = format == "fapack 2" ? 2 : 1;
     info.group = info.format == 2 ? j.Str("group") : "";
     if (info.group != "" && info.group != "hd" && info.group != "ultra") { info.problem = "Its group \"" + Printable(info.group) + "\" is not one this setup knows."; return false; }
+    if (j.Find("needs_program") && (j.Int("needs_program", -1) < 0 || j.Int("needs_program", -1) > kProgram)) {
+        info.problem = "It needs a newer FA Remastered than this one.";
+        return false;
+    }
     info.base = j.Str("base");
     info.hd_pack = j.Str("hd_pack");
     // (words for a page: printable, cut short; the window falls back to the name, and to the kind's word)

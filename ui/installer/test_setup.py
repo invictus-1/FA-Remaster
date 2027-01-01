@@ -2521,6 +2521,48 @@ def pack2_tests(W, base_exe, faf, logs, inst):
               c1 == 0 and c2 == 0 and vc == 0 and "ut2: textures standard" in vo and not any("ut2-hd" in l for l in srv.lines()[n0:]), f"exits {c1} {c2}; verify {vc}")
     finally:
         srv.stop()
+    # ---- a part that is NEW here and only needed by the one asked for: with the textures the install has (until 2027-01-01 always standard)
+    more, pub3 = os.path.join(P2, "more_work"), os.path.join(P2, "pub3")
+    tp2.unit(more, "UEL0201", seed=210)
+    n1, _ = package("pack", "--kind", "units", "--from", more, "--out", os.path.join(new_, "ut3.fapack"), "--made", MADE, "--split-top", os.path.join(new_, "ut3-hd.fapack"))
+    n2, _ = publish("--packs", *[os.path.join(out, f) for f in ("ut2.fapack", "ut2-hd.fapack", "whole.fapack")], os.path.join(new_, "ut3.fapack"), os.path.join(new_, "ut3-hd.fapack"),
+                    "--requires", "whole=ut3", "--out", pub3, "--part-bytes", str(1 << 20))
+    srv = PackServer(pub3, os.path.join(P2, "srv3.log"))
+    try:
+        for have, word, want in (("full", "", "full"), ("standard", "", "standard"), ("full", "standard", "standard")):
+            t5 = os.path.join(inst, "p2_new_" + have + word)
+            c1, _ = run(sx, *std, "/dir=" + t5, "/faf=" + faf, "/offline", "/packs=ut2", "/textures=" + have, "/log=" + os.path.join(pl, "new1.log"))
+            n0 = len(srv.lines())
+            c2, _ = run(sdx, *std, "/dir=" + t5, "/faf=" + faf, "/list=" + srv.list, "/packs=whole", *(["/textures=" + word] if word else []), "/log=" + os.path.join(pl, "new2.log"))
+            vc, vo = verify_text(t5)
+            check(f"p2 14: a pack added that needs a part new here, over {have} textures{' with /textures=' + word if word else ''}: the new part is {want}, the other stays {have}",
+                  n1 == 0 and n2 == 0 and c1 == 0 and c2 == 0 and vc == 0 and "ut3: textures " + want in vo and "ut2: textures " + have in vo
+                  and any("ut3-hd" in l for l in srv.lines()[n0:]) == (want == "full"), f"exits {n1} {n2} {c1} {c2}; verify {vc}")
+        # ---- three lists in one, and a pack that needs a newer program: it and what requires it are left out, the rest goes on
+        lp = os.path.join(pub3, "packs.json")
+        doc = json.load(open(lp, encoding="utf-8"))
+        full = doc["packs"]
+        for p in full:
+            if p["name"] == "ut3":
+                p["needs_program"] = 99
+        write(lp, json.dumps({**doc, "packs": [], "packs_now": [], "packs_all": full}).encode())
+        t6 = os.path.join(inst, "p2_program")
+        c1, _ = run(sdx, *std, "/dir=" + t6, "/faf=" + faf, "/list=" + srv.list, "/packs=all", "/log=" + os.path.join(pl, "prog1.log"))
+        vc, vo = verify_text(t6)
+        c2, _ = run(sdx, *std, "/dir=" + t6, "/faf=" + faf, "/list=" + srv.list, "/packs=whole", "/log=" + os.path.join(pl, "prog2.log"))
+        here = sorted(f for f in os.listdir(os.path.join(t6, "packs")) if f.endswith(".json"))
+        check("p2 15: packs_all is read before the two others; a pack that needs a newer program is not taken, nor the one that requires it; the rest is",
+              c1 == 0 and vc == 0 and here == ["ut2.json"] and log_text(os.path.join(pl, "prog1.log")).count("needs a newer program than this: not offered") == 3, f"exit {c1}; verify {vc}; {here}")
+        check("p2 15: asked for by name: refused in words, nothing taken", c2 != 0 and "needs a newer FA Remastered than this one" in log_text(os.path.join(pl, "prog2.log")), f"exit {c2}")
+        for p in full:
+            if p["name"] == "ut3":
+                p["needs_program"] = 12
+        write(lp, json.dumps({**doc, "packs": [], "packs_all": full}).encode())
+        c3, _ = run(sdx, *std, "/dir=" + t6, "/faf=" + faf, "/list=" + srv.list, "/packs=whole", "/log=" + os.path.join(pl, "prog3.log"))
+        vc, _ = verify_text(t6)
+        check("p2 15: one that needs this program: taken", c3 == 0 and vc == 0 and os.path.isfile(os.path.join(t6, "packs", "ut3.json")), f"exit {c3}; verify {vc}")
+    finally:
+        srv.stop()
 
 
 def round4_tests(W, setup, base_exe, faf, logs, inst):

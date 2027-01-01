@@ -19,12 +19,19 @@
 // last, and the directory), then only the entries whose files are not in the install folder as they are to be. "from"
 // says about how much that is, per earlier version: [ { "sha256", "bytes", "writes" } ]. A list may carry its packs
 // under "packs_now" and, under "packs", those of an earlier release: a launcher that does not know the pieces yet then
-// finds its packs up to date, fetches the program alone, and the launcher that comes with it offers the rest.
+// finds its packs up to date, fetches the program alone, and the launcher that comes with it offers the rest. Since
+// 2027-01-01 (1.2) the whole set of a release stands under "packs_all" ("packs_now" stays 1.1's), and a pack may say the program it
+// needs at least: "needs_program", a whole number (absent: any). One that needs a newer program than this is not offered,
+// nor what requires it: the program is updated first, and the launcher that comes with it offers them.
 #pragma once
 #include "install.h"
 #include "net.h"
 
 namespace fas {
+
+// The number of this release's program (1.2: 12, 1.3: 13; before 1.2 none was told). The Linux package's manifest.json says the
+// same under "program".
+constexpr int kProgram = 12;
 
 struct ListPart {
     std::string name, sha256, url;
@@ -80,6 +87,7 @@ struct PackList {
     std::wstring source;     // what was asked for (an address or a file)
     std::string made, commit;
     std::vector<ListPack> packs;
+    std::set<std::string> waiting;  // packs of the list that need a newer program than this, and what requires them: left out of `packs`
     CoreEntry core;          // (core.ok false: the list names no program, or not one that can be read)
 };
 
