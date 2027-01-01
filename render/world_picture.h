@@ -228,6 +228,19 @@ class WorldPicture {
     int frames = 0;
   };
   WarmNumbers LastWarmNumbers() const;
+  // [settingshold] The player's graphics settings changed in a running game: the host calls this right BEFORE it gives the new
+  // ones to the picture and its world (between frames), and then draws on as always. What they need for the first time was
+  // made in the first frame that wanted it, one after the other on the frames' thread (Low to Ultra on a GTX 1080: one frame
+  // of 42 s). Now the picture as it is (drawn once more here, with the settings as they still are) stays on the window under
+  // the host's interface while the world is drawn unseen with the new ones (as WarmShown: the pipelines on the device's own
+  // threads, none waited for), and DrawToWindow shows the world again once all is there. Where nothing new is needed that is
+  // a few frames. Called again meanwhile (another change): the same picture stays, what is newest is made ready. The game
+  // goes on; of its effects meanwhile only what lasts is kept (as with the world not shown). After a minute the world is
+  // shown in any case, waiting for what is missing as before. Nothing: no world shown, a photo being made. (Draw, without a
+  // window: hands out its last picture meanwhile.)
+  void HoldForSettings();
+  // For how long the picture has been held by it now, in seconds (0: it is not), for the host's line about it.
+  double SettingsHeld() const;
   // [ui 39] While on, the lighting bundles' Set* calls (SetAtmosphere, SetSoftShadows, SetRayTracing, SetRayReflections,
   // SetWeatherEffects, SetGroundDetail, SetFrameGeneration, SetHiddenOutlines) are kept for the next map and not laid on
   // the world shown: give a game's looks with it on, then BeginMap, so that the map opens and is warmed with them (its

@@ -195,6 +195,24 @@ void WorldLooks(render::World& w, const LookSettings& looks, bool photoLook) {
     if (w.photoLook.on) w.photoLook.Named(kNames[looks.photoLook]);
   }
 }
+// Whether `b` asks the picture for something `a` does not that it may have to make first (the graphics settings changed in
+// a match: Picture::SetScene, the renderer's WorldPicture::HoldForSettings). Left out: Look, Unit Models and Map Edge
+// (each has its own way in a match), plain numbers (strengths, brightness) and what is the interface's.
+bool NewForPicture(const LookSettings& a, const LookSettings& b) {
+  auto made = [](const LookSettings& l) {
+    return std::make_tuple(
+        std::make_tuple(l.remasteredEffects, l.effectsQuality, l.tracers, l.richGround, l.snowTracks, l.upscale < 1, l.temporalUpscale, l.atmosphere,
+                        l.softShadows, l.rayTracing, l.weatherEffects, l.RealOcean(), l.groundDetail, l.frameGeneration, l.waterRipples, l.lens,
+                        l.battleEffects, l.energyShields, l.hiddenOutlines, l.denseShields),
+        std::make_tuple(l.lightPrototype, l.strongWaterMirror, l.snowBake, l.contrailVapour, l.outsideShadows, l.softScorch, l.oceanGlitter, l.shoreSoak,
+                        l.remasteredGate, l.ghostLook, l.cloakLook, l.stealthLook, l.calmVeil, l.seaSparkle, l.clearWater, l.shipMotion, l.clearStreams,
+                        l.shipWaves, l.unitDetail, l.fineMetal),
+        std::make_tuple(l.cloudLayout, l.aeonBuild, l.seraBuild, l.DeepCloudsLook(), l.effectsLight, l.shallowLight, l.openSea, l.stormCells,
+                        l.starryNight, l.warpInColours, l.waterFxMirror, l.shieldBend, l.photoLook, l.fidelity, l.shadows, l.bloom, l.sharpen > 0,
+                        l.wreckPoses, l.season));
+  };
+  return made(a) != made(b);
+}
 // The renderer's looks of 2026-12-22 (its requests 104 and 107), kept by the picture for every world it opens. Light in the
 // Shallows and Open Sea are built into the water as a map opens: a change shows from the next one.
 void NewLooks(render::WorldPicture& p, const LookSettings& looks) {
@@ -897,6 +915,7 @@ struct GameSession::Picture : WorldSource {
       if (!said) Logf(LogLevel::Info, "moho64ui: FSR 3 / Frame Generation switched off in this picture: kept on until the next map (its anti-aliasing is chosen when a map opens)");
       said = true;
     }
+    if (lookApplied && NewForPicture(lookNow, looks)) picture.HoldForSettings();  // (before any of them is given: the last picture stays until they are ready)
     if (!lookApplied || looks.remasteredEffects != lookNow.remasteredEffects) picture.SetRemasteredEffects(looks.remasteredEffects);
     if (!lookApplied || looks.effectsQuality != lookNow.effectsQuality) picture.SetEffectsQuality(looks.effectsQuality);
     if (!lookApplied || looks.upscale != lookNow.upscale) picture.SetUpscale(looks.upscale);

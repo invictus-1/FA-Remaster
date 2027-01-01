@@ -318,6 +318,9 @@ class LoadingDevice final : public gfx::Device {
   // Whether this call is to be kept (a warm frame being recorded, and this the loading thread).
   // ([takewarm] or, recorded `here`, the frames' thread)
   bool Recording() const { return recording_.load(std::memory_order_relaxed) && (std::this_thread::get_id() == frames_) == recordingHere_.load(std::memory_order_relaxed); }
+  // [settingshold] (a frame recorded `here` and not made yet: what is let go of meanwhile may be read by it, so that it goes
+  // after the frame's calls, as if it had been let go of in the frame)
+  bool KeepsForReplay() const { return recordingHere_.load(std::memory_order_relaxed) && std::this_thread::get_id() == frames_ && !rec_.calls.empty(); }
   void Keep(Op op, uint32_t a = 0, uint32_t b = 0, uint32_t c = 0, int32_t e = 0) {
     Call k{op};
     k.a = a, k.b = b, k.c = c, k.e = e;
