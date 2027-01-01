@@ -182,6 +182,7 @@ function CreateAltOrders(availableOrders, availableToggles, units)
             end
         else
             --Steam code (copy from steam orders.lua) - also the same as LOUD code
+            assistingUnits, podUnits = {}, {} --FA Remastered variant: as the original starts this part (the lists from above made two engineering stations selected together fail)
             if table.getn(PodStagingPlatforms) == 0 and table.getn(Pods) == 1 then
                 assistingUnits[1] = Pods[1]:GetCreator()
                 podUnits['DroneL'] = Pods[1]
