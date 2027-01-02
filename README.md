@@ -49,7 +49,7 @@ You need **Supreme Commander: Forged Alliance** on your PC, started once: from S
 
 | | |
 |---|---|
-| **Space** | about 21 GB with everything in standard textures, about 55 GB with FAF's units, the full textures and the Ultra ground; the download is about 11 GB or 31 GB |
+| **Space** | about 21 GB with everything in standard textures, about 55 GB with FAF's units, the full textures and the Ultra ground; the download is about 11 GB or 32 GB |
 | **Graphics** | Direct3D 12 or Vulkan. The game measures your card and picks the settings. 8 GB of graphics memory or more is best; with 4 GB, big battles can get slow |
 | **Your own game** | is only read, never changed. Your saves and settings live in their own folder |
 | **Updates** | the launcher looks for them and asks before it downloads anything |
@@ -202,8 +202,11 @@ is Zig 0.16.0, which comes as a Python package; no Visual Studio and no Windows 
 | `py render/build.py` | `build-render/moho64view.exe` | the viewer: replays, recordings, new games |
 | `py ui/build_ui.py` | `build-ui/moho64ui.exe` | **the game with its interface** |
 
-Each command stands on its own: to play, the last one is enough. Checked on 11 December 2026 from a fresh copy
-of the repository: all three together took about three minutes on a 16-core processor.
+Each command stands on its own: to play, the last one is enough. Checked on 1 January 2027 from a fresh copy
+of the repository: all three together take a few minutes on a 16-core processor.
+
+**Before the first start,** put `dxcompiler.dll`, Microsoft's DirectX Shader Compiler, beside `moho64ui.exe`: the game does
+not start without it. If FA Remastered is installed, copy the one from its folder.
 
 **If it does not build:**
 
@@ -214,7 +217,7 @@ of the repository: all three together took about three minutes on a 16-core proc
 - **Warnings are normal.** Only a line that says `failed` or `error` matters.
 - **Still stuck?** Open an issue with the command you typed and the first error it printed.
 
-For the Vulkan backend, put `dxcompiler.dll` beside the program; see [docs/render-vulkan.md](docs/render-vulkan.md).
+More on that compiler and the Vulkan backend: [docs/render-vulkan.md](docs/render-vulkan.md).
 `py tools/build_zig.py --tracy` is the profiler build ([docs/profiling.md](docs/profiling.md)).
 
 **Linux and macOS:** [docs/details.md](docs/details.md#linux-and-macos).
@@ -276,8 +279,8 @@ Third-party code in this repository, each with its licence beside it:
 - `ui/third_party/stb/`: stb_truetype by Sean Barrett (public domain or MIT), which draws the game's
   fonts on Linux and Mac.
 
-Not in the repository: `dxcompiler.dll`, Microsoft's DirectX Shader Compiler, used by the Vulkan
-backend and to compile Direct3D 12 shaders faster at first start (University of Illinois/NCSA, the
+Not in the repository: `dxcompiler.dll`, Microsoft's DirectX Shader Compiler, which
+compiles the shaders for Direct3D 12 and Vulkan (University of Illinois/NCSA, the
 LLVM licence; its licence files ship beside it).
 </details>
 
