@@ -157,9 +157,13 @@ void ScriptState::AddExtraHooks(const std::map<std::string, ExtraHook>& hooks) {
 }
 
 const ScriptState::ExtraHook* ScriptState::OwnFile(std::string_view vpath) const {
-  if (ownFiles_.empty()) return nullptr;
-  auto it = ownFiles_.find(Vfs::Normalize(vpath));
-  return it == ownFiles_.end() ? nullptr : &it->second;
+  const std::string path = Vfs::Normalize(vpath);
+  if (!ownFiles_.empty())
+    if (auto it = ownFiles_.find(path); it != ownFiles_.end()) return &it->second;
+  // A script of the engine's fixes that joins none of the game's (data/fixes/hook/lua/fixes/: imported by one that does).
+  if (path.rfind("/lua/fixes/", 0) == 0)
+    if (auto it = extraHooks_.find(path); it != extraHooks_.end()) return &it->second;
+  return nullptr;
 }
 
 int LoadScriptWithHooks(lua_State* L, const std::string& name) {
@@ -184,7 +188,7 @@ int LoadScriptWithHooks(lua_State* L, const std::string& name) {
   const std::string* extra = nullptr;
   if (!st->ExtraHooks().empty()) {
     auto it = st->ExtraHooks().find(Vfs::Normalize(name));
-    if (it != st->ExtraHooks().end()) {
+    if (it != st->ExtraHooks().end() && &it->second != own) {
       Logf(LogLevel::Info, "Hooked %s with %s", name.c_str(), it->second.where.c_str());
       extra = &it->second.source;
     }

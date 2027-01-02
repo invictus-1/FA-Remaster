@@ -710,7 +710,7 @@ in that beat may have its first path one beat sooner, and an order hears that no
 That is what makes two teams worth it. Code: `src/sim/think.h`, `think.cpp`, `think_scripts.h`; `LandNavStageEnd` in
 `landnav.cpp`, `WorkerPool::RunBeside`.
 
-### 37. A group that gives up (2026-12-29)
+### 37. A group that gives up (2026-12-29; more of it since 1.3, for new games)
 
 The groups of FAF's adaptive computer player (raid, attack, guard) are small state machines, and several of their states had an end from
 which nothing went on: the group stood where it was for the rest of the match, or until the enemy had destroyed it.
@@ -729,9 +729,42 @@ which nothing went on: the group stood where it was for the rest of the match, o
   died. It looks again every five seconds. When it reached an engineer more than 60 away it looked for an enemy to attack there, found none, and
   left him; it guards him now. And its search noted every engineer that asked as guarded, though it took only one of them.
 
-Code: `data/fixes/hook/lua/aibrains/platoons/platoon-base.lua`, `platoon-adaptive-guard.lua` beside it, `data/fixes/hook/lua/sim/NavUtils.lua`.
-Not touched: a retreat has no time limit, so a group that cannot get to its place can still wait on the way; groups on
-their way back to the base ask for a transport for ever, as their way has no eye for the enemy; an engineer whose guard is destroyed or gives him up stays noted as guarded.
+**Since 1.3** (`Remastered.OrderVersion` >= 3; a game of 1.0 to 1.2 goes on as it was played, with what stands above):
+
+- The time between two walks past the enemy's guns is at most two minutes, and starts from half a minute again once the group was where it
+  wanted to go.
+- Its goal has no way by land and no transport comes: after a minute and a half the group goes to a place it has a way to, and asks again
+  there. Where there is no such place it stays.
+- A retreat whose place the group's middle never reaches, as some of its units stand on other ground than the rest: when it has not moved for
+  fifteen seconds it looks for a target again. It stood in that state for good.
+- On its way a raid or an attack takes any economy of the enemy nearby that no gun guards, without asking whether it can get there. On another
+  plateau or island it was ordered to go, could not, and stood until the enemy had lost what was there. It takes a square of the threat map only
+  where it has a way to every building of his economy there (a raid ends when none is left: below one on a plateau it would go round and round),
+  and walks on to its goal past the rest. On that walk its own rules hold: it turns back from what is too strong for it, and still takes an
+  economy that it can get to. One it gave up it leaves alone for two minutes.
+- The middle of a group that looks for a target lies on a rock or a cliff: it looked again every two seconds, for good. It gathers at one of
+  its units first. Where none of its units stands on ground with a way (a pocket in a cliff) nothing changes.
+- A raid whose only goal by land is the place where it stands, with nothing of the enemy there, raided it again and again. The third time in a
+  row it takes a goal further than 60 away: one it has a way to, else any other, by transport. When that was in vain twice it becomes an
+  attack, as a raid of FAF's does that finds no place at all.
+- An attack that knows of no enemy it has a way to looked again every five seconds where it stood. After half a minute it goes to a place that
+  is not its own side's and that it has a way to, if there is one, and looks again there.
+- The goal lies in the same section of the ground as the group (up to 45 away on a map of 10 km, 180 on one of 40 km): the search for a way
+  around the guns ended before it had looked at anything, and answered "too much threat" without a threat. The way is the goal itself
+  (`sim/NavUtils.lua`). The same where the goal lies in a corner of ground too small for the search, and a way at any threat was asked for.
+- The base a group belongs to is gone when it sets out: it takes the main base for the question whether it is at home. (A base that goes while
+  the group walks still ends the group's thread, as in FAF.)
+
+How the old games stay as they were: the files that join FAF's keep what they held, and end with one `if` that imports the new way from
+`/lua/fixes/` in a new game. No function and no table may stand in such an `if`: the parser makes an object for every function it reads, also
+in a branch that never runs, every later object's serial moves, and the serials decide the order of walks with tables or units as keys. An old
+recording would drift, late and seldom. The fingerprint shows it in the third number of `lua=`, which is not in the beat's sum. A script under
+`/lua/fixes/` is one of ours with a name of its own, found in `data/fixes/hook` (`ScriptState::OwnFile`).
+
+Code: `data/fixes/hook/lua/aibrains/platoons/platoon-base.lua`, `platoon-adaptive-guard.lua` beside it, `data/fixes/hook/lua/sim/NavUtils.lua`;
+since 1.3 `data/fixes/hook/lua/fixes/aibrains/platoons/platoon-base.lua` and `data/fixes/hook/lua/fixes/sim/NavUtils.lua`.
+Not touched: groups on their way back to the base ask for a transport for ever, as their way has no eye for the enemy; an engineer whose guard
+is destroyed or gives him up stays noted as guarded.
 
 ## Looked broken, left alone
 
