@@ -122,6 +122,7 @@ class SimFrames {
     std::vector<FrameProjectile> projectiles;
     std::vector<FrameBeam> beams;
     std::vector<FrameEntity> entities;
+    std::vector<FramePlace> places;  // [movedhost] (by id)
   };
   struct Scratch;  // the simulation's view structures, kept out of this header
   std::unique_ptr<Scratch> scratch_;
@@ -161,6 +162,14 @@ class SimFrames {
   std::vector<FrameEffectEvent> effectEvents_;  // not yet taken
   std::vector<FramePropEvent> propEvents_;      // not yet taken
   std::vector<FrameGroundChange> groundChanges_;  // not yet taken
+  // [movedhost] the scripts' entities without a mesh: where each was when it was first seen, and whether it has moved since
+  // (the simulation's thread only; `seen`: the beat it was last listed in, by which the gone ones are let go of)
+  struct Host {
+    float first[3] = {0, 0, 0};
+    bool moved = false;
+    uint32_t seen = 0;
+  };
+  std::unordered_map<uint32_t, Host> hosts_;
   size_t groundSeen_ = 0;  // how many of the map's height changes have been read (the simulation's thread only)
   std::unordered_map<uint32_t, size_t> propWaiting_;  // a prop's change among them: its place in the list
   size_t propSuperseded_ = 0;                   // [propqueue] how many of them a newer change took the place of

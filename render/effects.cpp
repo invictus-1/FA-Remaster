@@ -272,6 +272,13 @@ bool Effects::Listed(const Frame& frame, uint32_t entity) const {
   return UnitOf(frame, entity) || projectileAt_.count(entity) || entityAt_.count(entity) || beamAt_.count(entity);
 }
 
+// [movedhost] Where a script's entity without a mesh is now; null: it is none, or it has stood since it was first seen.
+const FramePlace* Effects::Place(const Frame& frame, uint32_t entity) {
+  if (frame.places.empty() || entity == kNone) return nullptr;
+  const auto at = std::lower_bound(frame.places.begin(), frame.places.end(), entity, [](const FramePlace& p, uint32_t id) { return p.id < id; });
+  return at != frame.places.end() && at->id == entity ? &*at : nullptr;
+}
+
 void Effects::SeeWarpIns(double now, const Frame& frame) {
   // (thirty seconds after the last of it, or in a game played back from earlier: forgotten)
   if (!warpIns_.empty())
@@ -1016,6 +1023,7 @@ bool Effects::Rests(Rest& e, const Frame& frame, StepCounts* counts) {
 
 void Effects::Move(uint32_t, Effect& e, const Frame& frame, StepCounts* counts, StepOut* out) {
   bool here = false;  // is what it hangs on in this frame
+  bool placed = false;  // [movedhost]
   if (e.attached) {
     Vec3 p;
     Quat q;
@@ -1024,6 +1032,12 @@ void Effects::Move(uint32_t, Effect& e, const Frame& frame, StepCounts* counts, 
       e.position = p + Rotate(q, e.offset);
       e.orientation = q;
       e.everHere = true;
+    } else if (const FramePlace* const at = Place(frame, e.entity)) {
+      // [movedhost] (a script's entity without a mesh that has moved: in no list, so still hidden or shown by its place, below)
+      here = true;
+      e.orientation = Q(at->orientation);
+      e.position = V(at->position) + Rotate(e.orientation, e.offset);
+      placed = true;
     } else if (e.kind == Kind::Beam && e.entity2 != kNone && !e.everHere) {
       here = true;  // (hung on a thing the frame never listed: it stands where it was made)
     }
@@ -1033,7 +1047,7 @@ void Effects::Move(uint32_t, Effect& e, const Frame& frame, StepCounts* counts, 
   // when it was made, as before.)
   if (e.unlisted) {
     if (Listed(frame, e.entity)) e.unlisted = e.unlistedUnseen = false;
-    else if (seenAt && e.kind != Kind::Emitter) e.unlistedUnseen = !seenAt(e.position);
+    else if (seenAt && (placed || e.kind != Kind::Emitter)) e.unlistedUnseen = !seenAt(e.position);
   }
   // what hangs on something the army the picture is for does not see is not shown
   // ([fogbeam] also one on a beam or on a script's entity without a mesh, which AttachPoint may not place)
@@ -1134,6 +1148,9 @@ void Effects::Move(uint32_t, Effect& e, const Frame& frame, StepCounts* counts, 
       // between two things; with the second one gone the original falls back to the form on one thing
       if (e.entity2 != kNone && AttachPoint(frame, e.entity2, e.bone2, &end, &unused)) {
         e.everEnd = true;
+      } else if (const FramePlace* const at = e.entity2 != kNone && !e.everEnd ? Place(frame, e.entity2) : nullptr) {
+        end = e.end = V(at->position);  // [movedhost]
+        e.hasEnd = true;
       } else if (e.entity2 != kNone && !e.everEnd && e.hasEnd) {
         end = e.end;  // (its far end is a thing the frame never lists: it stands where the simulation said)
       } else if (e.entity2 != kNone && !e.everEnd) {

@@ -152,6 +152,16 @@ struct FrameEntity {
   bool original = false;       // drawn in the original effects' look whatever the world's (the effects stand's side by side)
 };
 
+// [movedhost] Where a script's entity WITHOUT a mesh is that has moved since it was first seen: no list of things drawn has
+// it, and an effect hung on it would stay where it was made (the far ends of the build beams, which the scripts set to
+// another spot of the building every third beat, and the sparks on them).
+struct FramePlace {
+  uint32_t id = 0;
+  float position[3] = {0, 0, 0};
+  float orientation[4] = {0, 0, 0, 1};
+  bool rides = false;  // it hangs on another thing: on the way between two beats too; else it stands where the beat has it
+};
+
 // The ground's heights as the simulation changed them (FlattenMapRect: the ground under a structure
 // laid flat): the map's grid points [x0, x1] x [z0, z1], their heights in world units, row by row from
 // z0.
@@ -332,6 +342,7 @@ struct Frame {
   std::vector<FrameProjectile> projectiles;  // moved on to the moment shown
   std::vector<FrameBeam> beams;
   std::vector<FrameEntity> entities;         // moved on to the moment shown
+  std::vector<FramePlace> places;            // [movedhost] (by id)
   // Blueprint ids the units ("uel0201") and projectiles ("/projectiles/.../x_proj.bp") refer to.
   // The list only grows, so an index stays valid.
   const std::vector<std::string>* blueprints = nullptr;

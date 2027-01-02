@@ -2228,6 +2228,7 @@ bool MeshRenderer::Init(std::string* error) {
   if (cutModels_) printf("render: a pass of models is cut after the work of about %d close ones\n", cutModels_);
   // [firstdepth] (prepassPixels_ 4: hidden pixels are not shaded in small models either. On a UHD 630, 32 / 8 / 4 pixels: 900 tanks
   // 1246 / 746 / about 750 ms, 200 tanks 364 / 211 / 233, a wood of 46,839 trees 876 / 554 / 562; the picture is the same)
+  if (const char* v = std::getenv("MOHO64_LEAN_SCENERY")) leanScenery_ = std::atoi(v) != 0;  // [leanscenery] (checks: 0 never)
   if (const char* v = std::getenv("MOHO64_PREPASS_PIXELS")) prepassPixels_ = static_cast<float>(std::clamp(std::atoi(v), 1, 10000));  // (to try it)
   batch_.resize(kMaxInstances);
   lastBatch_.resize(kMaxInstances);
@@ -3265,6 +3266,26 @@ int MeshRenderer::Stretches() const {
   return std::clamp(static_cast<int>(total / kStretchWeight), 1, most);
 }
 
+// [leanscenery] The models' text for what PlainScenery and AsItStands say yes to (the map's trees and rocks, as they stand): what a draw's numbers and
+// an instance's would switch off in every pixel written in, so that the compiler leaves out what only units have (wear, grime, dirt, scars,
+// heat, build looks, shields, treads, belts). A tree's pixel carried all of it: 519 KB of a shader, on a UHD 630 half of a picture of Low's.
+// (Left out though a rock could show it: the fine metal detail, which is a unit's.) Not as expected: nothing, and the lean one draws.
+static std::string SceneryOnly(std::string source) {
+  const auto word = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.'; };
+  const size_t head = source.find("float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {");
+  if (head == std::string::npos) return {};
+  source.insert(source.find('{', head) + 1, "\n  i.color.a = 1;\n  i.wear = float4(-1, 0, 0, -1);\n  i.glow = 1;\n");
+  for (const auto& [what, held] : {std::pair<std::string_view, std::string_view>{"kind.y", "0.0"}, {"kind.z", "1.0"}, {"kind2.w", "0.0"}, {"kind4.x", "0.0"},
+                                   {"kind6.x", "0.0"}, {"kind13.w", "0.0"}, {"kind13.y", "0.0"}, {"i.tint.z < 0", "false"}, {"i.belt >= 0", "false"},
+                                   {"kind.x < -0.5", "false"}, {"beyondMore.z > 0", "false"}}) {
+    bool any = false;
+    for (size_t at = source.find(what, 0); at != std::string::npos; at = source.find(what, at + 1))
+      if ((at == 0 || !word(source[at - 1])) && !word(source[at + what.size()])) source.replace(at, what.size(), held), any = true;
+    if (!any) return {};
+  }
+  return source;
+}
+
 // The levels drawn as the plain shading draws them (the depth round lays theirs first, depthPrepass).
 bool MeshRenderer::Plain(const ModelLod* l) {
   return !l->blend && !l->glass && !l->impact && !l->unlit && !l->nuke && !l->fades && !l->shield && !l->frame;
@@ -3307,7 +3328,12 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool charred = reacts && shadowPass && lod->wreck;  // [plants] (a burnt tree's shadow: its own variant)
     const bool sinks = snowing && Sinks(lod, items_[at].entry->model);  // [undersnow] (a low plant under lying snow)
     const bool looks = lod->unitLook && lookMade_ > 0 && !shadowPass && !depthOnly && !card && !bends && !reacts && !sinks;  // [unitlook]
-    const int variant = (looks ? 500 : sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0);
+    // [leanscenery]
+    bool scenery = s.lean && leanScenery_ && !depthOnly && !looks && PlainScenery(lod) && !items_[at].entry->model->machinery;
+    if (scenery && card) scenery = cardOdd_.empty() || !cardOdd_.count(items_[at].entry->model);
+    else if (scenery)
+      for (size_t i = 0; i < n && scenery; ++i) scenery = AsItStands(items_[at + i].entry->instance);
+    const int variant = (looks ? 500 : sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0) + (scenery ? 2000 : 0);
     if (wanted + variant != drawing) {
       gfx::Pipeline p = wanted == 14 ? shieldAdds_ : wanted == 13 ? zapper_ : wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
                         wanted == 6 ? prepass_ : wanted == 5 ? adding_ : wanted == 4 ? dome_ : wanted == 3 ? glass_ : wanted == 2 ? blended_ :
@@ -3335,7 +3361,10 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
         drawing = -1;
         continue;
       }
-      if (s.lean && !depthOnly) p = LeanOf(p);  // [lean]
+      if (s.lean && !depthOnly) {  // [lean]
+        const gfx::Pipeline own = scenery ? LeanSceneryOf(p) : gfx::Pipeline{};  // [leanscenery]
+        p = own ? own : LeanOf(p);
+      }
       to.SetPipeline(p);
       drawing = wanted + variant;
     }
@@ -3643,6 +3672,29 @@ void MeshRenderer::PrepareLean() {
     if (l.made && !l.ready && !l.failed && device_->PipelineReady(l.made)) {
       l.ready = device_->PipelineMade(l.made);
       if (!l.ready) l.failed = true, fprintf(stderr, "render: a lean shader of the models could not be made (\"%s\"): the full one draws\n", l.desc.name);
+    }
+    // [leanscenery] (the same way, for the trees and rocks)
+    if (!one && !l.askedScenery && l.wantedScenery.load(std::memory_order_relaxed)) {
+      l.askedScenery = one = true;
+      gfx::PipelineDesc d = l.desc;
+      const std::string source = SceneryOnly(WithHeldOff(*l.source));
+      d.vertexSource = *l.source;
+      d.pixelSource = source;
+      std::string error = "its text is not as expected";
+      if (!source.empty()) {
+        device_->BeginBackgroundPipelines();
+        l.madeScenery = device_->CreatePipeline(d, &error);
+        device_->EndBackgroundPipelines();
+      }
+      if (!l.madeScenery) l.failedScenery = true, fprintf(stderr, "render: a lean shader of the scenery cannot be made (%s): the models' draws\n", error.c_str());
+    }
+    if (l.madeScenery && !l.readyScenery && !l.failedScenery && device_->PipelineReady(l.madeScenery)) {
+      l.readyScenery = device_->PipelineMade(l.madeScenery);
+      if (!l.readyScenery) l.failedScenery = true, fprintf(stderr, "render: a lean shader of the scenery could not be made (\"%s\"): the models' draws\n", l.desc.name);
+    }
+    if (l.readyScenery && !leanSceneryTold_) {
+      leanSceneryTold_ = true;
+      printf("render: trees and rocks are drawn by lean shaders of their own\n");
     }
     if (l.ready && !leanTold_) {
       leanTold_ = true;
@@ -3955,7 +4007,10 @@ void MeshRenderer::CardGive() {
     if (!group.cardDirty && card_->Has(g)) continue;
     members.clear();
     for (const Entry& e : group.entries)
-      members.push_back({e.model, reinterpret_cast<const float*>(&e.instance), e.centre, e.radius, e.sizeRadius});
+      {
+        members.push_back({e.model, reinterpret_cast<const float*>(&e.instance), e.centre, e.radius, e.sizeRadius});
+        if (!AsItStands(e.instance)) cardOdd_.insert(e.model);  // [leanscenery]
+      }
     card_->SetGroup(g, group.order, members.data(), members.size(), &left);
     group.rest.clear();
     group.restCulls.clear();

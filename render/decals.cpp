@@ -9,6 +9,7 @@
 
 #include "core/vfs.h"
 #include "effect_files.h"
+#include "held_off.h"  // [leanmarks]
 #include "lighting.h"
 #include "ocean.h"
 #include "ray_scene.h"
@@ -597,6 +598,40 @@ void Decals::SetModernRelief(bool on) {
   if (!normalsModern_) fprintf(stderr, "render: the marks' relief cannot be lit as the ground (%s)\n", error.c_str());
 }
 
+// [leanmarks] (decals.h) The pixels' text alone: what a mark covers is worked out by the same one as before.
+void Decals::PrepareLean() {
+  if (!lean) return;
+  for (int k = 0; k < 3; ++k) {
+    LeanMarks& l = lean_[k];
+    if (l.tried || (k == 1 && modernRelief) || (k == 2 && !modernRelief)) continue;
+    l.tried = true;
+    const std::string whole = Source(k == 2);
+    std::string thin = WithHeldOff(whole);
+    // (each is drawn with one kind of mark only: what the others do is left out too, and the shell holes, which are not there)
+    for (const auto& [what, held] : {std::pair<std::string_view, std::string_view>{"i.options.z", k == 0 ? "0.0" : "2.0"}, {"holeInfo.z", "0.0"}})
+      for (size_t at = thin.find(what); at != std::string::npos; at = thin.find(what, at + 1)) thin.replace(at, what.size(), held);
+    gfx::PipelineDesc pd;
+    pd.name = k == 0 ? "decals, lean" : k == 1 ? "normal decals, lean" : "marks' relief, lean";
+    pd.vertexSource = whole;
+    pd.pixelSource = thin;
+    pd.attrs = {{"POSITION", 0, gfx::AttrType::Float3, 0}};
+    pd.stride = 12;
+    pd.cull = gfx::Cull::Front;
+    pd.depthTest = pd.depthWrite = false;
+    pd.depthTarget = false;
+    pd.blend = k == 0 ? gfx::Blend::Alpha : gfx::Blend::Multiply;
+    pd.colorFormat = kSceneFormat;
+    pd.samples = gSceneSamples;
+    pd.alphaWrite = false;
+    std::string error;
+    device_->BeginBackgroundPipelines();
+    l.made = device_->CreatePipeline(pd, &error);
+    device_->EndBackgroundPipelines();
+    if (!l.made) fprintf(stderr, "render: a lean shader of the marks cannot be made (%s): the full one draws\n", error.c_str());
+    return;  // (one a frame: the text is written on this thread)
+  }
+}
+
 // [settled] (each frame: its shaders made the first time it is on with the battle scars, not in the middle of a game when
 // the first scar settles)
 void Decals::SetSettleScars(bool on) {
@@ -812,7 +847,7 @@ bool Decals::AddWater(const std::string& texture, Vec3 centre, float sizeX, floa
 
 // [restart] (decals.h)
 void Decals::ForgetGame(uint32_t lastOfMap, size_t depositsOfMap) {
-  decals_.erase(std::remove_if(decals_.begin(), decals_.end(), [lastOfMap](const Decal& d) { return d.id == 0 || d.id > lastOfMap; }), decals_.end());
+  decals_.erase(std::remove_if(decals_.begin(), decals_.end(), [lastOfMap](const Decal& d) { return d.lookOnly != 1 && (d.id == 0 || d.id > lastOfMap); }), decals_.end());
   if (deposits_.size() > depositsOfMap) deposits_.resize(depositsOfMap);
   marks_.clear();
   seaMarks_.clear();
@@ -1004,7 +1039,25 @@ float Decals::ScarAlpha(const Decal& d, double now) const {
 }
 
 // A decal as the shader draws it this frame (Draw's, and [settled] LaySettled's for the settled scars).
+// [oldmarks] (decals.h)
+void Decals::SetLookOnly(uint32_t id, int which) {
+  for (auto it = decals_.rbegin(); it != decals_.rend(); ++it)
+    if (it->id == id) {
+      it->lookOnly = static_cast<uint8_t>(which);
+      if (which == 1) it->mapOwn = true, it->tarmac = -1;  // (no pad of the remastered kind is made of one)
+      return;
+    }
+}
+
+void Decals::AfterMapsOwn(size_t count) {
+  if (count == 0 || count > decals_.size()) return;
+  const auto fresh = decals_.end() - static_cast<std::ptrdiff_t>(count);
+  const auto games = std::find_if(decals_.begin(), fresh, [](const Decal& d) { return !d.mapOwn; });
+  std::rotate(games, fresh, decals_.end());
+}
+
 bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, Visible* out) {
+  if (d.lookOnly && (d.lookOnly == 1) != originalLook) return false;  // [oldmarks]
   if (Unseen(d, now)) return false;
   if (d.deposit && neverSeen && neverSeen(d.centre.x, d.centre.z)) return false;
   const bool modernNormals = modernRelief && normalsModern_;  // [scars]
@@ -1335,6 +1388,16 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
     PrepareRide();
     riding = Usable(waterRide_);  // ([seamarks] still being made: flat on the water until then)
   }
+  // [leanmarks] (none where anything they leave out is there)
+  const bool thin = lean && !overWater && !airOnly_ && !snowNow && !(holes.field && holes.constants.info[2] > 0.5f) && HeldOff(view.constants);
+  auto leanOf = [&](int kind) -> gfx::Pipeline {
+    if (!thin || kind > 1) return {};
+    const gfx::Pipeline p = lean_[kind == 0 ? 0 : modernNormals ? 2 : 1].made;
+    if (!Usable(p)) return {};
+    if (!leanTold_) printf("render: the marks on the ground are drawn by their lean shaders\n");
+    leanTold_ = true;
+    return p;
+  };
   int bound = -1;
   bool padsDone = !padsNow;  // [tarmac] (the pads drawn after the map's own pictures, before what was laid since)
   auto drawPads = [&]() {
@@ -1386,7 +1449,8 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
       bound = kind;
       // (marks blend as pictures do; [scars] relief; [decalsnow] the snow ground's)
       const bool snowBound = kind == 1 ? normalsSnow : kind != 2 && kind != 5 && picturesSnow;
-      device_->SetPipeline(kind == 5 ? hot_ : kind == 2 ? lights_ : kind == 1 ? (modernNormals ? (normalsSnow ? normalsModernSnow_ : normalsModern_) : normals_)
+      const gfx::Pipeline leanNow = leanOf(kind);
+      device_->SetPipeline(leanNow ? leanNow : kind == 5 ? hot_ : kind == 2 ? lights_ : kind == 1 ? (modernNormals ? (normalsSnow ? normalsModernSnow_ : normalsModern_) : normals_)
                            : airOnly_ ? air_ : riding ? waterRide_ : picturesSnow ? picturesSnow_ : pipeline_);
       if (riding) {  // [whitecaps] (the lifted waves' field and constants)
         device_->SetConstants(3, ride->RideConstants(), ride->RideConstantsSize());

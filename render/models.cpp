@@ -2170,14 +2170,15 @@ void ModelCache::MeshesWork(const MeshJob& job) {
 
 // [setonsv123] (models.h)
 void ModelCache::AstraMeshes(std::vector<LodSource>* sources) const {
-  static const std::string kOurs = "/maps/setons_r/env/props/stream_";
+  static const std::string kPlaces[2] = {"/maps/setons_r/env/props/stream_", "/maps/setons_r_old/env/props/stream_"};  // [setonsold]
   static const char* const kNames[4] = {"spring_water", "trib_water", "fall_water", "fall_foam"};
   auto hers = [](const std::string& name) { return std::string(kRemasteredMaps) + "/SETONS_R/astra/env/props/stream_" + name; };
   bool all = false, asked = false;
   for (LodSource& s : *sources) {
     const std::string low = moho::Vfs::Normalize(s.mesh);
-    if (low.compare(0, kOurs.size(), kOurs) != 0) continue;
-    const std::string name = low.substr(kOurs.size());
+    const std::string& place = kPlaces[low.starts_with(kPlaces[1]) ? 1 : 0];
+    if (!low.starts_with(place)) continue;
+    const std::string name = low.substr(place.size());
     bool listed = false;
     for (const char* n : kNames)
       for (int l = 0; l < 4; ++l) listed = listed || name == std::string(n) + "_lod" + std::to_string(l) + ".scm";

@@ -9,6 +9,7 @@
 #include <memory>     // [gpuscenery]
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "card_scenery.h"  // [gpuscenery]
@@ -677,8 +678,22 @@ class MeshRenderer {
     mutable std::atomic<bool> wanted{false};
     gfx::Pipeline made;
     bool asked = false, ready = false, failed = false;
+    // [leanscenery] the same again without all that only a unit has (PlainScenery), for the map's trees and rocks
+    mutable std::atomic<bool> wantedScenery{false};
+    gfx::Pipeline madeScenery;
+    bool askedScenery = false, readyScenery = false, failedScenery = false;
   };
   std::deque<LeanOne> leanOnes_;
+  bool leanSceneryTold_ = false, leanScenery_ = true;
+  // [leanscenery] Whether a level is drawn by what SceneryOnly (mesh_renderer.cpp) leaves in; whether an instance is as the map's own stand:
+  // finished, no shield, no wear, no scars, not glowing; and the models of which the card was given one that is not.
+  static bool PlainScenery(const ModelLod* l) {
+    return Plain(l) && !l->vertexNormals && !l->teamMask && !l->border && !l->wreck && !l->chrome && !l->scrolling && !l->heatMask && !l->unitLook && !(l->alphaCut < 0);
+  }
+  static bool AsItStands(const Instance& n) {
+    return n.color[3] == 1 && n.bones[1] >= 0 && n.bones[3] >= 0 && n.wear[1] == 0 && n.wear[2] == 0 && n.wear[3] < 0;
+  }
+  std::unordered_set<const Model*> cardOdd_;
   size_t leanKnown_ = ~size_t{0};
   bool leanTold_ = false;
   gfx::Pipeline LeanOf(gfx::Pipeline p) const {
@@ -689,6 +704,15 @@ class MeshRenderer {
         break;
       }
     return p;
+  }
+  gfx::Pipeline LeanSceneryOf(gfx::Pipeline p) const {  // [leanscenery] (none: not there yet)
+    for (const LeanOne& l : leanOnes_)
+      if (l.of == p.id) {
+        if (l.readyScenery) return l.madeScenery;
+        l.wantedScenery.store(true, std::memory_order_relaxed);
+        break;
+      }
+    return {};
   }
   std::string lookSource_;
   int lookMade_ = 0;

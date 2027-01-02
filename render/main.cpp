@@ -128,7 +128,7 @@
 //           Shields, Water Ripples and High shadows on the picture's world, as ui's game sets them; photo-look: its
 //           Photographic Look "Natural"
 // --hide <kinds>  leaves kinds of effect out, to find what draws what or what costs what: any of
-//           particles, bands, decals, with commas between
+//           particles, bands, decals, models (units and scenery, where neither rings nor dust under units are drawn), with commas between
 // --beam <blueprint>, --trail <blueprint>  shows that beam (eight units long, above the same spot) or that
 //           trail (behind a point circling it); a name such as phalanx_munition_beam_01, or a path
 // --turn <bone>  placed units turn that bone (a name such as Turret, or its number) with all that hangs on
