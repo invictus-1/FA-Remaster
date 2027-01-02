@@ -1818,11 +1818,12 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   if (colours.given) ApplyWaterColours(&modern, clearWaterBuilt_);  // [mapwater]
   if (surf && wet && this->surf.FlatBeaches() && !ApplyFlatBeach(&modern))  // [flatbeach]
     fprintf(stderr, "render: the water's source is not as expected: a flat beach's wet edge is left as it was\n");
-  if (!surf && this->surf.FlatBeaches() && !ApplyFlatShallows(&modern))
+  const int thin = std::min(leanBuilt_, lean);
+  if (!surf && thin > 1 && this->surf.FlatBeaches() && !ApplyFlatShallows(&modern))  // (2: the preset Low alone; with more switched on the water stays as it was)
     fprintf(stderr, "render: the water's source is not as expected: a flat map's thinnest water is left as it was\n");
   // [lean] (after what is laid in, which looks for its places in the full text; never leaner than is wanted now: a variant first
   // asked for while a switch back to the full ones is under way, KeepClear)
-  if (const int thin = std::min(leanBuilt_, lean)) modern = WithHeldOff(modern, thin > 1), plain = WithHeldOff(plain, thin > 1);
+  if (thin) modern = WithHeldOff(modern, thin > 1), plain = WithHeldOff(plain, thin > 1);
   gfx::PipelineDesc pd;
   pd.name = winter ? (ripples ? "water, modern, ripples, winter" : "water, modern, winter") : ripples ? "water, modern, ripples" : "water, modern";
   if (surf) pd.name = winter ? (ripples ? "water, modern, ripples, winter, surf" : "water, modern, winter, surf") : ripples ? "water, modern, ripples, surf" : "water, modern, surf";
