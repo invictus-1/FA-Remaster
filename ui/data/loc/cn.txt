@@ -2435,3 +2435,6 @@ tr: 维修点已设置：受损单位会前往那里
 
 en: This replay was recorded with FAF %s, and you have FAF %s. It may play out differently.
 tr: 此重播是用 FAF %s 录制的，而你使用的是 FAF %s。重播的过程可能会有所不同。
+
+en: This was played with a later version of FA Remastered. Update the game, then open it again.
+tr: 这是用更新版本的 FA 重制版进行的游戏。请先更新游戏，然后再次打开。

@@ -2939,6 +2939,12 @@ bool GameSession::ReplayReady(lua_State* L, const std::string& file, std::option
   auto h = ReadReplayHeader(*read, why);
   if (!h) return false;
   if (otherFiles_ = OtherFiles(*vfs_, *h); !otherFiles_.empty()) return *why = "the replay cannot start: " + OtherFilesText(otherFiles_), false;
+  // (a recording of a later version: the engine does not start it either, Sim::Start, but only in the load, and the menu
+  // then spoke of a mistake in a mod or a map)
+  int order = 0;
+  if (ScenarioSimOrder(h->scenario, &order) && order > Sim::kSimOrderVersion)
+    return otherFiles_ = "newer", *why = "the replay cannot start: it was made with a later version of FA Remastered (its order " + std::to_string(order) +
+                                         ", here " + std::to_string(Sim::kSimOrderVersion) + ")", false;
   if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h, &otherFiles_); !cannot.empty())
     return *why = "the replay cannot start: " + cannot, false;
   if (data) *data = std::move(read);

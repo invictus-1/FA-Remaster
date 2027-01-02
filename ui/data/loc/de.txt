@@ -2435,3 +2435,6 @@ tr: Reparaturplatz gesetzt: beschädigte Einheiten gehen dorthin
 
 en: This replay was recorded with FAF %s, and you have FAF %s. It may play out differently.
 tr: Diese Aufzeichnung stammt aus FAF %s, Sie haben FAF %s. Sie kann anders verlaufen als damals.
+
+en: This was played with a later version of FA Remastered. Update the game, then open it again.
+tr: Dies wurde mit einer neueren Version von FA Remastered gespielt. Aktualisieren Sie das Spiel und öffnen Sie es dann erneut.
