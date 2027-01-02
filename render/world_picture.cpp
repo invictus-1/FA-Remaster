@@ -2883,7 +2883,9 @@ WorldPicture::PresetSuggestion WorldPicture::SuggestedByMemory(int streamingSide
   // [cardfit] (2026-12-28, the same late game with all four factions' models and today's SETONS_R, near: 5865, 3314, 2611 with the deep
   // clouds on, which Low has not: 2525; Medium without
   // streaming 4893. High and Low without streaming not run: raised by as much as with it)
-  const double kFull = (streaming ? 5758 : 11001) + 107, kMedium = (streaming ? 3207 : 4786) + 107, kLow = (streaming ? 2504 : 3221) + 21;
+  // ([plates0101] the Aeon's and the Seraphim's own plates, EstimateCardMemory's 256 with full textures; Medium's 65 and Low's 16 are left to
+  // the tenth kept spare)
+  const double kFull = (streaming ? 5758 : 11001) + 107 + 256, kMedium = (streaming ? 3207 : 4786) + 107, kLow = (streaming ? 2504 : 3221) + 21;
   constexpr double kRaysMore = 200, kPerMegapixel = 125 + 22;  // (EstimateCardMemory's: ray tracing's own; the pixels' at MSAA 4)
   const double more = (megapixels - 3.69) * kPerMegapixel, moreLow = (megapixels - 3.69) * (kPerMegapixel - 16);  // (kLow: without the clouds)
   char why[480];
@@ -3027,6 +3029,10 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
   constexpr double kOcean = 50, kOceanTextures = 11, kSurf = 9;
   // [vram101] what texture streaming at 512 keeps of the textures and of what is made ahead, by texture detail
   static constexpr double kStreamTextures[3] = {0.379, 0.590, 0.913}, kStreamMadeAhead[3] = {0.551, 0.956, 0.517};
+  // [plates0101] (2027-01-01: the Aeon's and the Seraphim's own ground plates, a base of 45 of their buildings, 1440p, with the plates against
+  // the game's own: 6505 / 6249 and 10884 / 10628 with High textures, streaming and not, 3647 / 3582 and 5044 / 4980 with Medium, 2848 / 2832
+  // with Low: never streamed. _scratch/render/t1222/r13/plates.sh)
+  static constexpr double kPlates[3] = {256, 65, 16};
   CardMemoryEstimate e;
   e.parts.reserve(16);
   double notCounted = 0;  // (the most the parts not measured may be)
@@ -3055,7 +3061,8 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
                                 ? (1 - keep) * kTextures[detail] + (c.readAhead ? (1 - keepAhead) * kMadeAhead[detail] : 0)
                                 : 0;
   const double made = c.readAhead ? kMadeAhead[detail] * keepAhead : 0;
-  part("textures", "Textures", kTextures[detail] * keep, large, kTextures[detail] * keep);
+  const double textures = kTextures[detail] * keep + kPlates[detail];
+  part("textures", "Textures", textures, large, textures);
   part("made_ahead", "Made ahead (what the armies may build)", made, large, made);
   const double world = kWorld - (streaming ? kFinest : 0);  // [meshstream] (the units' finest models only once near: with it)
   part("world", "Map, units and effects", world, large, world);
