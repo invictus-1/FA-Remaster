@@ -240,7 +240,7 @@ tr: 多樣
 en: Lighting Prototype (Astra)
 tr: 光照原型（Astra）
 
-en: Astra's lighting, a prototype to compare with ours. Cinematic: her lighting on every map. Cinematic + Seton's Light: Cinematic, and on Seton's Clutch her own light: sun, sky fill, haze and sun shafts. Off: as before. Applies from the next map.
+en: Astra's lighting, a prototype to compare with mine. Cinematic: her lighting on every map. Cinematic + Seton's Light: Cinematic, and on Seton's Clutch her own light: sun, sky fill, haze and sun shafts. Off: as before. Applies from the next map.
 tr: Astra 的光照，一個供對比的原型。電影級：所有地圖都採用她的光照。電影級 + 塞頓之光：電影級，並在「塞頓之握」上採用她專屬的光照：陽光、天空補光、薄霧與光束。關閉：與以前一樣。從下一張地圖開始生效。
 
 en: Cinematic
@@ -967,8 +967,8 @@ tr: 重製版 AI：最高指揮官
 en: Remastered AIx: Supreme Commander
 tr: 重製版 AIx：最高指揮官
 
-en: The fastest reactions, every micro skill and a tight opening: our AI at its best, still with fair intel.
-tr: 最快的反應、全部微操技巧與緊湊的開局：我們的 AI 最強狀態，仍遵守公平偵察。
+en: The fastest reactions, every micro skill and a tight opening: my AI at its best, still with fair intel.
+tr: 最快的反應、全部微操技巧與緊湊的開局：我的 AI 最強狀態，仍遵守公平偵察。
 
 en: Its personality, aggression, economy and teacher mode: "Remastered AI Settings..." in the slot's list.
 tr: 其性格、進攻性、經濟與教學模式：在該席位清單中的「重製版 AI 設定…」。
@@ -1530,11 +1530,11 @@ tr: 報告已寫入：
 en: It is in %s.
 tr: 檔案位於 %s。
 
-en: Send this file to us. It holds this game's log and recording, a picture of the game's screen, your settings and a description of your PC. Nothing was sent anywhere.
-tr: 請將此檔案傳送給我們。它包含本局遊戲的日誌與重播、遊戲畫面截圖、你的設定以及電腦規格說明。沒有任何內容被自動傳送。
+en: Send this file to me. It holds this game's log and recording, a picture of the game's screen, your settings and a description of your PC. Nothing was sent anywhere.
+tr: 請將此檔案傳送給我。它包含本局遊戲的日誌與重播、遊戲畫面截圖、你的設定以及電腦規格說明。沒有任何內容被自動傳送。
 
-en: Send this file to us. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere.
-tr: 請將此檔案傳送給我們。它包含本局遊戲的日誌與重播、你的設定以及電腦規格說明。沒有任何內容被自動傳送。
+en: Send this file to me. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere.
+tr: 請將此檔案傳送給我。它包含本局遊戲的日誌與重播、你的設定以及電腦規格說明。沒有任何內容被自動傳送。
 
 en: The report could not be written:
 tr: 無法寫入報告：
@@ -1836,10 +1836,10 @@ en: The game did not close properly the last time it ran (a freeze, a forced clo
 tr: 遊戲上次執行時沒有正常關閉（卡死、被強制關閉或電腦斷電）。
 
 en: %s A report for it is on your Desktop: %s. Nothing was sent anywhere; passing it on helps find the cause. (Options > Interface > Crash Reports turns this off.)
-tr: %s相關報告已放在你的桌面：%s。沒有向任何地方傳送任何內容；把它轉交給我們有助於找到原因。（可在選項的「當機報告」中關閉。）
+tr: %s相關報告已放在你的桌面：%s。沒有向任何地方傳送任何內容；把它轉交給我有助於找到原因。（可在選項的「當機報告」中關閉。）
 
 en: %s A report for it is in the game's reports folder: %s. Nothing was sent anywhere; passing it on helps find the cause. (Options > Interface > Crash Reports turns this off.)
-tr: %s相關報告已放在遊戲的報告資料夾：%s。沒有向任何地方傳送任何內容；把它轉交給我們有助於找到原因。（可在選項的「當機報告」中關閉。）
+tr: %s相關報告已放在遊戲的報告資料夾：%s。沒有向任何地方傳送任何內容；把它轉交給我有助於找到原因。（可在選項的「當機報告」中關閉。）
 
 en: Your preferences were restored from the save that was under way when the program last stopped.
 tr: 已從程式上次停止時正在進行的儲存中還原你的設定。
@@ -2366,14 +2366,14 @@ tr: 畫面暫時靜止，遊戲仍在進行
 en: Legacy Map Look
 tr: 經典地圖外觀
 
-en: The game's own skirmish maps in their original look: their own ground, props and light. Units and effects stay remastered. Off: our remastered maps, where they are installed. Applies from the next map.
-tr: 遊戲內建的遭遇戰地圖使用原版外觀：沿用其自身的地表、裝飾物與光照。單位與特效保持重製版。關閉：使用我們的重製版地圖（若已安裝）。從下一張地圖開始生效。
+en: The game's own skirmish maps in their original look: their own ground, props and light. Units and effects stay remastered. Off: my remastered maps, where they are installed. Applies from the next map.
+tr: 遊戲內建的遭遇戰地圖使用原版外觀：沿用其自身的地表、裝飾物與光照。單位與特效保持重製版。關閉：使用我的重製版地圖（若已安裝）。從下一張地圖開始生效。
 
-en: M28AI by maudlin27, in our faster version: it adapts its play to the map and gets no extra resources.
-tr: maudlin27 製作的 M28AI，使用我們的加速版本：會根據地圖調整打法，不獲得額外資源。
+en: M28AI by maudlin27, in my faster version: it adapts its play to the map and gets no extra resources.
+tr: maudlin27 製作的 M28AI，使用我的加速版本：會根據地圖調整打法，不獲得額外資源。
 
-en: M28AI by maudlin27, in our faster version, holding back: for an easier match.
-tr: maudlin27 製作的 M28AI，使用我們的加速版本，有所保留：適合較輕鬆的對局。
+en: M28AI by maudlin27, in my faster version, holding back: for an easier match.
+tr: maudlin27 製作的 M28AI，使用我的加速版本，有所保留：適合較輕鬆的對局。
 
 en: Retreat to Repair
 tr: 撤退維修

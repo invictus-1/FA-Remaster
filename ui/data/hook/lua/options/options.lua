@@ -492,7 +492,7 @@ local looks = {
         -- get another look"). Taken when the window's picture is made: from the next map. Off unless chosen; in no preset.
         title = "Lighting Prototype (Astra)",
         key = 'remaster_light_prototype',
-        tip = "Astra's lighting, a prototype to compare with ours. Cinematic: her lighting on every map. Cinematic + Seton's Light: Cinematic, and on Seton's Clutch her own light: sun, sky fill, haze and sun shafts. Off: as before. Applies from the next map.",
+        tip = "Astra's lighting, a prototype to compare with mine. Cinematic: her lighting on every map. Cinematic + Seton's Light: Cinematic, and on Seton's Clutch her own light: sun, sky fill, haze and sun shafts. Off: as before. Applies from the next map.",
         type = 'toggle',
         default = 0,
         set = Look("remaster_light_prototype"),
@@ -855,7 +855,7 @@ local looks = {
         -- the same for the game's own skirmish maps (SCMP_*, X1MP_*), remastered since 1.2 (render::legacyCoreLook). In no preset.
         title = "Legacy Map Look",
         key = 'remaster_legacy_maps',
-        tip = "The game's own skirmish maps in their original look: their own ground, props and light. Units and effects stay remastered. Off: our remastered maps, where they are installed. Applies from the next map.",
+        tip = "The game's own skirmish maps in their original look: their own ground, props and light. Units and effects stay remastered. Off: my remastered maps, where they are installed. Applies from the next map.",
         type = 'toggle',
         default = 0,
         set = Look("remaster_legacy_maps"),
