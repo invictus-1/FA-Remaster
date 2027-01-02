@@ -257,6 +257,44 @@ ForkThread(function()
     WaitSeconds(2)
     check("the spot set elsewhere: it follows", kind(cargo) .. " " .. tostring(toward(cargo, rx, rz, 12)), "Move true")
 
+    -- the order taken out of the queue (Shift+Ctrl, a right click on its mark) or dragged elsewhere: the player's word
+    local function marked(key, dx, dz)
+        local hx, hz = at(dx, dz)
+        local unit = make(army, "uel0201", hx, hz, key)
+        GetCamera("WorldCamera"):SnapTo({ rx, p[2], rz }, nil, 90)
+        health(unit, 0.2)
+        WaitSeconds(2)
+        check(key .. ": on its way", kind(unit) .. " " .. known(unit), "Move going")
+        SelectUnits({ unit })
+        moho64ui_Key(306, "Shift", "down")
+        local mark = first(unit) and first(unit).position or { rx, p[2], rz }
+        local m = view:Project(mark)
+        moho64ui_MouseMove(m.x, m.y)
+        WaitSeconds(0.3)
+        check(key .. ": its mark is under the mouse", moho64ui_OrderGraph().hovered ~= nil, true)
+        return unit, m
+    end
+    local out, mark = marked("removed", 72, 30)
+    moho64ui_MouseButton("Right", true, mark.x, mark.y, "Shift Ctrl")
+    moho64ui_MouseButton("Right", false, mark.x, mark.y, "Shift Ctrl")
+    moho64ui_Key(306, "", "up")
+    WaitSeconds(6)
+    check("taken out: no order, and left alone", kind(out) .. " " .. known(out), "none left")
+    local moved, from = marked("dragged", 72, 34)
+    local tox, toz = at(52, 22)
+    local to = view:Project({ tox, p[2], toz })
+    moho64ui_MouseButton("Left", true, from.x, from.y, "Shift")
+    WaitSeconds(0.1)
+    moho64ui_MouseMove((from.x + to.x) / 2, (from.y + to.y) / 2)
+    WaitSeconds(0.1)
+    moho64ui_MouseMove(to.x, to.y)
+    WaitSeconds(0.2)
+    moho64ui_MouseButton("Left", false, to.x, to.y, "Shift")
+    moho64ui_Key(306, "", "up")
+    WaitSeconds(2)
+    check("dragged: it goes where the player drags it, and counts as his", tostring(toward(moved, tox, toz, 8)) .. " " .. known(moved), "true left")
+    SelectUnits(nil)
+
     -- units that blow themselves up, and what is not ours
     local beetle = make(army, "xrl0302", x, z + 6, "beetle")
     health(beetle, 0.2)
@@ -295,7 +333,7 @@ ForkThread(function()
         Retreat.State.units = {}
         Retreat.FromSave(saved)
         check("the saved game brings it back", Retreat.State.sea and Retreat.State.sea.x, wx + 48)
-        check("and what the units were told", known(cargo) .. " " .. known(tank), "left there")
+        check("and what the units were told", known(moved) .. " " .. known(tank), "left there")
     end
 
     -- off again: forgotten, no marks, and the spot says so
