@@ -222,7 +222,7 @@ struct SimPlaceWorld {
 // (sim/think.cpp) what the building questions make at their first use
 void ThinkPrepareSites(Sim& sim) {
   DepositIndex(sim);
-  for (const char* c : {"SILO", "UPGRADE"}) BpCategoryMask(sim, c);
+  for (const char* c : {"SILO", "UPGRADE", "NAVAL", "AIR"}) BpCategoryMask(sim, c);  // (the last two: asked by the paths worked out beside the thinking)
 }
 
 // ---- placement --------------------------------------------------------------------------------
