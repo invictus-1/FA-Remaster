@@ -17,6 +17,7 @@ ALLOWED_FILES = {
     "lua/ui/game/chat/chatcontroller.lua": "FAF's chat (savedgame.lua asks for it in a Part of its own)",
     "lua/ui/game/chat/chatmodel.lua": "the same",
     "lua/ui/game/reclaim.lua": "FAF's reclaim labels (the same)",
+    "lua/version.lua": "FAF's version, asked for only where the file is there (gamemain.lua, a replay made with another one)",
 }
 ALLOWED_INSIDE = {
     ("lua/usermusic.lua", "currentMusic"): "asked for with FAF only; ui/data/plain tells the plain one's",
