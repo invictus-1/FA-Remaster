@@ -88,7 +88,7 @@ function Step()
             if unit then
                 known[row.id] = unit
                 if row.away then
-                    unit.docked = unit.docked or unit.dock
+                    if unit.dock then unit.docked = true else unit.what = 'left' end  -- (carried, or on an upgrade: the player's doing)
                 elseif unit.what ~= 'left' and not row.ours and tick - unit.at > kGrace then
                     -- (its order is gone: another stands there, or it was stopped on the way: the player's doing. Else it
                     -- has arrived, or has been on its platform.)
