@@ -818,7 +818,8 @@ function VariantHoverLabelOfSegment(iSegmentX, iSegmentZ)
     end
     local tKey = tVariantHoverLabelKey
     local NavGrids, NavLeaves = VariantNavGenerator.NavGrids, VariantNavGenerator.NavLeaves
-    if tKey[1] ~= NavGrids or tKey[2] ~= NavLeaves or tKey[3] ~= iLandZoneSegmentSize or tKey[4] ~= rMapPotentialPlayableArea[1] or tKey[5] ~= rMapPotentialPlayableArea[2] then
+    if tKey[1] ~= NavGrids or tKey[2] ~= NavLeaves or tKey[3] ~= iLandZoneSegmentSize or tKey[4] ~= rMapPotentialPlayableArea[1] or tKey[5] ~= rMapPotentialPlayableArea[2]
+        or tVariantHoverLabelKept and tVariantHoverLabelKept[16] ~= rMapPotentialPlayableArea then --(the engine's helper asks for the same table too: a mission makes it anew with the same size)
         tVariantHoverLabelKey = {NavGrids, NavLeaves, iLandZoneSegmentSize, rMapPotentialPlayableArea[1], rMapPotentialPlayableArea[2]}
         tVariantHoverLabelBySegment = {}
         if VariantCellValue then

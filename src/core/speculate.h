@@ -8,7 +8,7 @@
 //   verify). Holds() reads them all again and compares bytes: true only when every one is unchanged. A changed byte
 //   that would not change the result (a -0 for a +0) counts as a change: the verifier is conservative, never lenient.
 // - Speculation<Out>: the slots of one stage (a ReadLog and an Out per item, reused from beat to beat), Run (the
-//   items on the sim's worker pool), Take (an item's verified result at its serial turn), and the counts.
+//   items on the sim's worker pool; RunBeside: at the same time as another stage's long ones), Take (an item's verified result at its serial turn), and the counts.
 // - SpecMode, from MOHO64_PAR_<NAME>: off (nothing runs ahead, the serial code alone), on, verify (every taken
 //   result is also computed serially and compared: a difference is a read the task did not note, and stops the
 //   program), redo (every result is thrown away: the serial redo through the stage's new code). Unset: the sim's

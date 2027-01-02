@@ -22,6 +22,10 @@ News = {
 --A unit's place matters to the building sites only where it stands
 Still = { 'MarkUnitSafe' }
 
+--What M28 says in the chat without FAF, which has a file of its own for it: carried out in the match. (One text and no list: a table here
+--would be one more object in every game, docs/parallel-mode.md)
+Match = A .. 'Steam/sorianutilities.lua'
+
 function Load()
     for _, sFile in { 'M28Team', 'M28Land', 'M28Engineer', 'M28Air', 'M28Navy', 'M28Factory', 'M28Events' } do
         import(A .. sFile .. '.lua')

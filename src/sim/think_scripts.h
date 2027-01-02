@@ -9,6 +9,8 @@
 //   Load()         run in a space when it is made, before the session is known
 //   Brain(b, own)  run in a space for each player: own = this space thinks for it
 //   Receive(f, n)  a function to run in a space instead of the mod's own n of file f, or nil
+//   Match          a file of the mod whose functions act in the match and are carried out there (its lines in the chat where the
+//                  game has no file for them); only in games of order version 3, as the match gets its tables then
 #pragma once
 
 namespace moho {
@@ -408,6 +410,8 @@ if DiskGetFileInfo('/lua/simping.lua') then
 end
 -- News of the match: the function that takes it here (the mod's think.lua may put one of its own before it)
 local plan = import(__thinkPlan)
+local ours = rawget(_G, 'Remastered')
+if ours and (ours.OrderVersion or 0) >= 3 and rawget(plan, 'Match') then there(plan.Match) end
 local receive = rawget(plan, 'Receive')
 rawset(_G, '__thinkGet', function(path, name)
   if path == '' then return rawget(_G, name) end
