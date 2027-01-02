@@ -17,16 +17,18 @@ local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 
 local kAbove = 0.05   -- (so much above the share a unit counts as mended: it may go back once more when it is hit again)
 local kNear = 20      -- (a unit without an order within this of its place is there already)
+local kArrived = 40   -- (a unit whose order is done is there this near its place: many together stand wide)
 local kBefore = 10    -- (so far from a building's middle, on the units' side)
 local kGrace = 30     -- (beats until an order given must show in the unit's queue)
 local kTake = 15      -- (the key this near a spot takes it away)
 
 -- The repair spots: land and sea, each {x, y, z} or false; what is known of each unit told to go back, by its id:
--- {what = 'going', 'there' or 'left' (the player told it something else), at = the beat of the order}. For the tests
--- too: orders, how many units were told so far.
+-- {what = 'going', 'there' or 'left' (the player told it something else), at = the beat of the order, x, z = where to,
+-- dock = true for a platform}. It is kept until the unit is mended above the share or gone, also while it is carried. For
+-- the tests too: orders, how many units were told so far.
 State = { land = false, sea = false, units = {}, orders = 0 }
 
-local my = { thread = false, tick = false, marks = {} }
+local my = { thread = false, tick = false, marks = {}, views = {} }
 
 -- The player's choice: the share (0 for off), and whether engineers and commanders go too.
 function Choice()
@@ -80,20 +82,28 @@ function Step()
     for _, row in rows do
         if (commanders or not row.commander) and (engineers or not row.engineer) then
             local unit = State.units[row.id]
+            if unit and unit.dock and unit.what == 'going' and row.lost and not row.busy and not row.away then
+                unit = nil  -- (its platform is gone: told anew)
+            end
             if unit then
                 known[row.id] = unit
-                if unit.what ~= 'left' and not row.ours and tick - unit.at > kGrace then
-                    unit.what = row.busy and 'left' or 'there'
+                if row.away then
+                    unit.docked = unit.docked or unit.dock
+                elseif unit.what ~= 'left' and not row.ours and tick - unit.at > kGrace then
+                    -- (its order is gone: another stands there, or it was stopped on the way: the player's doing. Else it
+                    -- has arrived, or has been on its platform.)
+                    local came = unit.what == 'there' or unit.docked or unit.x and Apart(row.x, row.z, unit) < kArrived
+                    unit.what = not row.busy and came and 'there' or 'left'
                 end
-                if unit.what == 'there' and row.way == 'air' then table.insert(planes, row) end
-            elseif row.share < share then
+                if unit.what == 'there' and row.way == 'air' and not row.busy and not row.away then table.insert(planes, row) end
+            elseif row.share < share and not row.away then
                 if row.way == 'air' then table.insert(planes, row) else table.insert(groups, row) end
             end
         end
     end
     State.units = known
-    local function Told(row, what)
-        State.units[row.id] = { what = what, at = tick }
+    local function Told(row, what, x, z)
+        State.units[row.id] = { what = what, at = tick, x = x, z = z, dock = not x }
     end
     -- the aircraft with a platform to go to; the rest of them as the others
     if planes[1] then
@@ -115,7 +125,7 @@ function Step()
         local place = Place(row, Homes)
         if place then
             if not row.busy and Apart(row.x, row.z, place) < kNear then
-                Told(row, 'there')
+                Told(row, 'there', place.x, place.z)
             else
                 byPlace[place] = byPlace[place] or {}
                 table.insert(byPlace[place], row)
@@ -132,11 +142,12 @@ function Step()
         local toX, toZ = place.x, place.z
         if place.station ~= nil then  -- (a building: before it)
             x, z = x / count - place.x, z / count - place.z
-            local far = math.max(0.01, math.sqrt(x * x + z * z))
-            toX, toZ = toX + x / far * math.min(far, kBefore), toZ + z / far * math.min(far, kBefore)
+            local far = math.sqrt(x * x + z * z)
+            if far < 1 then x, z, far = 0, 1, 1 end  -- (they come from all sides)
+            toX, toZ = toX + x / far * kBefore, toZ + z / far * kBefore
         end
         if moho64ui_RetreatTo(units, toX, toZ) then
-            for _, row in going do Told(row, 'going') end
+            for _, row in going do Told(row, 'going', toX, toZ) end
             State.orders = State.orders + count
         end
     end
@@ -147,7 +158,7 @@ local function DropMarks()
     for _, mark in my.marks do
         if not IsDestroyed(mark) then mark:Destroy() end
     end
-    my.marks = {}
+    my.marks, my.views = {}, {}
 end
 local function Mark(view, spot, text)
     local mark = Bitmap(view)
@@ -186,16 +197,26 @@ function ShowMarks()
     for name, each in import('/lua/ui/game/worldview.lua').GetWorldViews() or {} do
         local view = each
         if view and name ~= 'MiniMap' and not IsDestroyed(view) then
+            my.views[view] = true
             if State.land then Mark(view, State.land, "Repair spot") end
             if State.sea then Mark(view, State.sea, "Repair spot for ships") end
         end
     end
 end
 
--- The units told to go to a spot go to the new one.
+-- A view of the world that came since (the split screen on or off makes them anew): the marks on it too.
+local function NewView()
+    if not State.land and not State.sea or Choice() <= 0 then return false end
+    for name, each in import('/lua/ui/game/worldview.lua').GetWorldViews() or {} do
+        if each and name ~= 'MiniMap' and not IsDestroyed(each) and not my.views[each] then return true end
+    end
+    return false
+end
+
+-- The units told to go to a spot go to the new one (not those on their way to a platform).
 local function Changed()
     for id, unit in State.units do
-        if unit.what ~= 'left' then State.units[id] = nil end
+        if unit.what ~= 'left' and not unit.dock then State.units[id] = nil end
     end
     ShowMarks()
 end
@@ -217,8 +238,12 @@ end
 function SpotAt(x, y, z)
     local water = moho64ui_RetreatInWater(x, z)
     local kind = water and 'sea' or 'land'
-    if State[kind] and Apart(x, z, State[kind]) < kTake then
-        State[kind] = false
+    local here = false
+    for _, each in { 'land', 'sea' } do
+        if State[each] and Apart(x, z, State[each]) < kTake and (not here or each == kind) then here = each end
+    end
+    if here then
+        State[here] = false
         Say("Repair spot taken away")
     else
         State[kind] = { x = x, y = y, z = z }
@@ -233,14 +258,22 @@ function SpotAt(x, y, z)
     Changed()
 end
 
--- A saved game keeps the spots (/moho64ui/lua/savedgame.lua).
+-- A saved game keeps the spots, and which units were told so far (/moho64ui/lua/savedgame.lua): what is under way then
+-- keeps the order it has, and is left alone like one the player told something else.
 function ToSave()
-    if State.land or State.sea then return { land = State.land, sea = State.sea } end
+    local units, any = {}, false
+    for id, unit in State.units do
+        units[id], any = unit.what == 'there' and 'there' or 'left', true
+    end
+    if State.land or State.sea or any then return { land = State.land, sea = State.sea, units = units } end
 end
 function FromSave(saved)
     for _, kind in { 'land', 'sea' } do
         local spot = saved[kind]
         if type(spot) == 'table' and type(spot.x) == 'number' and type(spot.y) == 'number' and type(spot.z) == 'number' then State[kind] = spot end
+    end
+    for id, what in type(saved.units) == 'table' and saved.units or {} do
+        if type(id) == 'string' and (what == 'there' or what == 'left') then State.units[id] = { what = what, at = GameTick() } end
     end
     ShowMarks()
 end
@@ -260,7 +293,7 @@ function Create()
                 return  -- (said once; the match goes on without it)
             end
             local on = Choice() > 0
-            if on ~= shown then
+            if on ~= shown or NewView() then
                 shown = on
                 ShowMarks()
             end

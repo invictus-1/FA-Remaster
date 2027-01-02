@@ -2432,3 +2432,6 @@ tr: Reparaturplatz gesetzt: beschädigte Schiffe fahren dorthin
 
 en: Repair spot set: damaged units go there
 tr: Reparaturplatz gesetzt: beschädigte Einheiten gehen dorthin
+
+en: This replay was recorded with FAF %s, and you have FAF %s. It may play out differently.
+tr: Diese Aufzeichnung stammt aus FAF %s, Sie haben FAF %s. Sie kann anders verlaufen als damals.

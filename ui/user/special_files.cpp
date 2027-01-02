@@ -540,6 +540,16 @@ int l_OtherFiles(lua_State* L) {
   return 1;
 }
 
+// moho64ui_ReplayFaf() -> the version of FAF the running replay was recorded with ("3839"), once; else nil (ours:
+// ui/data/hook/lua/ui/game/gamemain.lua compares it with the version that is here).
+int l_ReplayFaf(lua_State* L) {
+  const auto& recorded = UserState::From(L)->config().replayFaf;
+  const std::string version = recorded ? recorded() : std::string();
+  if (version.empty()) return 0;
+  lua_pushstring(L, version.c_str());
+  return 1;
+}
+
 // moho64ui_ReplayMapChanged() -> true once when the replay that runs was recorded before its map was changed (ours:
 // ui/data/hook/lua/ui/game/gamemain.lua says so).
 int l_ReplayMapChanged(lua_State* L) {
@@ -633,6 +643,7 @@ void RegisterSpecialFileBindings(lua_State* L) {
   SetGlobal(L, "LoadSavedGame", l_LoadSavedGame);
   lua_register(L, "moho64ui_SaveBlocked", l_SaveBlocked);
   lua_register(L, "moho64ui_OtherFiles", l_OtherFiles);
+  lua_register(L, "moho64ui_ReplayFaf", l_ReplayFaf);
   lua_register(L, "moho64ui_ReplayMapChanged", l_ReplayMapChanged);
   lua_register(L, "moho64ui_WriteFileForTests", l_WriteFileForTests);
 }

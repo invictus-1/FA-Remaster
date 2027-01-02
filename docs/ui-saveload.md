@@ -81,7 +81,7 @@ one sync before the first beat). No work for the engine, if the save has room fo
 ## What lives only in the interface
 
 To be saved by us, as one serialized table in the save's header part (some KB): the camera (place, zoom, heading, pitch,
-the camera spots), the repair spots of Retreat to Repair, selection groups and their names, the game's speed setting, the chat and event log shown, the
+the camera spots), the repair spots of Retreat to Repair and the units it has told, selection groups and their names, the game's speed setting, the chat and event log shown, the
 standing waypoint / building templates in use, the map's chosen sky / weather (`skyNow_`), the session's own table and mods
 (`last_`, `sessionMods_`, `lastUids_`, the seed), the record's check numbers so far (`proof_`).
 

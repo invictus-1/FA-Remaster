@@ -170,6 +170,48 @@ ForkThread(function()
     LOG("TEST note: the aircraft after " .. waited .. " s, orders " .. Retreat.State.orders)
     check("and forgotten", known(second) .. " " .. known(bomber), "none none")
 
+    -- the key does not turn aircraft away from their platform; one that is stopped on the way is left alone; a full
+    -- platform is passed over for one with room
+    local planes = {}
+    for i = 1, 4 do planes[i] = make(army, "uea0103", p[1] + sx * (110 + i * 4), p[3] + sz * 40, "plane" .. i) end
+    for i = 1, 4 do health(planes[i], 0.2) end
+    WaitSeconds(2)
+    local function kinds()
+        local out = ""
+        for i = 1, 4 do out = out .. kind(planes[i]) .. " " .. known(planes[i]) .. " " end
+        return out
+    end
+    check("four aircraft on their way to the platform", kinds(), "Dock going Dock going Dock going Dock going ")
+    orders = Retreat.State.orders
+    Retreat.SpotAt(rx + 30, p[2], rz)
+    WaitSeconds(2)
+    check("the key pressed meanwhile: they fly on", kinds() .. (Retreat.State.orders - orders), "Dock going Dock going Dock going Dock going 0")
+    Retreat.SpotAt(rx + 30, p[2], rz)
+    Retreat.SpotAt(rx, p[2], rz)
+    SelectUnits({ planes[4] })
+    IssueCommand("Stop")
+    WaitSeconds(6)
+    check("one that is stopped: left alone", kind(planes[4]) .. " " .. known(planes[4]), "none left")
+    SelectUnits(nil)
+    health(planes[4], 1)
+
+    -- carried by a transport: what the player told it before still counts after
+    local cargo = make(army, "uel0201", x + 8, z + 8, "cargo")
+    local lift = make(army, "uea0107", x + 8, z + 14, "lift")
+    health(cargo, 0.2)
+    WaitSeconds(2)
+    SelectUnits({ cargo })
+    IssueCommand("Stop")
+    WaitSeconds(5)
+    check("a tank stopped on its way: left alone", kind(cargo) .. " " .. known(cargo), "none left")
+    ExecLuaInSim('RetreatLoad', { lift:GetEntityId(), cargo:GetEntityId() })
+    WaitSeconds(3)
+    check("aboard: known still", known(cargo), "left")
+    ExecLuaInSim('RetreatUnload', { lift:GetEntityId(), cargo:GetEntityId() })
+    WaitSeconds(4)
+    check("and set down it is left alone", kind(cargo) .. " " .. known(cargo), "none left")
+    SelectUnits(nil)
+
     -- units that blow themselves up, and what is not ours
     local beetle = make(army, "xrl0302", x, z + 6, "beetle")
     health(beetle, 0.2)
@@ -205,8 +247,10 @@ ForkThread(function()
         local saved = Retreat.ToSave()
         Retreat.SpotAt(wx + 50, 0, wz)
         check("pressed near it: taken away", Retreat.Said .. " " .. tostring(Retreat.State.sea), "Repair spot taken away false")
+        Retreat.State.units = {}
         Retreat.FromSave(saved)
         check("the saved game brings it back", Retreat.State.sea and Retreat.State.sea.x, wx + 48)
+        check("and what the units were told", known(cargo) .. " " .. known(tank), "left there")
     end
 
     -- off again: forgotten, no marks, and the spot says so

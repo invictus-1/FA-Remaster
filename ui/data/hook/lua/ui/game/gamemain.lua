@@ -275,8 +275,22 @@ function OnFirstUpdate()
         import("/moho64ui/lua/timeline.lua").Create()
         local opened, why = pcall(function() return import("/moho64ui/lua/reportopen.lua").OnReplayStart() end)
         if not opened then WARN("FA Remastered: the opened report: " .. tostring(why)) end
+        -- (the scripts of another version of FAF, 2027-01-02: a replay holds only the orders, and what comes of them is
+        -- the scripts' doing. FAF's client gets the version a replay needs by itself; a replay opened here has the one
+        -- that is installed.)
+        local text
+        local recorded, here = rawget(_G, 'moho64ui_ReplayFaf') and moho64ui_ReplayFaf(), nil
+        if recorded and exists("/lua/version.lua") then
+            local _, version = pcall(function() return tostring(import("/lua/version.lua").GetVersion()) end)
+            here = version
+        end
+        if recorded and here and string.find(here, "^%d+$") and here ~= recorded then
+            text = string.format(LOC("This replay was recorded with FAF %s, and you have FAF %s. It may play out differently."), recorded, here)
+        end
         if rawget(_G, 'moho64ui_ReplayMapChanged') and moho64ui_ReplayMapChanged() then
-            local text = LOC("This map has changed since the replay was recorded. The replay may play out differently.")
+            text = LOC("This map has changed since the replay was recorded. The replay may play out differently.")
+        end
+        if text then
             LOG("FA Remastered: " .. text)
             import("/lua/ui/game/textdisplay.lua").PrintToScreen({ text = text, size = 20, color = 'ffffd200', duration = 10, location = 'center' })
         end

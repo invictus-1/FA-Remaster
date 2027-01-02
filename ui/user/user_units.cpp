@@ -3227,6 +3227,7 @@ struct Platform {
   uint32_t id;
   float distance2;
   int room;
+  int docked;  // what hangs on one that has only docking places: `room`, the original's rule, does not count them
 };
 std::vector<Platform> FreePlatforms(lua_State* L, int army, float cx, float cz, bool* foundAny, bool* foundFree) {
   std::vector<Platform> platforms;
@@ -3257,7 +3258,7 @@ std::vector<Platform> FreePlatforms(lua_State* L, int army, float cx, float cz, 
     if (room <= 0) continue;
     *foundFree = true;
     const float dx = u->view.position[0] - cx, dz = u->view.position[2] - cz;
-    platforms.push_back({id, dx * dx + dz * dz, room});
+    platforms.push_back({id, dx * dx + dz * dz, room, storage > 0 ? 0 : u->view.attachedCount});
   }
   return platforms;
 }
@@ -3377,6 +3378,7 @@ int RetreatArmy(lua_State* L) {
   const auto& sources = user->armySourcesCopy;
   const int source = user->config().commandSource;
   if (army >= sources.size() || std::find(sources[army].begin(), sources[army].end(), source) == sources[army].end()) return 0;
+  if (army >= user->armiesCopy.size() || user->armiesCopy[army].outOfGame) return 0;  // (one that is out keeps its sources)
   return user->focusArmyCopy + 1;
 }
 // How a unit gets about, by its blueprint's Physics.MotionType; null for one that does not move.
@@ -3408,10 +3410,11 @@ bool RetreatInWater(lua_State* L, float x, float z) {
 }
 // moho64ui_RetreatHurt(share): the player's units whose health is under this share of their whole health and that can go
 // back, each {unit, id (a string), way ("air", "land", "water", "both"), share, x, z, commander, engineer, busy (it has
-// an order), ours (that order is the last one moho64ui_RetreatTo or RetreatDock gave it)}; nil where the player gives no
-// orders (RetreatArmy). Left out: what is unfinished, carried or docked, carries others itself, cannot be selected or
-// takes no Move, is a commander on an upgrade, is a pod or a satellite (their base's business), or blows itself up on the enemy
-// (FAF's category BOMB; the game's own Fire Beetle and Mercy carry no mark of it).
+// an order), ours (that order is the last one moho64ui_RetreatTo or RetreatDock gave it), lost (that was a Dock, and the
+// platform is gone), away (not now: it is carried or docked, carries others, is unfinished, cannot be selected, takes no
+// Move at the moment, or is a commander on an upgrade: no order for it, but what is known of it stays known)}; nil where
+// the player gives no orders (RetreatArmy). Left out: pods and satellites (their base's business) and what blows itself
+// up on the enemy (FAF's category BOMB; the game's own Fire Beetle and Mercy carry no mark of it).
 int l_RetreatHurt(lua_State* L) {
   const float share = static_cast<float>(luaL_checknumber(L, 1));
   const int army = RetreatArmy(L);
@@ -3421,9 +3424,7 @@ int l_RetreatHurt(lua_State* L) {
   for (const auto& [id, u] : store.units) {
     const UnitView& v = u->view;
     if (v.army != army || v.maxHealth <= 0 || v.health >= v.maxHealth * share) continue;
-    if (u->gone || v.dead || v.beingBuilt || v.attached || !v.selectable || v.health <= 0) continue;
-    if (v.attachedCount > 0 && InCategory(L, u.get(), "TRANSPORTATION")) continue;
-    if (!(v.commandCaps & 1u)) continue;  // RULEUCC_Move
+    if (u->gone || v.dead || v.health <= 0) continue;
     hurt.push_back(u.get());
   }
   // (the value on top as the row's field)
@@ -3443,8 +3444,15 @@ int l_RetreatHurt(lua_State* L) {
     if (!way) continue;
     UnitStateView state;
     const bool busy = StateOf(L, u, &state) && !state.queue.empty();
-    if (commander && busy && state.queue.front().type == static_cast<int>(CommandType::Script)) continue;  // (an upgrade)
+    const bool away = v.beingBuilt || v.attached || !v.selectable || !(v.commandCaps & 1u) /* RULEUCC_Move */ ||
+                      (v.attachedCount > 0 && InCategory(L, u, "TRANSPORTATION")) ||
+                      (commander && busy && state.queue.front().type == static_cast<int>(CommandType::Script));
     const auto given = store.retreatOrders.find(v.id);
+    bool lost = false;
+    if (given != store.retreatOrders.end() && given->second.platform != 0xffffffffu) {
+      const auto pad = store.units.find(given->second.platform);
+      lost = pad == store.units.end() || pad->second->gone || pad->second->view.dead || pad->second->view.army != army;
+    }
     lua_newtable(L);
     PushObject(L, u);
     field("unit");
@@ -3466,11 +3474,15 @@ int l_RetreatHurt(lua_State* L) {
     field("busy");
     lua_pushboolean(L, busy && given != store.retreatOrders.end() && state.queue.front().id == given->second.order);
     field("ours");
+    lua_pushboolean(L, lost);
+    field("lost");
+    lua_pushboolean(L, away);
+    field("away");
     lua_rawseti(L, -2, ++n);
   }
   return 1;
 }
-// moho64ui_RetreatTo(units, x, z): a Move of these units to a place, in front of whatever they were told (one order for
+// moho64ui_RetreatTo(units, x, z): a Move of these units to a place, instead of whatever they were told (one order for
 // all, with the formation a click gives a Move); true when it was given. The script is not told of it
 // (OnCommandIssued): no flash on the ground, as nobody clicked there.
 int l_RetreatTo(lua_State* L) {
@@ -3514,11 +3526,17 @@ int l_RetreatDock(lua_State* L) {
   bool any = false, some = false;
   std::vector<Platform> platforms = FreePlatforms(L, army, 0, 0, &any, &some);
   if (platforms.empty()) return 1;
-  for (const auto& [id, given] : store.retreatOrders) {
-    if (given.platform == 0xffffffffu) continue;
-    const auto it = store.units.find(id);
+  for (Platform& p : platforms) p.room -= p.docked;
+  for (auto entry = store.retreatOrders.begin(); entry != store.retreatOrders.end();) {
+    const auto it = store.units.find(entry->first);
+    if (it == store.units.end() || it->second->gone || it->second->view.dead) {
+      entry = store.retreatOrders.erase(entry);
+      continue;
+    }
+    const auto given = (entry++)->second;
     UnitStateView state;
-    if (it == store.units.end() || it->second->gone || it->second->view.dead || it->second->view.attached) continue;
+    if (given.platform == 0xffffffffu || it->second->view.attached) continue;
+    if (std::find(list.begin(), list.end(), it->second.get()) != list.end()) continue;  // (asked about now)
     if (!StateOf(L, it->second.get(), &state) || state.queue.empty() || state.queue.front().id != given.order) continue;
     for (Platform& p : platforms)
       if (p.id == given.platform) --p.room;

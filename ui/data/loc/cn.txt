@@ -2432,3 +2432,6 @@ tr: 维修点已设置：受损舰船会前往那里
 
 en: Repair spot set: damaged units go there
 tr: 维修点已设置：受损单位会前往那里
+
+en: This replay was recorded with FAF %s, and you have FAF %s. It may play out differently.
+tr: 此重播是用 FAF %s 录制的，而你使用的是 FAF %s。重播的过程可能会有所不同。

@@ -11,4 +11,7 @@ function RetreatHealth(a)
     local unit = GetUnitById(a[1])
     if unit and not unit:IsDead() then unit:SetHealth(nil, unit:GetMaxHealth() * a[2]) end
 end
+--   RetreatLoad({transport, unit}), RetreatUnload(the same)   the unit hung on the transport, and set down
+function RetreatLoad(a) GetUnitById(a[2]):AttachBoneTo(-2, GetUnitById(a[1]), 0) end
+function RetreatUnload(a) GetUnitById(a[2]):DetachFrom(true) end
 print("RETREAT ready yes")

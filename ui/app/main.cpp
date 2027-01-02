@@ -1186,6 +1186,7 @@ int main(int argc, char** argv) {
   cfg.worldLoading = [&session]() { return session.Loading(); };
   cfg.otherFiles = [&session]() { return session.TakeOtherFiles(); };
   cfg.replayMapChanged = [&session]() { return session.TakeMapChanged(); };
+  cfg.replayFaf = [&session]() { return session.TakeReplayFaf(); };
   cfg.saveBlocked = [&session]() { return session.SaveBlocked(); };
   if (ui::GameSession::SavesOn()) {  // (saved games: game_session.h)
     cfg.saveGame = [&session](const std::string& file, std::string sync, std::string state, std::function<void(bool, const std::string&)> done,
