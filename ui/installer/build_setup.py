@@ -26,7 +26,7 @@ UI = os.path.dirname(HERE)
 ROOT = os.path.dirname(UI)
 ZLIB = os.path.join(ROOT, "third_party", "zlib")
 TARGET = "x86_64-windows-gnu"
-VERSION = "1.2.0.0"  # the version information's; the release it belongs to (v1.2)
+VERSION = "1.3.0.0"  # the version information's; the release it belongs to (v1.3): package.py takes the release's address from it
 # Only DLLs of Windows' KnownDLLs list are imported (and the CRT's API sets, which Windows 10 always takes from
 # System32): d2d1, dwrite, dwmapi, bcrypt and winhttp are loaded from System32 at the start (sysdll.cpp), so that a
 # same-named DLL beside the setup in a Downloads folder is never loaded.
