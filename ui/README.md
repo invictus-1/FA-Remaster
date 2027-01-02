@@ -452,7 +452,7 @@ moho64ui --init <the game's init .lua> [--mods uids.txt] [--prefs <our preferenc
   storm, fog, snow). They are this program's additions to the game's list
   (`ui/data/hook/lua/ui/lobby/lobbyOptions.lua`, a hook file: the game's own file is not touched)
   and travel in the game's options as `RemasterDayStart`, `RemasterDayLength`, `RemasterWeather`.
-  Unless chosen otherwise a game starts in the morning (since 1.2; the map's own light is one of the choices). The
+  Unless chosen otherwise a game starts in the morning (the map's own light is one of the choices). The
   weather is ONE choice, so kinds that exclude each other (rain and snow) cannot be had together.
   The program's own looks are options of each player instead (Chris, 2026-10-15), in the
   Remastered tab of the game's Options menu, after Video (`ui/data/hook/lua/options/options.lua`, a
