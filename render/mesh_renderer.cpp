@@ -2228,6 +2228,7 @@ bool MeshRenderer::Init(std::string* error) {
   if (cutModels_) printf("render: a pass of models is cut after the work of about %d close ones\n", cutModels_);
   // [firstdepth] (prepassPixels_ 4: hidden pixels are not shaded in small models either. On a UHD 630, 32 / 8 / 4 pixels: 900 tanks
   // 1246 / 746 / about 750 ms, 200 tanks 364 / 211 / 233, a wood of 46,839 trees 876 / 554 / 562; the picture is the same)
+  if (const char* v = std::getenv("MOHO64_LEAN_SCENERY")) leanScenery_ = std::atoi(v) != 0;  // [leanscenery] (checks: 0 never)
   if (const char* v = std::getenv("MOHO64_PREPASS_PIXELS")) prepassPixels_ = static_cast<float>(std::clamp(std::atoi(v), 1, 10000));  // (to try it)
   batch_.resize(kMaxInstances);
   lastBatch_.resize(kMaxInstances);
@@ -3170,6 +3171,22 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   runs_.clear();
   // ([glitches] in the see-through pass, a depth round for the see-through ghosts alone: only the nearest of a ghost's surfaces
   // shows, not every part of it inside it over each other)
+  // [leanscenery] (of each level what stands as it was made first, then what is under construction, then the rest, each in its own draws: one tank
+  // being built among fifty must not bring all of them back to the full text)
+  const bool parted = s.lean && leanScenery_;
+  if (parted)
+    for (size_t at = 0, n = 0; at < items_.size(); at += n) {
+      n = 1;
+      if (items_[at].card >= 0) continue;  // [gpuscenery] (the card's lists of a level stand before its others)
+      const ModelLod* lod = items_[at].lod;
+      while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == items_[at].near && items_[at + n].card < 0) ++n;
+      if (n > 1 && (PlainUnit(lod) || PlainScenery(lod)))
+      {
+        const auto from = items_.begin() + static_cast<std::ptrdiff_t>(at), to = from + static_cast<std::ptrdiff_t>(n);
+        const auto rest = std::stable_partition(from, to, [lod](const Item& i) { return Standing(lod, i.entry->instance) < 2; });
+        if (rest != to && lod->teamMask) std::stable_partition(rest, to, [lod](const Item& i) { return Standing(lod, i.entry->instance) == 2; });
+      }
+    }
   for (int round = s.prepass || s.ghosts ? 0 : 1; round < 2; ++round) {
     const bool depthOnly = round == 0;
     for (size_t at = 0; at < items_.size();) {
@@ -3187,7 +3204,10 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
       }
       size_t n = 0;
       float work = 0;
+      const bool part = parted && !depthOnly && (PlainUnit(lod) || PlainScenery(lod));
+      const int first = part ? Standing(lod, items_[at].entry->instance) : 3;
       while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < kMaxInstances) {
+        if (part && Standing(lod, items_[at + n].entry->instance) != first) break;
         if (cutModels_) {  // [cutpass] (a draw is not cut: it ends where a piece is full)
           work += CutWork(items_[at + n], shadowPass || depthOnly);
           if (n > 0 && work > static_cast<float>(cutModels_)) break;
@@ -3265,6 +3285,45 @@ int MeshRenderer::Stretches() const {
   return std::clamp(static_cast<int>(total / kStretchWeight), 1, most);
 }
 
+// [leanscenery] The models' text for what stands as it was made (`own` 0: PlainScenery and AsItStands; 1: PlainUnit, finished; 2: PlainUnit, under
+// construction: with the build look; Standing): what a draw's
+// numbers and an instance's would switch off in every pixel written in, so that the compiler leaves out what only others show (wear, grime, dirt,
+// scars, heat, build looks, shields, wrecks; of the scenery also treads, belts and glows). A tree's pixel carried all of it: 519 KB of a shader, on a
+// UHD 630 half of a picture of Low's. Not as expected: nothing, and the lean one draws.
+static std::string AsItStandsOnly(std::string source, int own) {
+  const bool unit = own > 0;
+  const auto word = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.'; };
+  const size_t head = source.find("float4 PS(VOut i, bool front : SV_IsFrontFace) : SV_Target {");
+  if (head == std::string::npos) return {};
+  source.insert(source.find('{', head) + 1, own == 2 ? "\n  i.wear.xyz = float3(-1, 0, 0);\n" : unit ? "\n  i.color.a = 1;\n  i.wear.xyz = float3(-1, 0, 0);\n" : "\n  i.color.a = 1;\n  i.wear = float4(-1, 0, 0, -1);\n  i.glow = 1;\n");
+  using Held = std::pair<std::string_view, std::string_view>;
+  static constexpr Held both[] = {{"kind.y", "0.0"}, {"kind2.w", "0.0"}, {"kind4.x", "0.0"}, {"kind13.w", "0.0"}, {"kind13.y", "0.0"}, {"i.tint.z < 0", "false"}, {"kind.x < -0.5", "false"}};
+  static constexpr Held scenery[] = {{"kind.z", "1.0"}, {"kind6.x", "0.0"}, {"i.belt >= 0", "false"}};
+  static constexpr Held units[] = {{"kind.z", "0.0"}, {"kind2.y", "0.0"}};
+  const auto put = [&](const Held& h) {
+    bool any = false;
+    for (size_t at = source.find(h.first); at != std::string::npos; at = source.find(h.first, at + 1))
+      if ((at == 0 || !word(source[at - 1])) && !word(source[at + h.first.size()])) source.replace(at, h.first.size(), h.second), any = true;
+    return any;
+  };
+  static constexpr Held built[] = {{"bool shielded = i.color.a > 1.5;", "bool shielded = false;"}, {"bool warping = i.color.a > 6.5 && kind5.w > 1.5;", "bool warping = false;"},
+                                   {"bool hitOnly = i.color.a > 4.5 && i.color.a < 6.5;", "bool hitOnly = false;"},
+                                   {"bool building = i.color.a < 0.999 && kind.z < 0.5 && kind2.w < 0.5;", "bool building = true;"}};
+  if (own == 2)
+    for (const Held& h : built)
+      if (!put(h)) return {};
+  for (const Held& h : both)
+    if (!put(h)) return {};
+  if (unit) {
+    for (const Held& h : units)
+      if (!put(h)) return {};
+  } else {
+    for (const Held& h : scenery)
+      if (!put(h)) return {};
+  }
+  return source;
+}
+
 // The levels drawn as the plain shading draws them (the depth round lays theirs first, depthPrepass).
 bool MeshRenderer::Plain(const ModelLod* l) {
   return !l->blend && !l->glass && !l->impact && !l->unlit && !l->nuke && !l->fades && !l->shield && !l->frame;
@@ -3307,7 +3366,17 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     const bool charred = reacts && shadowPass && lod->wreck;  // [plants] (a burnt tree's shadow: its own variant)
     const bool sinks = snowing && Sinks(lod, items_[at].entry->model);  // [undersnow] (a low plant under lying snow)
     const bool looks = lod->unitLook && lookMade_ > 0 && !shadowPass && !depthOnly && !card && !bends && !reacts && !sinks;  // [unitlook]
-    const int variant = (looks ? 500 : sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0);
+    // [leanscenery]
+    int own = 3;  // (LeanOne::own's number; 3: none)
+    if (s.lean && leanScenery_ && !depthOnly && !looks) {
+      if (PlainScenery(lod) && !items_[at].entry->model->machinery) {
+        if (!card) own = Standing(lod, items_[at].entry->instance);  // (a run is of one kind: Draw)
+        else if (cardOdd_.empty() || !cardOdd_.count(items_[at].entry->model)) own = 0;
+      } else if (!card && PlainUnit(lod)) {
+        own = Standing(lod, items_[at].entry->instance);
+      }
+    }
+    const int variant = (looks ? 500 : sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0) + (own < 3 ? 2000 * (own + 1) : 0);
     if (wanted + variant != drawing) {
       gfx::Pipeline p = wanted == 14 ? shieldAdds_ : wanted == 13 ? zapper_ : wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
                         wanted == 6 ? prepass_ : wanted == 5 ? adding_ : wanted == 4 ? dome_ : wanted == 3 ? glass_ : wanted == 2 ? blended_ :
@@ -3335,7 +3404,10 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
         drawing = -1;
         continue;
       }
-      if (s.lean && !depthOnly) p = LeanOf(p);  // [lean]
+      if (s.lean && !depthOnly) {  // [lean]
+        const gfx::Pipeline lighter = own < 3 ? LeanOwnOf(p, own) : gfx::Pipeline{};  // [leanscenery]
+        p = lighter ? lighter : LeanOf(p);
+      }
       to.SetPipeline(p);
       drawing = wanted + variant;
     }
@@ -3643,6 +3715,31 @@ void MeshRenderer::PrepareLean() {
     if (l.made && !l.ready && !l.failed && device_->PipelineReady(l.made)) {
       l.ready = device_->PipelineMade(l.made);
       if (!l.ready) l.failed = true, fprintf(stderr, "render: a lean shader of the models could not be made (\"%s\"): the full one draws\n", l.desc.name);
+    }
+    for (int k = 0; k < 3; ++k) {  // [leanscenery] (the same way, for what stands as it was made)
+      LeanOne::Own& own = l.own[k];
+      if (!one && !own.asked && own.wanted.load(std::memory_order_relaxed)) {
+        own.asked = one = true;
+        gfx::PipelineDesc d = l.desc;
+        const std::string source = AsItStandsOnly(WithHeldOff(*l.source), k);
+        d.vertexSource = *l.source;
+        d.pixelSource = source;
+        std::string error = "its text is not as expected";
+        if (!source.empty()) {
+          device_->BeginBackgroundPipelines();
+          own.made = device_->CreatePipeline(d, &error);
+          device_->EndBackgroundPipelines();
+        }
+        if (!own.made) own.failed = true, fprintf(stderr, "render: a lean shader of the %s cannot be made (%s): the models' draws\n", k ? "units" : "scenery", error.c_str());
+      }
+      if (own.made && !own.ready && !own.failed && device_->PipelineReady(own.made)) {
+        own.ready = device_->PipelineMade(own.made);
+        if (!own.ready) own.failed = true, fprintf(stderr, "render: a lean shader of the %s could not be made (\"%s\"): the models' draws\n", k ? "units" : "scenery", l.desc.name);
+      }
+      if (own.ready && !leanOwnTold_[k]) {
+        leanOwnTold_[k] = true;
+        printf(k == 2 ? "render: units under construction are drawn by lean shaders of their own\n" : k ? "render: units that are whole are drawn by lean shaders of their own\n" : "render: trees and rocks are drawn by lean shaders of their own\n");
+      }
     }
     if (l.ready && !leanTold_) {
       leanTold_ = true;
@@ -3955,7 +4052,10 @@ void MeshRenderer::CardGive() {
     if (!group.cardDirty && card_->Has(g)) continue;
     members.clear();
     for (const Entry& e : group.entries)
-      members.push_back({e.model, reinterpret_cast<const float*>(&e.instance), e.centre, e.radius, e.sizeRadius});
+      {
+        members.push_back({e.model, reinterpret_cast<const float*>(&e.instance), e.centre, e.radius, e.sizeRadius});
+        if (!AsItStands(e.instance)) cardOdd_.insert(e.model);  // [leanscenery]
+      }
     card_->SetGroup(g, group.order, members.data(), members.size(), &left);
     group.rest.clear();
     group.restCulls.clear();

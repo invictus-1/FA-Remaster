@@ -1818,6 +1818,8 @@ gfx::Pipeline Water::ModernPipeline(bool ripples, std::string* error, bool winte
   if (colours.given) ApplyWaterColours(&modern, clearWaterBuilt_);  // [mapwater]
   if (surf && wet && this->surf.FlatBeaches() && !ApplyFlatBeach(&modern))  // [flatbeach]
     fprintf(stderr, "render: the water's source is not as expected: a flat beach's wet edge is left as it was\n");
+  if (!surf && this->surf.FlatBeaches() && !ApplyFlatShallows(&modern))
+    fprintf(stderr, "render: the water's source is not as expected: a flat map's thinnest water is left as it was\n");
   // [lean] (after what is laid in, which looks for its places in the full text; never leaner than is wanted now: a variant first
   // asked for while a switch back to the full ones is under way, KeepClear)
   if (const int thin = std::min(leanBuilt_, lean)) modern = WithHeldOff(modern, thin > 1), plain = WithHeldOff(plain, thin > 1);

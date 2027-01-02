@@ -87,6 +87,15 @@ class Decals {
   // [m1streets] Marks the decal `id` (LastAdded) as one of the map's streets (its look file's `streets`, World::Open): with
   // `road` 2 or more it is drawn in the road's look.
   void SetStreet(uint32_t id);
+  // [oldmarks] A decal of the map shown in one of the looks alone: 1 the original look (the game's own painted marks, which
+  // the modern ground leaves out), 2 the modern one (a picture of ours in the place of the game's); 0 both, as every other.
+  // Those given 1 are laid when that look is first shown (World::LayOldMarks) and then moved to the end of the map's own, so
+  // that what the game has laid since lies over them (AfterMapsOwn; how many were laid last).
+  void SetLookOnly(uint32_t id, int which);
+  void AfterMapsOwn(size_t count);
+  bool originalLook = false;  // (World::Begin sets it each frame)
+  uint32_t lastOfMap = 0;     // the last one laid as the map was opened (World::Open; LastAdded as it was then)
+  bool lateOwn_ = false;  // [oldmarks] (AfterMapsOwn has laid some)
   // [m1road] The streets' look from the map's look file (map_look.h; World::Open sets it before Init): with a level of 2 or
   // more the decals' shaders are made with its block and the streets tell it their level (their glow, -level). Below
   // that, every decal shader source is the same text as before.
@@ -116,6 +125,12 @@ class Decals {
   // a dark strip). Off: as before.
   bool modernRelief = false;
   void SetModernRelief(bool on);  // (each frame: its shader made the first time it is on)
+  // [leanmarks] The pictures and the normal decals of the land by their shaders without what the settings have off (held_off.h: the
+  // preset Low), as the ground they lie on (World gives it as Terrain::lean). They read more than any other pass of Low: on a UHD 630
+  // 21 of 116 ms. Made in the background by PrepareLean (each frame; one a frame), the full ones drawing until then; not with the snow ground's
+  // (snowGround), nor over shell holes (holes), nor on the water.
+  bool lean = false;
+  void PrepareLean();
   int plainNormals = 0;           // (the last Draw: normal decals taken as plain normal maps)
   // [decalsnow] The snow ground (World::snowGround; terrain.h, Terrain::SnowShelterLaid): while the ground lays its snow from
   // its shelter and materials, a mark lays none of its own. Where the snow lies over a mark (laid before the snow, or covered
@@ -393,6 +408,7 @@ class Decals {
     bool mapOwn = false;    // [tarmac] one of the map's own (laid before the first frame)
     float nearCutoff = 0;   // [decalfade] (SetNearCutoff)
     bool street = false;    // [m1streets] (SetStreet)
+    uint8_t lookOnly = 0;   // [oldmarks] (SetLookOnly)
     bool deposit = false;   // a resource deposit's mark (IsDepositMark)
     mutable double seenAt = -1e30;  // [settled] when a view last showed it (Show; seconds of the wall's clock, wall_)
     uint16_t name = 0xffff;         // [settled] a scar's picture's name among scarNames_ (KeepScars)
@@ -433,6 +449,12 @@ class Decals {
   const moho::Vfs* vfs_;
   TextureCache* textures_;
   gfx::Pipeline pipeline_, lights_, normals_;
+  // [leanmarks] (0 the pictures, 1 the normal decals, 2 those with modernRelief)
+  struct LeanMarks {
+    gfx::Pipeline made;
+    bool tried = false;
+  } lean_[3];
+  bool leanTold_ = false;
   gfx::Pipeline waterRide_;  // [whitecaps] (the pictures on the water riding the lifted waves: made the first time)
   bool rideTried_ = false;
   bool Usable(gfx::Pipeline pipeline);  // [seamarks]

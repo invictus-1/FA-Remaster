@@ -57,4 +57,15 @@ inline bool ApplyFlatBeach(std::string* source) {
   return true;
 }
 
+// The same maps' water without the surf (Weather Effects off, or the preset Low): a dip of up to a tenth of a unit counts as
+// dry, as Surf::GroundBand has it with the surf. Drawn by its depth alone such a film lay over the flat land as small pools and
+// pale patches of shore foam that came and went. True: laid in; false: the source as it came.
+inline bool ApplyFlatShallows(std::string* source) {
+  static const std::string at = "ThroughAirTo(color, i.world), saturate(deep / 0.035));\n";
+  const size_t where = source->find(at);
+  if (where == std::string::npos || source->find(at, where + 1) != std::string::npos) return false;
+  source->replace(where, at.size(), "ThroughAirTo(color, i.world), saturate((deep - 0.1) / 0.06));\n");
+  return true;
+}
+
 }  // namespace render

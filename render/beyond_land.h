@@ -100,6 +100,7 @@ class BeyondLand {
   // lies beyond the map and is coloured from it (the map's surround, surround.h): made the first time it is asked for
   // once a map is open (it dispatches: between passes); none where it cannot be made.
   gfx::Texture Palette(gfx::Device* device, Terrain& terrain);
+  void PaletteAgain(Terrain& terrain);  // [ownlight] the ground's colours are others now: into the same texture, where it was made
   // Into the scene's pass, after what stands on the map and before the clouds and the sky (the small lights bound).
   bool On() const { return now_; }
   // [dryring] The reach of the map's copies (World: a map's own sculpted surround goes out another); and whether the land made

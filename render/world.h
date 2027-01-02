@@ -620,7 +620,15 @@ class World {
   void Raise(std::vector<FrameEffectEvent>* events) const;
   bool planetWeather = true;  // [planetair] its ash, crystal dust and aurora (a player's switch; false: none of them)
   PlanetLight planet;  // [planet] the light of the planet the map is on, under our sky (planet_light.h)
+  // [oldmarks] the map's marks as the game has them that the modern ground leaves out or has a picture of ours for (their
+  // places in map.decals): laid the first time the original look is shown (LayOldMarks), so that the modern look reads none of
+  // their pictures
+  std::vector<size_t> oldMarks_;
+  float oldMarksTurn_ = 1, oldMarksRange_ = 1;  // (the options' decalTurn and decalRange they are laid with)
+  void LayOldMarks();
   std::string mapDecalsWanted;  // (the map tool's: Options::mapDecals for a map opened by BeginMap; set before it opens)
+  WaterColours waterColoursMap_, waterColoursOwn_;  // [ownlight] the map's in every light, and its in the light it was made with (map_water.h)
+  float groundTimesOwn_[3] = {1, 1, 1};           // (and the factor on its ground's tints there)
   WaterColours waterColoursWanted;  // [mapwater] (the map tool's too: its own overlay's, the map's not being read there)
   std::vector<Figure> figures;
   // Meshes the interface's script places in the world (placed.h): rally points, cursor marks,

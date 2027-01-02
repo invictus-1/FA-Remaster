@@ -12,7 +12,9 @@ enum class AstraMiscPart { kBlades, kPlants, kModels, kWater };
 bool ApplySetonsAstraMisc(std::string* source, AstraMiscPart part, bool on);  // (on: World::astraMap)
 
 namespace astra_misc {
-// Whether a map's path is SETONS_R's (case aside): her C++ edits key on that map.
+// Whether a map's path is SETONS_R's (case aside): her C++ edits key on that map. [setonsold] Also SETONS_R1's, the one of
+// before 27 December 2026 kept as a map of its own: the same shore, streams and outlets, so the same rules, look and masks (its
+// grounds, rocks and trees are /maps/SETONS_R/env's).
 bool IsSetonsR(const std::string& mapPath);
 }  // namespace astra_misc
 

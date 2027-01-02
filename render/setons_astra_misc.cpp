@@ -171,11 +171,9 @@ bool ApplySetonsAstraMisc(std::string* source, AstraMiscPart part, bool on) {
 
 namespace astra_misc {
 bool IsSetonsR(const std::string& mapPath) {
-  static const char kPath[] = "/maps/setons_r/setons_r.scmap";
-  if (mapPath.size() != sizeof kPath - 1) return false;
-  for (size_t k = 0; k < mapPath.size(); ++k)
-    if (std::tolower(static_cast<unsigned char>(mapPath[k])) != kPath[k]) return false;
-  return true;
+  std::string low = mapPath;
+  for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return low == "/maps/setons_r/setons_r.scmap" || low == "/maps/setons_r1/setons_r1.scmap";  // [setonsold]
 }
 }  // namespace astra_misc
 

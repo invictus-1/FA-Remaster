@@ -210,6 +210,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   // [mapwater] and its water's own colours (map_water.h), by which the water's pipelines are made
   meshes.finishes = PropFinishes{};
   water.colours = waterColoursWanted;  // (the map tool's; else none)
+  waterColoursOwn_ = {}, std::fill(groundTimesOwn_, groundTimesOwn_ + 3, 1.0f);  // [ownlight]
   if (mapOverlay && !legacyMap && mapPath.find_last_of('/') != std::string::npos) {
     auto read = [&](const char* name) {  // ("": none)
       if (overlayFrom.empty()) return vfs_->ReadFile(mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/" + name).value_or(std::string());
@@ -224,6 +225,19 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       meshes.finishes = ReadPropFinishes(json["props"]);
       water.colours = ReadWaterColours(json["water"]);
       if (water.colours.given) printf("render: the map's own water colours: %s\n", WriteWaterColours(water.colours).c_str());
+      // [ownlight]
+      const JsonValue& own = json["own_light"];
+      waterColoursMap_ = water.colours;
+      waterColoursOwn_ = ReadWaterColours(own["water"]);
+      if (waterColoursOwn_.given && !water.colours.given) {
+        fprintf(stderr, "render: the map's own_light has a \"water\" and the map has none: not used\n");
+        waterColoursOwn_ = {};
+      }
+      if (const JsonValue& ground = own["ground"]; ground.items.size() == 3)
+        for (size_t k = 0; k < 3; ++k) groundTimesOwn_[k] = static_cast<float>(std::clamp(ground.items[k].NumberOr(1), 0.0, 4.0));
+      if (waterColoursOwn_.given || groundTimesOwn_[0] != 1 || groundTimesOwn_[1] != 1 || groundTimesOwn_[2] != 1)
+        printf("render: in the map's own light: the ground's tints times %.3f, %.3f, %.3f%s%s\n", groundTimesOwn_[0], groundTimesOwn_[1], groundTimesOwn_[2],
+               waterColoursOwn_.given ? "; its water " : "", waterColoursOwn_.given ? WriteWaterColours(waterColoursOwn_).c_str() : "");
     }
   }
   // [m1look] the map's look file (map_look.h), in the map's folder as its surround's json is beside it: read before the
@@ -464,10 +478,17 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       fprintf(stderr, "render: the map's decals \"%s\": not a word known here, laid as with \"normals\"\n", mapDecals.c_str());  // [mixeddecals]
       mapDecals = "normals";
     }
+    // [oldmarks] (not where a test or the map tool says which are laid)
+    oldMarks_.clear();
+    oldMarksTurn_ = options.decalTurn;
+    oldMarksRange_ = options.decalRange;
+    const bool keepOld = options.mapDecals.empty() && mapDecalsWanted.empty() && options.decalFilter.empty() &&
+                         (mapDecals == "normals" || mapDecals == "own" || mapDecals == "mixed");
     if (mapDecals != "off") {
       int laid = 0, withOurs = 0;
       for (const MapDecal& d : map.decals) {
         if (d.type != 1 && d.type != 2) continue;
+        if (keepOld && !Decals::IsDepositMark(d.textures[0])) oldMarks_.push_back(static_cast<size_t>(&d - map.decals.data()));  // (taken back below when laid as it is)
         if (!options.decalFilter.empty() && d.textures[0].find(options.decalFilter) == std::string::npos) continue;
         // [m1streets] (with the default mode, the normal decals alone: the albedo decals the map's look file names as its
         // streets laid too)
@@ -494,6 +515,8 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
                                     : decals.Add(*picture, centre, d.scale.x, d.scale.z, heading, d.cutoffLod * options.decalRange);
         if (ok && d.nearCutoffLod > 0) decals.SetNearCutoff(decals.LastAdded(), d.nearCutoffLod * options.decalRange);  // [decalfade]
         if (ok && street) decals.SetStreet(decals.LastAdded());  // [m1streets]
+        if (ok && keepOld && picture != &d.textures[0]) decals.SetLookOnly(decals.LastAdded(), 2);  // [oldmarks]
+        if (ok && keepOld && picture == &d.textures[0] && !oldMarks_.empty() && oldMarks_.back() == static_cast<size_t>(&d - map.decals.data())) oldMarks_.pop_back();
         if (ok) ++laid;
       }
       printf("render: %d of the map's %zu decals laid\n", laid, map.decals.size());
@@ -674,7 +697,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     heightsAtOpen_ = map.heights;
     treeHeights_ = map.heights;  // [treeground]
     propsAtOpen_ = props_;
-    decalsAtOpen_ = decals.LastAdded();
+    decalsAtOpen_ = decals.lastOfMap = decals.LastAdded();
     depositsAtOpen_ = decals.Deposits().size();
   }
   sky_ = textures.SkyCube(haveMap_ ? map.skyCubemap : std::string());
@@ -2289,8 +2312,42 @@ void World::TakeMomentOut() {
   momentShown_ = false;
 }
 
+// [oldmarks] (world.h)
+void World::LayOldMarks() {
+  size_t laid = 0;
+  const bool hot = decals.hotMetal;
+  decals.hotMetal = false;  // (the map's own scorches are no fresh marks)
+  const bool ours = decals.remastered;
+  decals.remastered = false;  // (the game's pictures, as the map's others are laid in Open: the frame before may have had the remastered effects on)
+  for (const size_t i : oldMarks_) {
+    if (i >= map.decals.size()) continue;
+    const MapDecal& d = map.decals[i];
+    Vec3 centre = d.position;
+    centre.y = map.Height(Clamp(centre.x, 0, static_cast<float>(map.width)), Clamp(centre.z, 0, static_cast<float>(map.height)));
+    const float heading = d.rotation.y * oldMarksTurn_, cutoff = d.cutoffLod * oldMarksRange_;
+    if (!(d.type == 2 ? decals.AddNormal(d.textures[0], centre, d.scale.x, d.scale.z, heading, cutoff)
+                      : decals.Add(d.textures[0], centre, d.scale.x, d.scale.z, heading, cutoff)))
+      continue;
+    if (d.nearCutoffLod > 0) decals.SetNearCutoff(decals.LastAdded(), d.nearCutoffLod * oldMarksRange_);
+    decals.SetLookOnly(decals.LastAdded(), 1);
+    ++laid;
+  }
+  decals.hotMetal = hot;
+  decals.remastered = ours;
+  decals.AfterMapsOwn(laid);
+  if (!oldMarks_.empty()) printf("render: %zu more of the map's own decals laid for the original look\n", laid);
+  oldMarks_.clear();
+}
+
 void World::Begin(const Camera& cam, int width, int height, float time, double clock) {
   CpuTimes::Part("light, sky, weather set");
+  decals.originalLook = look == Look::Original;  // [oldmarks]
+  if (decals.originalLook && !oldMarks_.empty()) LayOldMarks();
+  {  // [ownlight] (a photo's moment has an hour always: PutMomentIn)
+    const bool ownLight = timeOfDay < 0 && !(moment.on && look == Look::Modern);
+    if (waterColoursOwn_.given) water.colours = ownLight ? waterColoursOwn_ : waterColoursMap_;
+    for (int k = 0; k < 3; ++k) terrain.groundTimes[k] = ownLight ? groundTimesOwn_[k] : 1.0f;
+  }
   // [hazeamt] the player's amount of haze and mist this frame (World::hazeMist; the modern look's)
   const float hazeAmount = look == Look::Modern ? std::clamp(hazeMist, 0.0f, 2.0f) : 1.0f;
   air.amount = sunlight.amount = distantLand.hazeAmount = hazeAmount;
@@ -3169,6 +3226,8 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   }();
   meshes.lean = haveMap_ && !sidePicture && !photoTiled && terrain.lean && leanModels;  // [lean]
   if (!extraView) meshes.PrepareLean();
+  decals.lean = haveMap_ && !sidePicture && !photoTiled && terrain.lean;  // [leanmarks]
+  if (!extraView) decals.PrepareLean();
   // (icons and bars at the screen's size: the scene's view with the screen's numbers)
   screenView_ = view;
   if (temporalNow_) screenView_.SetMatrix(motion.Now()), screenView_.jitterX = screenView_.jitterY = 0;  // (icons, bars and what is picked: without the jitter)
@@ -4127,7 +4186,12 @@ void World::KeepMapEffects() {
   for (MapEffect& fx : mapEffects_) {
     if (fx.handle && particles.Running(fx.handle)) continue;
     const Vec3 at{fx.at.x, map.Height(fx.at.x, fx.at.z) + fx.at.y, fx.at.z};
+    // (they are the map's own, and the game has no file of them: with the original effects too they are read from ours, or a
+    // waterfall ends with no foam at its foot)
+    const bool remasteredNow = particles.remastered;
+    particles.remastered = true;
     fx.handle = particles.Start(fx.emitter, at, fx.turn, fx.scale, clock_);
+    particles.remastered = remasteredNow;
     if (fx.handle) particles.SetParam(fx.handle, "LIFETIME", -1);
   }
 }
@@ -4881,6 +4945,7 @@ void World::Raise(Frame* frame) {
     lift.Raise(b.end);
   }
   for (FrameEntity& e : frame->entities) lift.Raise(e.position);
+  for (FramePlace& p : frame->places) lift.Raise(p.position);  // [movedhost]
 }
 
 // [lift] A building's ground laid level where the overlay slopes, the first frame it is listed: the simulation's is level there.
@@ -7056,7 +7121,7 @@ void World::Render() {
   const bool shadowed = haveMap_ && shadowsOn;
   const Camera& placing = Placing();  // (photomode: a photo's tile places as the whole photo; else the camera itself)
   if (beforePasses) beforePasses(*device_);  // [unitpaint]
-  if (haveMap_) terrain.ApplyLooks();  // [layerlooks] (it dispatches: before any pass)
+  if (haveMap_ && terrain.ApplyLooks()) distantLand.PaletteAgain(terrain);  // [layerlooks] (they dispatch: before any pass)
   post.glow = bloom ? 0.5f * std::max(bloomIntensity, 0.0f) / 1.5f : 0.0f;  // (the player's bloom options)
   // (and the original look's own bloom, as the original makes it: the same options, the map's Bloom)
   post.originalBloom.on = bloom && look == Look::Original;
@@ -7613,7 +7678,7 @@ void World::Render() {
     if (terrain.lean && !sidePicture && !HeldOff(view.constants)) {  // [lean] (the options said so and the numbers do not)
       fprintf(stderr, "render: the lean ground is not used any more (the water until its full one is made): something they leave out is on\n");
       leanRefused_ = true;
-      terrain.lean = surround.lean = false;
+      terrain.lean = surround.lean = decals.lean = false;
       meshes.lean = false;
     }
     inStrips(each(terrain.LeanShown()), [&] { terrain.Draw(view); });
@@ -7726,7 +7791,7 @@ void World::Render() {
       post.ContinueScene();
       lights.Bind();
       meshes.Draw(view, environment_, false, false, 2);
-    } else {
+    } else if (hide.find("models") == std::string::npos) {  // (--hide models: to measure)
       meshes.Draw(view, environment_);
     }
     draw.Flush(view);

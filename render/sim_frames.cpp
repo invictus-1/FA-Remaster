@@ -794,6 +794,30 @@ void SimFrames::Beat(const moho::Sim& sim) {
                ((moho::ReconOf(sim, focus, v.id) & moho::kReconSeenNow) != 0 && !never(v.army, v.vizFocus, v.vizAllies, v.vizEnemies, v.vizNeutrals));
     beat.entities.push_back(f);
   }
+  // [movedhost] and those without one that have moved since they were first seen: only their places
+  size_t hosts = 0;
+  for (const moho::Entity* const h : sim.scriptEntities) {
+    if (h->destroyQueued || !h->mesh.empty()) continue;
+    ++hosts;
+    const float at[3] = {h->position.x, h->position.y, h->position.z};
+    const auto [known, fresh] = hosts_.try_emplace(h->id);
+    Host& host = known->second;
+    if (fresh) std::memcpy(host.first, at, sizeof host.first);
+    host.seen = beat.tick;
+    host.moved = host.moved || std::memcmp(host.first, at, sizeof host.first) != 0;
+    if (!host.moved) continue;
+    FramePlace p;
+    p.id = h->id;
+    std::memcpy(p.position, at, sizeof p.position);
+    p.orientation[0] = h->orientation.x;
+    p.orientation[1] = h->orientation.y;
+    p.orientation[2] = h->orientation.z;
+    p.orientation[3] = h->orientation.w;
+    p.rides = h->attachParent != 0;
+    beat.places.push_back(p);
+  }
+  std::sort(beat.places.begin(), beat.places.end(), [](const FramePlace& x, const FramePlace& y) { return x.id < y.id; });
+  if (hosts_.size() > hosts) std::erase_if(hosts_, [&](const auto& kept) { return kept.second.seen != beat.tick; });
   // how the scenery changed (the engine's list is emptied by taking it, which is why the simulation is not const here)
   moho::PropEvents(const_cast<moho::Sim&>(sim), &e.props);
   if (!e.heldProps.empty()) {  // [session] (taken before the first beat: ahead of this beat's own)
@@ -1048,6 +1072,7 @@ bool SimFrames::FrameAt(double tick, Frame* out) {
   out->projectiles.clear();
   out->beams.clear();
   out->entities.clear();
+  out->places.clear();
   out->blend = 0;
   for (size_t i = namesForFrames_.size(); i < names_.size(); ++i) namesForFrames_.push_back(names_[i]);
   out->blueprints = &namesForFrames_;
@@ -1200,6 +1225,18 @@ bool SimFrames::FrameAt(double tick, Frame* out) {
         break;
       }
   }
+  // [movedhost] (one a script sets down elsewhere is there at once, as the original's Warp has it; one that hangs on a thing
+  // goes with it, unless it was set far off)
+  out->places = a.places;
+  if (b)
+    for (FramePlace& p : out->places) {
+      if (!p.rides) continue;
+      const auto next = std::lower_bound(b->places.begin(), b->places.end(), p.id, [](const FramePlace& x, uint32_t id) { return x.id < id; });
+      if (next == b->places.end() || next->id != p.id) continue;
+      const float d[3] = {next->position[0] - p.position[0], next->position[1] - p.position[1], next->position[2] - p.position[2]};
+      if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 100) continue;
+      for (int k = 0; k < 3; ++k) p.position[k] += d[k] * t;
+    }
   return true;
 }
 
