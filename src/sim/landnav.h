@@ -95,7 +95,8 @@ void LandNavSetSpeedThrough(Unit* u, bool on);
 // its turn (Sim::Tick), then LandNavStageEnd (the path queues' work and what it delivered).
 void LandNavStageBegin(Sim& sim);
 void LandNavTickUnits(Sim& sim, const std::vector<Unit*>& units);
-void LandNavStageEnd(Sim& sim);
+// beside: what else runs at the same time as its searches (the computer players that think apart, sim/think.cpp).
+void LandNavStageEnd(Sim& sim, const struct StageBeside* beside = nullptr);
 // The steering's push ended (Func1 0x5a3e80).
 void LandNavPoke(Unit* u);
 bool LandNavActive(const Unit* u);

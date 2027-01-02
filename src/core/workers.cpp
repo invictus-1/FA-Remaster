@@ -232,7 +232,8 @@ void WorkerPool::WorkerMain(int index) {
   }
 }
 
-void WorkerPool::RunChunks(int worker, bool timed) {
+// firsts: takes the job's long items before the short ones (RunBeside: a worker; the calling thread only at the end)
+void WorkerPool::RunChunks(int worker, bool timed, bool firsts) {
   SimFpScope fp;  // (every task in the sim's floating-point state, core/fpenv.h)
   TaskScope task;
   struct Place {  // the job's stage is this thread's place for a crash's lines (core/crash.h) while it runs chunks
@@ -248,6 +249,16 @@ void WorkerPool::RunChunks(int worker, bool timed) {
   } channel(job_.channel);
   simheap::Scope heap(job_.block ? simheap::kSimThreadHeap + worker : -1);
   WorkerStats& st = stats_[static_cast<size_t>(worker)];
+  while (firsts && job_.first) {
+    const size_t i = nextFirst_.fetch_add(1, std::memory_order_relaxed);
+    if (i >= job_.firsts) break;
+    const double t0 = timed ? Ms() : 0;
+    job_.first(job_.ctx, i, i + 1, worker);
+    if (!timed) continue;
+    const double d = Ms() - t0;
+    st.busyMs += d;
+    st.longestMs = std::max(st.longestMs, d);
+  }
   for (;;) {
     const size_t c = nextChunk_.fetch_add(1, std::memory_order_relaxed);
     if (c >= job_.chunks) return;
@@ -261,10 +272,12 @@ void WorkerPool::RunChunks(int worker, bool timed) {
 #endif
     if (!timed) {
       job_.fn(job_.ctx, b, e, worker);
+      if (job_.first) chunksLeft_.fetch_sub(1, std::memory_order_release);
       continue;
     }
     const double t0 = Ms();
     job_.fn(job_.ctx, b, e, worker);
+    if (job_.first) chunksLeft_.fetch_sub(1, std::memory_order_release);
     const double d = Ms() - t0;
     st.busyMs += d;
     st.longestMs = std::max(st.longestMs, d);
@@ -346,7 +359,18 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
   nextChunk_.store(0, std::memory_order_relaxed);
   // Only as many workers as the job has chunks beyond the calling thread's first are woken, each on its own seat
   // (waking all of them, on one mutex, cost about 0.1 ms a call with 31 workers: more than a small stage's work).
-  const int helpers = static_cast<int>(std::min<size_t>(static_cast<size_t>(threads_ - 1), job_.chunks - 1));
+  StartJob(static_cast<int>(std::min<size_t>(static_cast<size_t>(threads_ - 1), job_.chunks - 1)), timed);
+  RunChunks(0, timed);  // (the calling thread is worker 0)
+  WaitHelpers();
+  if (timed) {
+    double busy = 0, longest = 0;
+    for (const WorkerStats& s : stats_) busy += s.busyMs, longest = std::max(longest, s.longestMs);
+    parallel_->Add(stage, Ms() - t0, busy, longest, threads_);
+  }
+}
+
+// Wakes workers 1 to helpers for job_, which is written, as are the counters it is claimed by.
+void WorkerPool::StartJob(int helpers, bool timed) {
   timedJob_ = timed;
   running_.store(helpers, std::memory_order_relaxed);
   jobWord_.store((++generation_ << 16) | static_cast<uint64_t>(helpers), std::memory_order_release);
@@ -354,23 +378,77 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
     { std::lock_guard<std::mutex> g(seats_[static_cast<size_t>(i)].m); }
     seats_[static_cast<size_t>(i)].cv.notify_one();
   }
-  RunChunks(0, timed);  // (the calling thread is worker 0)
-  // The calling thread has nothing else to do: it watches the count for a while (about 0.2 ms), then sleeps.
-  if (running_.load(std::memory_order_acquire) != 0) {
-    const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(200);
-    for (unsigned k = 1; running_.load(std::memory_order_acquire) != 0; ++k) {
-      CpuRelax();
-      if ((k & 255) == 0 && std::chrono::steady_clock::now() > until) {
-        std::unique_lock<std::mutex> g(mutex_);
-        done_.wait(g, [&] { return running_.load(std::memory_order_acquire) == 0; });
-        break;
-      }
+}
+
+// The calling thread has nothing else to do: it watches the count for a while (about 0.2 ms), then sleeps.
+void WorkerPool::WaitHelpers() {
+  if (running_.load(std::memory_order_acquire) == 0) return;
+  const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(200);
+  for (unsigned k = 1; running_.load(std::memory_order_acquire) != 0; ++k) {
+    CpuRelax();
+    if ((k & 255) == 0 && std::chrono::steady_clock::now() > until) {
+      std::unique_lock<std::mutex> g(mutex_);
+      done_.wait(g, [&] { return running_.load(std::memory_order_acquire) == 0; });
+      break;
     }
   }
+}
+
+void WorkerPool::RunBeside(const char* stage, size_t firsts, size_t count, Fn first, Fn item, void (*after)(void*), void* ctx) {
+  if (InParallelTask()) {  // (as Run)
+    fprintf(stderr, "moho64: the parallel stage \"%s\" was started inside \"%s\"\n", stage, job_.stage ? job_.stage : "?");
+    abort();
+  }
+  const bool timed = prof::On();
+  const double t0 = timed ? Ms() : 0;
+  const auto follow = [&] {  // (marked as a task: nothing in it starts a stage of its own, no Lua call in it goes unseen)
+    TaskScope task;
+    after(ctx);
+  };
+  if (check_.mode != ParCheck::kOff) {  // (the order check: what follows runs BEFORE the long items, which shows one that reads it)
+    if (count) RunChecked(stage, count, item, ctx);
+    follow();
+    if (firsts) RunChecked(stage, firsts, first, ctx);
+  } else if (threads_ == 1) {
+    {
+      TaskScope task;
+      for (size_t i = 0; i < firsts; ++i) first(ctx, i, i + 1, 0);
+      for (size_t i = 0; i < count; ++i) item(ctx, i, i + 1, 0);
+    }
+    follow();
+  } else {
+    const char* const place = g_crashPlace.stage;  // (the calling thread's place for a crash's lines, as in Run)
+    g_crashPlace.stage = stage;
+    if (timed)
+      for (WorkerStats& s : stats_) s = WorkerStats{};
+    job_ = Job{item, ctx, count, 1, count};
+    job_.first = first;
+    job_.firsts = firsts;
+    job_.stage = stage;
+    job_.channel = LogTallyChannelNow();
+    job_.block = simheap::tl_heap >= 0;
+    nextChunk_.store(0, std::memory_order_relaxed);
+    nextFirst_.store(0, std::memory_order_relaxed);
+    chunksLeft_.store(count, std::memory_order_relaxed);
+    StartJob(static_cast<int>(std::min<size_t>(static_cast<size_t>(threads_ - 1), firsts + (count ? count - 1 : 0))), timed);
+    RunChunks(0, timed, false);
+    while (chunksLeft_.load(std::memory_order_acquire) != 0) CpuRelax();  // (short ones: the last are nearly done)
+    const double a0 = timed ? Ms() : 0;
+    follow();
+    if (timed) stats_[0].busyMs += Ms() - a0;
+    RunChunks(0, timed);  // (a long one no worker has taken yet)
+    WaitHelpers();
+    g_crashPlace.stage = place;
+    if (timed) {
+      double busy = 0, longest = 0;
+      for (const WorkerStats& s : stats_) busy += s.busyMs, longest = std::max(longest, s.longestMs);
+      parallel_->Add(stage, Ms() - t0, busy, longest, threads_);
+    }
+    return;
+  }
   if (timed) {
-    double busy = 0, longest = 0;
-    for (const WorkerStats& s : stats_) busy += s.busyMs, longest = std::max(longest, s.longestMs);
-    parallel_->Add(stage, Ms() - t0, busy, longest, threads_);
+    const double w = Ms() - t0;
+    parallel_->Add(stage, w, w, w, 1);
   }
 }
 

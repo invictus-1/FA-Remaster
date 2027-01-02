@@ -527,6 +527,9 @@ int l_GetSurfaceHeight(lua_State* L) {
 // the map has had written since it was loaded (TerrainMap::changes, FlattenMapRect's SetHeightAt), as two numbers
 // (the count mod 2^20, the count / 2^20, both exact as floats), so that a script can tell whether the ground is
 // still the one it read. 0, 0 with no map. Ours.
+}  // namespace
+int l_ReclaimInRect(lua_State* L);  // (entities.cpp)
+namespace {
 int l_TerrainHeightWrites(lua_State* L) {
   const TerrainMap* m = S(L)->map();
   const uint64_t n = m ? m->changes() : 0;
@@ -1769,6 +1772,9 @@ bool Sim::Start(const ReplayHeader& replay) {
       lua_pushstring(L, "TerrainHeightWrites");
       lua_pushcfunction(L, l_TerrainHeightWrites);
       lua_rawset(L, -3);
+      lua_pushstring(L, "ReclaimInRect");
+      lua_pushcfunction(L, l_ReclaimInRect);
+      lua_rawset(L, -3);
     }
     lua_pop(L, 1);
   }
@@ -1792,7 +1798,7 @@ bool Sim::Start(const ReplayHeader& replay) {
   if (thinkApart) {
     MOHO_LAP(load, "load: think spaces");
     const std::string plan = ThinkPlanFile(L, *vfs_);
-    if (!plan.empty()) think_ = ThinkSpacesFor(L, plan, replay);
+    if (!plan.empty()) think_ = ThinkSpacesFor(L, plan, replay, thinkApart == 2 ? 2 : 3);
     for (auto& space : think_) {
       space->state = std::make_unique<ScriptState>(ScriptState::Kind::Sim, vfs_);
       // (the collector the match has: a step a beat, ThinkRun, not the whole state at once in the middle of a thought)
@@ -1996,8 +2002,8 @@ bool Sim::Start(const SessionDescription& session) {
     orderVersion = want ? kSimOrderVersion : 0;
     ordersAfterDefeat = ScenarioOrdersAfterDefeat(session.header.scenario);
     if (const char* o = getenv("MOHO64_ORDERS_AFTER_DEFEAT"); o && *o) ordersAfterDefeat = *o != '0';
-    thinkApart = want && ScenarioThinkApart(session.header.scenario);
-    if (const char* o = getenv("MOHO64_THINK_APART"); o && *o) thinkApart = want && *o != '0';
+    thinkApart = want ? ScenarioThinkApart(session.header.scenario) : 0;
+    if (const char* o = getenv("MOHO64_THINK_APART"); o && *o) thinkApart = !want || *o == '0' ? 0 : *o == '2' ? 2 : 1;
     fastPaths = ScenarioFastPaths(session.header.scenario);
     if (const char* o = getenv("MOHO64_FAST_PATHS"); o && *o) fastPaths = *o != '0';
     freeCap = ScenarioFreeCap(session.header.scenario);
@@ -3980,7 +3986,10 @@ void Sim::Tick() {
     phases.Lap(PhaseTimer::kWeapons);
   }
   MOHO_LAP(lap, "navigators+paths");
-  LandNavStageEnd(*this);  // the path queues' work and what it delivered
+  // The path queues' work and what it delivered. By the rule "teams2" it is done beside the computer players' thinking, below
+  // (docs/deviations.md 36): they read nothing of it, and what the match's own scripts do first is done by then.
+  const bool pathsLater = thinkApart == 2 && !think_.empty();
+  if (!pathsLater) LandNavStageEnd(*this);
   AirFormationFollowDeferred(*this);  // (the air followers of leaders whose army's path queue ran before theirs)
   phases.Lap(PhaseTimer::kNavigators);
   MOHO_LAP(lap, "weapons");
@@ -3994,7 +4003,7 @@ void Sim::Tick() {
   // beats for the armies that play it; nothing at all in a session without it. It reads the units and blips only.
   ai::IndexBeat(*this);
   threads_->RunTick(tick_);  // stage 0x944: Lua threads
-  if (!think_.empty()) ThinkRun(*this, tick_);
+  if (!think_.empty()) ThinkRun(*this, tick_, pathsLater);
   phases.Lap(PhaseTimer::kThreads);
   MOHO_LAP(lap, "entitypass");
   std::vector<Unit*> motionOrder = MotionOrder();  // (a copy: a unit sent to the pass's end is appended to it)

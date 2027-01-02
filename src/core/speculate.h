@@ -140,7 +140,29 @@ class Speculation {
   // older ones.
   template <class F>
   void Run(WorkerPool& pool, const char* stage, uint32_t round, size_t n, size_t grain, F&& fn) {
-    round_ = round;
+    Open(pool, n);
+    pool.ParallelFor(stage, n, grain, [&](size_t b, size_t e, int w) {
+      tl_specWorker = w;
+      for (size_t i = b; i < e; ++i) One(i, w, round, fn);
+    });
+    Close(n, round);
+  }
+  // The same beside `others` long items other(i) of another stage, and after(), which may take the results, as soon as the
+  // last one is made, while the long items may still run (WorkerPool::ParallelForBeside: its rules are theirs).
+  template <class F, class G, class H>
+  void RunBeside(WorkerPool& pool, const char* stage, uint32_t round, size_t n, F&& fn, size_t others, G&& other, H&& after) {
+    Open(pool, n);
+    pool.ParallelForBeside(stage, others, other, n, [&](size_t i, int w) {
+      tl_specWorker = w;
+      One(i, w, round, fn);
+    }, [&] {
+      Close(n, round);
+      after();
+    });
+  }
+
+ private:
+  void Open(WorkerPool& pool, size_t n) {
     if (slots_.size() < n) slots_.resize(n);
     // (one arena a worker; ParallelFor's worker index is below Threads(), the order check's tasks run as worker 0)
     if (arenas_.size() < static_cast<size_t>(pool.Threads()) + 1) arenas_.resize(static_cast<size_t>(pool.Threads()) + 1);
@@ -148,21 +170,24 @@ class Speculation {
       a.e.clear();
       a.bytes.clear();
     }
-    pool.ParallelFor(stage, n, grain, [&](size_t b, size_t e, int w) {
-      tl_specWorker = w;
-      for (size_t i = b; i < e; ++i) {
-        Slot& s = slots_[i];
-        s.reads.Begin(&arenas_[static_cast<size_t>(w)]);
-        s.made = fn(i, s.reads, s.out);
-        s.round = round;
-      }
-    });
+  }
+  template <class F>
+  void One(size_t i, int w, uint32_t round, F& fn) {
+    Slot& s = slots_[i];
+    s.reads.Begin(&arenas_[static_cast<size_t>(w)]);
+    s.made = fn(i, s.reads, s.out);
+    s.round = round;
+  }
+  void Close(size_t n, uint32_t round) {
+    round_ = round;
     for (size_t i = 0; i < n; ++i)
       if (slots_[i].made) ++counts_.made;
     n_ = n;
     ++counts_.rounds;
     counts_.items += n;
   }
+
+ public:
   // Item i's result at its serial turn, if one was made this round and every read it noted is unchanged; else
   // nullptr, and the caller computes the item itself (the redo). An item is taken at most once.
   const Out* Take(size_t i) {

@@ -864,9 +864,10 @@ class Sim {
   // on, an army that is out of the game is ordered as any other army the source does not command (a cheat test).
   // Off: the original's, no orders for it at all.
   bool ordersAfterDefeat = false;
-  // Ours, a rule of a new game (replay.h ScenarioThinkApart; MOHO64_THINK_APART=0 / 1 for a test; docs/deviations.md 36):
-  // a mod's computer players think in script states of their own, one a team, at the same time (sim/think.h).
-  bool thinkApart = false;
+  // Ours, a rule of a new game (replay.h ScenarioThinkApart; MOHO64_THINK_APART=0 / 1 / 2 for a test; docs/deviations.md 36):
+  // a mod's computer players think in script states of their own, one a team, at the same time (sim/think.h). 2: with two
+  // teams too, and the beat's path searches beside them. 0: in the match's own state.
+  int thinkApart = 0;
   // Ours, a rule of a new game (replay.h ScenarioFastPaths; MOHO64_FAST_PATHS=0 / 1 for a test): the armies' path queues do
   // more work a beat (HPathTables::ArmyWork), so a big group sets off together.
   bool fastPaths = false;

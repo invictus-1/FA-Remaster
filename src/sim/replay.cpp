@@ -194,24 +194,24 @@ bool ScenarioFastPaths(const std::string& scenario) {
   return on;
 }
 
-bool ScenarioThinkApart(const std::string& scenario) {
+int ScenarioThinkApart(const std::string& scenario) {
   lua_State* L = lua_open();
-  if (!L) return false;
-  bool on = false;
+  if (!L) return 0;
+  int on = 0;
   if (PushSerializedLua(L, scenario) && lua_istable(L, -1)) {
     lua_pushstring(L, "Options");
     lua_rawget(L, -2);
     if (lua_istable(L, -1)) {
       lua_pushstring(L, "RemasterThinkApart");
       lua_rawget(L, -2);
-      on = lua_type(L, -1) == LUA_TSTRING && !std::strcmp(lua_tostring(L, -1), "teams");
+      if (lua_type(L, -1) == LUA_TSTRING) on = !std::strcmp(lua_tostring(L, -1), "teams2") ? 2 : !std::strcmp(lua_tostring(L, -1), "teams") ? 1 : 0;
       lua_pop(L, 1);
     }
     lua_pop(L, 1);
     // (not in a mission: such players reach into its script's own objects there)
     lua_pushstring(L, "type");
     lua_rawget(L, -2);
-    if (lua_type(L, -1) == LUA_TSTRING && !std::strncmp(lua_tostring(L, -1), "campaign", 8)) on = false;
+    if (lua_type(L, -1) == LUA_TSTRING && !std::strncmp(lua_tostring(L, -1), "campaign", 8)) on = 0;
   }
   lua_close(L);
   return on;

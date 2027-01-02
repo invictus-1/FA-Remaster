@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/log.h"
@@ -19,6 +20,8 @@
 #include "script/script_state.h"
 #include "script/threads.h"
 #include "sim/blueprints.h"
+#include "sim/hpath.h"
+#include "sim/landnav.h"
 #include "sim/replay.h"
 #include "sim/script_object.h"
 #include "sim/sim.h"
@@ -490,18 +493,20 @@ void ThinkNewsDone(Sim& sim) {
 
 // All spaces at the same time, on the pool: nothing of the match may change (docs/parallelism.md), each works in its own state.
 template <class F>
+void InSpace(ThinkTraffic* tr, size_t i, F&& run) {
+  ThinkSpace& space = *(*tr->spaces)[i];
+  lua_gpg_task_allow(space.L(), space.peek);
+  const int was = simheap::tl_luaHeap;
+  if (space.number <= 16) simheap::tl_luaHeap = simheap::kThinkHeap + space.number;
+  run(space);
+  simheap::tl_luaHeap = was;
+  lua_gpg_task_allow(nullptr, nullptr);
+}
+template <class F>
 void Phase(Sim& sim, F&& run) {
   ThinkTraffic* const tr = TrafficOf(sim.L());
   sim.workers().ParallelFor("think", tr->spaces->size(), 1, [&](size_t b, size_t e, int) {
-    for (size_t i = b; i < e; ++i) {
-      ThinkSpace& space = *(*tr->spaces)[i];
-      lua_gpg_task_allow(space.L(), space.peek);
-      const int was = simheap::tl_luaHeap;
-      if (space.number <= 16) simheap::tl_luaHeap = simheap::kThinkHeap + space.number;
-      run(space);
-      simheap::tl_luaHeap = was;
-      lua_gpg_task_allow(nullptr, nullptr);
-    }
+    for (size_t i = b; i < e; ++i) InSpace(tr, i, run);
   });
 }
 
@@ -577,7 +582,7 @@ std::string ThinkPlanFile(lua_State* L, const Vfs& vfs) {
   return found;
 }
 
-std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std::string& plan, const ReplayHeader& replay) {
+std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std::string& plan, const ReplayHeader& replay, size_t fromTeams) {
   std::vector<std::unique_ptr<ThinkSpace>> spaces;
   const int top = lua_gettop(L);
   if (!PushPlan(L, plan)) return spaces;
@@ -618,12 +623,12 @@ std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* L, const std:
     }
     sp->armies.push_back(static_cast<int>(a));
   }
-  // Two teams: what both work out for themselves (the map, its reclaim) costs what thinking at the same time saves (measured
-  // 28 December 2026: 0.96 of the speed; three teams 1.48, four 1.46, eight players 1.37 to 1.52). They think in the match.
-  // The word "teams" in a game's option means these numbers, from three teams on and at most four spaces: a replay plays by
-  // them, so other numbers need another word.
+  // Two teams: what both work out for themselves (the map, its reclaim) costs about what thinking at the same time saves (measured
+  // 28 December 2026: 0.96 of the speed; three teams 1.48, four 1.46, eight players 1.37 to 1.52). It pays once the path
+  // searches run beside them as well. The word "teams" in a game's option means from three teams on and at most four spaces,
+  // "teams2" from two teams on, with the path searches: a replay plays by them, so other numbers need another word.
   const char* const forced = getenv("MOHO64_THINK_APART");
-  if (ofTeam.size() < 3 && !(forced && *forced)) {
+  if (ofTeam.size() < fromTeams && !(forced && *forced == '1')) {
     if (!spaces.empty()) Logf(LogLevel::Info, "moho64: computer players of %zu team(s): they think in the match", ofTeam.size());
     spaces.clear();
   }
@@ -762,22 +767,34 @@ void ThinkPrepareAll(Sim& sim) {
   ThinkPrepareSites(sim);
 }
 
-void ThinkRun(Sim& sim, unsigned tick) {
+void ThinkRun(Sim& sim, unsigned tick, bool paths) {
   ThinkTraffic* const tr = TrafficOf(sim.L());
   const auto p0 = Clock::now();
   ThinkPrepareAll(sim);
   for (const auto& space : *tr->spaces) lua_checkstack(space->peek, 1000);  // (a collection may have cut it)
   for (const auto& space : *tr->spaces) space->twins->Beat(tick);
   const auto w0 = Clock::now();
-  Phase(sim, [&](ThinkSpace& space) {
+  const auto think = [&](ThinkSpace& space) {
     const auto t0 = Clock::now();
+    if (const auto me = std::this_thread::get_id(); space.lastThread != me) ++space.moves, space.lastThread = me;
     ThinkNews(space);
+    const double tNews = Since(t0);
     space.threads->RunTick(tick);
+    const double tRun = Since(t0);
     lua_gpg_gcstep(space.L(), (tick + 35) % 70 == 0);  // (its rare longer step not in the beat of the match's own)
-    space.thinkMs += Since(t0);
-  });
+    space.thinkMs += Since(t0), space.newsMs += tNews, space.gcMs += Since(t0) - tRun;
+  };
+  if (paths) {
+    StageBeside beside;
+    beside.count = tr->spaces->size();
+    beside.run = [&](size_t i) { InSpace(tr, i, think); };
+    beside.done = [&] { ThinkNewsDone(sim); };
+    LandNavStageEnd(sim, &beside);
+  } else {
+    Phase(sim, think);
+    ThinkNewsDone(sim);
+  }
   tr->phaseMs += Since(w0);
-  ThinkNewsDone(sim);
   tr->prepareMs += Since(p0) - Since(w0);
   for (const auto& space : *tr->spaces) {
     const auto t0 = Clock::now();
@@ -795,8 +812,8 @@ void ThinkTrafficEnd(ThinkTraffic* t, bool tell) {
   if (!t) return;
   if (tell) {
     for (const auto& space : *t->spaces)
-      Logf(LogLevel::Info, "moho64: think space %d: thinking %.0f ms, orders %.0f ms, %zu stand-ins, %d KB", space->number, space->thinkMs,
-           space->ordersMs, space->twins->Count(), lua_getgccount(space->L()));
+      Logf(LogLevel::Info, "moho64: think space %d: thinking %.0f ms, orders %.0f ms, %zu stand-ins, %d KB, %d moves, news %.0f ms, collector %.0f ms", space->number, space->thinkMs,
+           space->ordersMs, space->twins->Count(), lua_getgccount(space->L()), space->moves, space->newsMs, space->gcMs);
     Logf(LogLevel::Info, "moho64: think spaces: all of them together took %.0f ms, what is made ready before them %.0f ms", t->phaseMs, t->prepareMs);
   }
   for (const auto& space : *t->spaces) space->state->traffic = nullptr;

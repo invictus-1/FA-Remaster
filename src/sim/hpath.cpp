@@ -1413,11 +1413,11 @@ bool HPathTables::SameSearch(const Search& a, const Search& b, std::string* why)
   return true;
 }
 
-void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
+bool HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round, const StageBeside* beside) {
   MOHO_ZONE("path searches ahead");
   PathSpec& P = *spec_;
   P.ready = false;
-  if (!P.spec.active()) return;
+  if (!P.spec.active()) return false;
   P.items.clear();
   P.carried.clear();
   for (auto& [a, q] : queues_) {
@@ -1437,8 +1437,10 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
       P.items.push_back({a, t});
     }
   }
-  if (P.items.empty()) return;
-  if (P.spec.Below(P.items.size(), round)) return;  // (a small beat: the queues' work searches serially, as with the switch off)
+  if (P.items.empty()) return false;
+  // (a small beat: the queues' work searches serially, as with the switch off; not beside other work, which has woken the
+  // workers anyway)
+  if (!beside && P.spec.Below(P.items.size(), round)) return false;
   P.round = round;
   P.ready = true;
   P.work = ArmyWork();
@@ -1511,7 +1513,7 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
       cutT = cutT->qNext;
     }
   };
-  P.spec.Run(pool, "path searches ahead", round, P.items.size(), 1, [&](size_t i, ReadLog&, PathSpec::Out& o) {
+  const auto play = [&](size_t i, ReadLog&, PathSpec::Out& o) {
     const PathSpec::Item it = P.items[i];
     // (a carried search has all the work units of its army's beat; a waiting one has at most those: one that would
     // need more is cut by them in any beat it begins, and is not kept)
@@ -1522,10 +1524,22 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
     const uint32_t g = P.groupOf[i];
     if (P.left[g].fetch_sub(1, std::memory_order_acq_rel) == 1) playCut(g);  // (the group's last first play ended)
     return made;
+  };
+  const auto count = [&] {
+    for (size_t g = 0; g < P.groups.size(); ++g)
+      for (size_t j = 0; j < P.cuts[g].n; ++j)
+        if (P.cuts[g].chain[j].made) ++P.cutMade;
+  };
+  if (!beside) {
+    P.spec.Run(pool, "path searches ahead", round, P.items.size(), 1, play);
+    count();
+    return false;
+  }
+  P.spec.RunBeside(pool, "think + path searches", round, P.items.size(), play, beside->count, beside->run, [&] {
+    count();
+    WorkAll(0);
   });
-  for (size_t g = 0; g < P.groups.size(); ++g)
-    for (size_t j = 0; j < P.cuts[g].n; ++j)
-      if (P.cuts[g].chain[j].made) ++P.cutMade;
+  return true;
 }
 
 void HPathTables::WorkAll(int /*armies*/) {

@@ -433,6 +433,44 @@ int l_MakeFieldTest(lua_State* L) {
   return 1;
 }
 
+// Remastered.SumCells(grid, cells, f1, f2, f3, most): over the list `cells` of {x, z}, the cells grid[x][z]: the sums of their
+// fields f1, f2, f3 (no value: 0) and the largest of their field `most` (0 at least), added in the list's order, as a loop
+// in the scripts adds them. Read raw: plain tables of a script's own. nil when something else than that is found: the
+// script's own loop then does what it does.
+int l_SumCells(lua_State* L) {
+  if (!lua_istable(L, 1) || !lua_istable(L, 2)) return 0;
+  lua_settop(L, 6);
+  lua_Number sum[3] = {0, 0, 0}, most = 0;
+  for (int i = 1;; ++i) {
+    lua_settop(L, 6);
+    lua_rawgeti(L, 2, i);
+    if (lua_isnil(L, 7)) {  // (a list without gaps: nothing after its end)
+      if (luaL_getn(L, 2) >= i) return 0;
+      break;
+    }
+    if (!lua_istable(L, 7)) return 0;
+    lua_rawgeti(L, 7, 1);
+    lua_rawget(L, 1);
+    if (!lua_istable(L, 8)) return 0;
+    lua_rawgeti(L, 7, 2);
+    lua_rawget(L, 8);
+    if (!lua_istable(L, 9)) return 0;
+    for (int f = 0; f < 4; ++f) {
+      lua_pushvalue(L, 3 + f);
+      lua_rawget(L, 9);
+      const int t = lua_type(L, -1);
+      if (t != LUA_TNUMBER && (f == 3 || t != LUA_TNIL)) return 0;
+      const lua_Number v = t == LUA_TNUMBER ? lua_tonumber(L, -1) : 0;
+      if (f < 3) sum[f] = sum[f] + v;
+      else if (v > most) most = v;
+      lua_pop(L, 1);
+    }
+  }
+  for (lua_Number s : sum) lua_pushnumber(L, s);
+  lua_pushnumber(L, most);
+  return 4;
+}
+
 }  // namespace
 
 void RegisterRemasteredLib(lua_State* L) {
@@ -462,6 +500,9 @@ void RegisterRemasteredLib(lua_State* L) {
   lua_rawset(L, -3);
   lua_pushstring(L, "MakeFieldTest");
   lua_pushcfunction(L, l_MakeFieldTest);
+  lua_rawset(L, -3);
+  lua_pushstring(L, "SumCells");
+  lua_pushcfunction(L, l_SumCells);
   lua_rawset(L, -3);
   RegisterRemasteredReclaim(L);
   lua_rawset(L, LUA_GLOBALSINDEX);
