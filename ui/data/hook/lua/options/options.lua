@@ -1582,6 +1582,7 @@ RemasterNeeds = {
 }
 -- Words a player may look for that the row's title has not: the command palette finds the row by them.
 local remasterWords = {
+    remaster_retreat = "heal health damaged automatic withdraw", remaster_retreat_who = "heal acu sacu automatic withdraw",
     remaster_preset = "quality settings fidelity", remaster_look = "original classic", remaster_unit_models = "original classic design meshes", remaster_map_edge = "outside border frame machinery surround original", remaster_frame_rate = "fps limit cap vsync",
     remaster_low_latency = "input lag delay", remaster_graphics_api = "directx dx12 d3d12", remaster_graphics_card = "gpu",
     remaster_upscale = "resolution fsr fps", remaster_temporal_upscale = "fsr upscaler dlss fps", remaster_frame_generation = "fps fsr",
@@ -2142,6 +2143,39 @@ table.insert(options.gameplay.items, {
         states = {
             { text = "Set Off Together", key = 'fast' },
             { text = "Original", key = 'original' },
+        },
+    },
+})
+
+-- Retreat to Repair (Chris, 2027-01-01; asked for by players): hurt units go back by themselves, by the player's own
+-- ordinary orders (/moho64ui/lua/retreat.lua, which reads both rows once a second of the match). Off unless chosen.
+table.insert(options.gameplay.items, {
+    title = "Retreat to Repair",
+    key = 'remaster_retreat',
+    tip = "Your damaged units go back by themselves. Aircraft go to an air staging platform with room. The others go to your repair spot, which the key Ctrl-Alt-H sets under the mouse (one on land, one on water for ships; press it there again to take it away), or without one to your nearest engineering station or factory. Engineers on patrol or an engineering station repair them there. A unit you give another order obeys you.",
+    type = 'toggle',
+    default = 0,
+    custom = {
+        states = {
+            { text = "<LOC _Off>", key = 0 },
+            { text = "Below 25% Health", key = 25 },
+            { text = "Below 40% Health", key = 40 },
+            { text = "Below 60% Health", key = 60 },
+        },
+    },
+})
+table.insert(options.gameplay.items, {
+    title = "Commanders and Engineers Retreat",
+    key = 'remaster_retreat_who',
+    tip = "With Retreat to Repair on: whether your engineers and your commanders (support commanders too) go back as the other units do. An engineer leaves what it is building.",
+    type = 'toggle',
+    default = 0,
+    custom = {
+        states = {
+            { text = "Neither", key = 0 },
+            { text = "Engineers", key = 1 },
+            { text = "Commanders", key = 2 },
+            { text = "Both", key = 3 },
         },
     },
 })

@@ -408,6 +408,7 @@ function Collect()
     end)
     state.spots = Part("camera spots", function() return import('/lua/usercamera.lua').RemasterSpotsToSave() end)
     state.positions = Part("camera positions", function() return import('/lua/ui/game/zoomslider.lua').RemasterPositionsToSave() end)
+    state.repair = Part("repair spots", function() return import('/moho64ui/lua/retreat.lua').ToSave() end)
     state.recall = Part("recall", function() return import('/lua/ui/game/diplomacy.lua').GetCannotRequestRecallReason() end)
     state.music = Part("music", function() return import('/lua/usermusic.lua').RemasterMusicToSave() end)
     state.screen = Screen()
@@ -548,6 +549,7 @@ function Restore(state)
     RestoreCamera()
     if state.spots then Part("camera spots", function() import('/lua/usercamera.lua').RemasterSpotsFromSave(state.spots) end) end
     if state.positions then Part("camera positions", function() import('/lua/ui/game/zoomslider.lua').RemasterPositionsFromSave(state.positions) end) end
+    if state.repair then Part("repair spots", function() import('/moho64ui/lua/retreat.lua').FromSave(state.repair) end) end
     if state.music then Part("music", function() import('/lua/usermusic.lua').RemasterMusicFromSave(state.music) end) end
     -- (why no recall may be asked for: the simulation says it only when it changes. Not over what it has said since the
     -- load, nor the first minutes' wait once that is over: it may have ended in the beats between this state and the

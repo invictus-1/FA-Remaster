@@ -2378,3 +2378,57 @@ tr: maudlin27 制作的 M28AI，使用我们的加速版本：会根据地图调
 
 en: M28AI by maudlin27, in our faster version, holding back: for an easier match.
 tr: maudlin27 制作的 M28AI，使用我们的加速版本，有所保留：适合较轻松的对局。
+
+en: Retreat to Repair
+tr: 撤退维修
+
+en: Your damaged units go back by themselves. Aircraft go to an air staging platform with room. The others go to your repair spot, which the key Ctrl-Alt-H sets under the mouse (one on land, one on water for ships; press it there again to take it away), or without one to your nearest engineering station or factory. Engineers on patrol or an engineering station repair them there. A unit you give another order obeys you.
+tr: 受损的单位会自行撤回。飞机前往有空位的空中补给平台。其他单位前往你的维修点：按 Ctrl-Alt-H 可在鼠标处设置（陆地一个，水面一个供舰船使用；在原处再按一次即取消）；没有维修点时，前往最近的工程站或工厂。巡逻的工程师或工程站会在那里维修它们。你另外下达命令的单位会听从你的命令。
+
+en: Below 25% Health
+tr: 生命值低于 25%
+
+en: Below 40% Health
+tr: 生命值低于 40%
+
+en: Below 60% Health
+tr: 生命值低于 60%
+
+en: Commanders and Engineers Retreat
+tr: 指挥官与工程师撤退
+
+en: With Retreat to Repair on: whether your engineers and your commanders (support commanders too) go back as the other units do. An engineer leaves what it is building.
+tr: 开启“撤退维修”时：工程师和指挥官（包括辅助指挥官）是否也像其他单位一样撤回。工程师会放下正在建造的东西。
+
+en: Neither
+tr: 都不
+
+en: Engineers
+tr: 工程师
+
+en: Commanders
+tr: 指挥官
+
+en: Both
+tr: 两者
+
+en: Retreat to Repair: set the repair spot under the mouse (on a spot: take it away)
+tr: 撤退维修：在鼠标处设置维修点（在维修点上：取消）
+
+en: Repair spot
+tr: 维修点
+
+en: Repair spot for ships
+tr: 舰船维修点
+
+en: Repair spot taken away
+tr: 维修点已取消
+
+en: Repair spot set, but Retreat to Repair is off: turn it on in the Options
+tr: 维修点已设置，但“撤退维修”已关闭：请在选项中开启
+
+en: Repair spot set: damaged ships go there
+tr: 维修点已设置：受损舰船会前往那里
+
+en: Repair spot set: damaged units go there
+tr: 维修点已设置：受损单位会前往那里
