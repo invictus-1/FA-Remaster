@@ -22,6 +22,9 @@ compile() { echo "$1|$2|$OUT/obj/$(echo "$2" | tr '/' '_').o"; }
   for n in adler32 crc32 deflate inffast inflate inftrees trees zutil; do compile "$CC $COMMON $LIB" "third_party/zlib/$n.c"; done
   for f in src/core/*.cpp src/script/*.cpp src/sim/*.cpp src/ai/*.cpp src/app/main.cpp; do compile "$CXX $COMMON $CPP" "$f"; done
   compile "$CXX $COMMON $CPP -DMOHO64_MIMALLOC=1" src/app/new_delete.cpp
+  # (on macOS: the operators are src/app/new_delete_macos.cpp's, with the C runtime's heap, and a program starts once
+  # more with its code at its linked addresses, as a saved game needs)
+  case "$(uname -s)" in Darwin) for n in new_delete_macos start_macos; do compile "$CXX $COMMON $CPP" "src/app/$n.cpp"; done ;; esac
   for n in socket message connector_tcp connector_udp beat_exchange_net; do compile "$CXX $COMMON $CPP" "ui/net/$n.cpp"; done
 } > "$OUT/obj/list"
 
