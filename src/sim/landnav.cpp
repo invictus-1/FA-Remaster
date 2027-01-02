@@ -1852,7 +1852,7 @@ void LandNavStageEnd(Sim& sim, const StageBeside* beside) {
         for (size_t i = b; i < e; ++i) beside->run(i);
       });
     beside->done();
-    if (prof) t1 = NowS();  // (the stage's own work is what comes after)
+    if (prof) t1 = NowS();  // (timed from here: the searches and the queues' work, if they ran beside, are in the thinking's time)
   }
   if (!ran) T.WorkAll(0);  // (else done beside the other work)
   double t2 = prof ? NowS() : 0;

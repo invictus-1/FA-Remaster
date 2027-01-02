@@ -3,6 +3,7 @@
 #include "core/sim_heap.h"
 #include "sim/commands.h"
 #include "sim/describe.h"
+#include "sim/think.h"
 #include "sim/entity_grid.h"
 #include "sim/formation.h"
 #include "sim/intel.h"
@@ -3422,6 +3423,7 @@ constexpr float kNoPos = std::numeric_limits<float>::quiet_NaN();
 // First the unit's footprint with IgnoreStructures set (0x6cba5d) at the place itself (SFootprint::FitsAt 0x720aa0):
 // when it does not fit, false and the unit's own position. Then the navigator's search.
 int l_CanPathTo(lua_State* L) {
+  if (ThinkSpace::Of(L)) luaL_error(L, "CanPathTo: not for players that think apart");  // (it searches: the path stage runs beside them)
   Sim& sim = *S(L);
   Unit* u = U(L);
   Vec3 p;
@@ -3450,6 +3452,7 @@ int l_CanPathTo(lua_State* L) {
 // Unit:CanPathToRect(min, max) 0x6cbd70: the goal is the rect of cells floor(min) .. ceil(max) (0x6cbe9d..0x6cbf25);
 // the same two results, no test of the place first.
 int l_CanPathToRect(lua_State* L) {
+  if (ThinkSpace::Of(L)) luaL_error(L, "CanPathToRect: not for players that think apart");  // (it searches: the path stage runs beside them)
   Vec3 lo, hi;
   if (!PosArg(L, 2, &lo) || !PosArg(L, 3, &hi)) luaL_error(L, "CanPathToRect: expected two positions");
   const int goal[4] = {static_cast<int>(std::floor(lo.x)), static_cast<int>(std::floor(lo.z)),
@@ -3674,6 +3677,7 @@ int l_nav_HasGoodPath(lua_State* L) {
   return 1;
 }
 int l_nav_CanPathToGoal(lua_State* L) {
+  if (ThinkSpace::Of(L)) luaL_error(L, "CanPathToGoal: not for players that think apart");  // (it searches: the path stage runs beside them)
   Vec3 p;
   if (!PosArg(L, 2, &p)) {
     lua_pushboolean(L, 0);

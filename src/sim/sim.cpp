@@ -1772,9 +1772,17 @@ bool Sim::Start(const ReplayHeader& replay) {
       lua_pushstring(L, "TerrainHeightWrites");
       lua_pushcfunction(L, l_TerrainHeightWrites);
       lua_rawset(L, -3);
-      lua_pushstring(L, "ReclaimInRect");
-      lua_pushcfunction(L, l_ReclaimInRect);
+      lua_pushstring(L, "OrderVersion");  // (the game's: what our scripts do differently since 1.3 asks for 3, sim.h)
+      lua_pushnumber(L, orderVersion);
       lua_rawset(L, -3);
+      // (M28's two sums make fewer tables than its own loops, and a table's number decides the order of a walk over keys
+      // that are tables: a replay of before would drift, late and seldom. So they are there for new games only)
+      if (orderVersion >= 3) {
+        lua_pushstring(L, "ReclaimInRect");
+        lua_pushcfunction(L, l_ReclaimInRect);
+        lua_rawset(L, -3);
+        PushSumCells(L);
+      }
     }
     lua_pop(L, 1);
   }
@@ -1979,7 +1987,9 @@ bool Sim::Start(const SessionDescription& session) {
   {
     int version = 0;
     int want = session.simOrder >= 0 ? session.simOrder : ScenarioSimOrder(session.header.scenario, &version);
-    if (session.simOrder >= 0) version = kSimOrderVersion;  // (asked by the host itself: this engine's order)
+    // (asked by the host itself, or a session written by hand for a test, which names none: this engine's. Every game a
+    // player made has the number)
+    if (session.simOrder >= 0 || !version) version = kSimOrderVersion;
     if (const char* o = getenv("MOHO64_SIM_ORDER"); o && *o) {
       want = !std::strcmp(o, "parallel") ? 1 : 0;
       version = kSimOrderVersion;
@@ -1994,12 +2004,12 @@ bool Sim::Start(const SessionDescription& session) {
                             "started (a newer engine is needed)", version, kSimOrderVersion);
       return false;
     }
-    if (want && version < kSimOrderVersion)
+    if (want && version < kSimOrderSame)
       Logf(LogLevel::Warning, "moho64: this game was made with parallel order version %d; this engine plays version %d: it "
                               "may play differently from how it was played", version, kSimOrderVersion);
     order = want ? SimOrder::kParallel : SimOrder::kOriginal;
     if (egrid_) egrid_->SetCanonical(order == SimOrder::kParallel), egrid_->SetCapped(fixes);  // (before any entity is placed: Start(header))
-    orderVersion = want ? kSimOrderVersion : 0;
+    orderVersion = want ? version : 0;
     ordersAfterDefeat = ScenarioOrdersAfterDefeat(session.header.scenario);
     if (const char* o = getenv("MOHO64_ORDERS_AFTER_DEFEAT"); o && *o) ordersAfterDefeat = *o != '0';
     thinkApart = want ? ScenarioThinkApart(session.header.scenario) : 0;

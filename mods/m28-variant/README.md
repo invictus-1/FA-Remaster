@@ -176,10 +176,10 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
    variant and that problems go to FA Remastered; the lines about the navigation go to the log only.
    With FAF a match plays as it did.
 
-20. **What lies there, asked once** (2027-01-02, `M28Map.lua`: `UpdateReclaimDataNearSegments`,
+20. **What lies there, asked once** (2027-01-01, `M28Map.lua`: `UpdateReclaimDataNearSegments`,
    `RefreshLandOrWaterZoneReclaimValue`). M28 adds up the trees and wrecks of each small square of the map, and the squares
    of each zone, over and over. On FA Remastered each of the two sums is one question to the engine (`Remastered.ReclaimInRect`,
-   `Remastered.SumCells`), which goes through the same things in the same order. Every decision identical: with the test
+   `Remastered.SumCells`), which goes through the same things in the same order, in games made since 1.3. The sums are identical: with the test
    switch `bVariantVerifyReclaimInRect` both ways run and a different sum is logged (20,000 compared: none). Anywhere
    else the old lines run.
 

@@ -517,6 +517,29 @@ bool WorkerPool::SelfTest() {
                : "",
          slotBad.load());
   }
+  // RunBeside: every long and every short item once, what follows only after the last short one, all of it done at its return
+  for (int m = 0; m < 3; ++m) {
+    check_ = modes[m];
+    int bad = 0;
+    for (size_t round = 0; round < 3000; ++round) {
+      const size_t longs = round % 4, shorts = (round / 4) % 7;
+      std::atomic<int> l[4] = {}, s[7] = {}, done{0};
+      int after = 0, early = 0;
+      ParallelForBeside("selftest-beside", longs, [&](size_t i) { l[i].fetch_add(1); }, shorts, [&](size_t i, int w) {
+        if (w < 0 || w >= threads_) early = 1;
+        s[i].fetch_add(1);
+        done.fetch_add(1);
+      }, [&] {
+        ++after;
+        if (done.load() != static_cast<int>(shorts)) early = 1;
+      });
+      for (size_t i = 0; i < 4; ++i) bad += l[i].load() != (i < longs ? 1 : 0);
+      for (size_t i = 0; i < 7; ++i) bad += s[i].load() != (i < shorts ? 1 : 0);
+      bad += after != 1 || early;
+    }
+    ok = ok && !bad;
+    Logf(LogLevel::Info, "workers: self-test, %d thread(s), order check %d, two kinds side by side: %s", threads_, static_cast<int>(check_.mode), bad ? "FAILED" : "ok");
+  }
   check_ = saved;
   // MOHO64_WORKERS_SELFTEST_LUA=1: a task that calls the Lua API, which must stop the program (when the pool has
   // workers or the order check is on; see lua_gpg_task_used_lua)

@@ -22,7 +22,7 @@
 // Under MOHO64_PROFILE each call's wall time, its tasks' summed busy time and its longest task go to the pool's
 // ParallelStats, named by the stage: the profiler's parallel view (sim.cpp PhaseTimer prints it).
 //
-// In the profiler build (core/trace.h) every call is a zone "parallel <stage>" on the calling thread, each chunk a
+// In the profiler build (core/trace.h) every call but RunBeside's is a zone "parallel <stage>" on the calling thread, each chunk a
 // zone "<stage>" on the thread that ran it, and the workers are named "worker <n>" in the timeline.
 #pragma once
 

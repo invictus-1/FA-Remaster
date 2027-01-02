@@ -501,11 +501,14 @@ void RegisterRemasteredLib(lua_State* L) {
   lua_pushstring(L, "MakeFieldTest");
   lua_pushcfunction(L, l_MakeFieldTest);
   lua_rawset(L, -3);
+  RegisterRemasteredReclaim(L);
+  lua_rawset(L, LUA_GLOBALSINDEX);
+}
+
+void PushSumCells(lua_State* L) {
   lua_pushstring(L, "SumCells");
   lua_pushcfunction(L, l_SumCells);
   lua_rawset(L, -3);
-  RegisterRemasteredReclaim(L);
-  lua_rawset(L, LUA_GLOBALSINDEX);
 }
 
 }  // namespace moho

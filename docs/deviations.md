@@ -705,7 +705,8 @@ Two words, as a replay must play by the rule its game was made with. `"teams"` (
 two think in the match, as what each works out for itself costs about what is saved. `"teams2"` (new games since 1.3): from two
 teams on. There the beat's path searches and the work of their queues run at the same time as the thinking, which reads nothing
 of them; the paths are handed to their units once both are done, which is later in the beat than in the original (after the
-scripts' threads and the orders they gave, not before), so a unit ordered off in that beat may have its first path one beat sooner.
+scripts' threads and the players' orders, not before; the thinking players' own orders still come last), so a unit ordered off
+in that beat may have its first path one beat sooner, and an order hears that no path was found one beat later.
 That is what makes two teams worth it. Code: `src/sim/think.h`, `think.cpp`, `think_scripts.h`; `LandNavStageEnd` in
 `landnav.cpp`, `WorkerPool::RunBeside`.
 

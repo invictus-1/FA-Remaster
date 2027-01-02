@@ -814,7 +814,7 @@ void ThinkTrafficEnd(ThinkTraffic* t, bool tell) {
     for (const auto& space : *t->spaces)
       Logf(LogLevel::Info, "moho64: think space %d: thinking %.0f ms, orders %.0f ms, %zu stand-ins, %d KB, %d moves, news %.0f ms, collector %.0f ms", space->number, space->thinkMs,
            space->ordersMs, space->twins->Count(), lua_getgccount(space->L()), space->moves, space->newsMs, space->gcMs);
-    Logf(LogLevel::Info, "moho64: think spaces: all of them together took %.0f ms, what is made ready before them %.0f ms", t->phaseMs, t->prepareMs);
+    Logf(LogLevel::Info, "moho64: think spaces: all of them together (by the rule teams2 with the path stage beside them) took %.0f ms, what is made ready before them %.0f ms", t->phaseMs, t->prepareMs);
   }
   for (const auto& space : *t->spaces) space->state->traffic = nullptr;
   ScriptState::From(t->main)->traffic = nullptr;
