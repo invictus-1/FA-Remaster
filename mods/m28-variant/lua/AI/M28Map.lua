@@ -802,6 +802,8 @@ bVariantVerifyHoverLabel = false --Test switch (never on in a game that is playe
 iVariantHoverLabelMismatches = 0
 local VariantNavGenerator --FAF's /lua/sim/navgenerator.lua when NavUtils is FAF's (false otherwise; nil until first used)
 local tVariantHoverLabelBySegment = {} --[x][z] = label, or false for none
+local VariantCellValue = (rawget(_G, 'Remastered') or {}).CellValue --the engine's helper (nil in games of before FA Remastered 1.3 and on any other engine)
+local tVariantHoverLabelKept --the same labels with what they hold for, as VariantCellValue takes them
 local tVariantHoverLabelKey = {} --what the kept labels hold for: {NavGrids, NavLeaves, segment size, playable area x, z}
 
 function VariantHoverLabelOfSegment(iSegmentX, iSegmentZ)
@@ -816,9 +818,17 @@ function VariantHoverLabelOfSegment(iSegmentX, iSegmentZ)
     end
     local tKey = tVariantHoverLabelKey
     local NavGrids, NavLeaves = VariantNavGenerator.NavGrids, VariantNavGenerator.NavLeaves
-    if tKey[1] ~= NavGrids or tKey[2] ~= NavLeaves or tKey[3] ~= iLandZoneSegmentSize or tKey[4] ~= rMapPotentialPlayableArea[1] or tKey[5] ~= rMapPotentialPlayableArea[2] then
+    if tKey[1] ~= NavGrids or tKey[2] ~= NavLeaves or tKey[3] ~= iLandZoneSegmentSize or tKey[4] ~= rMapPotentialPlayableArea[1] or tKey[5] ~= rMapPotentialPlayableArea[2]
+        or tVariantHoverLabelKept and tVariantHoverLabelKept[16] ~= rMapPotentialPlayableArea then --(the engine's helper asks for the same table too: a mission makes it anew with the same size)
         tVariantHoverLabelKey = {NavGrids, NavLeaves, iLandZoneSegmentSize, rMapPotentialPlayableArea[1], rMapPotentialPlayableArea[2]}
         tVariantHoverLabelBySegment = {}
+        if VariantCellValue then
+            local tHere = getfenv(1)
+            tVariantHoverLabelKept = {tVariantHoverLabelBySegment, rMapPotentialPlayableArea[1], rMapPotentialPlayableArea[2], iLandZoneSegmentSize,
+                VariantNavGenerator, 'NavGrids', NavGrids, VariantNavGenerator, 'NavLeaves', NavLeaves,
+                tHere, 'iLandZoneSegmentSize', iLandZoneSegmentSize, tHere, 'rMapPotentialPlayableArea', rMapPotentialPlayableArea,
+                rMapPotentialPlayableArea, 1, rMapPotentialPlayableArea[1], rMapPotentialPlayableArea, 2, rMapPotentialPlayableArea[2]}
+        end
     end
     local tColumn = tVariantHoverLabelBySegment[iSegmentX]
     local iLabel = tColumn and tColumn[iSegmentZ]
@@ -850,8 +860,16 @@ function GetPlateauAndLandZoneReferenceFromPosition(tPosition, bOptionalShouldBe
     --local bDebugMessages = false --If want to enable logs then uncomment out this and below
 
     --Get the plateau reference and the land segment X and Z references:
-    local iSegmentX, iSegmentZ = GetPathingSegmentFromPosition(tPosition)
-    local iPlateau = VariantHoverLabelOfSegment(iSegmentX, iSegmentZ) --FA Remastered variant: was NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ))
+    --FA Remastered variant: both by one call of the engine (Remastered.CellValue) where the segment's label is kept already and still holds
+    local iSegmentX, iSegmentZ, iPlateau
+    if tVariantHoverLabelKept then iSegmentX, iSegmentZ, iPlateau = VariantCellValue(tPosition, tVariantHoverLabelKept) end
+    if iPlateau == nil then
+        iSegmentX, iSegmentZ = GetPathingSegmentFromPosition(tPosition)
+        iPlateau = VariantHoverLabelOfSegment(iSegmentX, iSegmentZ) --FA Remastered variant: was NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ))
+    elseif bVariantVerifyHoverLabel then
+        local iX, iZ = GetPathingSegmentFromPosition(tPosition)
+        if not(iX == iSegmentX and iZ == iSegmentZ and VariantHoverLabelOfSegment(iX, iZ) == (iPlateau or nil)) then LOG('M28 variant VERIFY CELL VALUE MISMATCH X'..iX..'Z'..iZ..' engine X'..iSegmentX..'Z'..iSegmentZ) end
+    end
     local iLandZone
 
     if (iPlateau or 0) <= 0 or not(tAllPlateaus[iPlateau]) then
@@ -5691,6 +5709,8 @@ function GetReclaimablesResourceValue(tReclaimables, bAlsoReturnLargestReclaimPo
     end
 end
 
+local VariantWorthInRect = (rawget(_G, 'Remastered') or {}).WorthInRect --(nil in games of before FA Remastered 1.3 and on any other engine)
+iVariantWorthChecks = 0
 function GetReclaimInRectangle(iReturnType, rRectangleToSearch, bForceDebug)
     --iReturnType: 1 = true/false; 2 = number of wrecks; 3 = total mass, 4 = valid wrecks, 5 = energy
     local sFunctionRef = 'GetReclaimInRectangle'
@@ -5700,6 +5720,30 @@ function GetReclaimInRectangle(iReturnType, rRectangleToSearch, bForceDebug)
     --Have also commented out one of the logs to help with performance
 
 
+
+    --FA Remastered variant: whether there is some, and the list of it, by one question to the engine (Remastered.WorthInRect: the same things in the same order)
+    if VariantWorthInRect and (iReturnType == 1 or iReturnType == 4) and not(bMapHasUnreachableReclaim) and not(bDebugMessages) then
+        local vAnswer = VariantWorthInRect(rRectangleToSearch, iReturnType == 4)
+        if bVariantVerifyReclaimInRect and not(vAnswer == nil) then
+            --(the test switch: the loop below beside it. In this place, as one more function in this file would be one more object in every game, and replays of
+            --before FA Remastered 1.3 count on the same number of them: docs/parallel-mode.md)
+            local iLoop, bSame = 0, true
+            for _, v in GetReclaimablesInRect(rRectangleToSearch) or {} do
+                if v.CachePosition and not(v.CachePosition[1] == nil) and ((v.MaxMassReclaim or 0) > 0 or (v.MaxEnergyReclaim or 0) > 0) and not(v:BeenDestroyed()) then
+                    iLoop = iLoop + 1
+                    if iReturnType == 4 and not(vAnswer[iLoop] == v) then bSame = false end
+                end
+            end
+            if iReturnType == 4 then bSame = bSame and table.getn(vAnswer) == iLoop else bSame = vAnswer == (iLoop > 0) end
+            if not(bSame) then LOG('VERIFY MISMATCH WorthInRect type='..iReturnType..' x0='..rRectangleToSearch.x0..' loop='..iLoop) end
+            iVariantWorthChecks = iVariantWorthChecks + 1
+            if math.mod(iVariantWorthChecks, 1000) == 0 then LOG('VERIFY WorthInRect checks='..iVariantWorthChecks) end
+        end
+        if not(vAnswer == nil) then
+            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
+            return vAnswer
+        end
+    end
 
     local tReclaimables = GetReclaimablesInRect(rRectangleToSearch)
     local iWreckCount = 0
@@ -8816,6 +8860,13 @@ function AddZoneForDelayedRefresh(iPlateauOrZero, iLandOrWaterZone)
     if not(bAlreadyRecorded) then table.insert(tiPlateauAndZonesToRefreshReclaimAgain[iPlateauOrZero], iLandOrWaterZone) end
 end
 
+--FA Remastered variant: a zone's sums and a segment's reclaim by one question to the engine each (below). bVariantVerifyReclaimInRect (a test switch, off): both
+--ways on every call, the Lua answer used, any difference logged
+bVariantVerifyReclaimInRect = false
+iVariantReclaimChecks = 0
+local VariantReclaimInRect = (rawget(_G, 'Remastered') or {}).ReclaimInRect
+local VariantSumCells = (rawget(_G, 'Remastered') or {}).SumCells
+
 function RefreshLandOrWaterZoneReclaimValue(iPlateauOrPond, iLandOrWaterZone, bIsWaterZone, bUpdateAllReclaimSegmentsWithMass, bAlsoUpdateIfNoMass)
     --bUpdateAllReclaimSegmentsWithMass - optional, kif this is  true, then when updating will update the reclaim value in each reclaim segment; i.e. set this to true if we try reclaiming in an area and expect to have reclaim but dont
     --bAlsoUpdateIfNoMass - optional; if bUpdateAllReclaimSegmentsWithMass is true, then if thisi s true will ignore the 'must have mass value to update' condition - intended for start of game logic like deciding tarnsport drop start of game shortlist
@@ -8837,7 +8888,14 @@ function RefreshLandOrWaterZoneReclaimValue(iPlateauOrPond, iLandOrWaterZone, bI
     local iSignificantMassReclaim = 0
     local iHighestIndividualReclaim = 0
     if bDebugMessages == true then LOG(sFunctionRef..': Start of code at Time='..GetGameTimeSeconds()..'; bIsWaterZone='..tostring(bIsWaterZone or false)..'; Considering PlateauOrPond='..iPlateauOrPond..'; iLandOrWaterZone='..iLandOrWaterZone..'; Is table of LZ or WZ reclaim segments empty='..tostring(M28Utilities.IsTableEmpty(tLZOrWZData[subrefReclaimSegments]))) end
-    if M28Utilities.IsTableEmpty(tLZOrWZData[subrefReclaimSegments]) == false then
+    --FA Remastered variant: the sums by one call of the engine (Remastered.SumCells, the same order), where no segment is looked at anew
+    local iSumMass, iSumEnergy, iSumSignificant, iSumHighest
+    if VariantSumCells and not(bUpdateAllReclaimSegmentsWithMass) and not(bDebugMessages) then
+        iSumMass, iSumEnergy, iSumSignificant, iSumHighest = VariantSumCells(tReclaimAreas, tLZOrWZData[subrefReclaimSegments], refReclaimTotalMass, refSegmentReclaimTotalEnergy, refReclaimTotalSignificantMass, refReclaimHighestIndividualMassReclaim)
+    end
+    if iSumMass and not(bVariantVerifyReclaimInRect) then
+        iMassReclaim, iEnergyReclaim, iSignificantMassReclaim, iHighestIndividualReclaim = iSumMass, iSumEnergy, iSumSignificant, iSumHighest
+    elseif M28Utilities.IsTableEmpty(tLZOrWZData[subrefReclaimSegments]) == false then
         for iSegmentCount, tSegmentXZ in tLZOrWZData[subrefReclaimSegments] do
             local tCurReclaimArea = tReclaimAreas[tSegmentXZ[1]][tSegmentXZ[2]]
             if bUpdateAllReclaimSegmentsWithMass then
@@ -8852,6 +8910,10 @@ function RefreshLandOrWaterZoneReclaimValue(iPlateauOrPond, iLandOrWaterZone, bI
             if tCurReclaimArea[refReclaimHighestIndividualMassReclaim] > iHighestIndividualReclaim then iHighestIndividualReclaim = tCurReclaimArea[refReclaimHighestIndividualMassReclaim] end
         end
     end
+    if bVariantVerifyReclaimInRect and iSumMass and not(iSumMass == iMassReclaim and iSumEnergy == iEnergyReclaim and iSumSignificant == iSignificantMassReclaim and iSumHighest == iHighestIndividualReclaim) then
+        LOG('VERIFY MISMATCH SumCells mass='..iSumMass..'/'..iMassReclaim..' energy='..iSumEnergy..'/'..iEnergyReclaim)
+    end
+    if bVariantVerifyReclaimInRect and VariantSumCells and not(iSumMass) and not(bUpdateAllReclaimSegmentsWithMass) and tLZOrWZData[subrefReclaimSegments] then LOG('VERIFY MISMATCH SumCells: no answer') end
     tLZOrWZData[subrefTotalMassReclaim] = iMassReclaim
     tLZOrWZData[subrefTotalSignificantMassReclaim] = iSignificantMassReclaim
     tLZOrWZData[subrefLZTotalEnergyReclaim] = iEnergyReclaim
@@ -8958,6 +9020,11 @@ function AddToVeryHighValueSegmentTable(iSegmentX, iSegmentZ)
 
 end
 
+--FA Remastered variant: on FA Remastered with its script fixes on, the sums below come from one question to the engine
+--(Remastered.ReclaimInRect: the same things in the same order, added up the same way) in place of a table of every tree and wreck
+--of the segment and GetReclaimablesMassAndEnergy over it. On any other engine, and with unreachable reclaim on the map (a mark of M28's own), the lines below run
+--as before.
+
 function UpdateReclaimDataNearSegments(iBaseSegmentX, iBaseSegmentZ, iSegmentRange)
     --Updates reclaim data for all segments within iSegmentRange of tLocation
 
@@ -8983,15 +9050,31 @@ function UpdateReclaimDataNearSegments(iBaseSegmentX, iBaseSegmentZ, iSegmentRan
     for iCurX = iBaseSegmentX - iSegmentRange, iBaseSegmentX + iSegmentRange do
         for iCurZ = iBaseSegmentZ - iSegmentRange, iBaseSegmentZ + iSegmentRange do
             iTotalMassValue = 0
-            tReclaimables = GetReclaimablesInRect(GetReclaimSegmentRectangle(iCurX, iCurZ))
+            local iNativeCount, iNativeMass, iNativeEnergy, iNativeAbove, iNativeLargest
+            if VariantReclaimInRect and not(bMapHasUnreachableReclaim) and not(bDebugMessages) then
+                iNativeCount, iNativeMass, iNativeEnergy, iNativeAbove, iNativeLargest = VariantReclaimInRect(GetReclaimSegmentRectangle(iCurX, iCurZ), iMinValueOfIndividualReclaim, iMinEnergyValue, math.max(iSignificantMassThreshold, iMinValueOfIndividualReclaim))
+            end
+            if not(iNativeCount) or bVariantVerifyReclaimInRect then tReclaimables = GetReclaimablesInRect(GetReclaimSegmentRectangle(iCurX, iCurZ)) end
             iLargestCurReclaim = 0
             if bDebugMessages == true then LOG(sFunctionRef..': iCurX='..iCurX..'; iCurZ='..iCurZ..'; iReclaimSegmentSizeX='..iReclaimSegmentSizeX..'; iReclaimSegmentSizeZ='..iReclaimSegmentSizeZ..'; Reclaim search rect='..repru(GetReclaimSegmentRectangle(iCurX, iCurZ))..'; Is tReclaimables empty='..tostring(M28Utilities.IsTableEmpty(tReclaimables))) end
 
-            if tReclaimables and table.getn( tReclaimables ) > 0 then
+            if (iNativeCount and not(bVariantVerifyReclaimInRect) and iNativeCount > 0) or ((not(iNativeCount) or bVariantVerifyReclaimInRect) and tReclaimables and table.getn( tReclaimables ) > 0) then
                 -- local iWreckCount = 0
                 --local bIsProp = nil  --only used for log/testing
                 if bDebugMessages == true then LOG('Have wrecks within the segment iCurXZ='..iCurX..'-'..iCurZ..', tReclaimAreas[iCurX][iCurZ]='..(repru(tReclaimAreas[iCurX][iCurZ] or 'nil'))) end
-                iTotalMassValue, tReclaimPos, iLargestCurReclaim, iTotalEnergyValue, iTotalMassAboveThreshold = GetReclaimablesMassAndEnergy(tReclaimables, iMinValueOfIndividualReclaim, iMinEnergyValue, bDebugMessages)
+                if iNativeCount and not(bVariantVerifyReclaimInRect) then
+                    iTotalMassValue, iLargestCurReclaim, iTotalEnergyValue, iTotalMassAboveThreshold = iNativeMass, iNativeLargest, iNativeEnergy, iNativeAbove
+                else
+                    iTotalMassValue, tReclaimPos, iLargestCurReclaim, iTotalEnergyValue, iTotalMassAboveThreshold = GetReclaimablesMassAndEnergy(tReclaimables, iMinValueOfIndividualReclaim, iMinEnergyValue, bDebugMessages)
+                    if bVariantVerifyReclaimInRect then
+                        iVariantReclaimChecks = iVariantReclaimChecks + 1
+                        if iNativeCount and (not(iNativeCount == table.getn(tReclaimables)) or not(iNativeMass == iTotalMassValue) or not(iNativeLargest == iLargestCurReclaim) or not(iNativeEnergy == iTotalEnergyValue) or not(iNativeAbove == iTotalMassAboveThreshold)) then
+                            LOG('VERIFY MISMATCH ReclaimInRect '..iCurX..'-'..iCurZ..' count='..iNativeCount..'/'..table.getn(tReclaimables)..' mass='..iNativeMass..'/'..iTotalMassValue..' largest='..iNativeLargest..'/'..iLargestCurReclaim..' energy='..iNativeEnergy..'/'..iTotalEnergyValue)
+                        end
+                        if not(iNativeCount) then LOG('VERIFY MISMATCH ReclaimInRect: no answer '..iCurX..'-'..iCurZ) end
+                        if math.mod(iVariantReclaimChecks, 20000) == 0 then LOG('VERIFY ReclaimInRect checks='..iVariantReclaimChecks) end
+                    end
+                end
                 --Record this table:
                 if tReclaimAreas[iCurX] == nil then
                     tReclaimAreas[iCurX] = {}
@@ -9009,14 +9092,15 @@ function UpdateReclaimDataNearSegments(iBaseSegmentX, iBaseSegmentZ, iSegmentRan
                     end
                 end
 
+                local tArea = tReclaimAreas[iCurX][iCurZ] --(FA Remastered variant: looked up once)
                 --tReclaimAreas[iCurX][iCurZ][refiReclaimTotalPrev] = (tReclaimAreas[iCurX][iCurZ][refReclaimTotalMass] or 0)
-                tReclaimAreas[iCurX][iCurZ][refReclaimTotalMass] = iTotalMassValue
-                tReclaimAreas[iCurX][iCurZ][refReclaimHighestIndividualMassReclaim] = iLargestCurReclaim
-                tReclaimAreas[iCurX][iCurZ][refReclaimTotalSignificantMass] = iTotalMassAboveThreshold
+                tArea[refReclaimTotalMass] = iTotalMassValue
+                tArea[refReclaimHighestIndividualMassReclaim] = iLargestCurReclaim
+                tArea[refReclaimTotalSignificantMass] = iTotalMassAboveThreshold
                 --tReclaimAreas[iCurX][iCurZ][refReclaimHighestIndividualMassReclaim] = iLargestCurReclaim
                 --iHighestReclaimInASegment = math.max(iHighestReclaimInASegment, iTotalMassValue)
-                tReclaimAreas[iCurX][iCurZ][refSegmentReclaimTotalEnergy] = iTotalEnergyValue
-                iPlateau, iLandZone = GetPlateauAndLandZoneReferenceFromPosition(tReclaimAreas[iCurX][iCurZ][refReclaimSegmentMidpoint])
+                tArea[refSegmentReclaimTotalEnergy] = iTotalEnergyValue
+                iPlateau, iLandZone = GetPlateauAndLandZoneReferenceFromPosition(tArea[refReclaimSegmentMidpoint])
 
                 if bDebugMessages == true then
                     LOG(sFunctionRef..': Reclaim segment midpoint='..repru(tReclaimAreas[iCurX][iCurZ][refReclaimSegmentMidpoint])..'; Segment X'..iCurX..'Z'..iCurZ..' with iTotalMassValue='..iTotalMassValue..' and iTotalMassAboveThreshold='..iTotalMassAboveThreshold..' for plateau '..(iPlateau or 'nil')..'; iLandZone='..(iLandZone or 'nil')..'; Drawing reclai mrectangle')
@@ -9031,7 +9115,7 @@ function UpdateReclaimDataNearSegments(iBaseSegmentX, iBaseSegmentZ, iSegmentRan
                         AddZoneForDelayedRefresh(iPlateau, iLandZone)
                     end
                 else
-                    local iWaterZone = GetWaterZoneFromPosition(tReclaimAreas[iCurX][iCurZ][refReclaimSegmentMidpoint])
+                    local iWaterZone = GetWaterZoneFromPosition(tArea[refReclaimSegmentMidpoint])
                     if (iWaterZone or 0) > 0 then
                         local iPond = tiPondByWaterZone[iWaterZone]
                         if bDebugMessages == true then LOG(sFunctionRef..': Time of last refresh for water zone '..iWaterZone..'='.. (tPondDetails[iPond][subrefPondWaterZones][iWaterZone][subrefLastReclaimRefresh] or 0)) end
@@ -9044,10 +9128,10 @@ function UpdateReclaimDataNearSegments(iBaseSegmentX, iBaseSegmentZ, iSegmentRan
                     end
                 end
                 if bWasVeryHighValue then
-                    if tReclaimAreas[iCurX][iCurZ][refReclaimTotalSignificantMass] < iVeryHighReclaimThreshold then
+                    if tArea[refReclaimTotalSignificantMass] < iVeryHighReclaimThreshold then
                         RemoveFromVeryHighValueSegmentTable(iCurX, iCurZ)
                     end
-                elseif tReclaimAreas[iCurX][iCurZ][refReclaimTotalSignificantMass] >= iVeryHighReclaimThreshold then
+                elseif tArea[refReclaimTotalSignificantMass] >= iVeryHighReclaimThreshold then
                     --wouldnt have been high value before but should be now
                     AddToVeryHighValueSegmentTable(iCurX, iCurZ)
                 end

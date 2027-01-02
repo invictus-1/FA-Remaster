@@ -6,6 +6,7 @@
 // because a Lua function call costs ~90 ns in this VM and a C call ~30 ns.
 #include "script/fastlib.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -433,6 +434,90 @@ int l_MakeFieldTest(lua_State* L) {
   return 1;
 }
 
+// Remastered.SumCells(grid, cells, f1, f2, f3, most): over the list `cells` of {x, z}, the cells grid[x][z]: the sums of their
+// fields f1, f2, f3 (no value: 0) and the largest of their field `most` (0 at least), added in the list's order, as a loop
+// in the scripts adds them. Read raw: plain tables of a script's own. nil when something else than that is found: the
+// script's own loop then does what it does.
+int l_SumCells(lua_State* L) {
+  if (!lua_istable(L, 1) || !lua_istable(L, 2)) return 0;
+  lua_settop(L, 6);
+  lua_Number sum[3] = {0, 0, 0}, most = 0;
+  for (int i = 1;; ++i) {
+    lua_settop(L, 6);
+    lua_rawgeti(L, 2, i);
+    if (lua_isnil(L, 7)) {  // (a list without gaps: nothing after its end)
+      if (luaL_getn(L, 2) >= i) return 0;
+      break;
+    }
+    if (!lua_istable(L, 7)) return 0;
+    lua_rawgeti(L, 7, 1);
+    lua_rawget(L, 1);
+    if (!lua_istable(L, 8)) return 0;
+    lua_rawgeti(L, 7, 2);
+    lua_rawget(L, 8);
+    if (!lua_istable(L, 9)) return 0;
+    for (int f = 0; f < 4; ++f) {
+      lua_pushvalue(L, 3 + f);
+      lua_rawget(L, 9);
+      const int t = lua_type(L, -1);
+      if (t != LUA_TNUMBER && (f == 3 || t != LUA_TNIL)) return 0;
+      const lua_Number v = t == LUA_TNUMBER ? lua_tonumber(L, -1) : 0;
+      if (f < 3) sum[f] = sum[f] + v;
+      else if (v > most) most = v;
+      lua_pop(L, 1);
+    }
+  }
+  for (lua_Number s : sum) lua_pushnumber(L, s);
+  lua_pushnumber(L, most);
+  return 4;
+}
+
+// Remastered.CellValue(pos, kept): the cell of a grid of squares the place `pos` ({x, y, z}) lies in, and what is kept for it.
+// kept = {columns, x0, z0, size, table, key, value, table, key, value, ...}: the cell is {floor((x - x0) / size) + 1,
+// floor((z - z0) / size) + 1}, its value columns[ix][iz]; each table, key, value is a condition the kept values hold under: that
+// table has that value there. Answers ix, iz and the value, or nothing at all when a condition does not hold, no value is
+// kept for the cell, or something is no number or no table: the script's own code then does what it does. All is read raw.
+int l_CellValue(lua_State* L) {
+  if (!lua_istable(L, 1) || !lua_istable(L, 2)) return 0;
+  lua_settop(L, 2);
+  for (int i = 5;; i += 3) {
+    lua_rawgeti(L, 2, i);
+    if (lua_isnil(L, 3)) break;
+    if (!lua_istable(L, 3)) return 0;
+    lua_rawgeti(L, 2, i + 1);
+    lua_rawget(L, 3);
+    lua_rawgeti(L, 2, i + 2);
+    if (!lua_rawequal(L, 4, 5)) return 0;
+    lua_settop(L, 2);
+  }
+  lua_settop(L, 2);
+  lua_rawgeti(L, 1, 1);
+  lua_rawgeti(L, 1, 3);
+  for (int i = 2; i <= 4; ++i) lua_rawgeti(L, 2, i);
+  for (int i = 3; i <= 7; ++i)
+    if (lua_type(L, i) != LUA_TNUMBER) return 0;
+  const lua_Number size = lua_tonumber(L, 7);
+  lua_Number cell[2];
+  for (int i = 0; i < 2; ++i) {  // (step by step as the script's numbers go)
+    lua_Number v = lua_tonumber(L, 3 + i) - lua_tonumber(L, 5 + i);
+    v = v / size;
+    v = static_cast<lua_Number>(std::floor(v));
+    cell[i] = v + 1;
+    if (!(cell[i] > -1e6f && cell[i] < 1e6f)) return 0;
+  }
+  lua_settop(L, 2);
+  lua_rawgeti(L, 2, 1);
+  if (!lua_istable(L, 3)) return 0;
+  lua_rawgeti(L, 3, static_cast<int>(cell[0]));
+  if (!lua_istable(L, 4)) return 0;
+  lua_rawgeti(L, 4, static_cast<int>(cell[1]));
+  if (lua_isnil(L, 5)) return 0;
+  lua_pushnumber(L, cell[0]);
+  lua_pushnumber(L, cell[1]);
+  lua_pushvalue(L, 5);
+  return 3;
+}
+
 }  // namespace
 
 void RegisterRemasteredLib(lua_State* L) {
@@ -465,6 +550,17 @@ void RegisterRemasteredLib(lua_State* L) {
   lua_rawset(L, -3);
   RegisterRemasteredReclaim(L);
   lua_rawset(L, LUA_GLOBALSINDEX);
+}
+
+void PushSumCells(lua_State* L) {
+  lua_pushstring(L, "SumCells");
+  lua_pushcfunction(L, l_SumCells);
+  lua_rawset(L, -3);
+}
+void PushCellValue(lua_State* L) {
+  lua_pushstring(L, "CellValue");
+  lua_pushcfunction(L, l_CellValue);
+  lua_rawset(L, -3);
 }
 
 }  // namespace moho

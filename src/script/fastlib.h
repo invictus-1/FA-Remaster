@@ -27,4 +27,8 @@ bool IsDestroyedValue(lua_State* L, int idx, bool checkGc);
 // Adds the reclaim grid's helpers to the `Remastered` table on top of the stack (script/fastlib_reclaim.cpp).
 void RegisterRemasteredReclaim(lua_State* L);
 
+// Adds SumCells to that table (apart: only new games have it, Sim::orderVersion).
+void PushSumCells(lua_State* L);
+void PushCellValue(lua_State* L);  // the same for CellValue
+
 }  // namespace moho

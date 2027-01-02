@@ -44,6 +44,7 @@
 #include "sim/ai_platoon.h"
 #include "sim/skeleton.h"
 #include "sim/terrain.h"
+#include "sim/think.h"
 #include "sim/units.h"
 
 namespace moho {
@@ -860,6 +861,118 @@ int l_GetEntitiesInRect(lua_State* L) {
   }
   return 1;
 }
+}  // namespace
+// Remastered.ReclaimInRect(rect, minMass, minEnergy, bigMass): what GetReclaimablesInRect(rect) finds, summed: how many
+// things there are (0: none), the mass of those worth more than minMass, the energy of those worth more than minEnergy, the
+// mass of those worth at least bigMass among the first, and the most mass one of them holds. Counted are the things that
+// know their place (CachePosition, a prop's) and are not about to end. No worth (nil) is not counted; nothing is
+// answered when one is something else than a number: the script's own loop then does what it does. Without a table of the things: a computer player asks this for the whole map, patch by
+// patch, and one that thinks apart (sim/think.h) would make a stand-in of every tree for it.
+namespace {
+void RectOf(lua_State* L, int idx, float (&r)[4]) {
+  luaL_checktype(L, idx, LUA_TTABLE);
+  const char* const k[4] = {"x0", "y0", "x1", "y1"};
+  for (int i = 0; i < 4; ++i) {
+    lua_pushstring(L, k[i]);
+    lua_gettable(L, idx);
+    r[i] = static_cast<float>(lua_tonumber(L, -1));
+    lua_pop(L, 1);
+  }
+}
+// take(thing, has, worth) for each thing of `found` that knows its place and is not about to end, in order, with its mass
+// [0] and energy [1] (has: a number), until it says false. False: a value is something else than a number or nothing.
+template <class F>
+bool EachWorth(lua_State* L, const std::vector<Entity*>& found, F&& take) {
+  const ThinkSpace* const space = ThinkSpace::Of(L);
+  lua_State* const M = space ? space->peek : L;  // (the fields are the match's: no string is made there)
+  lua_checkstack(M, 10);
+  const int top = lua_gettop(M);
+  const char* const names[3] = {"CachePosition", "MaxMassReclaim", "MaxEnergyReclaim"};
+  for (const char* n : names)
+    if (!lua_gpg_pushfound(M, n, std::strlen(n))) lua_pushnil(M);
+  const bool known = !lua_isnil(M, top + 1);  // (no such string in the state: no object has the field)
+  bool plain = true;
+  for (Entity* e : found) {
+    if (!known || !plain) break;
+    lua_settop(M, top + 3);
+    PushObject(M, e);
+    if (!lua_istable(M, top + 4)) continue;
+    lua_pushvalue(M, top + 1);
+    lua_gettable(M, top + 4);
+    if (lua_isnil(M, -1)) continue;
+    if (!lua_istable(M, -1)) {
+      plain = false;
+      break;
+    }
+    lua_rawgeti(M, -1, 1);
+    if (!lua_toboolean(M, -1) || e->destroyQueued) continue;
+    lua_Number worth[2] = {0, 0};
+    bool has[2] = {false, false};  // (no value is less than any number, as the scripts' own comparison has it)
+    for (int i = 0; i < 2 && plain; ++i) {
+      if (lua_isnil(M, top + 2 + i)) continue;
+      lua_pushvalue(M, top + 2 + i);
+      lua_gettable(M, top + 4);
+      has[i] = lua_type(M, -1) == LUA_TNUMBER;
+      plain = has[i] || lua_isnil(M, -1);
+      if (has[i]) worth[i] = lua_tonumber(M, -1);
+    }
+    if (plain && !take(e, has, worth)) break;
+  }
+  lua_settop(M, top);
+  return plain;
+}
+}  // namespace
+int l_ReclaimInRect(lua_State* L) {
+  float r[4];
+  RectOf(L, 1, r);
+  const lua_Number minMass = luaL_checknumber(L, 2), minEnergy = luaL_checknumber(L, 3), big = luaL_checknumber(L, 4);
+  std::vector<Entity*> found;
+  S(L)->entityGrid().Gather(r[0], r[1], r[2], r[3], 3, &found);
+  lua_Number mass = 0, energy = 0, bigMass = 0, most = 0;
+  if (!EachWorth(L, found, [&](Entity*, const bool (&has)[2], const lua_Number (&worth)[2]) {
+        if (has[0] && worth[0] > minMass) {
+          mass = mass + worth[0];
+          if (worth[0] >= big) bigMass = bigMass + worth[0];
+          if (worth[0] > most) most = worth[0];
+        }
+        if (has[1] && worth[1] > minEnergy) energy = energy + worth[1];
+        return true;
+      }))
+    return 0;
+  lua_pushnumber(L, static_cast<lua_Number>(found.size()));
+  lua_pushnumber(L, mass);
+  lua_pushnumber(L, energy);
+  lua_pushnumber(L, bigMass);
+  lua_pushnumber(L, most);
+  return 5;
+}
+// Remastered.WorthInRect(rect, list): the things GetReclaimablesInRect(rect) finds that hold mass or energy, know their place and
+// are not about to end: whether there is one, or with `list` true a table of them in that order. Nothing is answered where
+// ReclaimInRect would answer nothing.
+int l_WorthInRect(lua_State* L) {
+  float r[4];
+  RectOf(L, 1, r);
+  const bool list = lua_toboolean(L, 2) != 0;
+  std::vector<Entity*> found, kept;
+  S(L)->entityGrid().Gather(r[0], r[1], r[2], r[3], 3, &found);
+  if (!EachWorth(L, found, [&](Entity* e, const bool (&has)[2], const lua_Number (&worth)[2]) {
+        if ((has[0] && worth[0] > 0) || (has[1] && worth[1] > 0)) kept.push_back(e);
+        return list || kept.empty();
+      }))
+    return 0;
+  if (!list) {
+    lua_pushboolean(L, !kept.empty());
+    return 1;
+  }
+  lua_newtablesized(L, static_cast<int>(kept.size()), 0);
+  int n = 0;
+  for (Entity* e : kept) {
+    PushObject(L, e);
+    lua_rawseti(L, -2, ++n);
+  }
+  return 1;
+}
+namespace {
 int l_GetScale(lua_State* L) {
   Entity* e = E(L);
   for (float s : e->scale) lua_pushnumber(L, s);

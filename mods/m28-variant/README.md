@@ -149,9 +149,11 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
 16. **Thinking apart** (2026-12-28, new file `think.lua`). In a game of FA Remastered that asks for it, the M28 players of
    each team run in a script state of their own, all teams at the same time, on several cores. `think.lua` tells the
    engine which players these are, which of M28's functions the game calls, and what is different there; M28's own files
-   are the same either way. It begins with three teams (a player without a team is one) and makes at most four states,
-   which more teams share; two teams think the usual way, since for them nothing would be won. An order takes hold at the end of a beat's thinking instead of at once, so a match does not
-   go as it would have gone the usual way. No other engine reads the file.
+   are the same either way. It begins with two teams (a player without a team is one; until FA Remastered 1.2 with
+   three) and makes at most four states, which more teams share. An order takes hold at the end of a beat's thinking instead of at once, so a match does not
+   go as it would have gone the usual way. No other engine reads the file. Since FA Remastered 1.3 M28's lines in the chat
+   reach the players without FAF too (`Match`: its own helper for them is carried out in the match). Not handed on are its
+   voice lines for its allies: whether M28 asks for one depends on who is looking on, and a match must not.
 
 17. **A paused engineer keeps its mark** (2026-12-28, `M28UnitInfo.lua`, PauseOrUnpauseUnit). When only shields and intel were
    to come back on, an engineer or an upgrade with a shield, intel or stealth of its own lost M28's mark "paused" although it
@@ -175,6 +177,14 @@ values, switched-off debug lines left out, the same decisions); `LEAN_COPY.txt` 
    engineering stations selected together have their order buttons. The message at the start says that this is the
    variant and that problems go to FA Remastered; the lines about the navigation go to the log only.
    With FAF a match plays as it did.
+
+20. **What lies there, asked once** (2027-01-01, `M28Map.lua`: `UpdateReclaimDataNearSegments`,
+   `RefreshLandOrWaterZoneReclaimValue`, `GetReclaimInRectangle`, `GetPlateauAndLandZoneReferenceFromPosition`). M28 adds up the trees and wrecks of each small square of the map, and the squares
+   of each zone, over and over. On FA Remastered each of the two sums is one question to the engine (`Remastered.ReclaimInRect`,
+   `Remastered.SumCells`), which goes through the same things in the same order, in games made since 1.3. The sums are identical: with the test
+   switch `bVariantVerifyReclaimInRect` both ways run and a different sum is logged (20,000 compared: none). In the
+   same way `Remastered.WorthInRect` says whether anything worth reclaiming lies in a square, or lists it (49,000 compared:
+   none), and `Remastered.CellValue` finds the kept zone of a place (`bVariantVerifyHoverLabel`). Anywhere else the old lines run.
 
 Every change in the Lua files is marked with a comment that starts "FA Remastered variant".
 

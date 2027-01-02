@@ -69,7 +69,7 @@ Something wrong? **Report a Problem** in the main menu (or Ctrl+F1) puts one zip
 | **Same game as the original** | 16 test replays play out identically to their last beat, 22 high-level FAF games over their first 18 minutes |
 | **Remastered units** | **All four factions:** every unit and building you can build in the original game, and their wrecks |
 | **Remastered maps** | All of the original game's own skirmish maps: new ground, plants and water, their shape unchanged. And our own Seton's Clutch, with new mountains and cliffs, in three sizes |
-| **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): from three teams on, each team thinks on a core of its own. M28AI works with and without FAF |
+| **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): each team thinks on a core of its own. M28AI works with and without FAF |
 | **Next** | Fixes |
 | **Platform** | Windows, and **a test version for Linux**; a Mac version may follow later. [Where they stand](docs/details.md#platforms) |
 

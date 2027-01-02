@@ -823,9 +823,13 @@ class Sim {
   //      draws, the entity pass's phases, economy and snapshots on the pool).
   //   2: steps 5.1-5.5 (armies' stages without the interleave; steering, navigators and weapons' acquire as turns
   //      on the pool with their effects committed in turn order; grid spans): a version-1 game plays differently.
+  //   3: 1.3 (2 January 2027): the engine's own order is 2's, and a game of 2 (1.0 to 1.2) plays as it did. What our
+  //      scripts do differently since then asks for Remastered.OrderVersion >= 3, so that an old replay is played by
+  //      the old lines; the program before refuses a game of 3, which it would play wrong without a word.
   SimOrder order = SimOrder::kOriginal;
   int orderVersion = 0;
-  static constexpr int kSimOrderVersion = 2;
+  static constexpr int kSimOrderVersion = 3;
+  static constexpr int kSimOrderSame = 2;  // the oldest this engine plays as it was played
   bool ParallelOrder() const { return order == SimOrder::kParallel; }
   // The FAF game version whose rules the session plays by (replay.h kGameVersion3839 / 3840 / 3841; engine-ref/specs/
   // faf3840.md), decided by Start(SessionDescription) from the header's version line: a replay plays by its own
@@ -864,9 +868,10 @@ class Sim {
   // on, an army that is out of the game is ordered as any other army the source does not command (a cheat test).
   // Off: the original's, no orders for it at all.
   bool ordersAfterDefeat = false;
-  // Ours, a rule of a new game (replay.h ScenarioThinkApart; MOHO64_THINK_APART=0 / 1 for a test; docs/deviations.md 36):
-  // a mod's computer players think in script states of their own, one a team, at the same time (sim/think.h).
-  bool thinkApart = false;
+  // Ours, a rule of a new game (replay.h ScenarioThinkApart; MOHO64_THINK_APART=0 / 1 / 2 for a test; docs/deviations.md 36):
+  // a mod's computer players think in script states of their own, one a team, at the same time (sim/think.h). 2: with two
+  // teams too, and the beat's path searches beside them. 0: in the match's own state.
+  int thinkApart = 0;
   // Ours, a rule of a new game (replay.h ScenarioFastPaths; MOHO64_FAST_PATHS=0 / 1 for a test): the armies' path queues do
   // more work a beat (HPathTables::ArmyWork), so a big group sets off together.
   bool fastPaths = false;

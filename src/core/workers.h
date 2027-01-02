@@ -22,7 +22,7 @@
 // Under MOHO64_PROFILE each call's wall time, its tasks' summed busy time and its longest task go to the pool's
 // ParallelStats, named by the stage: the profiler's parallel view (sim.cpp PhaseTimer prints it).
 //
-// In the profiler build (core/trace.h) every call is a zone "parallel <stage>" on the calling thread, each chunk a
+// In the profiler build (core/trace.h) every call but RunBeside's is a zone "parallel <stage>" on the calling thread, each chunk a
 // zone "<stage>" on the thread that ran it, and the workers are named "worker <n>" in the timeline.
 #pragma once
 
@@ -110,8 +110,29 @@ class WorkerPool {
     Run(stage, count, grain, [](void* c, size_t b, size_t e, int w) { (*static_cast<std::remove_reference_t<F>*>(c))(b, e, w); },
         &fn);
   }
+  // Two things at once: `firsts` long items first(i), which the workers take, and beside them count() short ones
+  // item(i, worker) with what follows from them, after(): the calling thread runs it once every short item is done, while
+  // the long ones may still run. It takes short items itself, and long ones only when nothing else is left for it. after()
+  // is no task of the pool but must keep a task's rules towards the long items: they read nothing it writes, it reads
+  // nothing they write, it starts no stage and touches no Lua state. Returns when all is done.
+  // count(): how many short items there are, asked on the calling thread once the long ones have begun: it may make them
+  // ready first (under the same rules as after()).
+  template <class A, class N, class B, class C>
+  void ParallelForBeside(const char* stage, size_t firsts, A&& first, N&& count, B&& item, C&& after) {
+    struct Ctx {
+      std::remove_reference_t<A>* a;
+      std::remove_reference_t<N>* n;
+      std::remove_reference_t<B>* b;
+      std::remove_reference_t<C>* c;
+    } ctx{&first, &count, &item, &after};
+    RunBeside(stage, firsts, [](void* c) -> size_t { return (*static_cast<Ctx*>(c)->n)(); },
+              [](void* c, size_t i, size_t, int) { (*static_cast<Ctx*>(c)->a)(i); },
+              [](void* c, size_t i, size_t, int w) { (*static_cast<Ctx*>(c)->b)(i, w); },
+              [](void* c) { (*static_cast<Ctx*>(c)->c)(); }, &ctx);
+  }
   using Fn = void (*)(void* ctx, size_t begin, size_t end, int worker);
   void Run(const char* stage, size_t count, size_t grain, Fn fn, void* ctx);
+  void RunBeside(const char* stage, size_t firsts, size_t (*ready)(void*), Fn first, Fn item, void (*after)(void*), void* ctx);
 
   // A check of the pool itself (moho64 --workers-selftest): every item once, each worker's scratch apart, the sim's
   // floating-point state in every task, and the same sums in every order. Logs what it found; true when all held.
@@ -123,6 +144,8 @@ class WorkerPool {
     void* ctx = nullptr;
     size_t count = 0, grain = 1, chunks = 0;
     const char* stage = nullptr;  // (a worker's place for a crash's lines while it runs the job: core/crash.h)
+    Fn first = nullptr;  // (RunBeside: the long items, `firsts` of them, claimed by nextFirst_; fn's are the short ones)
+    size_t firsts = 0;
     bool block = false;  // the calling thread works in the game's block of memory (core/sim_heap.h): the workers too
     int channel = 0;  // the calling thread's log channel (core/log.h LogTallyChannel): the workers' for the job
 #if defined(TRACY_ENABLE)
@@ -133,7 +156,10 @@ class WorkerPool {
     double busyMs = 0, longestMs = 0;
   };
   void WorkerMain(int index);
-  void RunChunks(int worker, bool timed);
+  void RunChunks(int worker, bool timed, bool firsts = true);
+  void StartJob(int helpers, bool timed);
+  void MoreHelpers(int from, int to);
+  void WaitHelpers();
   void RunChecked(const char* stage, size_t count, Fn fn, void* ctx);
 
   int threads_ = 1;
@@ -152,7 +178,9 @@ class WorkerPool {
   std::atomic<bool> quit_{false};
   bool timedJob_ = false;  // the job's tasks are timed (MOHO64_PROFILE; written before jobWord_, read after it)
   Job job_;
-  std::atomic<size_t> nextChunk_{0};
+  std::atomic<size_t> nextChunk_{0}, nextFirst_{0};
+  std::atomic<size_t> chunksLeft_{0};  // (RunBeside: short items not done yet)
+  std::atomic<size_t> chunksNow_{0};   // the job's chunks, once its items may be taken (RunBeside: 0 until they are ready)
   std::vector<WorkerStats> stats_;
   uint64_t calls_ = 0;          // (the order check's per-call shuffle)
   std::vector<size_t> order_;   // (the order check's items, kept between calls)

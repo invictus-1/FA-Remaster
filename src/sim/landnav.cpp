@@ -1806,7 +1806,7 @@ void LandNavTickUnits(Sim& sim, const std::vector<Unit*>& all) {
 }
 
 // After every army's stages: the path queues' work and what it delivered (see LandNavStageBegin in landnav.h).
-void LandNavStageEnd(Sim& sim) {
+void LandNavStageEnd(Sim& sim, const StageBeside* beside) {
   static const bool prof = getenv("MOHO64_PROFILE") != nullptr;
   LandNavState& ns = LNS(sim);
   const double t0 = prof ? NowS() : 0;
@@ -1832,20 +1832,43 @@ void LandNavStageEnd(Sim& sim) {
   // the grids on the worker pool; a grid's cells are a function of the map, so taking them now reads the same)
   sim.navigation().ApplyTerrainChanges();
   const double prepBefore = T.aheadCounts.seconds;
-  if (ahead) {
+  // (workers: nullptr where it runs beside other work, which has them)
+  const auto prepare = [&](WorkerPool* workers) {
+    if (!ahead) return;
     const double p0 = prof ? NowS() : 0;
     // MOHO64_PATH_AHEAD_COOL=N: with "all", the stale clusters dirtied within the last N beats are left to the
     // searches (HPathTables::PrepareSearches; default 200, 0: none)
     static const int cool = getenv("MOHO64_PATH_AHEAD_COOL") ? std::atoi(getenv("MOHO64_PATH_AHEAD_COOL")) : 200;
-    if (T.PrepareSearches(margin, aheadAll, &sim.workers(), cool)) sim.EnsureUnitGrid();
+    if (T.PrepareSearches(margin, aheadAll, workers, cool)) sim.EnsureUnitGrid();
     if (prof) T.aheadCounts.seconds += NowS() - p0;
-  }
+  };
   double t1 = prof ? NowS() : 0;
   T.fastWork = sim.fastPaths;
   T.longPaths = sim.fixes;
   T.SettleSearchesAhead(sim.ParDefault());
-  T.SearchesAhead(sim.workers(), sim.tick());  // MOHO64_PAR_PATH (on by default in a game with the fixes: ParDefault)
-  T.WorkAll(0);
+  // MOHO64_PAR_PATH (on by default in a game with the fixes: ParDefault)
+  bool ran;
+  if (beside) {
+    T.MakeSearchGrids();   // (what the other work reads too is made before it: the list of grids, and the unit grid, which
+    sim.EnsureUnitGrid();  // is as it is now until the stage's end)
+    StageBeside b = *beside;
+    b.prepare = [&] { prepare(nullptr); };
+    ran = T.SearchesAhead(sim.workers(), sim.tick(), &b);
+    if (!ran) prepare(&sim.workers());
+  } else {
+    prepare(&sim.workers());
+    if (prof) t1 = NowS();
+    ran = T.SearchesAhead(sim.workers(), sim.tick(), nullptr);
+  }
+  if (beside) {
+    if (!ran)
+      sim.workers().ParallelFor("think", beside->count, 1, [&](size_t b, size_t e, int) {
+        for (size_t i = b; i < e; ++i) beside->run(i);
+      });
+    beside->done();
+    if (prof) t1 = NowS();  // (timed from here: the searches and the queues' work, if they ran beside, are in the thinking's time)
+  }
+  if (!ran) T.WorkAll(0);  // (else done beside the other work)
   double t2 = prof ? NowS() : 0;
   // A search that ends the move (state 1, Failed: an empty first path, a continuation blocked after its
   // retries, the same dead end twice) only sets the path state here: OnEvent 0x5aeeb0 writes +0xc = 1 and

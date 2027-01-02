@@ -10,6 +10,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "script/script_handle.h"
@@ -30,7 +31,9 @@ class ThinkSpace {
   std::mt19937 rng;
   std::unique_ptr<ThreadScheduler> threads;
   lua_State* peek = nullptr;  // a thread of the match's state through which this space reads there: makes and changes nothing
-  double thinkMs = 0, ordersMs = 0;  // (measured: the lines at the game's end)
+  std::thread::id lastThread;
+  int moves = 0;  // (beats another thread ran it than the one before)
+  double thinkMs = 0, newsMs = 0, gcMs = 0, ordersMs = 0;  // (measured: the lines at the game's end)
 
   lua_State* L() const { return state->L(); }
   static ThinkSpace* Of(lua_State* L) {  // nullptr in any other state
@@ -64,7 +67,7 @@ struct ThinkTraffic {
 // without a state; a made state's stand-ins; the traffic; a text of think_scripts.h; the session's map and players
 void ThinkBeforeScripts(lua_State* mainState);  // what the hooks of a mod that thinks apart look for
 std::string ThinkPlanFile(lua_State* mainState, const class Vfs& vfs);
-std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* mainState, const std::string& plan, const struct ReplayHeader& replay);
+std::vector<std::unique_ptr<ThinkSpace>> ThinkSpacesFor(lua_State* mainState, const std::string& plan, const struct ReplayHeader& replay, size_t fromTeams);
 ThinkSpace* ThinkSpaceOf(const std::vector<std::unique_ptr<ThinkSpace>>& spaces, int army);  // (0-based) nullptr = thinks in the match
 void ThinkTwinsBegin(ThinkSpace& space, lua_State* mainState);
 bool ThinkRunText(ScriptState& state, const char* text, const std::string& plan);
@@ -75,6 +78,7 @@ void ThinkPrepareNavigators(class Sim& sim);  // sim/commands.cpp
 void ThinkPrepareSites(class Sim& sim);       // sim/build.cpp
 void ThinkPrepareThreat(class Sim& sim, const struct BlueprintInfo& bp);  // sim/ai_platoon.cpp
 void ThinkPrepareAll(class Sim& sim);         // both, and what else is made when first asked for: before every run
-void ThinkRun(class Sim& sim, unsigned tick);  // one beat: every space's threads, then the orders they gave, carried out in the match
+// paths: the path queues' work of the beat (LandNavStageEnd) is done here, its searches at the same time as the thinking.
+void ThinkRun(class Sim& sim, unsigned tick, bool paths);  // one beat: every space's threads, then the orders they gave, carried out in the match
 
 }  // namespace moho

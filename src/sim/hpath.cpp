@@ -521,6 +521,19 @@ void HPathTables::PickAhead(ClusterMap& m, int L, int cx, int cz) {
   pick_[L].push_back({&m, cx, cz, i});
 }
 
+void HPathTables::MakeSearchGrids() {
+  for (auto& [a, q] : queues_) {
+    if (q.active && q.active->cm && !q.active->cm->grid) q.active->cm->grid = nav_->Grid(q.active->cm->fp);
+    if (q.active && !q.active->cm) nav_->Grid(q.active->t->fp);
+    for (PathTraveler* t = q.head; t; t = t->qNext) {
+      if (t->gridMade) continue;  // (a grid once made stays)
+      if (ClusterMap* cm = FindMap(t->fp); cm && !cm->grid) cm->grid = nav_->Grid(cm->fp);
+      else if (!cm) nav_->Grid(t->fp);
+      t->gridMade = true;
+    }
+  }
+}
+
 bool HPathTables::PrepareSearches(int margin, bool all, WorkerPool* pool, int cool) {
   MOHO_ZONE("path searches: prepare");
   ++prepBeat_;
@@ -1297,6 +1310,7 @@ void HPathTables::Finish(Search& s, bool accepted) {
 void HPathTables::Link(ArmyQueue& q, int key, PathTraveler* t) {
   t->qPrev = q.tail;
   t->qNext = nullptr;
+  t->gridMade = false;
   (q.tail ? q.tail->qNext : q.head) = t;
   q.tail = t;
   t->queued = true;
@@ -1413,55 +1427,63 @@ bool HPathTables::SameSearch(const Search& a, const Search& b, std::string* why)
   return true;
 }
 
-void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
+bool HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round, const StageBeside* beside) {
   MOHO_ZONE("path searches ahead");
   PathSpec& P = *spec_;
   P.ready = false;
-  if (!P.spec.active()) return;
-  P.items.clear();
-  P.carried.clear();
-  for (auto& [a, q] : queues_) {
-    if (q.active) {
-      P.carried[a] = P.items.size();
-      P.items.push_back({a, nullptr});
+  if (!P.spec.active()) return false;
+  // the beat's items; false: none, or too few for the pool
+  const auto list = [&] {
+    P.groups.clear();
+    P.items.clear();
+    P.carried.clear();
+    for (auto& [a, q] : queues_) {
+      if (q.active) {
+        P.carried[a] = P.items.size();
+        P.items.push_back({a, nullptr});
+      }
+      // (MOHO64_PAR_PATH_MAX: waiting searches played ahead per army, at most; the number is the whole queue after a beat
+      // that emptied it, else the last beat's begun + 2: WorkAll's end)
+      static const int most = getenv("MOHO64_PAR_PATH_MAX") ? std::max(1, std::atoi(getenv("MOHO64_PAR_PATH_MAX"))) : 64;
+      auto w = P.want.find(a);
+      const int want = std::min(most, w != P.want.end() ? w->second : 4);
+      int k = 0;
+      for (PathTraveler* t = q.head; t && k < want; t = t->qNext, ++k) {
+        t->aheadRound = round;
+        t->aheadItem = static_cast<uint32_t>(P.items.size());
+        P.items.push_back({a, t});
+      }
     }
-    // (MOHO64_PAR_PATH_MAX: waiting searches played ahead per army, at most; the number is the whole queue after a beat
-    // that emptied it, else the last beat's begun + 2: WorkAll's end)
-    static const int most = getenv("MOHO64_PAR_PATH_MAX") ? std::max(1, std::atoi(getenv("MOHO64_PAR_PATH_MAX"))) : 64;
-    auto w = P.want.find(a);
-    const int want = std::min(most, w != P.want.end() ? w->second : 4);
-    int k = 0;
-    for (PathTraveler* t = q.head; t && k < want; t = t->qNext, ++k) {
-      t->aheadRound = round;
-      t->aheadItem = static_cast<uint32_t>(P.items.size());
-      P.items.push_back({a, t});
+    if (P.items.empty()) return false;
+    // (a small beat: the queues' work searches serially, as with the switch off; not beside other work, which has woken the
+    // workers anyway)
+    if (!beside && P.spec.Below(P.items.size(), round)) return false;
+    P.round = round;
+    P.ready = true;
+    P.work = ArmyWork();
+    if (P.pred.size() < P.items.size()) P.pred.resize(P.items.size());
+    // (the groups: each army's items, contiguous as pushed above)
+    P.groups.clear();
+    P.groupOf.resize(P.items.size());
+    P.cutOf.clear();
+    for (size_t k = 0; k < P.items.size();) {
+      size_t e = k;
+      while (e < P.items.size() && P.items[e].army == P.items[k].army) P.groupOf[e++] = static_cast<uint32_t>(P.groups.size());
+      P.cutOf[P.items[k].army] = P.groups.size();
+      P.groups.push_back({k, e});
+      k = e;
     }
-  }
-  if (P.items.empty()) return;
-  if (P.spec.Below(P.items.size(), round)) return;  // (a small beat: the queues' work searches serially, as with the switch off)
-  P.round = round;
-  P.ready = true;
-  P.work = ArmyWork();
-  if (P.pred.size() < P.items.size()) P.pred.resize(P.items.size());
-  // (the groups: each army's items, contiguous as pushed above)
-  P.groups.clear();
-  P.groupOf.resize(P.items.size());
-  P.cutOf.clear();
-  for (size_t k = 0; k < P.items.size();) {
-    size_t e = k;
-    while (e < P.items.size() && P.items[e].army == P.items[k].army) P.groupOf[e++] = static_cast<uint32_t>(P.groups.size());
-    P.cutOf[P.items[k].army] = P.groups.size();
-    P.groups.push_back({k, e});
-    k = e;
-  }
-  if (P.leftN < P.groups.size()) {
-    P.leftN = P.groups.size();
-    P.left = std::make_unique<std::atomic<int>[]>(P.leftN);
-  }
-  for (size_t g = 0; g < P.groups.size(); ++g)
-    P.left[g].store(static_cast<int>(P.groups[g].e - P.groups[g].b), std::memory_order_relaxed);
-  if (P.cuts.size() < P.groups.size()) P.cuts.resize(P.groups.size());
-  for (size_t g = 0; g < P.groups.size(); ++g) P.cuts[g].n = P.cuts[g].next = 0;
+    if (P.leftN < P.groups.size()) {
+      P.leftN = P.groups.size();
+      P.left = std::make_unique<std::atomic<int>[]>(P.leftN);
+    }
+    for (size_t g = 0; g < P.groups.size(); ++g)
+      P.left[g].store(static_cast<int>(P.groups[g].e - P.groups[g].b), std::memory_order_relaxed);
+    if (P.cuts.size() < P.groups.size()) P.cuts.resize(P.groups.size());
+    for (size_t g = 0; g < P.groups.size(); ++g) P.cuts[g].n = P.cuts[g].next = 0;
+    return true;
+  };
+  if (!beside && !list()) return false;
   // The second play of group g: the army's units left predicted in its queue's order, as WorkAll would spend them on
   // the first plays it takes; the first search they would cut is played again from its Begin with exactly those units.
   // (Run by the task that ends the group's last first play: every pred of the group is written; it reads what the
@@ -1511,7 +1533,7 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
       cutT = cutT->qNext;
     }
   };
-  P.spec.Run(pool, "path searches ahead", round, P.items.size(), 1, [&](size_t i, ReadLog&, PathSpec::Out& o) {
+  const auto play = [&](size_t i, ReadLog&, PathSpec::Out& o) {
     const PathSpec::Item it = P.items[i];
     // (a carried search has all the work units of its army's beat; a waiting one has at most those: one that would
     // need more is cut by them in any beat it begins, and is not kept)
@@ -1522,10 +1544,25 @@ void HPathTables::SearchesAhead(WorkerPool& pool, uint32_t round) {
     const uint32_t g = P.groupOf[i];
     if (P.left[g].fetch_sub(1, std::memory_order_acq_rel) == 1) playCut(g);  // (the group's last first play ended)
     return made;
+  };
+  const auto count = [&] {
+    for (size_t g = 0; g < P.groups.size(); ++g)
+      for (size_t j = 0; j < P.cuts[g].n; ++j)
+        if (P.cuts[g].chain[j].made) ++P.cutMade;
+  };
+  if (!beside) {
+    P.spec.Run(pool, "path searches ahead", round, P.items.size(), 1, play);
+    count();
+    return false;
+  }
+  P.spec.RunBeside(pool, "think + path searches", round, [&]() -> size_t {
+    if (beside->prepare) beside->prepare();
+    return list() ? P.items.size() : 0;
+  }, play, beside->count, beside->run, [&] {
+    count();
+    WorkAll(0);
   });
-  for (size_t g = 0; g < P.groups.size(); ++g)
-    for (size_t j = 0; j < P.cuts[g].n; ++j)
-      if (P.cuts[g].chain[j].made) ++P.cutMade;
+  return true;
 }
 
 void HPathTables::WorkAll(int /*armies*/) {
