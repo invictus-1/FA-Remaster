@@ -32,6 +32,8 @@ RemasterOwnKeys = {
     -- (the unit inspector, 2026-12-18: I for inspect; Ctrl-Alt-I is bound in none of FAF's key maps, 3840, read from its
     -- lua.nx2's keymap files)
     { key = 'Ctrl-Alt-I', action = 'remaster_inspector' },
+    -- (Retreat to Repair's spot, 2027-01-01: H for hospital; Ctrl-Alt-H is bound in none of FAF's key maps, 3841)
+    { key = 'Ctrl-Alt-H', action = 'remaster_repair_spot' },
 }
 -- FAF's own camera spots 1..9 (/lua/usercamera.lua SaveCameraPosition / RestoreCameraPosition, which FAF's presets leave
 -- without keys), remembered per map by this program (ui/data/hook/lua/usercamera.lua; Chris, 2026-11-07): Ctrl-Alt-1..9

@@ -187,6 +187,18 @@ struct UnitStore : UserState::Extra {
     bool close = false;
   };
   std::optional<IdleSteps> idleSteps;
+  // The order Retreat to Repair gave a unit last, and the platform when it was a Dock (moho64ui_RetreatTo, RetreatDock).
+  // taken: the player has given the unit an order of his own since (IssueToUnits, which all of his go through), or has
+  // taken that one out of its queue or dragged it elsewhere on the map (RetreatTaken).
+  struct RetreatOrder {
+    uint32_t order = 0, platform = 0xffffffffu;
+    bool taken = false;
+  };
+  std::map<uint32_t, RetreatOrder> retreatOrders;
+  void RetreatTaken(uint32_t order) {
+    for (auto& [unit, given] : retreatOrders)
+      if (given.order == order) given.taken = true;
+  }
   std::vector<UserUnit*> capsOwn;  // (RightClickOrder's list of the selection's own units, kept for its room)
   // GetRolloverInfo's last answer (a registry reference, LUA_NOREF for none) and for which unit.
   int rolloverRef = LUA_NOREF;
@@ -1691,6 +1703,9 @@ uint32_t NewOrderId(lua_State* L) {
 uint32_t IssueToUnits(lua_State* L, const std::vector<uint32_t>& ids, StreamIssueData d, bool clear) {
   d.id = NewOrderId(L);
   const uint32_t id = Writer(L).IssueCommand(ids, d, clear);
+  if (auto& told = Store(L).retreatOrders; !told.empty())
+    for (uint32_t unit : ids)
+      if (auto it = told.find(unit); it != told.end()) it->second.taken = true;  // (Retreat to Repair's own note it after this)
   NoteIssued(L, ids, d, id, clear, false);
   return id;
 }
@@ -3217,6 +3232,47 @@ int l_GetIsSubmerged(lua_State* L) {
   return 1;
 }
 
+// The air staging platforms of an army (1-based) with room, each with its distance from a place (see IssueDockCommand).
+struct Platform {
+  uint32_t id;
+  float distance2;
+  int room;
+  int docked;  // what hangs on one that has only docking places: `room`, the original's rule, does not count them
+};
+std::vector<Platform> FreePlatforms(lua_State* L, int army, float cx, float cz, bool* foundAny, bool* foundFree) {
+  std::vector<Platform> platforms;
+  for (const auto& [id, u] : Store(L).units) {
+    if (u->gone || u->view.army != army || u->view.beingBuilt || u->view.dead) continue;
+    if (!InCategory(L, u.get(), "AIRSTAGINGPLATFORM")) continue;
+    *foundAny = true;
+    if (u->view.layer == 2 || u->view.layer == 4 || !NothingToDo(L, u.get())) continue;
+    int storage = 0, docking = 0;
+    int top = lua_gettop(L);
+    PushBlueprint(L, u->view.blueprint);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, "Transport");
+      lua_rawget(L, -2);
+      if (lua_istable(L, -1)) {
+        lua_pushstring(L, "StorageSlots");
+        lua_rawget(L, -2);
+        storage = lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : 0;
+        lua_pop(L, 1);
+        lua_pushstring(L, "DockingSlots");
+        lua_rawget(L, -2);
+        docking = lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : 0;
+        lua_pop(L, 1);
+      }
+    }
+    lua_settop(L, top);
+    const int room = storage > 0 ? storage - u->view.attachedCount : docking;
+    if (room <= 0) continue;
+    *foundFree = true;
+    const float dx = u->view.position[0] - cx, dz = u->view.position[2] - cz;
+    platforms.push_back({id, dx * dx + dz * dz, room, storage > 0 ? 0 : static_cast<int>(u->view.attachedUnits.size())});
+  }
+  return platforms;
+}
+
 // IssueDockCommand(clear) (FA exe 0x840a70, read by a helper; the Dock order's button and FAF's
 // dock-damaged key): the selected units that can dock (RULEUCC_Dock, 0x400000) go to the player's
 // own air staging platforms. A platform counts when it is finished and alive, in category
@@ -3262,42 +3318,8 @@ int l_IssueDockCommand(lua_State* L) {
   }
   if (docking.empty()) return 0;
   cx /= static_cast<float>(docking.size()), cz /= static_cast<float>(docking.size());
-  struct Platform {
-    uint32_t id;
-    float distance2;
-    int room;
-  };
-  std::vector<Platform> platforms;
   bool foundAny = false, foundFree = false;
-  for (const auto& [id, u] : store.units) {
-    if (u->gone || u->view.army != focus + 1 || u->view.beingBuilt || u->view.dead) continue;
-    if (!InCategory(L, u.get(), "AIRSTAGINGPLATFORM")) continue;
-    foundAny = true;
-    if (u->view.layer == 2 || u->view.layer == 4 || !NothingToDo(L, u.get())) continue;
-    int storage = 0, docking = 0;
-    int top = lua_gettop(L);
-    PushBlueprint(L, u->view.blueprint);
-    if (lua_istable(L, -1)) {
-      lua_pushstring(L, "Transport");
-      lua_rawget(L, -2);
-      if (lua_istable(L, -1)) {
-        lua_pushstring(L, "StorageSlots");
-        lua_rawget(L, -2);
-        storage = lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : 0;
-        lua_pop(L, 1);
-        lua_pushstring(L, "DockingSlots");
-        lua_rawget(L, -2);
-        docking = lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : 0;
-        lua_pop(L, 1);
-      }
-    }
-    lua_settop(L, top);
-    const int room = storage > 0 ? storage - u->view.attachedCount : docking;
-    if (room <= 0) continue;
-    foundFree = true;
-    const float dx = u->view.position[0] - cx, dz = u->view.position[2] - cz;
-    platforms.push_back({id, dx * dx + dz * dz, room});
-  }
+  std::vector<Platform> platforms = FreePlatforms(L, focus + 1, cx, cz, &foundAny, &foundFree);
   auto dock = [&](const std::vector<uint32_t>& ids, uint32_t platform) {
     StreamIssueData d;
     d.type = 39;  // Dock
@@ -3351,6 +3373,244 @@ int l_IssueDockCommand(lua_State* L) {
   if (!selected.empty() && (!foundAny || !foundFree))
     Writer(L).ProcessInfoPair(selected.front()->view.id, foundAny ? "PlayBusyStagingPlatformsVO" : "PlayNoStagingPlatformsVO", "play");
   return 0;
+}
+// Retreat to Repair (ours, an option, off unless chosen; Chris, 2027-01-01; asked for by players: GitHub issue 15). The
+// script /moho64ui/lua/retreat.lua decides, once a second of the match, which hurt unit goes where; here is what it needs
+// of the units, and the orders themselves, which are the player's ordinary ones (Move, Dock) through the command stream:
+// the simulation knows nothing of it, and a recording holds them as it holds a click.
+//
+// The army (1-based) the player may send back now: the focus army, while this player's command source gives its orders;
+// 0 in a replay, for a watcher, before the first beat and in an army that is out.
+int RetreatArmy(lua_State* L) {
+  UserState* user = UserState::From(L);
+  if (!user->economyCopied || user->isReplayCopy || user->focusArmyCopy < 0) return 0;
+  const size_t army = static_cast<size_t>(user->focusArmyCopy);
+  const auto& sources = user->armySourcesCopy;
+  const int source = user->config().commandSource;
+  if (army >= sources.size() || std::find(sources[army].begin(), sources[army].end(), source) == sources[army].end()) return 0;
+  if (army >= user->armiesCopy.size() || user->armiesCopy[army].outOfGame) return 0;  // (one that is out keeps its sources)
+  return user->focusArmyCopy + 1;
+}
+// How a unit gets about, by its blueprint's Physics.MotionType; null for one that does not move.
+const char* RetreatWay(lua_State* L, const std::string& blueprint) {
+  const int top = lua_gettop(L);
+  std::string motion;
+  PushBlueprint(L, blueprint);
+  if (lua_istable(L, -1)) {
+    lua_pushstring(L, "Physics");
+    lua_rawget(L, -2);
+    if (lua_istable(L, -1)) {
+      lua_pushstring(L, "MotionType");
+      lua_rawget(L, -2);
+      if (lua_isstring(L, -1)) motion = lua_tostring(L, -1);
+    }
+  }
+  lua_settop(L, top);
+  if (motion == "RULEUMT_Air") return "air";
+  if (motion == "RULEUMT_Land" || motion == "RULEUMT_Biped") return "land";
+  if (motion == "RULEUMT_Water" || motion == "RULEUMT_SurfacingSub") return "water";
+  if (motion == "RULEUMT_Hover" || motion == "RULEUMT_Amphibious" || motion == "RULEUMT_AmphibiousFloating") return "both";
+  return nullptr;
+}
+// Whether a place lies under water deep enough for a ship.
+bool RetreatInWater(lua_State* L, float x, float z) {
+  UserState* user = UserState::From(L);
+  const auto& height = user->config().groundHeight;
+  return user->hasWaterCopy && height && user->waterElevationCopy - height(x, z) > 1.5f;
+}
+// moho64ui_RetreatHurt(share): the player's units whose health is under this share of their whole health and that can go
+// back, each {unit, id (a string), way ("air", "land", "water", "both"), share, x, z, commander, engineer, busy (it has
+// an order), ours (that order is the last one moho64ui_RetreatTo or RetreatDock gave it), taken (the player has given it
+// one of his own since then), away (not now: it is carried or docked, carries others, is unfinished, cannot be selected, takes no
+// Move at the moment, or is a commander on an upgrade: no order for it, but what is known of it stays known)}; nil where
+// the player gives no orders (RetreatArmy). Left out: pods and satellites (their base's business) and what blows itself
+// up on the enemy (FAF's category BOMB; the game's own Fire Beetle and Mercy carry no mark of it).
+int l_RetreatHurt(lua_State* L) {
+  const float share = static_cast<float>(luaL_checknumber(L, 1));
+  const int army = RetreatArmy(L);
+  if (!army) return 0;
+  UnitStore& store = Store(L);
+  std::vector<UserUnit*> hurt;
+  for (const auto& [id, u] : store.units) {
+    const UnitView& v = u->view;
+    if (v.army != army || v.maxHealth <= 0 || v.health >= v.maxHealth * share) continue;
+    if (u->gone || v.dead || v.health <= 0) continue;
+    hurt.push_back(u.get());
+  }
+  // (the value on top as the row's field)
+  auto field = [L](const char* name) {
+    lua_pushstring(L, name);
+    lua_insert(L, -2);
+    lua_rawset(L, -3);
+  };
+  lua_newtable(L);
+  int n = 0;
+  for (UserUnit* u : hurt) {
+    const UnitView& v = u->view;
+    if (InCategory(L, u, "STRUCTURE") || InCategory(L, u, "POD") || InCategory(L, u, "SATELLITE") || InCategory(L, u, "BOMB")) continue;
+    if (v.blueprint == "xrl0302" || v.blueprint == "daa0206") continue;
+    const bool commander = InCategory(L, u, "COMMAND") || InCategory(L, u, "SUBCOMMANDER");
+    const char* way = RetreatWay(L, v.blueprint);
+    if (!way) continue;
+    UnitStateView state;
+    const bool busy = StateOf(L, u, &state) && !state.queue.empty();
+    const bool away = v.beingBuilt || v.attached || !v.selectable || !(v.commandCaps & 1u) /* RULEUCC_Move */ ||
+                      (v.attachedCount > 0 && InCategory(L, u, "TRANSPORTATION")) ||
+                      (commander && busy && state.queue.front().type == static_cast<int>(CommandType::Script));
+    const auto given = store.retreatOrders.find(v.id);
+    lua_newtable(L);
+    PushObject(L, u);
+    field("unit");
+    lua_pushstring(L, std::to_string(v.id).c_str());
+    field("id");
+    lua_pushstring(L, way);
+    field("way");
+    lua_pushnumber(L, v.health / v.maxHealth);
+    field("share");
+    lua_pushnumber(L, v.position[0]);
+    field("x");
+    lua_pushnumber(L, v.position[2]);
+    field("z");
+    lua_pushboolean(L, commander);
+    field("commander");
+    lua_pushboolean(L, !commander && InCategory(L, u, "ENGINEER"));
+    field("engineer");
+    lua_pushboolean(L, busy);
+    field("busy");
+    lua_pushboolean(L, busy && given != store.retreatOrders.end() && state.queue.front().id == given->second.order);
+    field("ours");
+    lua_pushboolean(L, given != store.retreatOrders.end() && given->second.taken);
+    field("taken");
+    lua_pushboolean(L, away);
+    field("away");
+    lua_rawseti(L, -2, ++n);
+  }
+  return 1;
+}
+// moho64ui_RetreatTo(units, x, z): a Move of these units to a place, instead of whatever they were told (one order for
+// all, with the formation a click gives a Move); true when it was given. The script is not told of it
+// (OnCommandIssued): no flash on the ground, as nobody clicked there.
+int l_RetreatTo(lua_State* L) {
+  std::vector<UserUnit*> list, units;
+  ReadUnitList(L, 1, &list);
+  const float x = static_cast<float>(luaL_checknumber(L, 2)), z = static_cast<float>(luaL_checknumber(L, 3));
+  const int army = RetreatArmy(L);
+  std::vector<uint32_t> ids;
+  float mean[2] = {0, 0};
+  for (UserUnit* u : list)
+    if (!u->gone && !u->view.dead && army && u->view.army == army) {
+      ids.push_back(u->view.id);
+      mean[0] += u->view.position[0], mean[1] += u->view.position[2];
+    }
+  if (ids.empty()) return 0;
+  UserState* user = UserState::From(L);
+  const auto& height = user->config().groundHeight;
+  float y = height ? height(x, z) : 0.0f;
+  if (user->hasWaterCopy) y = std::max(y, user->waterElevationCopy);
+  StreamIssueData d;
+  d.type = static_cast<int>(CommandType::Move);
+  d.target.type = 2;
+  d.target.pos.x = x, d.target.pos.y = y, d.target.pos.z = z;
+  const float heading = std::atan2(x - mean[0] / static_cast<float>(ids.size()), z - mean[1] / static_cast<float>(ids.size()));
+  d.formIndex = Store(L).formIndex;
+  d.qw = std::cos(heading * 0.5f), d.qy = std::sin(heading * 0.5f);
+  const uint32_t order = IssueToUnits(L, ids, d, true);
+  for (uint32_t id : ids) Store(L).retreatOrders[id] = {order, 0xffffffffu};
+  lua_pushboolean(L, 1);
+  return 1;
+}
+// moho64ui_RetreatDock(units): aircraft to the player's air staging platforms, each to the nearest with room for it
+// (what was sent there before and is still on its way counts). Gives the list of those sent; the others stay as they are.
+int l_RetreatDock(lua_State* L) {
+  std::vector<UserUnit*> list;
+  ReadUnitList(L, 1, &list);
+  const int army = RetreatArmy(L);
+  UnitStore& store = Store(L);
+  lua_newtable(L);
+  if (!army) return 1;
+  bool any = false, some = false;
+  std::vector<Platform> platforms = FreePlatforms(L, army, 0, 0, &any, &some);
+  if (platforms.empty()) return 1;
+  for (Platform& p : platforms) p.room -= p.docked;
+  for (auto entry = store.retreatOrders.begin(); entry != store.retreatOrders.end();) {
+    const auto it = store.units.find(entry->first);
+    if (it == store.units.end() || it->second->gone || it->second->view.dead) {
+      entry = store.retreatOrders.erase(entry);
+      continue;
+    }
+    const auto given = (entry++)->second;
+    UnitStateView state;
+    if (given.platform == 0xffffffffu || it->second->view.attached) continue;
+    if (std::find(list.begin(), list.end(), it->second.get()) != list.end()) continue;  // (asked about now)
+    if (!StateOf(L, it->second.get(), &state) || state.queue.empty() || state.queue.front().id != given.order) continue;
+    for (Platform& p : platforms)
+      if (p.id == given.platform) --p.room;
+  }
+  std::map<uint32_t, std::vector<uint32_t>> sent;  // (by platform: one order for each)
+  int n = 0;
+  for (UserUnit* u : list) {
+    if (u->gone || u->view.dead || u->view.army != army || !(u->view.commandCaps & 0x400000u)) continue;  // RULEUCC_Dock
+    Platform* best = nullptr;
+    float distance = 0;
+    for (Platform& p : platforms) {
+      const float* at = store.units.find(p.id)->second->view.position;
+      const float dx = at[0] - u->view.position[0], dz = at[2] - u->view.position[2], d2 = dx * dx + dz * dz;
+      if (p.room > 0 && (!best || d2 < distance)) best = &p, distance = d2;
+    }
+    if (!best) continue;
+    --best->room;
+    sent[best->id].push_back(u->view.id);
+    PushObject(L, u);
+    lua_rawseti(L, -2, ++n);
+  }
+  for (const auto& [platform, ids] : sent) {
+    StreamIssueData d;
+    d.type = 39;  // Dock
+    d.target.type = 1;
+    d.target.entity = platform;
+    const uint32_t order = IssueToUnits(L, ids, d, true);
+    for (uint32_t id : ids) store.retreatOrders[id] = {order, platform};
+  }
+  return 1;
+}
+// moho64ui_RetreatHere(unit): it stands where it would go, so it gets no order; what the player told it before no longer counts.
+int l_RetreatHere(lua_State* L) {
+  Store(L).retreatOrders[CheckUnit(L, 1)->view.id] = {0xffffffffu, 0xffffffffu};
+  return 0;
+}
+// moho64ui_RetreatHomes(): where units go while the player has set no repair spot: his finished engineering stations,
+// which mend what stands by them, and his factories, each {x, z, station, water (it stands in the water)}.
+int l_RetreatHomes(lua_State* L) {
+  const int army = RetreatArmy(L);
+  lua_newtable(L);
+  if (!army) return 1;
+  int n = 0;
+  for (const auto& [id, u] : Store(L).units) {
+    const UnitView& v = u->view;
+    if (v.army != army || u->gone || v.dead || v.beingBuilt || !InCategory(L, u.get(), "STRUCTURE")) continue;
+    const bool station = InCategory(L, u.get(), "ENGINEERSTATION");
+    if (!station && !InCategory(L, u.get(), "FACTORY")) continue;
+    lua_newtable(L);
+    lua_pushstring(L, "x");
+    lua_pushnumber(L, v.position[0]);
+    lua_rawset(L, -3);
+    lua_pushstring(L, "z");
+    lua_pushnumber(L, v.position[2]);
+    lua_rawset(L, -3);
+    lua_pushstring(L, "station");
+    lua_pushboolean(L, station);
+    lua_rawset(L, -3);
+    lua_pushstring(L, "water");
+    lua_pushboolean(L, v.layer == 2 || v.layer == 4 || v.layer == 8);
+    lua_rawset(L, -3);
+    lua_rawseti(L, -2, ++n);
+  }
+  return 1;
+}
+// moho64ui_RetreatInWater(x, z): whether a repair spot there is one for ships.
+int l_RetreatInWater(lua_State* L) {
+  lua_pushboolean(L, RetreatInWater(L, static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2))));
+  return 1;
 }
 // SetFireState(units, newFireState) (FA exe 0x8bba10, READ): exactly two arguments; the state is passed on as the
 // string it is (lua_tostring, 0x8bbb02: a number becomes its digits; neither a string nor a number is a type error),
@@ -6246,6 +6506,7 @@ void RemoveSelectionsLastOrders(lua_State* L) {
     }
     if (last == 0xffffffffu) continue;
     Writer(L).RemoveCommandFromQueue(last, u->view.id);
+    if (auto told = store.retreatOrders.find(u->view.id); told != store.retreatOrders.end() && told->second.order == last) told->second.taken = true;
     UnitStore::Removal r;
     r.unit = u->view.id, r.command = last, r.sync = user->syncCount;
     store.removals.push_back(r);
@@ -6476,6 +6737,7 @@ uint32_t ReleaseWaypointDrag(lua_State* L, const float at[3], const float playab
       (!ontoUnit || !(InCategory(L, ontoUnit, "FERRYBEACON") || InCategory(L, ontoUnit, "TRANSPORTATION") || InCategory(L, ontoUnit, "AIRSTAGINGPLATFORM"))))
     return command;
   Writer(L).SetCommandTarget(command, t);
+  Store(L).RetreatTaken(command);
   OrderGraph::Retarget r;
   for (int i = 0; i < 3; ++i) r.at[i] = sent[i];
   r.entity = onto;
@@ -6520,6 +6782,7 @@ bool RemoveHoveredWaypointOrder(lua_State* L, bool shift, bool ctrl) {
     r.unit = unit, r.command = command, r.sync = user->syncCount;
     store.removals.push_back(r);
   }
+  store.RetreatTaken(command);
   store.orderedTick = 0xffffffffu;  // (a building's ghost goes with its order: SelectionForWorld)
   store.graph.builtSync = ~0ull;  // (worked out again without it. INFERRED: at once; what marks the original's graph to
                                   // be worked out again is not read)
@@ -7185,6 +7448,12 @@ void RegisterUserUnitBindings(lua_State* L) {
   SetGlobal(L, "SetAutoSurfaceMode", l_SetAutoSurfaceMode);
   SetGlobal(L, "GetIsSubmerged", l_GetIsSubmerged);
   SetGlobal(L, "IssueDockCommand", l_IssueDockCommand);
+  SetGlobal(L, "moho64ui_RetreatHurt", l_RetreatHurt);
+  SetGlobal(L, "moho64ui_RetreatTo", l_RetreatTo);
+  SetGlobal(L, "moho64ui_RetreatDock", l_RetreatDock);
+  SetGlobal(L, "moho64ui_RetreatHere", l_RetreatHere);
+  SetGlobal(L, "moho64ui_RetreatHomes", l_RetreatHomes);
+  SetGlobal(L, "moho64ui_RetreatInWater", l_RetreatInWater);
   SetGlobal(L, "SetFireState", l_SetFireState);
   SetGlobal(L, "ToggleFireState", l_ToggleFireState);
   SetGlobal(L, "ToggleScriptBit", l_ToggleScriptBit);

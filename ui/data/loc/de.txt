@@ -2378,3 +2378,63 @@ tr: M28AI von maudlin27 in unserer schnelleren Version: passt ihr Spiel an die K
 
 en: M28AI by maudlin27, in our faster version, holding back: for an easier match.
 tr: M28AI von maudlin27 in unserer schnelleren Version, zurückhaltend: für ein leichteres Gefecht.
+
+en: Retreat to Repair
+tr: Rückzug zur Reparatur
+
+en: Your damaged units go back by themselves. Aircraft go to an air staging platform with room. The others go to your repair spot, which the key Ctrl-Alt-H sets under the mouse (one on land, one on water for ships; press it there again to take it away), or without one to your nearest engineering station or factory. Engineers on patrol or an engineering station repair them there. A unit you give another order obeys you.
+tr: Ihre beschädigten Einheiten ziehen sich von selbst zurück. Flugzeuge fliegen zu einer Luftbasis mit freiem Platz. Die anderen gehen zu Ihrem Reparaturplatz, den die Taste Strg-Alt-H unter der Maus setzt (einer an Land, einer im Wasser für Schiffe; dort noch einmal gedrückt, nimmt sie ihn weg), oder ohne ihn zur nächsten Technikstation oder Fabrik. Dort reparieren sie patrouillierende Ingenieure oder eine Technikstation. Eine Einheit, der Sie etwas anderes befehlen, gehorcht Ihnen.
+
+en: Below 25% Health
+tr: Gesundheit unter 25%
+
+en: Below 40% Health
+tr: Gesundheit unter 40%
+
+en: Below 60% Health
+tr: Gesundheit unter 60%
+
+en: Commanders and Engineers Retreat
+tr: Kommandeure und Ingenieure
+
+en: With Retreat to Repair on: whether your engineers and your commanders (support commanders too) go back as the other units do. An engineer leaves what it is building.
+tr: Wenn der Rückzug zur Reparatur an ist: ob sich auch Ihre Ingenieure und Ihre Kommandeure (auch die Hilfskommandeure) zurückziehen. Ein Ingenieur lässt liegen, was er gerade baut.
+
+en: Neither
+tr: Keine von beiden
+
+en: Engineers
+tr: Ingenieure
+
+en: Commanders
+tr: Kommandeure
+
+en: Both
+tr: Beide
+
+en: Retreat to Repair: set the repair spot under the mouse (on a spot: take it away)
+tr: Rückzug zur Reparatur: Reparaturplatz unter der Maus setzen (auf einem Platz: wegnehmen)
+
+en: Repair spot
+tr: Reparaturplatz
+
+en: Repair spot for ships
+tr: Reparaturplatz für Schiffe
+
+en: Repair spot taken away
+tr: Reparaturplatz weggenommen
+
+en: Repair spot set, but Retreat to Repair is off: turn it on in the Options
+tr: Reparaturplatz gesetzt, aber der Rückzug zur Reparatur ist aus: in den Optionen einschalten
+
+en: Repair spot set: damaged ships go there
+tr: Reparaturplatz gesetzt: beschädigte Schiffe fahren dorthin
+
+en: Repair spot set: damaged units go there
+tr: Reparaturplatz gesetzt: beschädigte Einheiten gehen dorthin
+
+en: This replay was recorded with FAF %s, and you have FAF %s. It may play out differently.
+tr: Diese Aufzeichnung stammt aus FAF %s, Sie haben FAF %s. Sie kann anders verlaufen als damals.
+
+en: This was played with a later version of FA Remastered. Update the game, then open it again.
+tr: Dies wurde mit einer neueren Version von FA Remastered gespielt. Aktualisieren Sie das Spiel und öffnen Sie es dann erneut.

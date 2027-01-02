@@ -14,6 +14,7 @@ keyDescriptions['remaster_step_10'] = 'Replay paused: step on 10 beats (1 second
 keyDescriptions['remaster_inspector'] = 'Unit inspector: what the game knows of the selected unit (open / close)'
 keyDescriptions['remaster_follow_cam'] = 'Follow camera on the selected unit (open / close)'
 keyDescriptions['remaster_radial_ping'] = 'Radial ping menu (hold, point, let go)'
+keyDescriptions['remaster_repair_spot'] = 'Retreat to Repair: set the repair spot under the mouse (on a spot: take it away)'
 -- (the re-test panel's: only in a program started with --retest, as its action in keyactions.lua)
 if rawget(_G, 'moho64ui_RetestList') and moho64ui_RetestList() then
     keyDescriptions['remaster_retest'] = 'Re-test list (open / close)'

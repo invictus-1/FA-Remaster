@@ -6,6 +6,7 @@ local texts = {  -- [texts]
     faf = "This was played with FAF, and you are playing without it. Choose to play with FAF, then open it again.",
     plain = "This was played without FAF, and you are playing with it. Choose to play without FAF, then open it again.",
     original = "This was recorded with the original game. FA Remastered cannot play it yet.",
+    newer = "This was played with a later version of FA Remastered. Update the game, then open it again.",
     map = "This was played on a map that is not installed here: %s",
     mods = "This was played with mods that are not installed here, or only in another version: %s",
 }

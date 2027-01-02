@@ -2806,6 +2806,24 @@ std::string OtherFiles(const Vfs& vfs, const ReplayHeader& h) {
   return ours ? "plain" : "";  // (with FAF an old recording of the original's is tried as before, with a word in the log)
 }
 
+// The version of FAF a replay was recorded with: what FAF's lobby writes among each player's options ("Version", "3839"),
+// the first that is there, "" for none (the plain game's, a mission's). The version line in front is no help: this
+// program writes one number there for all its FAF games. The options are a serialized table (replay.h
+// PushSerializedLua): a key and its text stand as "\1Version\0\1" "3839\0".
+std::string RecordedFaf(const ReplayHeader& h) {
+  static constexpr char kKey[] = "\1Version\0\1";
+  const std::string key(kKey, sizeof(kKey) - 1);
+  for (const ReplayHeader::Army& a : h.armies) {
+    size_t at = a.options.find(key);
+    if (at == std::string::npos) continue;
+    at += key.size();
+    size_t end = at;
+    while (end < a.options.size() && end - at < 8 && a.options[end] >= '0' && a.options[end] <= '9') ++end;
+    if (end > at && end < a.options.size() && a.options[end] == '\0') return a.options.substr(at, end - at);
+  }
+  return "";
+}
+
 // Why the simulation did not start, in words for the player (the menu's notice, translated there; the log has the
 // engine's own). The map's file is looked at again, only then: the rest are scripts that failed.
 std::string WhyNoStart(const Vfs& vfs, const std::string& map) {
@@ -2921,6 +2939,12 @@ bool GameSession::ReplayReady(lua_State* L, const std::string& file, std::option
   auto h = ReadReplayHeader(*read, why);
   if (!h) return false;
   if (otherFiles_ = OtherFiles(*vfs_, *h); !otherFiles_.empty()) return *why = "the replay cannot start: " + OtherFilesText(otherFiles_), false;
+  // (a recording of a later version: the engine does not start it either, Sim::Start, but only in the load, and the menu
+  // then spoke of a mistake in a mod or a map)
+  int order = 0;
+  if (ScenarioSimOrder(h->scenario, &order) && order > Sim::kSimOrderVersion)
+    return otherFiles_ = "newer", *why = "the replay cannot start: it was made with a later version of FA Remastered (its order " + std::to_string(order) +
+                                         ", here " + std::to_string(Sim::kSimOrderVersion) + ")", false;
   if (const std::string cannot = ReplayCannotStart(L, *vfs_, *h, &otherFiles_); !cannot.empty())
     return *why = "the replay cannot start: " + cannot, false;
   if (data) *data = std::move(read);
@@ -2933,7 +2957,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
     *why = "a session is running already";
     return false;
   }
-  mapSumThen_.clear(), mapChanged_ = false;
+  mapSumThen_.clear(), mapChanged_ = false, replayFaf_.clear();
   std::optional<std::string> data;
   std::optional<ReplayHeader> h;
   if (!ReplayReady(L, file, &data, &h, why)) {
@@ -3009,6 +3033,7 @@ bool GameSession::LaunchReplay(lua_State* L, const std::string& file, std::strin
   lastWasNetwork_ = false;
   noTable_ = false;
   playFile_ = file;  // (its .gfp beside it is compared with: OpenProofCompare)
+  replayFaf_ = RecordedFaf(*h);
   // (what "Restart Replay" launches: the Replay dialog notes it, but not a replay the program was started with, from
   // FAF's client or by a double click; there the button ended in a script error)
   SetFrontEndText("replay_filename", file);

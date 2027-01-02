@@ -135,6 +135,8 @@ class GameSession {
   // files it was made with ("faf", "plain", "original"), "map:<its map, which is not installed>", or "mods:<those not
   // installed, or only in another version>"; "": it was refused for something else, or not at all. Told once.
   std::string TakeOtherFiles() { return std::exchange(otherFiles_, std::string()); }
+  // The version of FAF the running replay was recorded with ("3839"; "" when it names none), once.
+  std::string TakeReplayFaf() { return std::exchange(replayFaf_, std::string()); }
   // The replay running was recorded on this map as it was before a change: true once (app/map_sum.h).
   bool TakeMapChanged() { return std::exchange(mapChanged_, false); }
   bool LaunchSaved(lua_State* L, std::string* why);
@@ -1006,6 +1008,7 @@ class GameSession {
   bool ServeSave();
   struct SavedGameInfo;
   std::string otherFiles_;  // (TakeOtherFiles)
+  std::string replayFaf_;   // (TakeReplayFaf)
   std::future<std::string> mapSumRun_;  // the map's sum being worked out beside the load (PrepareSession, OpenRecords)
   std::string mapSum_, mapSumThen_;     // it, and the one in the header of the replay played ("": none, or compared already)
   bool mapChanged_ = false;             // (TakeMapChanged)

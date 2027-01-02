@@ -251,7 +251,7 @@ enum Id {
     kIdDesktop, kIdStartMenu, kIdInstallNow, kIdCancel, kIdStart, kIdDoneClose, kIdRemove, kIdKeep, kIdRemoveSettings,
     kIdToOptions, kIdUninstallClose, kIdListRetry, kIdListSkip, kIdFull, kIdUltra,
     kIdWithFaf, kIdWithoutFaf, kIdChooseGame,
-    kIdNavPlay = 40, kIdNavParts, kIdNavNews, kIdNavHelp, kIdPlay, kIdUpdate, kIdNewsLink, kIdCheckFiles, kIdRepair, kIdGoBack, kIdProblem, kIdProject,
+    kIdNavPlay = 40, kIdNavParts, kIdNavNews, kIdNavHelp, kIdPlay, kIdUpdate, kIdNewsLink, kIdNewPart, kIdCheckFiles, kIdRepair, kIdGoBack, kIdProblem, kIdProject,
     kIdOpenReplays, kIdOpenSaves, kIdOpenShots, kIdOpenSettings, kIdOpenInstall, kIdLookToggle, kIdPartFull,
     kIdAnimSteps = 60, kIdAnimUnfold, kIdAnimBar, kIdAnimDone, kIdAnimShared, kIdAnimScroll, kIdPack = 100, kIdPartDo = 400,
 };
@@ -2137,7 +2137,7 @@ bool LauncherCommand(App& a, int id) {
     }
     switch (id) {
         case kIdNavPlay: Go(a, Page::Home); return true;
-        case kIdNavParts: Go(a, Page::Parts); return true;
+        case kIdNavParts: case kIdNewPart: Go(a, Page::Parts); return true;
         case kIdNavNews: case kIdNewsLink: Go(a, Page::News); return true;
         case kIdNavHelp: Go(a, Page::Help); return true;
         case kIdPlay: {
@@ -3149,6 +3149,12 @@ App ShotApp(const std::string& state) {
             for (auto& n : a.news) a.list.core.news.push_back(n);
         }
         if (state == "launcher_newer_parts") a.offer.parts = {"FAF units"}, a.offer.download = 177000000ull;
+        if (state == "launcher_new_part") {
+            Choice first = pack("maps-setons_r1", "Seton's Clutch, the first version", "maps", 170000000ull);
+            first.state = Choice::New, first.download_bytes = 43000000ull;
+            a.choices.push_back(first);
+            a.offer.fresh = {first.name}, a.offer.fresh_download = first.download_bytes;
+        }
         if (state == "launcher_no_faf") {
             a.faf.faf_ok = false;
             a.faf.problem = "FAF was not found in C:\\ProgramData\\FAForever (no bin\\init_faf.lua there).";
@@ -3418,7 +3424,7 @@ int RunShots(const std::wstring& folder, const std::wstring& films) {
                                    "uninstall_confirm", "uninstall_no_install", "uninstall_left", "options_textures_standard", "options_textures_full",
                                    "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "options_missing",
                                    "installing_add_full", "installing_placing", "done_beside", "uninstall_done",
-                                   "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf",
+                                   "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_new_part", "launcher_no_net", "launcher_no_faf",
                                    "launcher_said", "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",
                                    "launcher_help_fine", "launcher_help_back", "launcher_updating", "launcher_checking", "launcher_failed"};
     int bad = 0;

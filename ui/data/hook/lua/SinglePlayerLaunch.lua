@@ -8,13 +8,12 @@ function SetupCampaignSession(scenario, difficulty, inFaction, campaignFlowInfo,
 end
 
 -- `/oneAi` beside `/map <name>` (Takumi's "Try in game"): one opponent, not one in every place: our M28 variant with its mod where it
--- is there, else the game's own (as without FAF). The civilians stay.
+-- is there (without FAF too since 2027-01-01, as the skirmish setup brings it there: m28plain.lua), else the game's own. The civilians stay.
 local RemasterStartCommandLineSession = StartCommandLineSession
 function StartCommandLineSession(mapName, isPerfTest)
     if HasCommandLineArg('/oneAi') then
         local m28 = import('/lua/mods.lua').AllMods()['0d29f3a8-74a8-4458-ad1e-a1609bca6973']
         local plain = not DiskGetFileInfo('/lua/version.lua')
-        if plain then m28 = nil end
         local launch = LaunchSinglePlayerSession
         LaunchSinglePlayerSession = function(session)
             local kept, opponent = {}, false
@@ -40,6 +39,7 @@ function StartCommandLineSession(mapName, isPerfTest)
                 end
                 table.insert(mods, m28)
                 session.scenarioMods = mods
+                if plain then import('/moho64ui/lua/m28plain.lua').Choices(options, true) end
                 local lobby = {}  -- (and its own choices, each as a lobby leaves it: without them it plays another way, and some scripts stop)
                 local file = m28.location .. '/lua/AI/LobbyOptions/lobbyoptions.lua'
                 if DiskGetFileInfo(file) then doscript(file, lobby) end

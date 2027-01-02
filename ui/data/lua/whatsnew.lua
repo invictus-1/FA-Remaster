@@ -8,6 +8,12 @@
 local UIUtil = import("/lua/ui/uiutil.lua")
 
 Entries = {
+    { date = "2027-01-02", lines = {
+        -- (the first line of the newest entry: the launcher shows it beside its Update button)
+        "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
+        "New: Retreat to Repair (Options > Gameplay, off at first). Your damaged units go back by themselves: aircraft to an air staging platform, the others to a repair spot you set with Ctrl-Alt-H, or to your nearest engineering station or factory. A unit you give another order obeys you. Asked for by NukemD, and the repair spot is Rikitik's idea. Thank you both!",
+        "A replay that was recorded with another version of FAF now says so when it starts, as it may play out differently.",
+    } },
     { date = "2027-01-01", lines = {
         -- (the first line of the newest entry: the launcher shows it beside its Update button)
         "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",

@@ -1773,40 +1773,40 @@ tr: 在軌道上右鍵可為該時刻命名書籤（按 Enter 鍵建立）；在
 # ---- lua/whatsnew.lua
 
 en: January
-tr: 一月
+tr: 1月
 
 en: February
-tr: 二月
+tr: 2月
 
 en: March
-tr: 三月
+tr: 3月
 
 en: April
-tr: 四月
+tr: 4月
 
 en: May
-tr: 五月
+tr: 5月
 
 en: June
-tr: 六月
+tr: 6月
 
 en: July
-tr: 七月
+tr: 7月
 
 en: August
-tr: 八月
+tr: 8月
 
 en: September
-tr: 九月
+tr: 9月
 
 en: October
-tr: 十月
+tr: 10月
 
 en: November
-tr: 十一月
+tr: 11月
 
 en: December
-tr: 十二月
+tr: 12月
 
 en: {day} {month} {year}
 tr: {year}年{month}{day}日
@@ -2374,3 +2374,63 @@ tr: maudlin27 製作的 M28AI，使用我們的加速版本：會根據地圖調
 
 en: M28AI by maudlin27, in our faster version, holding back: for an easier match.
 tr: maudlin27 製作的 M28AI，使用我們的加速版本，有所保留：適合較輕鬆的對局。
+
+en: Retreat to Repair
+tr: 撤退維修
+
+en: Your damaged units go back by themselves. Aircraft go to an air staging platform with room. The others go to your repair spot, which the key Ctrl-Alt-H sets under the mouse (one on land, one on water for ships; press it there again to take it away), or without one to your nearest engineering station or factory. Engineers on patrol or an engineering station repair them there. A unit you give another order obeys you.
+tr: 受損的單位會自行撤回。飛機前往有空位的空中補給平台。其他單位前往你的維修點：按 Ctrl-Alt-H 可在滑鼠處設定（陸地一個，水面一個供艦船使用；在原處再按一次即取消）；沒有維修點時，前往最近的工程站或工廠。巡邏的工程師或工程站會在那裡維修它們。你另外下達命令的單位會聽從你的命令。
+
+en: Below 25% Health
+tr: 生命值低於 25%
+
+en: Below 40% Health
+tr: 生命值低於 40%
+
+en: Below 60% Health
+tr: 生命值低於 60%
+
+en: Commanders and Engineers Retreat
+tr: 指揮官與工程師撤退
+
+en: With Retreat to Repair on: whether your engineers and your commanders (support commanders too) go back as the other units do. An engineer leaves what it is building.
+tr: 開啟「撤退維修」時：工程師和指揮官（包括輔助指揮官）是否也像其他單位一樣撤回。工程師會放下正在建造的東西。
+
+en: Neither
+tr: 都不
+
+en: Engineers
+tr: 工程師
+
+en: Commanders
+tr: 指揮官
+
+en: Both
+tr: 兩者
+
+en: Retreat to Repair: set the repair spot under the mouse (on a spot: take it away)
+tr: 撤退維修：在滑鼠處設定維修點（在維修點上：取消）
+
+en: Repair spot
+tr: 維修點
+
+en: Repair spot for ships
+tr: 艦船維修點
+
+en: Repair spot taken away
+tr: 維修點已取消
+
+en: Repair spot set, but Retreat to Repair is off: turn it on in the Options
+tr: 維修點已設定，但「撤退維修」已關閉：請在選項中開啟
+
+en: Repair spot set: damaged ships go there
+tr: 維修點已設定：受損艦船會前往那裡
+
+en: Repair spot set: damaged units go there
+tr: 維修點已設定：受損單位會前往那裡
+
+en: This replay was recorded with FAF %s, and you have FAF %s. It may play out differently.
+tr: 此重播是用 FAF %s 錄製的，而你使用的是 FAF %s。重播的過程可能會有所不同。
+
+en: This was played with a later version of FA Remastered. Update the game, then open it again.
+tr: 這是用更新版本的 FA 重製版進行的遊戲。請先更新遊戲，然後再次開啟。

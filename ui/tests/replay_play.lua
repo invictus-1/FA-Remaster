@@ -63,6 +63,16 @@ if not rawget(_G, "SessionIsActive") or not SessionIsActive() then
         local v = string.find(data, "Replay v1.9", 1, true)
         check("another recording format (Replay v1.8): refused, as the original", refused("format", string.sub(data, 1, v + 9) .. "8" .. string.sub(data, v + 11)), true)
         check("its scenario damaged: refused", refused("scenario", string.sub(data, 1, scenarioAt + 3) .. char(255) .. string.sub(data, scenarioAt + 5)), true)
+        -- (a recording of a later version: its order and a high number, 9.0, put first among its options; this one has none)
+        local options = string.find(data, "Options" .. char(0, 4), scenarioAt, true)
+        check("the recording has options, and none of the order", options ~= nil and string.find(data, "RemasterSimOrder", 1, true) == nil, true)
+        if options then
+            local order = char(1) .. "RemasterSimOrder" .. char(0, 1) .. "parallel" .. char(0, 1) .. "RemasterSimOrderVersion" .. char(0, 0, 0, 0, 16, 65)
+            check("of a later version: refused", refused("newer", string.sub(data, 1, scenarioAt - 1) .. bytes(u32(data, scenarioAt) + string.len(order))
+                .. string.sub(data, scenarioAt + 4, options + 8) .. order .. string.sub(data, options + 9)), true)
+            local why = import("/moho64ui/lua/otherfiles.lua").Reason()
+            check("and the player is told to update", why, LOC("This was played with a later version of FA Remastered. Update the game, then open it again."))
+        end
         -- (a mods' list of one mod that is not installed, as the launch writes a mod's table: 4 a table, 0 a number
         -- (here 1.0, the first), 1 a text, 3 a truth value, 5 the table's end)
         local function text(s) return char(1) .. s .. char(0) end

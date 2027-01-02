@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scmap_io import ScMap
 Image.MAX_IMAGE_PIXELS = None
 GAME = r"C:\Program Files (x86)\Steam\steamapps\common\Supreme Commander Forged Alliance"
-MADE_FROM = {"SETONS_R": "SCMP_009"}          # our remasters under another name: the map of the game they stand on
+MADE_FROM = {"SETONS_R": "SCMP_009", "SETONS_R1": "SCMP_009"}  # our remasters under another name: the map of the game they stand on
 OWN = ("TX_",)                                # maps wholly ours (the terrain tool's): no original to hold them against
 LIKE, PART, OVER_CHANCE, SAME, REACH = 0.50, 0.70, 0.30, 0.05, 60
 
