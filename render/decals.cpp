@@ -1054,6 +1054,7 @@ void Decals::AfterMapsOwn(size_t count) {
   const auto fresh = decals_.end() - static_cast<std::ptrdiff_t>(count);
   const auto games = std::find_if(decals_.begin(), fresh, [](const Decal& d) { return !d.mapOwn; });
   std::rotate(games, fresh, decals_.end());
+  lateOwn_ = true;
 }
 
 bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, Visible* out) {
@@ -1354,7 +1355,8 @@ void Decals::Draw(const View& view, const Camera& camera, gfx::Texture sceneDept
   // pictures first, then lights; by texture; those of one texture keep the order they were made in
   // (hot metal's glows, kind 5, after the lights and before the marks)
   // ([tarmac] with remastered pads drawn: the map's own pictures, the pads, then the pictures laid since: rank 0.5)
-  const bool padsNow = !pads_.empty();
+  // ([oldmarks] the same once the map's painted marks are laid late, in the original look: their textures are newer than the game's marks' there)
+  const bool padsNow = !pads_.empty() || (originalLook && lateOwn_);
   auto rank = [padsNow](const Visible& v) { return v.kind == 5 ? 2.5f : padsNow && v.kind == 0 && !v.mapOwn ? 0.5f : static_cast<float>(v.kind); };
   // ([settled] the settled scars stand together where the lowest texture of them stands, before any other of that
   // texture - their picture's place, or each of them when they are drawn one by one; none there: as before)

@@ -702,6 +702,8 @@ class MeshRenderer {
     return n.color[3] == 1 && n.bones[1] >= 0 && n.bones[3] >= 0 && n.wear[1] == 0 && n.wear[2] == 0 && n.wear[3] < 0;
   }
   std::unordered_set<const Model*> cardOdd_;
+  // (of one level, `l` PlainScenery or PlainUnit: whether this one of it goes by what AsItStandsOnly leaves in)
+  static bool Whole(const ModelLod* l, const Instance& n) { return l->teamMask ? UnitAsItStands(n) : AsItStands(n); }
   size_t leanKnown_ = ~size_t{0};
   bool leanTold_ = false;
   gfx::Pipeline LeanOf(gfx::Pipeline p) const {

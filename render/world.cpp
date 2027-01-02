@@ -2303,6 +2303,8 @@ void World::LayOldMarks() {
   size_t laid = 0;
   const bool hot = decals.hotMetal;
   decals.hotMetal = false;  // (the map's own scorches are no fresh marks)
+  const bool ours = decals.remastered;
+  decals.remastered = false;  // (the game's pictures, as the map's others are laid in Open: the frame before may have had the remastered effects on)
   for (const size_t i : oldMarks_) {
     if (i >= map.decals.size()) continue;
     const MapDecal& d = map.decals[i];
@@ -2317,6 +2319,7 @@ void World::LayOldMarks() {
     ++laid;
   }
   decals.hotMetal = hot;
+  decals.remastered = ours;
   decals.AfterMapsOwn(laid);
   if (!oldMarks_.empty()) printf("render: %zu more of the map's own decals laid for the original look\n", laid);
   oldMarks_.clear();

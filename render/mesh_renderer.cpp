@@ -3171,6 +3171,17 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   runs_.clear();
   // ([glitches] in the see-through pass, a depth round for the see-through ghosts alone: only the nearest of a ghost's surfaces
   // shows, not every part of it inside it over each other)
+  // [leanscenery] (of each level what stands as it was made first, the rest after it, each in its own draws: one tank under construction among fifty
+  // must not bring all of them back to the full text)
+  const bool parted = s.lean && leanScenery_;
+  if (parted)
+    for (size_t at = 0, n = 0; at < items_.size(); at += n) {
+      const ModelLod* lod = items_[at].lod;
+      for (n = 1; at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == items_[at].near; ++n) {}
+      if (n > 1 && items_[at].card < 0 && (PlainUnit(lod) || PlainScenery(lod)))
+        std::stable_partition(items_.begin() + static_cast<std::ptrdiff_t>(at), items_.begin() + static_cast<std::ptrdiff_t>(at + n),
+                              [lod](const Item& i) { return Whole(lod, i.entry->instance); });
+    }
   for (int round = s.prepass || s.ghosts ? 0 : 1; round < 2; ++round) {
     const bool depthOnly = round == 0;
     for (size_t at = 0; at < items_.size();) {
@@ -3188,7 +3199,9 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
       }
       size_t n = 0;
       float work = 0;
+      const bool part = parted && !depthOnly && (PlainUnit(lod) || PlainScenery(lod)), first = part && Whole(lod, items_[at].entry->instance);
       while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < kMaxInstances) {
+        if (part && Whole(lod, items_[at + n].entry->instance) != first) break;
         if (cutModels_) {  // [cutpass] (a draw is not cut: it ends where a piece is full)
           work += CutWork(items_[at + n], shadowPass || depthOnly);
           if (n > 0 && work > static_cast<float>(cutModels_)) break;
@@ -3342,10 +3355,8 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     // [leanscenery]
     bool scenery = s.lean && leanScenery_ && !depthOnly && !looks && PlainScenery(lod) && !items_[at].entry->model->machinery;
     if (scenery && card) scenery = cardOdd_.empty() || !cardOdd_.count(items_[at].entry->model);
-    else if (scenery)
-      for (size_t i = 0; i < n && scenery; ++i) scenery = AsItStands(items_[at + i].entry->instance);
-    bool whole = s.lean && leanScenery_ && !scenery && !card && !depthOnly && !looks && PlainUnit(lod);
-    for (size_t i = 0; i < n && whole; ++i) whole = UnitAsItStands(items_[at + i].entry->instance);
+    else if (scenery) scenery = Whole(lod, items_[at].entry->instance);  // (a run is of one kind: Draw)
+    const bool whole = s.lean && leanScenery_ && !scenery && !card && !depthOnly && !looks && PlainUnit(lod) && Whole(lod, items_[at].entry->instance);
     const int variant = (looks ? 500 : sinks ? 400 : charred ? 300 : reacts ? 200 : bends ? 100 : 0) + (card ? 1000 : 0) + (scenery ? 2000 : whole ? 4000 : 0);
     if (wanted + variant != drawing) {
       gfx::Pipeline p = wanted == 14 ? shieldAdds_ : wanted == 13 ? zapper_ : wanted == 12 ? ghost_ : wanted == 11 ? domeRgb_ : wanted == 10 ? glassRgb_ : wanted == 9 ? laidLeaves_ : wanted == 8 ? laid_ : wanted == 7 ? prepassLeaves_ :
