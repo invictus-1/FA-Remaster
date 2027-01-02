@@ -2386,13 +2386,13 @@ en: Your damaged units go back by themselves. Aircraft go to an air staging plat
 tr: Ihre beschädigten Einheiten ziehen sich von selbst zurück. Flugzeuge fliegen zu einer Luftbasis mit freiem Platz. Die anderen gehen zu Ihrem Reparaturplatz, den die Taste Strg-Alt-H unter der Maus setzt (einer an Land, einer im Wasser für Schiffe; dort noch einmal gedrückt, nimmt sie ihn weg), oder ohne ihn zur nächsten Technikstation oder Fabrik. Dort reparieren sie patrouillierende Ingenieure oder eine Technikstation. Eine Einheit, der Sie etwas anderes befehlen, gehorcht Ihnen.
 
 en: Below 25% Health
-tr: Unter 25 % Gesundheit
+tr: Gesundheit unter 25%
 
 en: Below 40% Health
-tr: Unter 40 % Gesundheit
+tr: Gesundheit unter 40%
 
 en: Below 60% Health
-tr: Unter 60 % Gesundheit
+tr: Gesundheit unter 60%
 
 en: Commanders and Engineers Retreat
 tr: Kommandeure und Ingenieure
