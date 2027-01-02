@@ -1,6 +1,6 @@
 Linux test version, still young: you may find some bugs
 =======================================================
-We tested it on one laptop with an NVIDIA card (GTX 1050 Ti). Intel graphics were tried with 1.0 only, AMD cards not at all.
+I tested it on one laptop with an NVIDIA card (GTX 1050 Ti). Intel graphics were tried with 1.0 only, AMD cards not at all.
 If you spot something, please report it: https://github.com/invictus-1/FA-Remaster/issues
 
 
@@ -63,8 +63,8 @@ How to start
 With FAF or without: ./install.sh --with-faf or ./install.sh --without-faf. If the game is not found by itself:
 ./install.sh --game <the folder with gamedata>. All of it: ./install.sh --help
 
-Our remastered maps and units
------------------------------
+My remastered maps and units
+----------------------------
 They are a download of their own, in packs; without them the game shows its own units, on its own maps.
 Open a terminal in this folder and run:
 
@@ -81,7 +81,7 @@ What is not in that folder is downloaded.
 A new version
 -------------
 Unpack it into a new folder and run ./install.sh there once. The menu then starts the new one, and your
-choices (--without-faf, --game, --faf) are taken over. Take our maps and units along (moved, not copied: they are
+choices (--without-faf, --game, --faf) are taken over. Take my maps and units along (moved, not copied: they are
 large), from inside the old folder:
   mv maps units units-faf units-mods packs <the new folder>/     (those of them that are there)
 Then ./get-art.sh in the new folder takes only the packs that have changed. Maps you added yourself lie in maps and come with it;
@@ -95,13 +95,13 @@ What is in this folder
 ----------------------
   fa-remastered        the program
   install.sh           the applications menu, the choice with FAF or without
-  get-art.sh           gets our remastered maps and units (with tools/fapack.py)
+  get-art.sh           gets my remastered maps and units (with tools/fapack.py)
   libSDL3.so.0         SDL, which opens the window; licence: SDL3-LICENSE.txt
   libdxcompiler.so     Microsoft's DirectX Shader Compiler; licence: dxcompiler-LICENSE.txt
   data/                the program's own scripts
   mods/                mods that come with it (see Licences)
   shaders_shipped/     shaders compiled in advance, when they are there; without them the first start takes minutes
-  maps/, units/, ...   our remastered maps and units, once get-art.sh has put them there
+  maps/, units/, ...   my remastered maps and units, once get-art.sh has put them there
   manifest.json        every file of this folder with its size and checksum
 
 Licences
@@ -109,13 +109,13 @@ Licences
   The engine, renderer and interface (fa-remastered and data/) are under the MIT licence: LICENSE.txt.
 
   mods/m28-variant is a modified version of M28AI by maudlin27 (https://github.com/maudlin27/M28AI), bundled as a
-  separate component. It is NOT under the MIT licence: M28AI and our changes to it are under CC BY-NC-SA 4.0
+  separate component. It is NOT under the MIT licence: M28AI and my changes to it are under CC BY-NC-SA 4.0
   (Attribution-NonCommercial-ShareAlike 4.0 International), non-commercial only. Its own licence is in
   mods/m28-variant/LICENSE and its README in mods/m28-variant/README.md. Some of its files hold other authors' code
   under their own terms, as their headers say.
 
-  mods/ultra-shields-fix is our fix for FreyaGroup's Ultra Shields mod; it holds none of that mod's files.
-  mods/blackops-unleashed-fix is our fix for the BlackOps FAF: Unleashed mod, in the same way.
+  mods/ultra-shields-fix is my fix for FreyaGroup's Ultra Shields mod; it holds none of that mod's files.
+  mods/blackops-unleashed-fix is my fix for the BlackOps FAF: Unleashed mod, in the same way.
 
   The game Supreme Commander: Forged Alliance and FAF's files belong to their owners and are not part of this.
 
