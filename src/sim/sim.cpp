@@ -529,6 +529,7 @@ int l_GetSurfaceHeight(lua_State* L) {
 // still the one it read. 0, 0 with no map. Ours.
 }  // namespace
 int l_ReclaimInRect(lua_State* L);  // (entities.cpp)
+int l_WorthInRect(lua_State* L);
 namespace {
 int l_TerrainHeightWrites(lua_State* L) {
   const TerrainMap* m = S(L)->map();
@@ -1775,13 +1776,17 @@ bool Sim::Start(const ReplayHeader& replay) {
       lua_pushstring(L, "OrderVersion");  // (the game's: what our scripts do differently since 1.3 asks for 3, sim.h)
       lua_pushnumber(L, orderVersion);
       lua_rawset(L, -3);
-      // (M28's two sums make fewer tables than its own loops, and a table's number decides the order of a walk over keys
+      // (M28's sums and lists make fewer tables than its own loops, and a table's number decides the order of a walk over keys
       // that are tables: a replay of before would drift, late and seldom. So they are there for new games only)
       if (orderVersion >= 3) {
         lua_pushstring(L, "ReclaimInRect");
         lua_pushcfunction(L, l_ReclaimInRect);
         lua_rawset(L, -3);
+        lua_pushstring(L, "WorthInRect");
+        lua_pushcfunction(L, l_WorthInRect);
+        lua_rawset(L, -3);
         PushSumCells(L);
+        PushCellValue(L);
       }
     }
     lua_pop(L, 1);

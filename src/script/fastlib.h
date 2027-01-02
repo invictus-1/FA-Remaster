@@ -29,5 +29,6 @@ void RegisterRemasteredReclaim(lua_State* L);
 
 // Adds SumCells to that table (apart: only new games have it, Sim::orderVersion).
 void PushSumCells(lua_State* L);
+void PushCellValue(lua_State* L);  // the same for CellValue
 
 }  // namespace moho

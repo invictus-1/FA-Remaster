@@ -802,6 +802,8 @@ bVariantVerifyHoverLabel = false --Test switch (never on in a game that is playe
 iVariantHoverLabelMismatches = 0
 local VariantNavGenerator --FAF's /lua/sim/navgenerator.lua when NavUtils is FAF's (false otherwise; nil until first used)
 local tVariantHoverLabelBySegment = {} --[x][z] = label, or false for none
+local VariantCellValue = (rawget(_G, 'Remastered') or {}).CellValue --the engine's helper (nil in games of before FA Remastered 1.3 and on any other engine)
+local tVariantHoverLabelKept --the same labels with what they hold for, as VariantCellValue takes them
 local tVariantHoverLabelKey = {} --what the kept labels hold for: {NavGrids, NavLeaves, segment size, playable area x, z}
 
 function VariantHoverLabelOfSegment(iSegmentX, iSegmentZ)
@@ -819,6 +821,13 @@ function VariantHoverLabelOfSegment(iSegmentX, iSegmentZ)
     if tKey[1] ~= NavGrids or tKey[2] ~= NavLeaves or tKey[3] ~= iLandZoneSegmentSize or tKey[4] ~= rMapPotentialPlayableArea[1] or tKey[5] ~= rMapPotentialPlayableArea[2] then
         tVariantHoverLabelKey = {NavGrids, NavLeaves, iLandZoneSegmentSize, rMapPotentialPlayableArea[1], rMapPotentialPlayableArea[2]}
         tVariantHoverLabelBySegment = {}
+        if VariantCellValue then
+            local tHere = getfenv(1)
+            tVariantHoverLabelKept = {tVariantHoverLabelBySegment, rMapPotentialPlayableArea[1], rMapPotentialPlayableArea[2], iLandZoneSegmentSize,
+                VariantNavGenerator, 'NavGrids', NavGrids, VariantNavGenerator, 'NavLeaves', NavLeaves,
+                tHere, 'iLandZoneSegmentSize', iLandZoneSegmentSize, tHere, 'rMapPotentialPlayableArea', rMapPotentialPlayableArea,
+                rMapPotentialPlayableArea, 1, rMapPotentialPlayableArea[1], rMapPotentialPlayableArea, 2, rMapPotentialPlayableArea[2]}
+        end
     end
     local tColumn = tVariantHoverLabelBySegment[iSegmentX]
     local iLabel = tColumn and tColumn[iSegmentZ]
@@ -850,8 +859,16 @@ function GetPlateauAndLandZoneReferenceFromPosition(tPosition, bOptionalShouldBe
     --local bDebugMessages = false --If want to enable logs then uncomment out this and below
 
     --Get the plateau reference and the land segment X and Z references:
-    local iSegmentX, iSegmentZ = GetPathingSegmentFromPosition(tPosition)
-    local iPlateau = VariantHoverLabelOfSegment(iSegmentX, iSegmentZ) --FA Remastered variant: was NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ))
+    --FA Remastered variant: both by one call of the engine (Remastered.CellValue) where the segment's label is kept already and still holds
+    local iSegmentX, iSegmentZ, iPlateau
+    if tVariantHoverLabelKept then iSegmentX, iSegmentZ, iPlateau = VariantCellValue(tPosition, tVariantHoverLabelKept) end
+    if iPlateau == nil then
+        iSegmentX, iSegmentZ = GetPathingSegmentFromPosition(tPosition)
+        iPlateau = VariantHoverLabelOfSegment(iSegmentX, iSegmentZ) --FA Remastered variant: was NavUtils.GetLabel(refPathingTypeHover, GetPositionFromPathingSegments(iSegmentX, iSegmentZ))
+    elseif bVariantVerifyHoverLabel then
+        local iX, iZ = GetPathingSegmentFromPosition(tPosition)
+        if not(iX == iSegmentX and iZ == iSegmentZ and VariantHoverLabelOfSegment(iX, iZ) == (iPlateau or nil)) then LOG('M28 variant VERIFY CELL VALUE MISMATCH X'..iX..'Z'..iZ..' engine X'..iSegmentX..'Z'..iSegmentZ) end
+    end
     local iLandZone
 
     if (iPlateau or 0) <= 0 or not(tAllPlateaus[iPlateau]) then
@@ -5691,6 +5708,8 @@ function GetReclaimablesResourceValue(tReclaimables, bAlsoReturnLargestReclaimPo
     end
 end
 
+local VariantWorthInRect = (rawget(_G, 'Remastered') or {}).WorthInRect --(nil in games of before FA Remastered 1.3 and on any other engine)
+iVariantWorthChecks = 0
 function GetReclaimInRectangle(iReturnType, rRectangleToSearch, bForceDebug)
     --iReturnType: 1 = true/false; 2 = number of wrecks; 3 = total mass, 4 = valid wrecks, 5 = energy
     local sFunctionRef = 'GetReclaimInRectangle'
@@ -5700,6 +5719,30 @@ function GetReclaimInRectangle(iReturnType, rRectangleToSearch, bForceDebug)
     --Have also commented out one of the logs to help with performance
 
 
+
+    --FA Remastered variant: whether there is some, and the list of it, by one question to the engine (Remastered.WorthInRect: the same things in the same order)
+    if VariantWorthInRect and (iReturnType == 1 or iReturnType == 4) and not(bMapHasUnreachableReclaim) and not(bDebugMessages) then
+        local vAnswer = VariantWorthInRect(rRectangleToSearch, iReturnType == 4)
+        if bVariantVerifyReclaimInRect and not(vAnswer == nil) then
+            --(the test switch: the loop below beside it. In this place, as one more function in this file would be one more object in every game, and replays of
+            --before FA Remastered 1.3 count on the same number of them: docs/parallel-mode.md)
+            local iLoop, bSame = 0, true
+            for _, v in GetReclaimablesInRect(rRectangleToSearch) or {} do
+                if v.CachePosition and not(v.CachePosition[1] == nil) and ((v.MaxMassReclaim or 0) > 0 or (v.MaxEnergyReclaim or 0) > 0) and not(v:BeenDestroyed()) then
+                    iLoop = iLoop + 1
+                    if iReturnType == 4 and not(vAnswer[iLoop] == v) then bSame = false end
+                end
+            end
+            if iReturnType == 4 then bSame = bSame and table.getn(vAnswer) == iLoop else bSame = vAnswer == (iLoop > 0) end
+            if not(bSame) then LOG('VERIFY MISMATCH WorthInRect type='..iReturnType..' x0='..rRectangleToSearch.x0..' loop='..iLoop) end
+            iVariantWorthChecks = iVariantWorthChecks + 1
+            if math.mod(iVariantWorthChecks, 1000) == 0 then LOG('VERIFY WorthInRect checks='..iVariantWorthChecks) end
+        end
+        if not(vAnswer == nil) then
+            M28Profiler.FunctionProfiler(sFunctionRef, M28Profiler.refProfilerEnd)
+            return vAnswer
+        end
+    end
 
     local tReclaimables = GetReclaimablesInRect(rRectangleToSearch)
     local iWreckCount = 0

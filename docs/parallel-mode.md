@@ -683,7 +683,9 @@ Script methods the engine calls inside the pass (b8 / B3): `OnMotionHorzEventCha
 4. **Replay compatibility across engine versions.** A change to parallel mode's order changes its replays (as any
    rule change does). Mitigation: a `RemasterSimOrderVersion` integer in the same Options table; the engine refuses
    (or plays with a warning) a replay of an older order version. (3 since 1.3: the engine's order is
-   2's; our scripts' new rules ask for `Remastered.OrderVersion` >= 3, so a game of 2 plays as it did.)
+   2's; our scripts' new rules ask for `Remastered.OrderVersion` >= 3, so a game of 2 plays as it did. Mind that
+   a new function in a script file is an object in every game, used or not, and shifts the numbers that order a walk over keys
+   that are objects: the third number of the fingerprint's `lua=` must stay equal in a game of 2.)
 5. **Hidden shared state** (a lazy cache, a static, a debug counter) makes the result depend on the schedule.
    Mitigation: section 6.2's tools find it at once; the speculation work already moved most of it into the sim.
 6. **Memory:** message buffers and snapshots. Per worker, reused, bounded by the items; measured per stage.

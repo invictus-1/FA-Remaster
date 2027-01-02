@@ -82,6 +82,7 @@ struct PathTraveler {
   const void* prepScanned = nullptr;
   uint64_t prepEpoch = 0;
   int prepBox[4] = {0, 0, 0, 0};
+  bool gridMade = false;  // (HPathTables::MakeSearchGrids: fp's grid is there; asked anew each time it is queued)
   // HPathTables::SearchesAhead: the round (beat) and the item its search was played ahead as
   uint32_t aheadRound = 0xffffffffu, aheadItem = 0;
 };
@@ -91,10 +92,11 @@ struct PathTraveler {
 extern thread_local bool tl_pathAheadDry;
 // Work that only reads the match, and nothing of the path queues and their maps, done at the same time as the path
 // searches and the queues' work (LandNavStageEnd): run(0 .. count-1) on the pool, then done() on the sim's thread before a
-// path is delivered.
+// path is delivered. prepare (the path stage's own): what it makes ready for the searches, on the sim's thread meanwhile.
 struct StageBeside {
   size_t count = 0;
   std::function<void(size_t)> run;
+  std::function<void()> prepare;
   std::function<void()> done;
 };
 
@@ -138,9 +140,12 @@ class HPathTables {
   // with exactly those units, and while such a play finishes within them the next waiting search is played with the
   // units then left (a chain); WorkAll takes each when the units left are those (cut), or cover its steps (done or
   // stopped), as for a first play.
-  // beside: another stage's work that runs at the same time (StageBeside), and with it WorkAll as soon as the last search
-  // is played. True: both ran; false: neither did, and the caller runs them.
+  // beside: another stage's work that runs at the same time (StageBeside), with its prepare() before the searches and
+  // WorkAll as soon as the last search is played. True: all of it ran; false: none did, and the caller runs them.
   bool SearchesAhead(WorkerPool& pool, uint32_t round, const struct StageBeside* beside = nullptr);
+  // The occupancy grids PrepareSearches would make: where it runs beside work that reads the list of grids
+  // (Navigation::CellCaps), they are made before.
+  void MakeSearchGrids();
   // MOHO64_PAR_PATH's default, settled once per sim at the stage's first beat (the sim's ParDefault: a game with the
   // engine's fixes and more than one thread); a value given in the environment wins. Its minimum: searches played
   // ahead in a beat (all armies' together), below which none is (on:N overrides).

@@ -6,6 +6,7 @@
 // because a Lua function call costs ~90 ns in this VM and a C call ~30 ns.
 #include "script/fastlib.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -471,6 +472,52 @@ int l_SumCells(lua_State* L) {
   return 4;
 }
 
+// Remastered.CellValue(pos, kept): the cell of a grid of squares the place `pos` ({x, y, z}) lies in, and what is kept for it.
+// kept = {columns, x0, z0, size, table, key, value, table, key, value, ...}: the cell is {floor((x - x0) / size) + 1,
+// floor((z - z0) / size) + 1}, its value columns[ix][iz]; each table, key, value is a condition the kept values hold under: that
+// table has that value there. Answers ix, iz and the value, or nothing at all when a condition does not hold, no value is
+// kept for the cell, or something is no number or no table: the script's own code then does what it does. All is read raw.
+int l_CellValue(lua_State* L) {
+  if (!lua_istable(L, 1) || !lua_istable(L, 2)) return 0;
+  lua_settop(L, 2);
+  for (int i = 5;; i += 3) {
+    lua_rawgeti(L, 2, i);
+    if (lua_isnil(L, 3)) break;
+    if (!lua_istable(L, 3)) return 0;
+    lua_rawgeti(L, 2, i + 1);
+    lua_rawget(L, 3);
+    lua_rawgeti(L, 2, i + 2);
+    if (!lua_rawequal(L, 4, 5)) return 0;
+    lua_settop(L, 2);
+  }
+  lua_settop(L, 2);
+  lua_rawgeti(L, 1, 1);
+  lua_rawgeti(L, 1, 3);
+  for (int i = 2; i <= 4; ++i) lua_rawgeti(L, 2, i);
+  for (int i = 3; i <= 7; ++i)
+    if (lua_type(L, i) != LUA_TNUMBER) return 0;
+  const lua_Number size = lua_tonumber(L, 7);
+  lua_Number cell[2];
+  for (int i = 0; i < 2; ++i) {  // (step by step as the script's numbers go)
+    lua_Number v = lua_tonumber(L, 3 + i) - lua_tonumber(L, 5 + i);
+    v = v / size;
+    v = static_cast<lua_Number>(std::floor(v));
+    cell[i] = v + 1;
+    if (!(cell[i] > -1e6f && cell[i] < 1e6f)) return 0;
+  }
+  lua_settop(L, 2);
+  lua_rawgeti(L, 2, 1);
+  if (!lua_istable(L, 3)) return 0;
+  lua_rawgeti(L, 3, static_cast<int>(cell[0]));
+  if (!lua_istable(L, 4)) return 0;
+  lua_rawgeti(L, 4, static_cast<int>(cell[1]));
+  if (lua_isnil(L, 5)) return 0;
+  lua_pushnumber(L, cell[0]);
+  lua_pushnumber(L, cell[1]);
+  lua_pushvalue(L, 5);
+  return 3;
+}
+
 }  // namespace
 
 void RegisterRemasteredLib(lua_State* L) {
@@ -508,6 +555,11 @@ void RegisterRemasteredLib(lua_State* L) {
 void PushSumCells(lua_State* L) {
   lua_pushstring(L, "SumCells");
   lua_pushcfunction(L, l_SumCells);
+  lua_rawset(L, -3);
+}
+void PushCellValue(lua_State* L) {
+  lua_pushstring(L, "CellValue");
+  lua_pushcfunction(L, l_CellValue);
   lua_rawset(L, -3);
 }
 

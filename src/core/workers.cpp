@@ -218,12 +218,12 @@ void WorkerPool::WorkerMain(int index) {
       std::unique_lock<std::mutex> g(seat.m);
       seat.cv.wait(g, [&] {
         w = jobWord_.load(std::memory_order_acquire);
-        return quit_.load(std::memory_order_acquire) || (w >> 16) != seenGen;
+        // (not for a job, or not yet, that has fewer helpers: RunBeside wakes its later ones by the same job's word)
+        return quit_.load(std::memory_order_acquire) || ((w >> 16) != seenGen && index <= static_cast<int>(w & 0xffff));
       });
     }
     if (quit_.load(std::memory_order_acquire)) return;
     seenGen = w >> 16;
-    if (index > static_cast<int>(w & 0xffff)) continue;  // (not one of this job's helpers: a spurious wake)
     RunChunks(index, timedJob_);
     if (running_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
       std::lock_guard<std::mutex> g(mutex_);
@@ -259,9 +259,11 @@ void WorkerPool::RunChunks(int worker, bool timed, bool firsts) {
     st.busyMs += d;
     st.longestMs = std::max(st.longestMs, d);
   }
+  const size_t chunks = chunksNow_.load(std::memory_order_acquire);
+  if (chunks == 0) return;  // (RunBeside: none, or none ready yet; no number is taken then)
   for (;;) {
     const size_t c = nextChunk_.fetch_add(1, std::memory_order_relaxed);
-    if (c >= job_.chunks) return;
+    if (c >= chunks) return;
     const size_t b = c * job_.grain, e = std::min(job_.count, b + job_.grain);
 #if defined(TRACY_ENABLE)
     const TracyCZoneCtx zone = ___tracy_emit_zone_begin(job_.chunkZone, job_.chunkZone != nullptr);
@@ -357,6 +359,7 @@ void WorkerPool::Run(const char* stage, size_t count, size_t grain, Fn fn, void*
   job_.chunkZone = chunkZone;
 #endif
   nextChunk_.store(0, std::memory_order_relaxed);
+  chunksNow_.store(job_.chunks, std::memory_order_relaxed);  // (StartJob's word publishes it)
   // Only as many workers as the job has chunks beyond the calling thread's first are woken, each on its own seat
   // (waking all of them, on one mutex, cost about 0.1 ms a call with 31 workers: more than a small stage's work).
   StartJob(static_cast<int>(std::min<size_t>(static_cast<size_t>(threads_ - 1), job_.chunks - 1)), timed);
@@ -380,6 +383,17 @@ void WorkerPool::StartJob(int helpers, bool timed) {
   }
 }
 
+// Wakes workers from + 1 to to for the job that runs (RunBeside: what they take is ready).
+void WorkerPool::MoreHelpers(int from, int to) {
+  if (to <= from) return;
+  running_.fetch_add(to - from, std::memory_order_relaxed);
+  jobWord_.store((generation_ << 16) | static_cast<uint64_t>(to), std::memory_order_release);
+  for (int i = from + 1; i <= to; ++i) {
+    { std::lock_guard<std::mutex> g(seats_[static_cast<size_t>(i)].m); }
+    seats_[static_cast<size_t>(i)].cv.notify_one();
+  }
+}
+
 // The calling thread has nothing else to do: it watches the count for a while (about 0.2 ms), then sleeps.
 void WorkerPool::WaitHelpers() {
   if (running_.load(std::memory_order_acquire) == 0) return;
@@ -394,18 +408,23 @@ void WorkerPool::WaitHelpers() {
   }
 }
 
-void WorkerPool::RunBeside(const char* stage, size_t firsts, size_t count, Fn first, Fn item, void (*after)(void*), void* ctx) {
+void WorkerPool::RunBeside(const char* stage, size_t firsts, size_t (*ready)(void*), Fn first, Fn item, void (*after)(void*), void* ctx) {
   if (InParallelTask()) {  // (as Run)
     fprintf(stderr, "moho64: the parallel stage \"%s\" was started inside \"%s\"\n", stage, job_.stage ? job_.stage : "?");
     abort();
   }
   const bool timed = prof::On();
   const double t0 = timed ? Ms() : 0;
+  const auto prepare = [&] {
+    TaskScope task;
+    return ready(ctx);
+  };
   const auto follow = [&] {  // (marked as a task: nothing in it starts a stage of its own, no Lua call in it goes unseen)
     TaskScope task;
     after(ctx);
   };
-  if (check_.mode != ParCheck::kOff) {  // (the order check: what follows runs BEFORE the long items, which shows one that reads it)
+  if (check_.mode != ParCheck::kOff) {  // (the order check: what is made ready, the short items and what follows run BEFORE the long items, which shows one that reads it)
+    const size_t count = prepare();
     if (count) RunChecked(stage, count, item, ctx);
     follow();
     if (firsts) RunChecked(stage, firsts, first, ctx);
@@ -413,6 +432,10 @@ void WorkerPool::RunBeside(const char* stage, size_t firsts, size_t count, Fn fi
     {
       TaskScope task;
       for (size_t i = 0; i < firsts; ++i) first(ctx, i, i + 1, 0);
+    }
+    const size_t count = prepare();
+    {
+      TaskScope task;
       for (size_t i = 0; i < count; ++i) item(ctx, i, i + 1, 0);
     }
     follow();
@@ -421,7 +444,7 @@ void WorkerPool::RunBeside(const char* stage, size_t firsts, size_t count, Fn fi
     g_crashPlace.stage = stage;
     if (timed)
       for (WorkerStats& s : stats_) s = WorkerStats{};
-    job_ = Job{item, ctx, count, 1, count};
+    job_ = Job{item, ctx, 0, 1, 0};
     job_.first = first;
     job_.firsts = firsts;
     job_.stage = stage;
@@ -429,9 +452,19 @@ void WorkerPool::RunBeside(const char* stage, size_t firsts, size_t count, Fn fi
     job_.block = simheap::tl_heap >= 0;
     nextChunk_.store(0, std::memory_order_relaxed);
     nextFirst_.store(0, std::memory_order_relaxed);
-    chunksLeft_.store(count, std::memory_order_relaxed);
-    StartJob(static_cast<int>(std::min<size_t>(static_cast<size_t>(threads_ - 1), firsts + (count ? count - 1 : 0))), timed);
-    RunChunks(0, timed, false);
+    chunksNow_.store(0, std::memory_order_relaxed);
+    const int longs = static_cast<int>(std::min<size_t>(static_cast<size_t>(threads_ - 1), firsts));
+    StartJob(longs, timed);  // (one worker for each long item, as far as there are; the others when the short ones are ready)
+    const double p0 = timed ? Ms() : 0;
+    const size_t count = prepare();
+    if (timed) stats_[0].busyMs += Ms() - p0;
+    if (count) {
+      job_.count = job_.chunks = count;  // (read by the workers only behind chunksNow_)
+      chunksLeft_.store(count, std::memory_order_relaxed);
+      chunksNow_.store(count, std::memory_order_release);
+      MoreHelpers(longs, static_cast<int>(std::min<size_t>(static_cast<size_t>(threads_ - 1), static_cast<size_t>(longs) + count - 1)));
+      RunChunks(0, timed, false);
+    }
     while (chunksLeft_.load(std::memory_order_acquire) != 0) CpuRelax();  // (short ones: the last are nearly done)
     const double a0 = timed ? Ms() : 0;
     follow();
@@ -524,9 +557,13 @@ bool WorkerPool::SelfTest() {
     for (size_t round = 0; round < 3000; ++round) {
       const size_t longs = round % 4, shorts = (round / 4) % 7;
       std::atomic<int> l[4] = {}, s[7] = {}, done{0};
-      int after = 0, early = 0;
-      ParallelForBeside("selftest-beside", longs, [&](size_t i) { l[i].fetch_add(1); }, shorts, [&](size_t i, int w) {
-        if (w < 0 || w >= threads_) early = 1;
+      int after = 0, early = 0, ready = 0;
+      ParallelForBeside("selftest-beside", longs, [&](size_t i) { l[i].fetch_add(1); }, [&] {
+        for (size_t k = 0; k < (round % 5) * 200; ++k) done.fetch_add(0);  // (the long items are through before, or after)
+        ready = 7;
+        return shorts;
+      }, [&](size_t i, int w) {
+        if (w < 0 || w >= threads_ || ready != 7) early = 1;
         s[i].fetch_add(1);
         done.fetch_add(1);
       }, [&] {
@@ -535,7 +572,7 @@ bool WorkerPool::SelfTest() {
       });
       for (size_t i = 0; i < 4; ++i) bad += l[i].load() != (i < longs ? 1 : 0);
       for (size_t i = 0; i < 7; ++i) bad += s[i].load() != (i < shorts ? 1 : 0);
-      bad += after != 1 || early;
+      bad += after != 1 || ready != 7 || early;
     }
     ok = ok && !bad;
     Logf(LogLevel::Info, "workers: self-test, %d thread(s), order check %d, two kinds side by side: %s", threads_, static_cast<int>(check_.mode), bad ? "FAILED" : "ok");

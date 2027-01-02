@@ -147,12 +147,17 @@ class Speculation {
     });
     Close(n, round);
   }
-  // The same beside `others` long items other(i) of another stage, and after(), which may take the results, as soon as the
-  // last one is made, while the long items may still run (WorkerPool::ParallelForBeside: its rules are theirs).
-  template <class F, class G, class H>
-  void RunBeside(WorkerPool& pool, const char* stage, uint32_t round, size_t n, F&& fn, size_t others, G&& other, H&& after) {
-    Open(pool, n);
-    pool.ParallelForBeside(stage, others, other, n, [&](size_t i, int w) {
+  // The same beside `others` long items other(i) of another stage: count() makes the items ready and says how many there are,
+  // and after(), which may take the results, runs as soon as the last one is made, both while the long items may still run
+  // (WorkerPool::ParallelForBeside: its rules are theirs).
+  template <class N, class F, class G, class H>
+  void RunBeside(WorkerPool& pool, const char* stage, uint32_t round, N&& count, F&& fn, size_t others, G&& other, H&& after) {
+    size_t n = 0;
+    pool.ParallelForBeside(stage, others, other, [&] {
+      n = count();
+      Open(pool, n);
+      return n;
+    }, [&](size_t i, int w) {
       tl_specWorker = w;
       One(i, w, round, fn);
     }, [&] {
