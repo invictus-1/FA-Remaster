@@ -18,7 +18,7 @@ do
         recruit = { 'Remastered AI: Recruit', 'Remastered AIx: Recruit', 'Slow to react, gives few orders at a time, uses no micro and makes human-looking mistakes. For learning the game.' },
         veteran = { 'Remastered AI: Veteran', 'Remastered AIx: Veteran', 'Reacts in a few seconds, keeps a sound economy and fights with some micro. A relaxed game.' },
         commander = { 'Remastered AI: Commander', 'Remastered AIx: Commander', 'Quick to react, keeps its economy tight and uses most of its micro. A real fight.' },
-        supreme = { 'Remastered AI: Supreme Commander', 'Remastered AIx: Supreme Commander', 'The fastest reactions, every micro skill and a tight opening: our AI at its best, still with fair intel.' },
+        supreme = { 'Remastered AI: Supreme Commander', 'Remastered AIx: Supreme Commander', 'The fastest reactions, every micro skill and a tight opening: my AI at its best, still with fair intel.' },
     }
     local settings = ' ' .. LOC('Its personality, aggression, economy and teacher mode: "Remastered AI Settings..." in the slot\'s list.')
     for key, s in skills do

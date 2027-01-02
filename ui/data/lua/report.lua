@@ -117,8 +117,8 @@ function Write(note, asked)
         local onDesktop = string.find(string.lower(folder), "[/\\]desktop$") ~= nil
         head, name = onDesktop and LOC("The report is on your Desktop:") or LOC("The report is written:"), FileName(file)
         rest = (onDesktop and "" or (string.format(LOC("It is in %s."), folder) .. " ")) ..
-            (pictured and LOC("Send this file to us. It holds this game's log and recording, a picture of the game's screen, your settings and a description of your PC. Nothing was sent anywhere.")
-                or LOC("Send this file to us. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere."))
+            (pictured and LOC("Send this file to me. It holds this game's log and recording, a picture of the game's screen, your settings and a description of your PC. Nothing was sent anywhere.")
+                or LOC("Send this file to me. It holds this game's log and recording, your settings and a description of your PC. Nothing was sent anywhere."))
     else
         head, name, rest = LOC("The report could not be written:"), "", tostring(why)
     end

@@ -1519,7 +1519,7 @@ def cmd_get(a):
     get = {n: bytes_to_get(by[n], base, work) for n in todo}
     sources = {part_source(base, q["url"]) for n in todo for q in by[n]["parts"]}
     remote = sorted({plain(urllib.parse.urlsplit(s).hostname, 100) for s in sources if is_url(s)})
-    say(f"Our remastered maps and units, from {plain(base, 300)} (made {plain(doc.get('made'), 40)}):")
+    say(f"My remastered maps and units, from {plain(base, 300)} (made {plain(doc.get('made'), 40)}):")
     for n, p in by.items():
         sizes = f"{size_text(p['bytes'])}, {size_text(p['installed_bytes'])} unpacked"
         if n in order:
@@ -1565,7 +1565,7 @@ def main():
     global PREFIX
     PREFIX = ""
     ap = argparse.ArgumentParser(prog=os.environ.get("FAPACK_NAME") or "fapack.py",
-                                 description="Gets our remastered maps and units into the program's folder, and checks them.")
+                                 description="Gets my remastered maps and units into the program's folder, and checks them.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("get", help="show what there is, ask, get it")
     p.add_argument("--into", required=True, help=argparse.SUPPRESS)
