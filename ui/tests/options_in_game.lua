@@ -26,6 +26,9 @@ local leave = {primary_adapter = true, secondary_adapter = true, selectedlanguag
 local heard = {}
 AddConsoleOutputReciever(function(text) table.insert(heard, text) end)
 local function Photo(key, value)
+    -- (the picture may be held while what a new setting needs is made ready: a photo of before then, 2027-01-01, the Linux port)
+    local held, from = rawget(_G, 'moho64ui_SettingsHeld'), GetSystemTimeSeconds()
+    while held and held() > 0 and GetSystemTimeSeconds() - from < 120 do WaitFrames(1) end
     heard = {}
     ConExecute("remaster_photo")
     local since = GetSystemTimeSeconds()  -- (by the clock: 3000 frames without a window are 0.3 s, and a slow drive once took 0.4 s for a file)
