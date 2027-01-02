@@ -7,7 +7,7 @@ This folder is a **modified version of M28AI**, the AI for Supreme Commander: Fo
 
 - M28AI is licensed under **CC BY-NC-SA 4.0** (Creative Commons Attribution-NonCommercial-ShareAlike 4.0
   International). The licence text is in `LICENSE` in this folder, unchanged from the original.
-- Our changes to it are under the same licence, **CC BY-NC-SA 4.0**.
+- My changes to it are under the same licence, **CC BY-NC-SA 4.0**.
 - Non-commercial: this variant is never sold, never put behind a paywall, and no donation is ever tied to it.
 - This folder is a separate component. It is not part of FA Remastered's engine, which is under the MIT licence;
   no code of M28AI is in the engine.
