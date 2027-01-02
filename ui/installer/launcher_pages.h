@@ -87,7 +87,7 @@ void PageHome(Draw& d) {
         d.Text(a.offer.fresh.size() == 1 ? L"NEW PART" : L"NEW PARTS", D2D1::RectF(p.left + 24, p.top + 16, p.right - 24, p.top + 32), F_SmallBold, C(kAccent));
         std::wstring what = std::to_wstring(a.offer.fresh.size()) + L" came with this version";
         for (auto& c : a.choices)
-            if (a.offer.fresh.size() == 1 && c.name == a.offer.fresh[0]) what = c.title + L", " + HumanBytesW(c.download_bytes);
+            if (a.offer.fresh.size() == 1 && c.name == a.offer.fresh[0]) what = c.title + L", " + HumanBytesW(a.offer.fresh_download);
         d.Text(what, D2D1::RectF(p.left + 24, p.top + 36, p.right - 24, p.top + 56), F_Small, C(kText));
         Button(d, kIdNewPart, D2D1::RectF(p.left + 24, p.bottom - 46, p.left + 164, p.bottom - 14), L"See the parts", Btn::Secondary);
     }

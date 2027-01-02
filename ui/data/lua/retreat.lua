@@ -121,6 +121,7 @@ function Step()
         if place then
             if not row.busy and Apart(row.x, row.z, place) < kNear then
                 Told(row, 'there', place.x, place.z)
+                moho64ui_RetreatHere(row.unit)
             else
                 byPlace[place] = byPlace[place] or {}
                 table.insert(byPlace[place], row)

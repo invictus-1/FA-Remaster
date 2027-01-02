@@ -3153,7 +3153,7 @@ App ShotApp(const std::string& state) {
             Choice first = pack("maps-setons_r1", "Seton's Clutch, the first version", "maps", 170000000ull);
             first.state = Choice::New, first.download_bytes = 43000000ull;
             a.choices.push_back(first);
-            a.offer.fresh = {first.name};
+            a.offer.fresh = {first.name}, a.offer.fresh_download = first.download_bytes;
         }
         if (state == "launcher_no_faf") {
             a.faf.faf_ok = false;

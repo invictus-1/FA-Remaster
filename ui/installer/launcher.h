@@ -42,6 +42,7 @@ struct Offer {
     // The parts that came with the version installed here (they need its program number, so no earlier version had them) and that
     // are not here: an update brings only what was installed before, so these are named, and added by a click on the page Parts.
     std::vector<std::string> fresh;
+    uint64_t fresh_download = 0;      // about, with what they need that is not here
     bool Any() const { return program || !parts.empty(); }
 };
 Offer LookForUpdate(const PackList& list, const std::vector<Choice>& choices, const Payload& installed);

@@ -141,6 +141,10 @@ Offer LookForUpdate(const PackList& list, const std::vector<Choice>& choices, co
     // (with what they need that is not here yet, as PlanAct takes it: said before the click, not met in the download)
     if (!want.empty())
         for (size_t i : Select(choices, want, &list).order) o.download += choices[i].download_bytes;
+    std::string fresh;
+    for (auto& n : o.fresh) fresh += (fresh.empty() ? "" : ",") + n;
+    if (!fresh.empty())
+        for (size_t i : Select(choices, fresh, &list).order) o.fresh_download += choices[i].download_bytes;
     return o;
 }
 

@@ -188,12 +188,17 @@ struct UnitStore : UserState::Extra {
   };
   std::optional<IdleSteps> idleSteps;
   // The order Retreat to Repair gave a unit last, and the platform when it was a Dock (moho64ui_RetreatTo, RetreatDock).
-  // taken: the player has given the unit an order of his own since (IssueToUnits, which all of his go through).
+  // taken: the player has given the unit an order of his own since (IssueToUnits, which all of his go through), or has
+  // taken that one out of its queue or dragged it elsewhere on the map (RetreatTaken).
   struct RetreatOrder {
     uint32_t order = 0, platform = 0xffffffffu;
     bool taken = false;
   };
   std::map<uint32_t, RetreatOrder> retreatOrders;
+  void RetreatTaken(uint32_t order) {
+    for (auto& [unit, given] : retreatOrders)
+      if (given.order == order) given.taken = true;
+  }
   std::vector<UserUnit*> capsOwn;  // (RightClickOrder's list of the selection's own units, kept for its room)
   // GetRolloverInfo's last answer (a registry reference, LUA_NOREF for none) and for which unit.
   int rolloverRef = LUA_NOREF;
@@ -3568,6 +3573,11 @@ int l_RetreatDock(lua_State* L) {
   }
   return 1;
 }
+// moho64ui_RetreatHere(unit): it stands where it would go, so it gets no order; what the player told it before no longer counts.
+int l_RetreatHere(lua_State* L) {
+  Store(L).retreatOrders[CheckUnit(L, 1)->view.id] = {0xffffffffu, 0xffffffffu};
+  return 0;
+}
 // moho64ui_RetreatHomes(): where units go while the player has set no repair spot: his finished engineering stations,
 // which mend what stands by them, and his factories, each {x, z, station, water (it stands in the water)}.
 int l_RetreatHomes(lua_State* L) {
@@ -6496,6 +6506,7 @@ void RemoveSelectionsLastOrders(lua_State* L) {
     }
     if (last == 0xffffffffu) continue;
     Writer(L).RemoveCommandFromQueue(last, u->view.id);
+    if (auto told = store.retreatOrders.find(u->view.id); told != store.retreatOrders.end() && told->second.order == last) told->second.taken = true;
     UnitStore::Removal r;
     r.unit = u->view.id, r.command = last, r.sync = user->syncCount;
     store.removals.push_back(r);
@@ -6726,6 +6737,7 @@ uint32_t ReleaseWaypointDrag(lua_State* L, const float at[3], const float playab
       (!ontoUnit || !(InCategory(L, ontoUnit, "FERRYBEACON") || InCategory(L, ontoUnit, "TRANSPORTATION") || InCategory(L, ontoUnit, "AIRSTAGINGPLATFORM"))))
     return command;
   Writer(L).SetCommandTarget(command, t);
+  Store(L).RetreatTaken(command);
   OrderGraph::Retarget r;
   for (int i = 0; i < 3; ++i) r.at[i] = sent[i];
   r.entity = onto;
@@ -6770,6 +6782,7 @@ bool RemoveHoveredWaypointOrder(lua_State* L, bool shift, bool ctrl) {
     r.unit = unit, r.command = command, r.sync = user->syncCount;
     store.removals.push_back(r);
   }
+  store.RetreatTaken(command);
   store.orderedTick = 0xffffffffu;  // (a building's ghost goes with its order: SelectionForWorld)
   store.graph.builtSync = ~0ull;  // (worked out again without it. INFERRED: at once; what marks the original's graph to
                                   // be worked out again is not read)
@@ -7438,6 +7451,7 @@ void RegisterUserUnitBindings(lua_State* L) {
   SetGlobal(L, "moho64ui_RetreatHurt", l_RetreatHurt);
   SetGlobal(L, "moho64ui_RetreatTo", l_RetreatTo);
   SetGlobal(L, "moho64ui_RetreatDock", l_RetreatDock);
+  SetGlobal(L, "moho64ui_RetreatHere", l_RetreatHere);
   SetGlobal(L, "moho64ui_RetreatHomes", l_RetreatHomes);
   SetGlobal(L, "moho64ui_RetreatInWater", l_RetreatInWater);
   SetGlobal(L, "SetFireState", l_SetFireState);
