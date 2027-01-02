@@ -3176,9 +3176,11 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
   const bool parted = s.lean && leanScenery_;
   if (parted)
     for (size_t at = 0, n = 0; at < items_.size(); at += n) {
+      n = 1;
+      if (items_[at].card >= 0) continue;  // [gpuscenery] (the card's lists of a level stand before its others)
       const ModelLod* lod = items_[at].lod;
-      for (n = 1; at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == items_[at].near; ++n) {}
-      if (n > 1 && items_[at].card < 0 && (PlainUnit(lod) || PlainScenery(lod)))
+      while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == items_[at].near && items_[at + n].card < 0) ++n;
+      if (n > 1 && (PlainUnit(lod) || PlainScenery(lod)))
         std::stable_partition(items_.begin() + static_cast<std::ptrdiff_t>(at), items_.begin() + static_cast<std::ptrdiff_t>(at + n),
                               [lod](const Item& i) { return Whole(lod, i.entry->instance); });
     }

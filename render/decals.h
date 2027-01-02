@@ -94,6 +94,7 @@ class Decals {
   void SetLookOnly(uint32_t id, int which);
   void AfterMapsOwn(size_t count);
   bool originalLook = false;  // (World::Begin sets it each frame)
+  uint32_t lastOfMap = 0;     // the last one laid as the map was opened (World::Open; LastAdded as it was then)
   bool lateOwn_ = false;  // [oldmarks] (AfterMapsOwn has laid some)
   // [m1road] The streets' look from the map's look file (map_look.h; World::Open sets it before Init): with a level of 2 or
   // more the decals' shaders are made with its block and the streets tell it their level (their glow, -level). Below

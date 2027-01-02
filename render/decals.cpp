@@ -1119,6 +1119,8 @@ bool Decals::Show(const Decal& d, const View& view, double now, bool overWater, 
   if (d.ofUnit && !d.inAir && !overWater && marksOverCover) n.glow = 1;  // [markscover]
   if (d.street && road.level >= 2 && !d.normal && !d.mark && !d.water && !d.ramp) n.glow = -static_cast<float>(road.level);
   *out = {d.texture.id, d.ramp.id, d.relief.id, d.water ? 4 : d.mark ? 3 : d.ramp ? 2 : d.normal ? 1 : 0, n, d.mapOwn};
+  // [oldmarks] (by its number once painted marks are laid late: what the game lays before a restarted map's first frame counts as the map's own above)
+  if (originalLook && lateOwn_) out->mapOwn = d.lookOnly == 1 || (d.id != 0 && d.id <= lastOfMap);
   d.seenAt = wall_;  // [settled] (a scar settles while no view shows it)
   return true;
 }

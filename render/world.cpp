@@ -683,7 +683,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
     heightsAtOpen_ = map.heights;
     treeHeights_ = map.heights;  // [treeground]
     propsAtOpen_ = props_;
-    decalsAtOpen_ = decals.LastAdded();
+    decalsAtOpen_ = decals.lastOfMap = decals.LastAdded();
     depositsAtOpen_ = decals.Deposits().size();
   }
   sky_ = textures.SkyCube(haveMap_ ? map.skyCubemap : std::string());
