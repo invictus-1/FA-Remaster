@@ -16,7 +16,7 @@ local LayoutHelpers = import('/lua/maui/layouthelpers.lua')
 local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 
 local kAbove = 0.05   -- (so much above the share a unit counts as mended: it may go back once more when it is hit again)
-local kNear = 20      -- (within this of its place a unit is there already: no order)
+local kNear = 20      -- (a unit without an order within this of its place is there already)
 local kBefore = 10    -- (so far from a building's middle, on the units' side)
 local kGrace = 30     -- (beats until an order given must show in the unit's queue)
 local kTake = 15      -- (the key this near a spot takes it away)
@@ -114,7 +114,7 @@ function Step()
     for _, row in groups do
         local place = Place(row, Homes)
         if place then
-            if Apart(row.x, row.z, place) < kNear then
+            if not row.busy and Apart(row.x, row.z, place) < kNear then
                 Told(row, 'there')
             else
                 byPlace[place] = byPlace[place] or {}

@@ -24,7 +24,7 @@ textures (read-only, Steam `textures.scd`), `ui/data/lua/palette.lua`, `ui/user/
 
 | Tab | FAF's own rows | Ours | Rows in all |
 |---|---|---|---|
-| Gameplay | FAF's (with FAF's headers) | 2: Simulation Order for New Games, Big Groups in New Games | +2 |
+| Gameplay | FAF's (with FAF's headers) | 4: Simulation Order for New Games, Big Groups in New Games, Retreat to Repair, Commanders and Engineers Retreat | +4 |
 | Interface | FAF's (with FAF's headers) | 4: Colour Vision, Path Preview, Score Screen Extras, Key Bindings "Import from FAF..." (a `button`) | +4 |
 | **Video** | **12** (15, minus Shadow Resolution, Shadow render distance and Render Sky, which we take out) | **42** | **54** |
 | Sound | FAF's | none | |
@@ -247,7 +247,19 @@ Video tab: FAF's 12 rows as FAF has them, then
 
 Interface tab: FAF's rows, then header "FA REMASTERED" and our 4 rows as now. Gameplay: FAF's rows, then header
 "FA REMASTERED", Simulation Order for New Games and Big Groups in New Games (Set Off Together by default: Chris,
-2026-12-20).
+2026-12-20), Retreat to Repair (Off by default, or below 25, 40, 60 % of the health) and Commanders and Engineers Retreat
+(Neither by default), both of 2027-01-01.
+
+**Retreat to Repair** (asked for in GitHub issue 15; `ui/data/lua/retreat.lua`, the orders in `ui/user/user_units.cpp`).
+Once a second of the match the player's units below the chosen share are told to go back, by the player's own ordinary
+orders (Move, Dock) through the command stream: the simulation has no part in it, a recording holds them as it holds a
+click, and off means not one order more. Aircraft go onto the nearest air staging platform with room. The others go to the
+player's repair spot, one on land and one in the water for ships, set or taken away under the mouse with the key action
+`remaster_repair_spot` (Ctrl-Alt-H), and without one before the nearest engineering station, else the nearest factory. A
+unit that gets another order from the player obeys and is left alone until it has been mended (share + 5 %). Left out:
+what is unfinished, carried or docked, a loaded transport, pods, satellites, what blows itself up, a commander on an
+upgrade, and everything in a replay, for a watcher and for an army that is out. The spots are kept in a saved game. Test:
+`ui/tests/retreat.lua` (with FAF and with `--files plain`).
 
 Why after Video and not at the end: picture options next to picture options; the tab positions all shift anyway
 with the narrower buttons. Tab title "Remastered" (as the preset and the Look call it); if the test of 4.3 finds the

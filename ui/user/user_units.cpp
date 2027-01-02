@@ -3410,7 +3410,7 @@ bool RetreatInWater(lua_State* L, float x, float z) {
 // back, each {unit, id (a string), way ("air", "land", "water", "both"), share, x, z, commander, engineer, busy (it has
 // an order), ours (that order is the last one moho64ui_RetreatTo or RetreatDock gave it)}; nil where the player gives no
 // orders (RetreatArmy). Left out: what is unfinished, carried or docked, carries others itself, cannot be selected or
-// takes no Move, upgrades itself, is a pod or a satellite (their base's business), or blows itself up on the enemy
+// takes no Move, is a commander on an upgrade, is a pod or a satellite (their base's business), or blows itself up on the enemy
 // (FAF's category BOMB; the game's own Fire Beetle and Mercy carry no mark of it).
 int l_RetreatHurt(lua_State* L) {
   const float share = static_cast<float>(luaL_checknumber(L, 1));
@@ -3439,11 +3439,11 @@ int l_RetreatHurt(lua_State* L) {
     if (InCategory(L, u, "STRUCTURE") || InCategory(L, u, "POD") || InCategory(L, u, "SATELLITE") || InCategory(L, u, "BOMB")) continue;
     if (v.blueprint == "xrl0302" || v.blueprint == "daa0206") continue;
     const bool commander = InCategory(L, u, "COMMAND") || InCategory(L, u, "SUBCOMMANDER");
-    if (commander && v.workProgress > 0) continue;
     const char* way = RetreatWay(L, v.blueprint);
     if (!way) continue;
     UnitStateView state;
     const bool busy = StateOf(L, u, &state) && !state.queue.empty();
+    if (commander && busy && state.queue.front().type == static_cast<int>(CommandType::Script)) continue;  // (an upgrade)
     const auto given = store.retreatOrders.find(v.id);
     lua_newtable(L);
     PushObject(L, u);
