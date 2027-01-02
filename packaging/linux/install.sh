@@ -87,8 +87,7 @@ done
 if [ -n "$newer" ]; then
   say "These remastered maps or units need a newer FA Remastered than the one in this folder:$newer"
   say "Get the newest version: unpack it into a folder of its own, take the maps and units along (README.txt, \"A new version\")"
-  say "and run its install.sh. Or stay with this version and take the maps and units made for it: ./get-art.sh --from <the address of"
-  say "the packs.json published with this version>"
+  say "and run its install.sh. Or stay with this version and take the maps and units made for it: ./get-art.sh"
   fail "stopped here: the applications menu and your files were left as they were"
 fi
 [ "$todo" != check ] || exit $((lacks > 0))
@@ -149,6 +148,6 @@ StartupWMClass=fa-remastered
 END
 mv -f -- "$entry.new" "$entry"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$menu/applications" 2>/dev/null || :
-[ -d "$here/packs" ] || say "Our remastered maps and units are a download of their own: ./get-art.sh --help"
+[ -d "$here/packs" ] || say "My remastered maps and units are a download of their own: run ./get-art.sh"
 say "FA Remastered is in your applications menu now. It runs from $here: move that folder, and run this script again."
 [ $lacks = 0 ] || say "Something is missing (above): the game will not start before it is there."

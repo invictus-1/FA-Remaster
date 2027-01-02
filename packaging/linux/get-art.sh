@@ -1,5 +1,5 @@
 #!/bin/sh
-# FA Remastered for Linux: gets our remastered maps and units into this folder. It says first what it would take, how much
+# FA Remastered for Linux: gets my remastered maps and units into this folder. It says first what it would take, how much
 # that is and from where, and asks. Every file is checked against its sum. Nothing of the game's or of FAF's is touched.
 #
 #   ./get-art.sh                  downloads them from this version's own release: nothing else is needed
