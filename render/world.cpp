@@ -559,8 +559,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
                      {p.axisX.z * s.x, p.axisY.z * s.y, p.axisZ.z * s.z, p.position.z},
                      {0, 0, 0, 1}}};
       // [setons77] Seton's two outlet rock groups (Astra's run77, in her SETONS_R: astraMap). Rotate the render basis around the existing origin.
-      // ([setonsold] in SETONS_R_OLD too, whichever of the two folders its blueprints are named in)
-      if (astraMap && p.blueprint.ends_with("/env/props/rockset_a_b_prop.bp") && astra_misc::IsSetonsProp(p.blueprint) &&
+      if (astraMap && (p.blueprint=="/maps/SETONS_R/env/props/rockset_a_b_prop.bp" || p.blueprint=="/maps/setons_r/env/props/rockset_a_b_prop.bp") &&
           ((std::abs(p.position.x-822.403f)<.01f && std::abs(p.position.z-478.032f)<.01f) ||
            (std::abs(p.position.x-201.597f)<.01f && std::abs(p.position.z-545.968f)<.01f))) {
         for(int k=0;k<3;++k){

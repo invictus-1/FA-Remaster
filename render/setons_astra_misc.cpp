@@ -173,13 +173,7 @@ namespace astra_misc {
 bool IsSetonsR(const std::string& mapPath) {
   std::string low = mapPath;
   for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return low == "/maps/setons_r/setons_r.scmap" || low == "/maps/setons_r_old/setons_r_old.scmap";  // [setonsold]
-}
-
-bool IsSetonsProp(const std::string& blueprint) {
-  std::string low = blueprint.substr(0, 24);
-  for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-  return low.starts_with("/maps/setons_r/") || low.starts_with("/maps/setons_r_old/");
+  return low == "/maps/setons_r/setons_r.scmap" || low == "/maps/setons_r1/setons_r1.scmap";  // [setonsold]
 }
 }  // namespace astra_misc
 

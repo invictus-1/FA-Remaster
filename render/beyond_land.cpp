@@ -12,6 +12,7 @@
 
 #include "jobs.h"
 #include "lighting.h"
+#include "setons_astra_misc.h"  // [setonsold]
 #include "terrain.h"
 #include "log_print.h"  // [logsink] (the last include: its printf / fprintf macros)
 
@@ -337,7 +338,9 @@ void BeyondLand::Forget(const MapData& map, const std::string& path) {
   const float W = static_cast<float>(map.width), H = static_cast<float>(map.height);
   float lowest = std::numeric_limits<float>::max(), highest = std::numeric_limits<float>::lowest();
   uint32_t seed = 2166136261u;  // (from the map file's name, whatever folder it is in, and its size)
-  for (char c : path.substr(path.find_last_of("/\\") == std::string::npos ? 0 : path.find_last_of("/\\") + 1))
+  std::string name = path.substr(path.find_last_of("/\\") == std::string::npos ? 0 : path.find_last_of("/\\") + 1);
+  if (astra_misc::IsSetonsR(path)) name = "setons_r.scmap";  // [setonsold] (the map of before 27 December under a name of its own keeps its horizon)
+  for (char c : name)
     seed = (seed ^ static_cast<uint8_t>(std::tolower(static_cast<unsigned char>(c)))) * 16777619u;
   seed = (seed ^ static_cast<uint32_t>(map.width)) * 16777619u;
   seed = (seed ^ static_cast<uint32_t>(map.height)) * 16777619u;
