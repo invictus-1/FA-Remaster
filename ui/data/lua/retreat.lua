@@ -43,7 +43,8 @@ local function Apart(x, z, place)
     return math.sqrt((x - place.x) * (x - place.x) + (z - place.z) * (z - place.z))
 end
 
--- Where a unit goes: the nearest spot for its kind, else the nearest station or factory; false for nowhere.
+-- Where a unit goes: the spot for its kind, else the nearest station or factory; false for nowhere. The spot in the water is
+-- for ships: what moves on land too, and aircraft, go there only where there is nothing else.
 local function Place(row, homes)
     local best, far = false, 0
     local function Ask(place)
@@ -51,7 +52,7 @@ local function Place(row, homes)
         if not best or d < far then best, far = place, d end
     end
     if State.land and row.way ~= 'water' then Ask(State.land) end
-    if State.sea and row.way ~= 'land' then Ask(State.sea) end
+    if State.sea and row.way == 'water' then Ask(State.sea) end
     if best then return best end
     for _, stations in { true, false } do
         for _, home in homes() do
@@ -60,7 +61,7 @@ local function Place(row, homes)
         end
         if best then return best end
     end
-    return false
+    return row.way ~= 'land' and State.sea or false
 end
 
 -- One look at the units, and the orders it leads to.
