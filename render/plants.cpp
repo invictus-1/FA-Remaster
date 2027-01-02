@@ -197,13 +197,15 @@ float4 PS(float4 position : SV_Position) : SV_Target {
   float away = cameraBack.w / depth;
   float2 ndc = float2(position.x * viewport.z * 2 - 1, 1 - position.y * viewport.w * 2);
   float3 world = cameraPosition + (cameraRight.xyz * (ndc.x * cameraRight.w * cameraUp.w) + cameraUp.xyz * (ndc.y * cameraRight.w) - cameraBack.xyz) * away;
-  // (past the map's edge, where the land goes on: the burns by the edge mirrored, thinning out over kPastEdge world units.
+  // (past the map's edge, where the land goes on: the burns that reach the edge mirrored, thinning out over kPastEdge world units;
+  // never harder than the edge itself is burnt, or a burn that ends before the edge had a twin out there.
   // Read straight on, the picture's last texels went on as dark bands to the horizon: issue 41. On the map nothing changes;
   // what stands out there: MeshRenderer::PastBurns)
   float2 past = max(max(-world.xz, world.xz - 1 / plantsK[1].xy), 0);
   float left = 1 - smoothstep(0, kPastEdge, length(past));
   if (left <= 0) discard;
-  float2 b = PlantsBurnt(world.xz + 2 * past * (world.xz < 0 ? 1 : -1), plantsK[1]) * left;
+  float2 b = PlantsBurnt(world.xz + 2 * past * (world.xz < 0 ? 1 : -1), plantsK[1]);
+  [branch] if (left < 1) b *= left * saturate(PlantsBurnt(world.xz, plantsK[1]).r / max(b.r, 1e-4));
   if (b.r < 0.02) discard;
   float mottle = CloudNoise(float3(world.xz * 2.7, 4.1)) * 0.65 + CloudNoise(float3(world.xz * 7.3, 1.7)) * 0.35;
   float4 look = PlantsBurnLookOf(b, saturate(mottle * 1.3 - 0.15));
