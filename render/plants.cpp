@@ -189,6 +189,7 @@ float DepthAt(int2 p) { return sceneDepth.Load(p, 0); }
 Texture2D<float> sceneDepth : register(t1);
 float DepthAt(int2 p) { return sceneDepth.Load(int3(p, 0)); }
 #endif
+static const float kPastEdge = 12;
 float4 VS(uint id : SV_VertexID) : SV_Position { return float4(id == 1 ? 3.0 : -1.0, id == 2 ? 3.0 : -1.0, 0, 1); }
 float4 PS(float4 position : SV_Position) : SV_Target {
   float depth = DepthAt(int2(position.xy));
@@ -196,7 +197,13 @@ float4 PS(float4 position : SV_Position) : SV_Target {
   float away = cameraBack.w / depth;
   float2 ndc = float2(position.x * viewport.z * 2 - 1, 1 - position.y * viewport.w * 2);
   float3 world = cameraPosition + (cameraRight.xyz * (ndc.x * cameraRight.w * cameraUp.w) + cameraUp.xyz * (ndc.y * cameraRight.w) - cameraBack.xyz) * away;
-  float2 b = PlantsBurnt(world.xz, plantsK[1]);
+  // (past the map's edge, where the land goes on: the burns by the edge mirrored, thinning out over kPastEdge world units.
+  // Read straight on, the picture's last texels went on as dark bands to the horizon: issue 41. On the map nothing changes;
+  // what stands out there: MeshRenderer::PastBurns)
+  float2 past = max(max(-world.xz, world.xz - 1 / plantsK[1].xy), 0);
+  float left = 1 - smoothstep(0, kPastEdge, length(past));
+  if (left <= 0) discard;
+  float2 b = PlantsBurnt(world.xz + 2 * past * (world.xz < 0 ? 1 : -1), plantsK[1]) * left;
   if (b.r < 0.02) discard;
   float mottle = CloudNoise(float3(world.xz * 2.7, 4.1)) * 0.65 + CloudNoise(float3(world.xz * 7.3, 1.7)) * 0.35;
   float4 look = PlantsBurnLookOf(b, saturate(mottle * 1.3 - 0.15));

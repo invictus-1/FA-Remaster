@@ -654,6 +654,15 @@ class MeshRenderer {
   int snowMade_ = 0;                           // [undersnow] (0 not yet, 1 made, -1 they cannot be made)
   // [undersnow] Whether a level is drawn under the snow this frame (underSnow): what sways, no wreck, of a model lower than a
   // tree at its own scale (each instance's own height is tested again by its shader)
+  // [plants] Whether something stands so far past the map's edge that the burnt picture has nothing to say about it (issue 41: read there
+  // it gives the edge's last texels, and bushes far outside were charred by a burn at the edge). As far as the burnt ground itself goes
+  // on out there, about (plants.cpp, kPastEdge). Never while nothing is burnt.
+  bool PastBurns(const Instance& i) const {
+    const float* k = plantsConstants;  // (PlantLife::Constants: 1 / the map's width and height at 4 and 5, burnt at 6)
+    if (!k || k[6] < 0.5f) return false;
+    const float x = i.row0[3], z = i.row2[3];
+    return x < -6 || z < -6 || (x - 6) * k[4] > 1 || (z - 6) * k[5] > 1;
+  }
   bool Sinks(const ModelLod* lod, const Model* model) const {
     return underSnow.depth > 0 && snowMade_ > 0 && lod->sway > 0 && !lod->wreck &&
            (model->boundsMax.y - model->boundsMin.y) * model->scale < underSnow.tallest;

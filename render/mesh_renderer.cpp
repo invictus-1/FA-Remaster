@@ -3206,8 +3206,10 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
       float work = 0;
       const bool part = parted && !depthOnly && (PlainUnit(lod) || PlainScenery(lod));
       const int first = part ? Standing(lod, items_[at].entry->instance) : 3;
+      const bool burns = plants && !shadowPass && (lod->sway > 0 || (lod->wreck && lod->leaves)), past = burns && PastBurns(items_[at].entry->instance);  // [plants]
       while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < kMaxInstances) {
         if (part && Standing(lod, items_[at + n].entry->instance) != first) break;
+        if (burns && PastBurns(items_[at + n].entry->instance) != past) break;  // [plants] (a draw has one answer: RecordRuns)
         if (cutModels_) {  // [cutpass] (a draw is not cut: it ends where a piece is full)
           work += CutWork(items_[at + n], shadowPass || depthOnly);
           if (n > 0 && work > static_cast<float>(cutModels_)) break;
@@ -3466,6 +3468,7 @@ void MeshRenderer::RecordRuns(R& to, const RunSetup& s, size_t from, size_t end,
     if (reacts) {  // [plants] (kind7, kind8; the game's trees neither pressed nor burnt by the picture: Model::simTree)
       std::copy(plantsConstants, plantsConstants + 8, kind + 32);
       if (items_[at].entry->model->simTree) kind[38] = kind[39] = 0;
+      if (!card && PastBurns(items_[at].entry->instance)) kind[38] = 0;  // (the card's lists: the map's own, never past its edge)
       if (shadowPass) kind[38] = 0;  // (shadows: bent as the plants are, but not burnt: it would cost the sun's maps too much)
     }
     if (sinks) std::copy(s.snowK, s.snowK + 12, kind + 40);  // [undersnow] (kind9..11; kind7, kind8 nought when nothing reacts)
@@ -3875,7 +3878,7 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
     UnderSnowConstants(k.snow);
   }
   // a level's constants and what it reads (its albedo, its mesh)
-  auto level = [&](const ModelLod* lod, const Model* of, bool sinks) {
+  auto level = [&](const ModelLod* lod, const Model* of, bool sinks, bool past) {
     // (under the snow the plants' own sway as the scene's variant has it: PlantsUpright always, the rest off by kind8)
     k.when[2] = plants || sinks ? 1.0f : 0.0f;
     k.kind[0] = lod->alphaCut;
@@ -3890,6 +3893,7 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
       std::copy(plantsConstants, plantsConstants + 4, k.kind7);
       std::copy(plantsConstants + 4, plantsConstants + 8, k.kind8);
       if (of->simTree) k.kind8[2] = k.kind8[3] = 0;
+      if (past) k.kind8[2] = 0;
     }
     device_->SetConstants(3, &k, sizeof k);
     device_->SetTexture(0, lod->albedo);
@@ -3902,8 +3906,10 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
   for (size_t at = 0; at < swayItems_.size();) {
     const ModelLod* lod = swayItems_[at].lod;
     size_t n = 0;
+    const bool past = plants && PastBurns(swayItems_[at].entry->instance);  // [plants] (as DrawItems parts them)
     while (at + n < swayItems_.size() && swayItems_[at + n].lod == lod && n < most) {
       const MotionItem& item = swayItems_[at + n];
+      if (plants && PastBurns(item.entry->instance) != past) break;
       batch_[n] = item.entry->instance;
       batch_[n].bones[0] = item.bones;
       ++n;
@@ -3913,7 +3919,7 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
       device_->SetPipeline(sinks ? swaySnowMotionPipeline_ : swayMotionPipeline_);
       sinking = sinks;
     }
-    level(lod, swayItems_[at].entry->model, sinks);
+    level(lod, swayItems_[at].entry->model, sinks, past);
     device_->SetConstants(2, batch_.data(), static_cast<uint32_t>(n * sizeof(Instance)));
     device_->DrawIndexed(lod->indexCount, 0, 0, static_cast<uint32_t>(n));
     at += n;
@@ -3931,7 +3937,7 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
         device_->SetPipeline(p);
         set = sinks ? 1 : 0;
       }
-      level(d.lod, d.model, sinks);
+      level(d.lod, d.model, sinks, false);
       const uint32_t pick[4] = {d.record / 4, 0, 0, 0};
       device_->SetConstants(2, pick, sizeof pick);
       device_->DrawIndexedIndirect(card_->Buffer(), d.record);
