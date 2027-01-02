@@ -68,8 +68,8 @@ Something wrong? **Report a Problem** in the main menu (or Ctrl+F1) puts one zip
 | **Playable now** | Skirmish against AI, the campaign, replays, mods, saving and loading |
 | **Same game as the original** | 16 test replays play out identically to their last beat, 22 high-level FAF games over their first 18 minutes |
 | **Remastered units** | **All four factions:** every unit and building you can build in the original game, and their wrecks |
-| **Remastered maps** | All of the original game's own skirmish maps: new ground, plants and water, their shape unchanged. And our own Seton's Clutch, with new mountains and cliffs, in three sizes |
-| **Computer players** | The game's own, FAF's, and our faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): each team thinks on a core of its own. M28AI works with and without FAF |
+| **Remastered maps** | All of the original game's own skirmish maps: new ground, plants and water, their shape unchanged. And my own Seton's Clutch, with new mountains and cliffs, in three sizes, and the first version of it beside them |
+| **Computer players** | The game's own, FAF's, and my faster version of maudlin27's [M28AI](https://github.com/maudlin27/M28AI): each team thinks on a core of its own. M28AI works with and without FAF |
 | **Next** | Fixes |
 | **Platform** | Windows, and **a test version for Linux**; a Mac version may follow later. [Where they stand](docs/details.md#platforms) |
 
@@ -87,7 +87,7 @@ on an old Linux laptop. Expect rough edges.
 - **Playing:** a replay timeline with bookmarks, a second screen, a follow camera, saved games, a unit cap of up to
   10,000, the original's best-known cheats, bug reports with one key.
 - **Maps:** the original game's own skirmish maps in new looks; *Legacy Map Look* brings the old ones back.
-- **Takumi:** our own [map and unit texture tool](render/maptool/README.md), in a first version.
+- **Takumi:** my own [map and unit texture tool](render/maptool/README.md), in a first version.
 
 **It's your choice.** Nearly every new look has its own switch, there are presets, and one option called Look brings
 the original's lighting and water back, another called Unit Models its units. Most of it switches in the middle of a match, the land beyond the map's edge
@@ -100,7 +100,7 @@ included. None of it changes how the game plays.
   water, effects and battle, units, picture and camera.
 - **In the lobby:** time of day, length of a day, weather, what lies beyond the map's edge, the simulation's order, the
   unit cap, and whether walls and storage count toward it.
-- **Our own Seton's maps** stand beside the original in the map list. The original game's maps keep their place there; *Legacy Map Look* shows them as
+- **My own Seton's maps** stand beside the original in the map list. The original game's maps keep their place there; *Legacy Map Look* shows them as
   they were.
 
 Every option with its choices: [docs/details.md](docs/details.md#what-is-new-and-how-to-switch-it).
@@ -119,12 +119,12 @@ The same replay in all three: a 35-minute game against seven M28AIs on Seton's C
 | 24 to 32 | 1.8x | **3.4x** (1.9 times) | **2.6x** (1.4 times) |
 | 32 to 35 | 1.3x | **2.9x** (2.2 times) | **2.2x** (1.7 times) |
 
-*Original look* is our preset *Off* with the game's own models, so it's our engine alone against the original one. *Ultra* is
-everything we have, with ray tracing and the remastered units. Ultra drew about 113 pictures a second meanwhile, the original
+*Original look* is my preset *Off* with the game's own models, so it's my engine alone against the original one. *Ultra* is
+everything there is, with ray tracing and the remastered units. Ultra drew about 113 pictures a second meanwhile, the original
 look about 126 (1080p, RTX 4090). And it's 64-bit, so a long, big game no longer runs into the original's 4 GB memory limit.
 
 (Measured on 30 December 2026, one run after the other within the same half hour. On a quieter day the original reached 8.5x in
-minute 4 to 8, and ours on Ultra 10.1x.)
+minute 4 to 8, and mine on Ultra 10.1x.)
 
 ### Without any AI
 
@@ -154,9 +154,9 @@ programs, to the last step.
 (Measured on 31 December 2026 with version 1.0 on the same PC, two runs each, the second round in the opposite order; the
 numbers are the average.)
 
-### Against our own engine
+### Against my own engine
 
-The bigger the battle, the bigger the gap. Against our own engine in early December 2026 (measured on 11 and 12
+The bigger the battle, the bigger the gap. Against my own engine in early December 2026 (measured on 11 and 12
 December; the release is faster still):
 
 | | Before | Now |
@@ -225,7 +225,7 @@ For the Vulkan backend, put `dxcompiler.dll` beside the program; see [docs/rende
     build-ui/moho64ui.exe --files faf --window        with FAF, after any game or replay was opened in it once
 
 That opens the main menu; the game's folder is found by itself. Replays and saved games open only the way they were
-played. Our remastered art goes in with `--remasters <folder>` and `--maps <folder>`. All programs and their
+played. My remastered art goes in with `--remasters <folder>` and `--maps <folder>`. All programs and their
 options: [docs/details.md](docs/details.md#run).
 
 ## More
@@ -233,9 +233,9 @@ options: [docs/details.md](docs/details.md#run).
 | | |
 |---|---|
 | [How it works, in detail](docs/details.md) | Simulation, renderer, interface, platforms, the folders |
-| [How we check that it's the same game](docs/details.md#how-it-is-checked) | Replays compared beat by beat with the original |
-| [Where we differ from the original](docs/deviations.md) | Every fix, and why |
-| [Several cores](docs/multicore.md) and [our own AI](docs/ai-design-goals.md) | Design and progress |
+| [How I check that it's the same game](docs/details.md#how-it-is-checked) | Replays compared beat by beat with the original |
+| [Where it differs from the original](docs/deviations.md) | Every fix, and why |
+| [Several cores](docs/multicore.md) and [my own AI](docs/ai-design-goals.md) | Design and progress |
 
 ## Contributing
 
@@ -247,7 +247,7 @@ requests usually won't be merged, but I do read them, and a good idea may make i
 FA Remastered is MIT licensed (see `LICENSE`): use it, change it, build on it. It is an independent reimplementation
 with no code or data from the original game; the game's files are loaded from your own installation.
 
-**Our own work on the remastered models, textures and maps is free for everyone, for any use.** The units' designs and names
+**My own work on the remastered models, textures and maps is free for everyone, for any use.** The units' designs and names
 and the game itself belong to their owners. The ground, plants and some effects are made with free (CC0) material, and some
 plants with TreeGen Studio (MIT); each map's `LICENCES.json` lists its sources.
 
