@@ -1777,40 +1777,40 @@ tr: 在轨道上右键可为该时刻命名书签（按回车创建）；在书�
 # ---- lua/whatsnew.lua
 
 en: January
-tr: 一月
+tr: 1月
 
 en: February
-tr: 二月
+tr: 2月
 
 en: March
-tr: 三月
+tr: 3月
 
 en: April
-tr: 四月
+tr: 4月
 
 en: May
-tr: 五月
+tr: 5月
 
 en: June
-tr: 六月
+tr: 6月
 
 en: July
-tr: 七月
+tr: 7月
 
 en: August
-tr: 八月
+tr: 8月
 
 en: September
-tr: 九月
+tr: 9月
 
 en: October
-tr: 十月
+tr: 10月
 
 en: November
-tr: 十一月
+tr: 11月
 
 en: December
-tr: 十二月
+tr: 12月
 
 en: {day} {month} {year}
 tr: {year}年{month}{day}日
