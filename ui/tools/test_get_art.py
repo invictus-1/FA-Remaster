@@ -338,6 +338,114 @@ def test_net(src, want):
     server.server_close()
 
 
+def test_beside():
+    """packs.json on this PC and its parts not, or not all (GitHub issue 39): what is missing comes from the list's own place on
+    the net, or from its part's own address; what is there is taken there. No list at all: this version's own."""
+    files = {n: {f"units/{n.upper()}/a.dds": os.urandom(50_000)} for n in ("new", "old")}
+    net = os.path.join(T, "release")
+    publish(net, {n: (pack(n, f), {}) for n, f in files.items()})
+    want = {p: sha(b) for f in files.values() for p, b in f.items()}
+    Slow.folder, Slow.wait, Slow.cut, Slow.asked = net, 0.0, 0, []
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    place = f"http://127.0.0.1:{server.server_port}/"
+    with open(os.path.join(net, "packs.json"), encoding="utf-8") as f:
+        doc = json.load(f)
+    for q in doc["packs"][1]["parts"]:  # (a pack that stayed as it was: at an earlier release's address)
+        q["url"] = place + "v1.0/" + q["name"]
+    parts = [q["name"] for p in doc["packs"] for q in p["parts"]]
+    check(len(parts) >= 6, "the test's packs have several parts each")
+
+    def here(name, have, **more):
+        folder = os.path.join(T, name)
+        os.makedirs(folder)
+        for n in have:
+            shutil.copyfile(os.path.join(net, n), os.path.join(folder, n))
+        with open(os.path.join(folder, "packs.json"), "w", encoding="utf-8") as f:
+            json.dump({**doc, **more}, f)
+        return folder
+
+    def get(top, *args):
+        Slow.asked = []
+        code, text = run(top, *args, "--yes")
+        return code, text, sorted({n for n, _ in Slow.asked}), {k: v for k, v in tree(top).items() if k.startswith("units/") and v != "folder"} == want
+    at = {"at": place + "packs.json"}
+    code, text, asked, whole = get(program(), "--from", here("list alone", [], **at))
+    check(code == 0 and whole and asked == sorted(parts), "the list alone in its folder: every part from the net", text)
+    folder = here("list and all", parts, **at)
+    before = tree(folder)
+    code, text, asked, whole = get(program(), "--from", folder)
+    check(code == 0 and whole and not asked and "nothing is downloaded" in text and tree(folder) == before,
+          "every part beside the list: nothing from the net, also of packs with an address of their own; the folder as it was", text)
+    folder = here("list and some", [parts[0], parts[-1]], **at)
+    with open(os.path.join(folder, parts[1]), "wb") as f:  # (a browser's download that broke off)
+        f.write(b"half")
+    before = tree(folder)
+    code, text, asked, whole = get(program(), "--from", folder)
+    check(code == 0 and whole and asked == sorted(parts[1:-1]) and tree(folder) == before, "some parts beside the list, one of them half: the others and that one from the net", text)
+    top = program()
+    code, text, asked, whole = get(top, "--from", folder)
+    left = [k for k in tree(top) if k.startswith("packs/") and not k.endswith(".json")]
+    check(code == 0 and not left, "no downloaded part is left behind", str(left))
+    top = program()
+    shutil.copyfile(os.path.join(here("beside the program", [], **at), "packs.json"), os.path.join(top, "packs.json"))
+    code, text, asked, whole = get(top)
+    check(code == 0 and whole and asked == sorted(parts), "the list beside get-art.sh, no --from (the issue's own case): every part from the net", text)
+    top = program()
+    with open(os.path.join(top, "manifest.json"), encoding="utf-8") as f:
+        own = {**json.load(f), "list": place + "packs.json"}
+    with open(os.path.join(top, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(own, f)
+    Slow.asked = []
+    code, text = run(top, answer="n\n")
+    check(code == 1 and place + "packs.json" in text and "Get them now?" in text and [n for n, _ in Slow.asked] == ["packs.json"], "no list, no --from: this version's own is asked for, its address said, and then the question", text)
+    code, text, asked, whole = get(top)
+    check(code == 0 and whole and asked == sorted(parts + ["packs.json"]), "the same with yes: every part from the net", text)
+    for name, more, word in (("a list of before", {}, "the address of packs.json"), ("one of before, a new program", own, place + "packs.json")):
+        top = program()
+        if more:
+            with open(os.path.join(top, "manifest.json"), "w", encoding="utf-8") as f:
+                json.dump(more, f)
+        empty = tree(top)
+        code, text = run(top, "--from", here(name, []), answer="y\n")
+        check(code == 3 and "--from" in text and word in text and "Get them now?" not in text and tree(top) == empty, f"{name}, which names no place: said before the question, with what works", text)
+    # (an earlier release's part of the same name and size, as the first ones of a large pack are; or a damaged one)
+    wrong = [parts[0], parts[-1]]
+    for name, more in (("other parts", at), ("other parts, no place", {})):
+        folder = here(name, parts, **more)
+        for n in wrong:
+            with open(os.path.join(folder, n), "r+b") as f:
+                f.write(b"XXXX")
+        before = tree(folder)
+        top = program()
+        code, text, asked, whole = get(top, "--from", folder)
+        left = [k for k in tree(top) if k.startswith("packs/") and not k.endswith(".json")]
+        if more:
+            check(code == 0 and whole and asked == sorted(wrong) and not left and tree(folder) == before and "another release's" in text,
+                  "parts of the right size that are not the list's: the right ones downloaded, those left as they are, no download left behind", text)
+            Slow.folder = os.path.join(T, "nothing here")
+            top = program()
+            code, text, asked, whole = get(top, "--from", folder)
+            check(code == 3 and wrong[0] in text and not any(k.startswith("units/NEW") for k in tree(top)) and tree(folder) == before, "the same and the net does not have them either: not installed, the part named", text)
+            Slow.folder = net
+        else:
+            check(code == 3 and not asked and not any(k.startswith("units/NEW") for k in tree(top)) and tree(folder) == before, "the same with a list that names no place: not installed", text)
+    folder = here("old list, half a part", parts[:2])
+    with open(os.path.join(folder, parts[1]), "r+b") as f:
+        f.truncate(9)
+    top = program()
+    empty = tree(top)
+    code, text = run(top, "--from", folder, answer="y\n")
+    check(code == 3 and parts[1] in text and "Get them now?" not in text and tree(top) == empty, "a list that names no place and half a part: said before the question", text)
+    code, text = run(top, "--from", folder, "--list")
+    check(code == 0 and "unpacked" in text and "Put them there" in text and "nothing is downloaded" not in text and tree(top) == empty, "the same with --list: the whole table, and what is missing", text)
+    for bad in ("http://example.invalid/packs.json", "ftp://example.invalid/x", "https://", 5, "http://["):
+        code, text, asked, whole = get(program(), "--from", here(f"bad place {COUNT[0]}", [], at=bad))
+        check(code == 2 and not asked and "Traceback" not in text, f"a list whose own address is {bad!r}: refused", text)
+    server.shutdown()
+
+
 def listed_wrong(name, text):
     """A pack with one of its own lists replaced."""
     out = io.BytesIO()
@@ -701,6 +809,7 @@ def main():
     test_program()
     src, want = test_good()
     test_net(src, want)
+    test_beside()
     test_kept()
     test_dropped()
     test_full()

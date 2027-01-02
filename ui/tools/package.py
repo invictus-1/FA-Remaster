@@ -323,6 +323,16 @@ def readme_text(commit, date, made, stamp):
 PROGRAM = 13
 
 
+def release_list():
+    """The address of packs.json in the release this checkout makes: its version is build_setup.py's VERSION, and the program's
+    number (PROGRAM above, install.h's kProgram) says the same one: 13 is 1.3 (and 1.3.1). One of them forgotten would send players to another release."""
+    with open(os.path.join(ROOT, "ui", "installer", "build_setup.py"), encoding="utf-8") as f:
+        m = re.search(r'^VERSION = "(\d+)\.(\d+)\.(\d+)\.', f.read(), re.M)
+    if not m or m.group(1) + m.group(2) != str(PROGRAM):
+        fail(f"build_setup.py's VERSION ({m.group(1) + '.' + m.group(2) if m else 'none'}) is not the program's number {PROGRAM}")
+    return f"https://github.com/invictus-1/FA-Remaster/releases/download/v{m.group(1)}.{m.group(2)}{'.' + m.group(3) if m.group(3) != '0' else ''}/{LIST_NAME}"
+
+
 def write_manifest(stage, commit, date, made, extra):
     files = []
     total = 0
@@ -2214,6 +2224,7 @@ def cmd_publish(a):
     if pb < PART_MIN_BYTES:
         fail(f"--part-bytes {pb}: {PART_MIN_BYTES} at least")
     out = os.path.abspath(a.out)
+    at = release_list()
     packs, stems = {}, {}
     for given in a.packs:
         path = os.path.abspath(given)
@@ -2384,7 +2395,8 @@ def cmd_publish(a):
             say(f"WARNING: {name}: the list cannot say how much an update from the earlier release's brings (its pack is not in --before-packs)")
         states.append((name, state, parts))
         say(f"{name}: {state} ({len(parts)} parts, {p['size'] / 1e6:.1f} MB, sha256 {whole[:16]}...)")
-    doc = {"format": LIST_FORMAT, "product": "FA Remastered", "made": utc_text(), "commit": commit, "packs": entries}
+    # (at: this list's own place on the net: a copy of it on a player's PC tells by it where the parts beside it are)
+    doc = {"format": LIST_FORMAT, "product": "FA Remastered", "made": utc_text(), "commit": commit, "at": at, "packs": entries}
     if earlier:
         doc.update({"packs": earlier["packs"], "packs_now": earlier["packs_now"], "packs_all": entries} if "packs_now" in earlier
                    else {"packs": earlier["packs"], "packs_now": entries})
