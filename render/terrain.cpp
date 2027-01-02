@@ -2433,10 +2433,13 @@ bool Terrain::EditLayer(int i, const LayerLook& l, bool normals, gfx::Texture* c
   return true;
 }
 
-void Terrain::ApplyLooks() {  // [layerlooks]
-  if (!map_ || (looks == looksNow_ && !markChanged_)) return;
+bool Terrain::ApplyLooks() {  // [layerlooks]
+  LayerLooks wanted = looks;
+  for (LayerLook& l : wanted.layers)
+    for (int k = 0; k < 3; ++k) l.tint[k] *= groundTimes[k];  // [ownlight]
+  if (!map_ || (wanted == looksNow_ && !markChanged_)) return false;
   for (int i = 0; i < 10; ++i) {
-    const LayerLook &l = looks.layers[static_cast<size_t>(i)], &was = looksNow_.layers[static_cast<size_t>(i)];
+    const LayerLook &l = wanted.layers[static_cast<size_t>(i)], &was = looksNow_.layers[static_cast<size_t>(i)];
     const float times = l.repeat > 0 && albedoScaleOwn_[i] > 0 ? l.repeat / albedoScaleOwn_[i] : 1.0f;
     albedoScale_[i] = albedoScaleOwn_[i] * times;
     if (i < 9) normalScale_[i] = normalScaleOwn_[i] * times;
@@ -2489,9 +2492,9 @@ void Terrain::ApplyLooks() {  // [layerlooks]
     device_->SetTexture(6, {});
     albedo_[i] = albedoCopy_[i];
   }
-  if (!looks.blend.empty()) softBlend_ = looks.blend == "soft";
+  if (!wanted.blend.empty()) softBlend_ = wanted.blend == "soft";
   else softBlend_ = softBlendOwn_;
-  looksNow_ = looks;
+  looksNow_ = wanted;
   {  // [sculpt]
     const int side = std::max(map_->width, map_->height);
     if (markChanged_) {
@@ -2527,6 +2530,12 @@ void Terrain::ApplyLooks() {  // [layerlooks]
   }
   if (groundColours_) device_->Destroy(groundColours_);  // (made again by the layers as they are now)
   groundColours_ = {};
+  // [ownlight] (the map tool's own changes of `looks` leave the ground's colours as they were made, as before)
+  const bool other = !std::equal(groundTimes, groundTimes + 3, groundTimesNow_);
+  std::copy(groundTimes, groundTimes + 3, groundTimesNow_);
+  if (!other || !groundColours_) return false;
+  FillGroundColours();
+  return true;
 }
 
 std::vector<std::string> Terrain::MaterialNames() const {
@@ -2560,7 +2569,11 @@ gfx::Texture Terrain::GroundColours() {
   td.height = std::max(map_->height / 2, 1);
   td.format = gfx::Format::RGBA8;
   groundColours_ = device_->CreateTarget(td);
-  if (!groundColours_) return {};
+  if (groundColours_) FillGroundColours();
+  return groundColours_;
+}
+
+void Terrain::FillGroundColours() {
   const MapData& m = *map_;
   TerrainConstants c = {};
   c.mapSize[0] = static_cast<float>(m.width);
@@ -2575,10 +2588,9 @@ gfx::Texture Terrain::GroundColours() {
   device_->SetTexture(3, maskHigh_);
   for (int i = 0; i < 10; ++i) device_->SetTexture(6 + i, albedo_[i]);
   device_->SetStorage(0, groundColours_);
-  device_->Dispatch(static_cast<uint32_t>((td.width + 7) / 8), static_cast<uint32_t>((td.height + 7) / 8), 1);
+  device_->Dispatch(static_cast<uint32_t>((std::max(m.width / 2, 1) + 7) / 8), static_cast<uint32_t>((std::max(m.height / 2, 1) + 7) / 8), 1);
   device_->SetStorage(0, {});
   for (int i = 0; i < 16; ++i) device_->SetTexture(i, {});
-  return groundColours_;
 }
 
 gfx::Texture Terrain::GroundKinds() {
@@ -3256,6 +3268,7 @@ bool Terrain::Load(const MapData* map, std::string* error) {
       std::copy(normalScale_, normalScale_ + 9, normalScaleOwn_);
       softBlendOwn_ = softBlend_;
       looksNow_ = LayerLooks{};
+      std::fill(groundTimesNow_, groundTimesNow_ + 3, 1.0f);  // [ownlight]
       if (mark_) device_->Destroy(mark_);  // [sculpt]
       mark_ = {};
     }

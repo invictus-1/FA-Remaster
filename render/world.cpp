@@ -224,6 +224,19 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
       meshes.finishes = ReadPropFinishes(json["props"]);
       water.colours = ReadWaterColours(json["water"]);
       if (water.colours.given) printf("render: the map's own water colours: %s\n", WriteWaterColours(water.colours).c_str());
+      // [ownlight]
+      const JsonValue& own = json["own_light"];
+      waterColoursMap_ = water.colours;
+      waterColoursOwn_ = ReadWaterColours(own["water"]);
+      if (waterColoursOwn_.given && !water.colours.given) {
+        fprintf(stderr, "render: the map's own_light has a \"water\" and the map has none: not used\n");
+        waterColoursOwn_ = {};
+      }
+      if (const JsonValue& ground = own["ground"]; ground.items.size() == 3)
+        for (size_t k = 0; k < 3; ++k) groundTimesOwn_[k] = static_cast<float>(std::clamp(ground.items[k].NumberOr(1), 0.0, 4.0));
+      if (waterColoursOwn_.given || groundTimesOwn_[0] != 1 || groundTimesOwn_[1] != 1 || groundTimesOwn_[2] != 1)
+        printf("render: in the map's own light: the ground's tints times %.3f, %.3f, %.3f%s%s\n", groundTimesOwn_[0], groundTimesOwn_[1], groundTimesOwn_[2],
+               waterColoursOwn_.given ? "; its water " : "", waterColoursOwn_.given ? WriteWaterColours(waterColoursOwn_).c_str() : "");
     }
   }
   // [m1look] the map's look file (map_look.h), in the map's folder as its surround's json is beside it: read before the
@@ -2329,6 +2342,11 @@ void World::Begin(const Camera& cam, int width, int height, float time, double c
   CpuTimes::Part("light, sky, weather set");
   decals.originalLook = look == Look::Original;  // [oldmarks]
   if (decals.originalLook && !oldMarks_.empty()) LayOldMarks();
+  {  // [ownlight] (a photo's moment has an hour always: PutMomentIn)
+    const bool ownLight = timeOfDay < 0 && !(moment.on && look == Look::Modern);
+    if (waterColoursOwn_.given) water.colours = ownLight ? waterColoursOwn_ : waterColoursMap_;
+    for (int k = 0; k < 3; ++k) terrain.groundTimes[k] = ownLight ? groundTimesOwn_[k] : 1.0f;
+  }
   // [hazeamt] the player's amount of haze and mist this frame (World::hazeMist; the modern look's)
   const float hazeAmount = look == Look::Modern ? std::clamp(hazeMist, 0.0f, 2.0f) : 1.0f;
   air.amount = sunlight.amount = distantLand.hazeAmount = hazeAmount;
@@ -7102,7 +7120,7 @@ void World::Render() {
   const bool shadowed = haveMap_ && shadowsOn;
   const Camera& placing = Placing();  // (photomode: a photo's tile places as the whole photo; else the camera itself)
   if (beforePasses) beforePasses(*device_);  // [unitpaint]
-  if (haveMap_) terrain.ApplyLooks();  // [layerlooks] (it dispatches: before any pass)
+  if (haveMap_ && terrain.ApplyLooks()) distantLand.PaletteAgain(terrain);  // [layerlooks] (they dispatch: before any pass)
   post.glow = bloom ? 0.5f * std::max(bloomIntensity, 0.0f) / 1.5f : 0.0f;  // (the player's bloom options)
   // (and the original look's own bloom, as the original makes it: the same options, the map's Bloom)
   post.originalBloom.on = bloom && look == Look::Original;

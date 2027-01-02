@@ -5750,6 +5750,9 @@ int main(int argc, char** argv) {
           world.look = l.what == "original" ? Look::Original : Look::Modern;
         } else if (l.what == "ours" || l.what == "theirs") {  // [unitslive]
           world.originalUnits = l.what == "theirs";
+        } else if (l.what.rfind("hour", 0) == 0) {  // [ownlight] "hour9", "hour-1": the time of day, or the map's own light
+          opt.timeOfDay = static_cast<float>(atof(l.what.c_str() + 4));
+          dayOn = opt.timeOfDay >= 0;
         } else {
           world.frame = l.what == "machinery";
           world.worldBeyond = !world.frame;

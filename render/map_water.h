@@ -8,6 +8,10 @@
 // A key that is missing, or not as expected, has Seton's number (meant to be given all together: with the clear water, clear_water.h,
 // Seton's five do not give quite Seton's water). A map without "water" keeps the very shaders it
 // had: the block goes into the modern water's text only where a map has one (Water::ModernPipeline), its values in constants.
+// [ownlight] Values for the light the map was made with alone (World::timeOfDay under 0), in the same file:
+//   "own_light": {"water": {as above}, "ground": [r, g, b]}
+//   water   in place of "water" in that light (only where the map has a "water": its shaders are made by it)
+//   ground  a factor on the tint of every ground layer in that light (0 to 4; layer_looks.h)
 // Not the classic look's water (that one reads the map's own colour table) and not the streams'.
 #pragma once
 

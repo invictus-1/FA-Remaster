@@ -497,7 +497,13 @@ gfx::Texture BeyondLand::Palette(gfx::Device* device, Terrain& terrain) {
     td.format = gfx::Format::RGBA16F;
     palette_ = device_->CreateTarget(td);
   }
-  if (palette_) {
+  PaletteAgain(terrain);
+  return palette_;
+}
+
+void BeyondLand::PaletteAgain(Terrain& terrain) {
+  const gfx::Texture colours = palette_ ? terrain.GroundColours() : gfx::Texture{};
+  if (colours) {
     PaletteConstants c = {{sea_, highest_, terrain.HeightUnit(), 0}};
     device_->SetPipeline(palettePass_);
     device_->SetConstants(1, &c, sizeof c);
@@ -509,7 +515,6 @@ gfx::Texture BeyondLand::Palette(gfx::Device* device, Terrain& terrain) {
     device_->SetTexture(0, {});
     device_->SetTexture(1, {});
   }
-  return palette_;
 }
 
 void BeyondLand::PreparePipelines(gfx::Device* device) {

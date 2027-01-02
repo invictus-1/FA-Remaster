@@ -3061,7 +3061,7 @@ WorldPicture::CardMemoryEstimate WorldPicture::EstimateCardMemory(const CardMemo
                                 ? (1 - keep) * kTextures[detail] + (c.readAhead ? (1 - keepAhead) * kMadeAhead[detail] : 0)
                                 : 0;
   const double made = c.readAhead ? kMadeAhead[detail] * keepAhead : 0;
-  const double textures = kTextures[detail] * keep + kPlates[detail];
+  const double textures = kTextures[detail] * keep + (c.groundDetail ? kPlates[detail] : 0);  // (without Ground Detail the game's own)
   part("textures", "Textures", textures, large, textures);
   part("made_ahead", "Made ahead (what the armies may build)", made, large, made);
   const double world = kWorld - (streaming ? kFinest : 0);  // [meshstream] (the units' finest models only once near: with it)
