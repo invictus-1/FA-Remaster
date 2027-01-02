@@ -66,11 +66,17 @@ With FAF or without: ./install.sh --with-faf or ./install.sh --without-faf. If t
 Our remastered maps and units
 -----------------------------
 They are a download of their own, in packs; without them the game shows its own units, on its own maps.
-  ./get-art.sh --from <the folder you downloaded the packs into, or the address of their list packs.json>
+Open a terminal in this folder and run:
+
+  ./get-art.sh
+
 It says what it would take, how much that is and from where, and asks. Every file is checked against its sum before it is
 put here. Stopped half way, start it again: it goes on from there. It needs Python 3.8 or newer, which nearly every system has.
 --list only shows what there is, --full takes the full textures too (and later versions keep them), --check looks whether every
 file here is right, and says how to put a damaged one right.
+They come from @LIST@
+Packs you downloaded yourself: ./get-art.sh --from <the folder with packs.json and the .fapack files>.
+What is not in that folder is downloaded.
 
 A new version
 -------------

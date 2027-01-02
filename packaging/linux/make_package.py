@@ -102,6 +102,7 @@ def main():
     stamp = p.exe_stamp(exe)
     if not stamp:
         p.fail(f"{exe} carries no build stamp")
+    packs = p.release_list()  # (where this release's packs are: tools/fapack.py reads it in the manifest as "list")
     built = stamp.split(",")[0]
     if "-dirty" in stamp or "-dirty" in commit or p.git("diff", "--name-only", built, "HEAD", "--", *p.PGO_SOURCES).strip():
         p.fail(f"the program is from {built}, and this checkout ({commit}) has other sources: build it from a clean checkout of one commit")
@@ -172,7 +173,7 @@ def main():
     made = p.now_text()
     with open(os.path.join(HERE, "README.txt"), encoding="utf-8") as f:
         text = f.read()
-    for key, value in (("@COMMIT@", f"{commit} ({date})"), ("@STAMP@", stamp), ("@MADE@", made)):
+    for key, value in (("@COMMIT@", f"{commit} ({date})"), ("@STAMP@", stamp), ("@MADE@", made), ("@LIST@", packs)):
         text = text.replace(key, value)
     write_text(os.path.join(stage, "README.txt"), text)
     write_text(os.path.join(stage, "install.cfg"), CONFIG)  # (the program takes itself for an installed copy where this file is)
@@ -187,7 +188,7 @@ def main():
             bad.append(f"{rel}: {why}")
     if bad:
         p.fail("may not be in the package:\n  " + "\n  ".join(bad[:40]))
-    n, total = p.write_manifest(stage, commit, date, made, {"program_stamp": stamp, "system": "linux-x86_64"})
+    n, total = p.write_manifest(stage, commit, date, made, {"program_stamp": stamp, "system": "linux-x86_64", "list": packs})
     for f in PROGRAMS:
         os.chmod(os.path.join(stage, f), 0o755)
     p.say(f"staged {stage}: {n} files, {total / 1e6:.1f} MB")
