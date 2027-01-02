@@ -210,6 +210,7 @@ bool World::Open(const std::string& mapPath, const Options& options, std::string
   // [mapwater] and its water's own colours (map_water.h), by which the water's pipelines are made
   meshes.finishes = PropFinishes{};
   water.colours = waterColoursWanted;  // (the map tool's; else none)
+  waterColoursOwn_ = {}, std::fill(groundTimesOwn_, groundTimesOwn_ + 3, 1.0f);  // [ownlight]
   if (mapOverlay && !legacyMap && mapPath.find_last_of('/') != std::string::npos) {
     auto read = [&](const char* name) {  // ("": none)
       if (overlayFrom.empty()) return vfs_->ReadFile(mapPath.substr(0, mapPath.find_last_of('/') + 1) + "overlay/" + name).value_or(std::string());

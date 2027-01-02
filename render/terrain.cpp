@@ -2528,14 +2528,13 @@ bool Terrain::ApplyLooks() {  // [layerlooks]
     albedo_[9] = mark_ ? mark_ : albedoCopy_[9] ? albedoCopy_[9] : albedoOwn_[9];
     if (mark_) albedoScale_[9] = static_cast<float>(side);
   }
+  const bool hadColours = static_cast<bool>(groundColours_);
   if (groundColours_) device_->Destroy(groundColours_);  // (made again by the layers as they are now)
   groundColours_ = {};
-  // [ownlight] (the map tool's own changes of `looks` leave the ground's colours as they were made, as before)
+  if (hadColours) GroundColours();  // [ownlight] (at once: the next to ask may be inside a pass, and this dispatches)
   const bool other = !std::equal(groundTimes, groundTimes + 3, groundTimesNow_);
   std::copy(groundTimes, groundTimes + 3, groundTimesNow_);
-  if (!other || !groundColours_) return false;
-  FillGroundColours();
-  return true;
+  return other;
 }
 
 std::vector<std::string> Terrain::MaterialNames() const {
@@ -2569,11 +2568,7 @@ gfx::Texture Terrain::GroundColours() {
   td.height = std::max(map_->height / 2, 1);
   td.format = gfx::Format::RGBA8;
   groundColours_ = device_->CreateTarget(td);
-  if (groundColours_) FillGroundColours();
-  return groundColours_;
-}
-
-void Terrain::FillGroundColours() {
+  if (!groundColours_) return {};
   const MapData& m = *map_;
   TerrainConstants c = {};
   c.mapSize[0] = static_cast<float>(m.width);
@@ -2588,9 +2583,10 @@ void Terrain::FillGroundColours() {
   device_->SetTexture(3, maskHigh_);
   for (int i = 0; i < 10; ++i) device_->SetTexture(6 + i, albedo_[i]);
   device_->SetStorage(0, groundColours_);
-  device_->Dispatch(static_cast<uint32_t>((std::max(m.width / 2, 1) + 7) / 8), static_cast<uint32_t>((std::max(m.height / 2, 1) + 7) / 8), 1);
+  device_->Dispatch(static_cast<uint32_t>((td.width + 7) / 8), static_cast<uint32_t>((td.height + 7) / 8), 1);
   device_->SetStorage(0, {});
   for (int i = 0; i < 16; ++i) device_->SetTexture(i, {});
+  return groundColours_;
 }
 
 gfx::Texture Terrain::GroundKinds() {

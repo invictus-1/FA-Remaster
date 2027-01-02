@@ -46,7 +46,7 @@ class Terrain {
   bool stockGround = false;  // the game's own ground: remap.json's entry for the map not taken (Load)
   // [ownlight] A factor on every layer's tint now (World::Begin; map_water.h): all 1: as `looks` say.
   float groundTimes[3] = {1, 1, 1};
-  // True when groundTimes has changed since the last call and the ground's colours (GroundColours), made before, were made again.
+  // True when groundTimes has changed since the last call (what was made of the ground's colours is to be made again).
   bool ApplyLooks();
   // [sculpt] (the map tool's) Ground laid over with red: one byte a vertex of the map, not 0: marked; empty: none. Taken by the
   // next ApplyLooks, and shown in the wide tint's place (the tenth layer).
@@ -445,7 +445,6 @@ class Terrain {
   bool EditLayer(int i, const LayerLook& l, bool normals, gfx::Texture* copy);
   float albedoScaleOwn_[10] = {}, normalScaleOwn_[9] = {};
   float groundTimesNow_[3] = {1, 1, 1};  // [ownlight]
-  void FillGroundColours();
   LayerLooks looksNow_;
   bool softBlendOwn_ = false;
   std::vector<uint8_t> marked_;  // [sculpt]
