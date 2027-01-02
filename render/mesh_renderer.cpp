@@ -3206,7 +3206,7 @@ void MeshRenderer::DrawItems(const View& view, gfx::Texture environment, bool sh
       float work = 0;
       const bool part = parted && !depthOnly && (PlainUnit(lod) || PlainScenery(lod));
       const int first = part ? Standing(lod, items_[at].entry->instance) : 3;
-      const bool burns = plants && !shadowPass && (lod->sway > 0 || (lod->wreck && lod->leaves)), past = burns && PastBurns(items_[at].entry->instance);  // [plants]
+      const bool burns = plants && !shadowPass && lod->sway > 0 && !items_[at].entry->model->simTree, past = burns && PastBurns(items_[at].entry->instance);  // [plants]
       while (at + n < items_.size() && items_[at + n].lod == lod && items_[at + n].near == near && items_[at + n].card < 0 && n < kMaxInstances) {
         if (part && Standing(lod, items_[at + n].entry->instance) != first) break;
         if (burns && PastBurns(items_[at + n].entry->instance) != past) break;  // [plants] (a draw has one answer: RecordRuns)
@@ -3906,10 +3906,10 @@ void MeshRenderer::DrawSwayMotion(const View& view, const Mat4& now, const Mat4&
   for (size_t at = 0; at < swayItems_.size();) {
     const ModelLod* lod = swayItems_[at].lod;
     size_t n = 0;
-    const bool past = plants && PastBurns(swayItems_[at].entry->instance);  // [plants] (as DrawItems parts them)
+    const bool burns = plants && !swayItems_[at].entry->model->simTree, past = burns && PastBurns(swayItems_[at].entry->instance);  // [plants] (as DrawItems parts them)
     while (at + n < swayItems_.size() && swayItems_[at + n].lod == lod && n < most) {
       const MotionItem& item = swayItems_[at + n];
-      if (plants && PastBurns(item.entry->instance) != past) break;
+      if (burns && PastBurns(item.entry->instance) != past) break;
       batch_[n] = item.entry->instance;
       batch_[n].bones[0] = item.bones;
       ++n;
