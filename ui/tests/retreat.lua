@@ -196,19 +196,30 @@ ForkThread(function()
 
     -- a ship with a place for one aircraft, sent off while one flies to it: that one is not forgotten
     -- (the platform is full, so the fifth and the sixth go to the cruiser / the spot)
+    waited = 0
+    while waited < 60 do  -- (the ones before mended and gone from the platform)
+        local busy = false
+        for _, row in moho64ui_RetreatHurt(1.1) do if row.way == 'air' and row.busy then busy = true end end
+        if not busy then break end
+        WaitSeconds(1)
+        waited = waited + 1
+    end
     local full = {}
     for i = 1, 4 do full[i] = make(army, "uea0103", padx + 3 * i, padz + 30, "full" .. i) end
     for i = 1, 4 do health(full[i], 0.2) end
     WaitSeconds(1.5)
+    check("four aircraft to the platform's four places", kind(full[1]) .. kind(full[2]) .. kind(full[3]) .. kind(full[4]), "DockDockDockDock")
     local fifth = make(army, "uea0103", padx, padz + 40, "fifth")
     health(fifth, 0.2)
     WaitSeconds(1.5)
     check("a fifth aircraft while four are on their way to four places: to the spot", kind(fifth), "Move")
-    local far = make(army, "ueb5202", p[1] + sx * 100, p[3] + sz * 60, "far")
+    local farx, farz = at(0, 100)
+    local far = make(army, "ueb5202", farx, farz, "far")
+    check("the second platform stands on dry land", far:GetPosition()[2] > 17.6, true)  -- (one under water is none)
     local sixth = make(army, "uea0103", padx, padz + 44, "sixth")
     health(sixth, 0.2)
     WaitSeconds(1.5)
-    check("a second platform: the sixth goes to that one", kind(sixth) .. " " .. tostring(toward(sixth, p[1] + sx * 100, p[3] + sz * 60, 8)), "Dock true")
+    check("a second platform: the sixth goes to that one", kind(sixth) .. " " .. tostring(toward(sixth, farx, farz, 8)), "Dock true")
     ExecLuaInSim('RetreatKill', { far:GetEntityId() })
     WaitSeconds(5)
     check("its platform destroyed on the way: it goes on to the other or the spot", kind(sixth) ~= "none" or sixth:GetHealth() > sixth:GetMaxHealth() * 0.45, true)
