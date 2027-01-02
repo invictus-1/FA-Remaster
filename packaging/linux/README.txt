@@ -1,6 +1,7 @@
 Linux test version, still young: you may find some bugs
 =======================================================
-I tested it on one laptop with an NVIDIA card (GTX 1050 Ti). Intel graphics were tried with 1.0 only, AMD cards not at all.
+I tested it on one laptop: with its NVIDIA card (GTX 1050 Ti), and with the Intel graphics in its processor (UHD 630) at the
+preset Low. AMD cards have not been tried at all.
 If you spot something, please report it: https://github.com/invictus-1/FA-Remaster/issues
 
 
