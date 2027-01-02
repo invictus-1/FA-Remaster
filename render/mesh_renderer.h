@@ -678,18 +678,26 @@ class MeshRenderer {
     mutable std::atomic<bool> wanted{false};
     gfx::Pipeline made;
     bool asked = false, ready = false, failed = false;
-    // [leanscenery] the same again without all that only a unit has (PlainScenery), for the map's trees and rocks
-    mutable std::atomic<bool> wantedScenery{false};
-    gfx::Pipeline madeScenery;
-    bool askedScenery = false, readyScenery = false, failedScenery = false;
+    // [leanscenery] the same again for what is as it stands: 0 the map's trees and rocks (PlainScenery: without all that only a unit has), 1 units
+    // (PlainUnit: finished, whole, no shield up; without what only the others show)
+    struct Own {
+      mutable std::atomic<bool> wanted{false};
+      gfx::Pipeline made;
+      bool asked = false, ready = false, failed = false;
+    } own[2];
   };
   std::deque<LeanOne> leanOnes_;
-  bool leanSceneryTold_ = false, leanScenery_ = true;
-  // [leanscenery] Whether a level is drawn by what SceneryOnly (mesh_renderer.cpp) leaves in; whether an instance is as the map's own stand:
-  // finished, no shield, no wear, no scars, not glowing; and the models of which the card was given one that is not.
+  bool leanOwnTold_[2] = {}, leanScenery_ = true;
+  // [leanscenery] Whether a level is drawn by what AsItStandsOnly (mesh_renderer.cpp) leaves in; whether an instance is as the map's own stand:
+  // finished, no shield, no wear, no scars, not glowing (a unit: its snow and its belt may be there); and the models of which the card was given one
+  // that is not.
   static bool PlainScenery(const ModelLod* l) {
     return Plain(l) && !l->vertexNormals && !l->teamMask && !l->border && !l->wreck && !l->chrome && !l->scrolling && !l->heatMask && !l->unitLook && !(l->alphaCut < 0);
   }
+  static bool PlainUnit(const ModelLod* l) {
+    return Plain(l) && !l->vertexNormals && l->teamMask && !l->border && !l->wreck && !l->chrome && !l->leaves && !l->heatMask && !l->unitLook && !(l->alphaCut < 0);
+  }
+  static bool UnitAsItStands(const Instance& n) { return n.color[3] == 1 && n.bones[3] >= 0 && n.wear[1] == 0 && n.wear[2] == 0; }
   static bool AsItStands(const Instance& n) {
     return n.color[3] == 1 && n.bones[1] >= 0 && n.bones[3] >= 0 && n.wear[1] == 0 && n.wear[2] == 0 && n.wear[3] < 0;
   }
@@ -705,11 +713,11 @@ class MeshRenderer {
       }
     return p;
   }
-  gfx::Pipeline LeanSceneryOf(gfx::Pipeline p) const {  // [leanscenery] (none: not there yet)
+  gfx::Pipeline LeanOwnOf(gfx::Pipeline p, int k) const {  // [leanscenery] (none: not there yet)
     for (const LeanOne& l : leanOnes_)
       if (l.of == p.id) {
-        if (l.readyScenery) return l.madeScenery;
-        l.wantedScenery.store(true, std::memory_order_relaxed);
+        if (l.own[k].ready) return l.own[k].made;
+        l.own[k].wanted.store(true, std::memory_order_relaxed);
         break;
       }
     return {};
