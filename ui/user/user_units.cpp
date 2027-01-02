@@ -2080,8 +2080,11 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
   // 0x820f49 of SCommandModeData::HandleEvent) and gives the RALLYPOINT units ISSUE_FactoryCommand (0x8b0b30; its
   // calls at 0x8208f9, 0x820d64, 0x820da7, 0x820dcb, 0x820fd9), the others ISSUE_Command. (Until then ours took
   // "FACTORY and STRUCTURE", inferred: the same units in the game's and FAF's 607 blueprints, every one of which
-  // has RALLYPOINT exactly when it is both; a mod's unit may differ.) INFERRED still: that every order of the
-  // world's clicks but a building order goes that way (which of the five calls each order takes is not read).
+  // has RALLYPOINT exactly when it is both; a mod's unit may differ.) INFERRED still: that the other orders of the
+  // world's clicks go that way (which of the five calls each order takes is not read). Not a building order, and not
+  // the Guard of a unit: none of the five calls lies in that case (0x82012f..0x820367, ISSUE_Command alone), and in
+  // real replays a factory's Guard of another factory is an IssueCommand 40 times to 1. It is the factory itself that
+  // helps, building from the other's queue; as its rally order only what it built went to guard the other.
   // A Guard of a structure (SCommandModeData::HandleEvent's Guard case 0x82012f..0x820367, READ 2026-10-21): when the
   // unit under the cursor has a blueprint and is in STRUCTURE (0x82018e), the selection is split by the category
   // REBUILDER (SplitSelectionByRebuilderCategory 0x81e9e0): the others get the Guard of the unit, the REBUILDERs a
@@ -2096,6 +2099,7 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
     if (it != Store(L).units.end() && !it->second->view.blueprint.empty() && InCategory(L, it->second.get(), "STRUCTURE"))
       structure = it->second.get();
   }
+  const bool rallies = type != CommandType::BuildMobile && !(type == CommandType::Guard && entity != 0xffffffffu);
   std::vector<uint32_t> factories, others, rebuilders;
   std::vector<UserUnit*> guarding, rebuilding;  // (each order's units, as the script hears them)
   for (UserUnit* u : units) {
@@ -2104,7 +2108,7 @@ bool IssueOrder(lua_State* L, const std::string& order, float x, float y, float 
       continue;
     }
     guarding.push_back(u);
-    (type != CommandType::BuildMobile && InCategory(L, u, "RALLYPOINT") ? factories : others).push_back(u->view.id);
+    (rallies && InCategory(L, u, "RALLYPOINT") ? factories : others).push_back(u->view.id);
   }
   if (structure) d.blueprint = rally.blueprint = structure->view.blueprint;
   // (remembered until the queues show it: SiteMeetsOrdered; an order without units is in no queue)
