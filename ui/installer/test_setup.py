@@ -33,7 +33,7 @@ SHOTS = ["welcome", "welcome_unfolded", "checks_pass", "checks_faf_missing", "ch
          "failed", "failed_part", "uninstall_confirm", "uninstall_no_install", "uninstall_left", "options_textures_standard", "options_textures_full",
          "options_add_full", "installing_rebuilding", "done_standard", "done_full", "options_beside", "options_missing", "installing_add_full",
          "installing_placing", "done_beside", "uninstall_done",
-         "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_no_net", "launcher_no_faf", "launcher_said",
+         "launcher_home", "launcher_looking", "launcher_new_version", "launcher_newer_parts", "launcher_new_part", "launcher_no_net", "launcher_no_faf", "launcher_said",
          "launcher_starting", "launcher_parts", "launcher_parts_no_list", "launcher_news", "launcher_help", "launcher_help_damaged",
          "launcher_help_fine", "launcher_help_back", "launcher_updating", "launcher_checking", "launcher_failed"]
 LAUNCHER = "FA Remastered Launcher.exe"  # (install.h kLauncherName)
@@ -2599,7 +2599,7 @@ def pack2_tests(W, base_exe, faf, logs, inst):
         check("p2 15: asked for by name: refused in words, nothing taken", c2 != 0 and sorted(f for f in os.listdir(os.path.join(t6, "packs")) if f.endswith(".json")) == here and "needs a newer FA Remastered than this one" in log_text(os.path.join(pl, "prog2.log")), f"exit {c2}")
         for p in full:
             if p["name"] == "ut3":
-                p["needs_program"] = 12
+                p["needs_program"] = PROGRAM
         write(lp, json.dumps({**doc, "packs": [], "packs_all": full}).encode())
         c3, _ = run(sdx, *std, "/dir=" + t6, "/faf=" + faf, "/list=" + srv.list, "/packs=whole", "/log=" + os.path.join(pl, "prog3.log"))
         vc, _ = verify_text(t6)
@@ -2682,6 +2682,10 @@ def round4_tests(W, setup, base_exe, faf, logs, inst):
           c0 == 0 and c1 == 0 and "program: 12 of 12 files already in place" in l1 and plan1 and plan1.group(1) == "2" and ren1 and ren1.group(1) == "4"
           and c2 == 0 and "program: 11 of 12 files already in place" in l2 and snap2 == snap and "missing 0, changed 0" in vo,
           f"exits {c0} {c1} {c2}; plan {plan1.group(1) if plan1 else '?'} items, {ren1.group(1) if ren1 else '?'} renames")
+
+
+# The number of this release's program, as the setup knows it.
+PROGRAM = int(re.search(r"constexpr int kProgram = (\d+);", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "install.h"), encoding="utf-8").read()).group(1))
 
 
 def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
@@ -2781,16 +2785,16 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     st = os.path.join(k, "stage")
     make_stage(st, v2, date="2027-01-12", commit="abcdef000012")
     m = json.load(open(os.path.join(st, "manifest.json"), encoding="utf-8"))
-    write(os.path.join(st, "manifest.json"), json.dumps(dict(m, program=12)).encode())
+    write(os.path.join(st, "manifest.json"), json.dumps(dict(m, program=PROGRAM)).encode())
     s12 = os.path.join(k, "v12", "FARemasteredSetup.exe")
     build_setup.append_payload(base_exe, st, s12, W)
     new_, over = os.path.join(k, "test-new.fapack"), os.path.join(k, "test-over.fapack")
-    hand_pack(new_, "test-new", "units", {"units/N/n.bin": rb(30000)}, more={"needs_program": 12, "title": "The new ones"}, fmt="fapack 3")
+    hand_pack(new_, "test-new", "units", {"units/N/n.bin": rb(30000)}, more={"needs_program": PROGRAM, "title": "The new ones"}, fmt="fapack 3")
     hand_pack(over, "test-over", "units", {"units/O/o.bin": rb(20000)}, more={"requires": ["test-new"]})
     c, out = publish("--packs", packs["u2"], packs["m"], new_, over, "--setup", s12, "--out", os.path.join(k, "pub"))
     lp = os.path.join(k, "pub", "packs.json")
     doc = json.load(open(lp, encoding="utf-8"))
-    check("ahead: the list says which program the pack needs", c == 0 and [p.get("needs_program") for p in doc["packs"] if p["name"] == "test-new"] == [12], out.strip()[-160:])
+    check("ahead: the list says which program the pack needs", c == 0 and [p.get("needs_program") for p in doc["packs"] if p["name"] == "test-new"] == [PROGRAM], out.strip()[-160:])
     t9 = fresh("ahead")
     names = lambda t: sorted(f[:-5] for f in os.listdir(os.path.join(t, "packs")) if f.endswith(".json"))
     snap = snapshot(t9)
@@ -2799,7 +2803,14 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
     c, _ = run(dev, *std, "/dir=" + t9, "/faf=" + faf, "/offline", "/packs=test-new", "/log=" + lg("ahead_alone"))
     check("ahead: the pack alone over an older program: refused in words, nothing changed", c != 0 and "update first" in log_text(lg("ahead_alone")) and snapshot(t9) == snap, f"exit {c}")
     c = act(t9, "ahead_up", "/update", "/list=" + lp)
+    told = "the part test-new came with this version and is not here"
+    c3 = act(t9, "ahead_told", "/update", "/list=" + lp)
+    check("ahead: an update leaves out a part that is new with the version; the new launcher names it, and takes nothing by itself", c3 == 0 and
+          told not in log_text(lg("ahead_up")) and told in log_text(lg("ahead_told")) and "nothing to do" in log_text(lg("ahead_told")) and names(t9) == ["test-maps", "test-units"],
+          f"exit {c3}; {names(t9)}")
     c2, _ = run(s12, *std, "/dir=" + t9, "/faf=" + faf, "/list=" + lp, "/packs=all", "/log=" + lg("ahead_all"))
+    act(t9, "ahead_quiet", "/update", "/list=" + lp)
+    check("ahead: and once it is here it is not named any more", "came with this version" not in log_text(lg("ahead_quiet")))
     check("ahead: with the newer program: taken; its record is of the form every launcher reads", c == 0 and c2 == 0 and names(t9) == ["test-maps", "test-new", "test-over", "test-units"] and verified(t9)
           and json.load(open(os.path.join(t9, "packs", "test-new.json"), encoding="utf-8"))["format"] == "fapack 2", f"exits {c} {c2}; {names(t9)}")
     rec = os.path.join(t9, "packs", "test-over.json")
@@ -2821,7 +2832,7 @@ def launcher_tests(W, base_exe, rel_exe, faf, game, logs, inst, rb):
           and gone(t9, "units/N/n.bin", "units/O/o.bin") and "Taken away, as it needs the newer version: The new ones, test-over" in log_text(lg("ahead_back")), f"exit {c}; {names(t9)}")
     # (a repair there: a damaged part whose listed version needs the newer program is named and left, the others are put right)
     lp2 = os.path.join(k, "pub", "packs_maps12.json")
-    write(lp2, json.dumps({**doc, "packs": [dict(p, needs_program=12) if p["name"] == "test-maps" else p for p in doc["packs"]]}).encode())
+    write(lp2, json.dumps({**doc, "packs": [dict(p, needs_program=PROGRAM) if p["name"] == "test-maps" else p for p in doc["packs"]]}).encode())
     write(os.path.join(t9, "maps", "M", "m.bin"), b"broken"), write(os.path.join(t9, "units", "T1", "b.bin"), b"broken")
     c = act(t9, "ahead_repair", "/repair", "/list=" + lp2)
     check("ahead: a repair leaves and names the part that needs the newer program, and puts the other right", c == 0 and "The part test-maps was left as it is" in log_text(lg("ahead_repair"))

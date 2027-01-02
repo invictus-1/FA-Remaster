@@ -320,7 +320,7 @@ def readme_text(commit, date, made, stamp):
 
 # The number of the program a release brings (1.2: 12, 1.3: 13), on both systems: a pack says with "needs_program" which it needs at
 # least. The setup knows its own from ui/installer/install.h (kProgram: the same number, test_packs2.py looks).
-PROGRAM = 12
+PROGRAM = 13
 
 
 def write_manifest(stage, commit, date, made, extra):

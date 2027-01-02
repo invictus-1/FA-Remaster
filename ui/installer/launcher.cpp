@@ -135,6 +135,8 @@ Offer LookForUpdate(const PackList& list, const std::vector<Choice>& choices, co
         if (c.listed && c.state == Choice::Update) {
             o.parts.push_back(c.name);
             want += (want.empty() ? "" : ",") + c.name;
+        } else if (c.listed && c.state == Choice::New && c.group.empty() && installed.program == kProgram && c.lp.needs_program == kProgram) {
+            o.fresh.push_back(c.name);
         }
     // (with what they need that is not here yet, as PlanAct takes it: said before the click, not met in the download)
     if (!want.empty())
@@ -194,6 +196,7 @@ Plan PlanAct(const Act& act, const PackList* list, const std::vector<Choice>& ch
     }
     std::string want;
     const Offer of = LookForUpdate(*list, choices, have);
+    for (auto& n : of.fresh) Log("launcher: the part %s came with this version and is not here", n.c_str());
     p.program = act.kind == Act::Update && of.program;
     for (auto& n : act.kind == Act::Update ? of.parts : act.names) want += (want.empty() ? "" : ",") + n;
     if (!want.empty()) {

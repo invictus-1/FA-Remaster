@@ -79,6 +79,18 @@ void PageHome(Draw& d) {
         d.Text(plain ? L"The original game, its own AIs and M28AI." : L"FAF's units, balance and mods, with M28AI.",
                D2D1::RectF(kL, 418, 528, 440), F_Small, C(kGrey));
     }
+    if (!offer && a.list_state == 1 && !a.offer.fresh.empty()) {
+        // A part that came with this version and is not here (an update takes only what was there): its name, and the way to it.
+        const D2D1_RECT_F p = D2D1::RectF(560, 376, kR, 492);
+        d.Fill(p, 12, C(kPanel, 0.90f));
+        d.Stroke(D2D1::RectF(p.left + 0.5f, p.top + 0.5f, p.right - 0.5f, p.bottom - 0.5f), 11.5f, C(kLine), 1);
+        d.Text(a.offer.fresh.size() == 1 ? L"NEW PART" : L"NEW PARTS", D2D1::RectF(p.left + 24, p.top + 16, p.right - 24, p.top + 32), F_SmallBold, C(kAccent));
+        std::wstring what = std::to_wstring(a.offer.fresh.size()) + L" came with this version";
+        for (auto& c : a.choices)
+            if (a.offer.fresh.size() == 1 && c.name == a.offer.fresh[0]) what = c.title + L", " + HumanBytesW(c.download_bytes);
+        d.Text(what, D2D1::RectF(p.left + 24, p.top + 36, p.right - 24, p.top + 56), F_Small, C(kText));
+        Button(d, kIdNewPart, D2D1::RectF(p.left + 24, p.bottom - 46, p.left + 164, p.bottom - 14), L"See the parts", Btn::Secondary);
+    }
     if (!offer) return;
     // The new version: what it is, what it brings, one click.
     const D2D1_RECT_F p = D2D1::RectF(560, 100, kR, 492);

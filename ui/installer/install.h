@@ -108,7 +108,7 @@ bool StampOf(const std::wstring& p, FileStamp& s);  // false: no plain file is t
 
 // The number of this release's program (1.2: 12, 1.3: 13; before 1.2 none was told). The Linux package's manifest.json says the
 // same under "program".
-constexpr int kProgram = 12;
+constexpr int kProgram = 13;
 
 struct PackInfo {
     std::wstring path;
