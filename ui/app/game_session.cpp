@@ -1465,7 +1465,8 @@ void StampOrdersAfterDefeat(lua_State* L) {
 
 // A new game's options (the table on the stack's top): in our own order the computer players of a mod that asks for it
 // (a think.lua in its folder: our variant of M28AI) think apart, one script state a team, all at the same time
-// (RemasterThinkApart = "teams"; docs/deviations.md 36). It goes with the mod and has no row of its own. In the options it
+// (RemasterThinkApart = "teams2": from two teams on; docs/deviations.md 36. "teams", from three on, is the word of 1.0 to 1.2:
+// a game that holds it keeps it). It goes with the mod and has no row of its own. In the options it
 // is in the record and in a save; one made without it plays as it was made. What the options hold already stands, but a
 // network game has none for now (every client takes it out alike). `mods`: the launch's list of mods, a stack index.
 // Not in a mission (the engine would pass it over there: replay.cpp ScenarioThinkApart), nor on a PC with too little memory:
@@ -1527,7 +1528,7 @@ void StampThinkApart(lua_State* L, int mods, bool network, bool mission, const s
     }
   }
   lua_pushstring(L, "RemasterThinkApart");
-  lua_pushstring(L, "teams");
+  lua_pushstring(L, "teams2");
   lua_rawset(L, options);
 }
 }  // namespace

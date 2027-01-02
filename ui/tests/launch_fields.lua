@@ -54,9 +54,10 @@ if thinks then
     for _, one in { { "20 km", "/maps/scmp_009/scmp_009_scenario.lua", 15 }, { "80 km", "/maps/scmp_030/scmp_030_scenario.lua", 23 }, { "no scenario file", nil, 23 } } do
         local wanted = memory >= one[3]
         check("the mod that asks for it, " .. memory .. " GB, " .. one[1] .. ": " .. (wanted and "written" or "not written"),
-            launch("the mod that asks, " .. one[1], {}, { plain, thinks }, one[2]).RemasterThinkApart, wanted and 'teams' or nil)
+            launch("the mod that asks, " .. one[1], {}, { plain, thinks }, one[2]).RemasterThinkApart, wanted and 'teams2' or nil)
     end
     check("what the launch brought stands", launch("its own word", { RemasterThinkApart = 'off' }, { thinks }).RemasterThinkApart, 'off')
+    check("the word of 1.0 to 1.2 too", launch("the older word", { RemasterThinkApart = 'teams' }, { thinks }).RemasterThinkApart, 'teams')
     -- (the original's order: nothing; `launch` checks for our order, so by hand)
     local info = { scenarioInfo = { file = "/maps/not_there/not_there_scenario.lua", Options = { RemasterSimOrder = 'original' } }, teamInfo = {}, scenarioMods = { thinks } }
     pcall(LaunchSinglePlayerSession, info)
