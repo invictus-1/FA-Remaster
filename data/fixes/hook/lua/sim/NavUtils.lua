@@ -48,3 +48,11 @@ function PathToWithThreatThreshold(layer, origin, destination, aibrain, threatFu
     end
     return path, reason, distance, threats, count
 end
+
+-- A game made with 1.3 or later goes on from here with /lua/fixes/sim/NavUtils.lua (docs/deviations.md 37).
+-- A game of 1.0 to 1.2 never reads that file, and nothing is added here that makes an object of its own, as a function or a
+-- table would, even in a branch that does not run: their serials decide the order of some walks, and the recordings of those
+-- games would drift.
+if rawget(_G, 'Remastered') and (Remastered.OrderVersion or 0) >= 3 then
+    PathToWithThreatThreshold = import('/lua/fixes/sim/navutils.lua').Extend(PathToWithThreatThreshold)
+end
