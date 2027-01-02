@@ -431,9 +431,30 @@ def fetch_list(src):
             at = part_source(base, q["url"])
             if "\0" in at or is_url(base) and not (is_url(at) and urllib.parse.urlsplit(at).hostname):
                 raise ValueError(f"no address: {q['url']!r}")
+        if not is_url(base):
+            beside_or_far(doc, base)
     except (TypeError, ValueError, AttributeError, OverflowError, RecursionError) as e:
         raise FetchError(EXIT_LIST, f"the list {src} is not one this script can use: {e}")
     return doc, base
+
+
+def beside_or_far(doc, base):
+    """A list read from disk: a part that lies beside it (its name and size) is taken there, whatever its address; one that does
+    not is fetched: from its own address, or, where that is a bare name, from beside the list's place on the net ("at", written
+    by package.py publish). Every part beside the list: nothing is downloaded. ("far": where a part that lies here can be had if its
+    sum turns out wrong: an earlier release's part of a large pack has the same name and size.)"""
+    at = doc.get("at", "")
+    if at and not (isinstance(at, str) and is_url(at) and safe_address(at) and urllib.parse.urlsplit(at).hostname):
+        raise ValueError(f"its own address is not an https one: {at!r}")
+    for q in (q for p in doc["packs"] for q in p["parts"]):
+        far = q["url"] if is_url(q["url"]) else urllib.parse.urljoin(at, q["url"]) if at else ""
+        here = part_source(base, urllib.parse.quote(q["name"]) if is_url(q["url"]) else q["url"])
+        if os.path.isfile(here) and os.path.getsize(here) == q["bytes"]:
+            if is_url(q["url"]):
+                q["url"] = urllib.parse.quote(q["name"])
+            q["far"] = far
+        elif far:
+            q["url"] = far
 
 
 def check_list(doc, src):
@@ -624,7 +645,8 @@ def hash_part(path, size, sha, whole):
 def get_part(q, src, work, whole, prog):
     """One part, downloaded (or found already downloaded), checked, and renamed from .partial to its name. A part
     that is wrong is downloaded again ONCE from zero; wrong again, it is an error naming it, and its .partial removed
-    (this command's own download). A part of a list read from disk is checked and read where it lies, not copied.
+    (this command's own download). A part of a list read from disk is checked and read where it lies, not copied; one that
+    is not the list's is left alone, and the right one downloaded where its address is known (q["url"] is that one then).
     Returns the pack's sha256 so far with this part in, and (the part's file, its mark)."""
     if not is_url(src):
         try:
@@ -632,6 +654,17 @@ def get_part(q, src, work, whole, prog):
             w = hash_part(src, q["bytes"], q["sha256"], whole)
         except OSError as e:
             raise FetchError(EXIT_PART, f"{q['name']}: {e}")
+        if not w and q.get("far"):
+            say(f"  {q['name']}: the file beside the list is another release's, or damaged (left as it is): downloading the right one")
+            q["url"] = src = q.pop("far")
+            size = q["bytes"]
+            for n in (q["name"], q["name"] + ".partial"):
+                with contextlib.suppress(OSError):
+                    size = min(size, max(0, q["bytes"] - os.path.getsize(os.path.join(work, n))))
+            if size > free_bytes(work):
+                raise FetchError(EXIT_SPACE, f"{q['name']}: needs {size_text(size)}, {size_text(free_bytes(work))} free")
+            prog.total += size
+            return get_part(q, src, work, whole, prog)
         if not w:
             raise FetchError(EXIT_PART, f"{q['name']}: {src} is not the list's (size {size}, the list's {q['bytes']}, or its "
                                         f"sha256): not installed")
@@ -1262,6 +1295,7 @@ def fetch_pack(p, base, into, work, keep, again=False):
         say(f"{name}: up to date (packs/{name}.json has its sha256)")
         return f"{name}: up to date"
     parts = p["parts"]
+    far = any(is_url(part_source(base, q["url"])) for q in parts)
     to_get = bytes_to_get(p, base, work)
     drive = lambda x: os.path.splitdrive(os.path.realpath(x))[0].lower()
     needs = {}
@@ -1273,7 +1307,7 @@ def fetch_pack(p, base, into, work, keep, again=False):
         if need > free:
             raise FetchError(EXIT_SPACE, f"{name}: needs {need / 1e6:.1f} MB on {d or at} ({to_get / 1e6:.1f} MB of parts still to "
                                          f"download, {p['installed_bytes'] / 1e6:.1f} MB installed), {free / 1e6:.1f} MB free: nothing done")
-    say(f"{name}: {len(parts)} parts, {p['bytes'] / 1e6:.1f} MB{f' ({to_get / 1e6:.1f} MB to download)' if is_url(base) else ''}, "
+    say(f"{name}: {len(parts)} parts, {p['bytes'] / 1e6:.1f} MB{f' ({to_get / 1e6:.1f} MB to download)' if far else ''}, "
         f"{p['installed_bytes'] / 1e6:.1f} MB installed")
     prog = Progress(to_get)
     whole = hashlib.sha256()
@@ -1283,6 +1317,7 @@ def fetch_pack(p, base, into, work, keep, again=False):
         whole, at = get_part(q, part_source(base, q["url"]), work, whole, prog)
         files.append(at)
     dt_get = time.time() - t0
+    far = any(is_url(part_source(base, q["url"])) for q in parts)  # (one beside the list may have been wrong)
     if whole.hexdigest() != p["sha256"]:
         raise FetchError(EXIT_PACK, f"{name}: every part is right but the whole is not the list's sha256 (the list is wrong): "
                                     f"nothing installed; the parts are kept")
@@ -1293,9 +1328,9 @@ def fetch_pack(p, base, into, work, keep, again=False):
         for q, (at, _) in zip(parts, files):  # (only this pack's own downloaded parts, in the work folder: never a list's on this PC)
             if is_url(part_source(base, q["url"])):
                 os.remove(at)
-    got = f"; downloaded {prog.done / 1e6:.1f} MB in {dt_get:.1f} s ({prog.done / 1e6 / max(dt_get, 1e-3):.1f} MB/s)" if is_url(base) else ""
+    got = f"; downloaded {prog.done / 1e6:.1f} MB in {dt_get:.1f} s ({prog.done / 1e6 / max(dt_get, 1e-3):.1f} MB/s)" if far else ""
     line = (f"{name}: installed {n} files, {nbytes / 1e6:.1f} MB{got}, checked and installed in {dt_inst:.1f} s"
-            f"{'; parts kept' if keep and is_url(base) else ''}")
+            f"{'; parts kept' if keep and far else ''}")
     say(line)
     return line
 
@@ -1406,6 +1441,17 @@ def program_here(into):
         return 0
 
 
+def own_list(into):
+    """The address of the list this program was released with (manifest.json "list", since 1.3), or "": the maps and units that
+    fit it, where the newest release's may need a newer program."""
+    try:
+        with open(os.path.join(into, "manifest.json"), encoding="utf-8") as f:
+            at = json.load(f).get("list", "")
+        return at if isinstance(at, str) and is_url(at) else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def leave_newer(doc, program):
     """Takes out of the list what needs a newer program than this one ("needs_program"), and what requires it. Their names."""
     out = {p["name"] for p in doc["packs"] if p.get("needs_program", 0) > program}
@@ -1427,7 +1473,7 @@ def cmd_get(a):
     into = os.path.abspath(a.into)
     if not os.path.isfile(os.path.join(into, "manifest.json")):
         sys.exit(f"{into} is not the folder of FA Remastered (no manifest.json in it).")
-    src = a.from_ or (os.path.join(into, LIST_NAME) if os.path.isfile(os.path.join(into, LIST_NAME)) else "")
+    src = a.from_ or (os.path.join(into, LIST_NAME) if os.path.isfile(os.path.join(into, LIST_NAME)) else own_list(into))
     if not src:
         sys.exit("Say where the packs are: --from <the folder they were downloaded into, or the address of their list packs.json>")
     if is_url(src):
@@ -1462,6 +1508,14 @@ def cmd_get(a):
     for n in order:
         if a.again or not whole_here(by[n], into) or by[n].get("group") == "hd" and by[n]["base"] in todo:
             todo.append(n)
+    gone = [q["name"] for n in todo for q in by[n]["parts"] for at in [part_source(base, q["url"])] if not is_url(at) and not (os.path.isfile(at) and os.path.getsize(at) == q["bytes"])]
+    if gone:  # (a list of 1.2 or before on this PC: it does not say where it came from)
+        own = own_list(into)
+        gone = (f"{len(gone)} of the files needed are not beside {plain(base, 300)}, or not whole, and it does not say where to get them: "
+                f"{', '.join(gone[:6])}{', ...' if len(gone) > 6 else ''}. Put them there, or take the list from the net: "
+                f"--from {own or '<the address of packs.json>'}")
+        if not a.list:
+            raise FetchError(EXIT_PART, gone)
     get = {n: bytes_to_get(by[n], base, work) for n in todo}
     sources = {part_source(base, q["url"]) for n in todo for q in by[n]["parts"]}
     remote = sorted({plain(urllib.parse.urlsplit(s).hostname, 100) for s in sources if is_url(s)})
@@ -1480,7 +1534,9 @@ def cmd_get(a):
         return
     room = sum(by[n]["installed_bytes"] for n in todo) + max(get.values())
     free = free_bytes(into)
-    say((f"To download: {size_text(sum(get.values()))} from {', '.join(remote)}." if remote else "The packs are on this PC: nothing is downloaded.")
+    spare = any(q.get("far") for n in todo for q in by[n]["parts"])  # (their sums are looked at as each is taken)
+    say(gone if gone else (f"To download: {size_text(sum(get.values()))} from {', '.join(remote)}." if remote else "The packs are on this PC: nothing is downloaded.")
+        + (" (A file here that proves to be another release's is downloaded anew.)" if spare and not gone else "")
         + f" Room needed in {into}: {size_text(room)} (free: {size_text(free)}).")
     if a.list:
         return
@@ -1513,7 +1569,8 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("get", help="show what there is, ask, get it")
     p.add_argument("--into", required=True, help=argparse.SUPPRESS)
-    p.add_argument("--from", dest="from_", metavar="WHERE", help="the folder the packs were downloaded into, or the address of their list (packs.json)")
+    p.add_argument("--from", dest="from_", metavar="WHERE", help="the folder the packs were downloaded into, or the address of their list (packs.json); "
+                   "left out: a packs.json beside the program, else this version's own on the net")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--full", action="store_true", help="with the full textures (the largest textures at twice the size)")
     g.add_argument("--all", action="store_true", help="every pack of the list")
@@ -1526,7 +1583,7 @@ def main():
     name = os.environ.get("FAPACK_NAME")
     if name:  # (started by get-art.sh, whose words are these)
         for p in sub.choices.values():
-            p.usage = f"{name} --from WHERE [--full | --all | --only NAME,...] [--again] [--list] [--yes]\n       {name} --check"
+            p.usage = f"{name} [--from WHERE] [--full | --all | --only NAME,...] [--again] [--list] [--yes]\n       {name} --check"
     a = ap.parse_args()
     for s in ("SIGTERM", "SIGHUP"):  # (a closed terminal too: stopped as by Ctrl+C, this run's unfinished files removed)
         if hasattr(signal, s):
