@@ -21,8 +21,9 @@ STEAM = "C:/Program Files (x86)/Steam/steamapps/common/Supreme Commander Forged 
 FAF = os.environ.get("PACKAGE_FAF_GAMEDATA") or "C:/ProgramData/FAForever/gamedata"
 TEXTS = {".bp", ".lua", ".txt", ".json", ".xml", ".csv", ".fx", ".hlsl", ".md", ".cfg", ".ini", ".scd"}
 PICTURES = {".dds", ".png", ".scm", ".sca", ".scmap", ".jpg", ".tga", ".wav", ".ogg", ".mpg", ".sfd"}  # (no text: not read for it)
-# Files of the game that Chris allowed by name (2026-10-18 and 2026-12-16, "stock_data": the remaster of the game's own Seton's).
-ALLOWED = {"maps/setons_r/setons_r_save.lua", "maps/setons_r/setons_r_script.lua", "maps/setons_r/setons_r_scenario.lua"}
+# Files of the game that were allowed by name (2026-10-18 and 2026-12-16, "stock_data": the remaster of the game's own Seton's;
+# 2027-01-01: the same three of its first version, setons_r1).
+ALLOWED = {f"maps/{m}/{m}_{k}.lua" for m in ("setons_r", "setons_r1") for k in ("save", "script", "scenario")}
 # Maps wholly ours: their save and scenario files hold the format's own words, as any two maps of the game do (0.8 of the lines).
 FORMAT = re.compile(r"maps/(tx_\w+)/\1_(save|scenario)\.lua")
 
