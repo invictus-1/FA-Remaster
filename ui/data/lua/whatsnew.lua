@@ -12,7 +12,13 @@ Entries = {
         -- (the first line of the newest entry: the launcher shows it beside its Update button)
         "Games saved with an earlier version do not open in this one, so finish a saved match before you update. Your replays still play.",
         "New: Retreat to Repair (Options > Gameplay, off at first). Your damaged units go back by themselves: aircraft to an air staging platform, the others to a repair spot you set with Ctrl-Alt-H, or to your nearest engineering station or factory. A unit you give another order obeys you. Asked for by NukemD, and the repair spot is Rikitik's idea. Thank you both!",
-        "A replay that was recorded with another version of FAF now says so when it starts, as it may play out differently.",
+        "Matches against M28 with two teams run faster: its teams now think at the same time, each on a core of its own. About 15 % faster in my tests.",
+        "Graphics built into the processor: Low draws units and buildings much faster there.",
+        "The game's own AI leaves fewer groups standing around: they no longer stop for good on the way or while retreating.",
+        "The first remastered Seton's Clutch is back as a map of its own, beside the new one. It's a small extra part: the launcher shows it under Parts.",
+        "Aeon and Seraphim buildings now stand on new ground plates of their own.",
+        "Map's Own Light is less green on three maps (Concord Lake, Sludge and The Ditch), closer to the original.",
+        "Replays recorded with another version of FAF now say so when they start, and ones from a newer FA Remastered tell you to update. Replays you make with 1.3 need 1.3 or newer.",
     } },
     { date = "2027-01-01", lines = {
         -- (the first line of the newest entry: the launcher shows it beside its Update button)
