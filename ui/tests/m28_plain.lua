@@ -32,7 +32,7 @@ if SessionIsActive() then
         check("the unit cap is the player's", tostring(options.UnitCap), "750")
         check("M28AI's own choices are there only with it", options.M28OvwR ~= nil, not without)
         LOG("TEST note thinking side by side: " .. tostring(options.RemasterThinkApart))
-        if HasCommandLineArg("/four") then check("four teams of it think side by side", options.RemasterThinkApart, 'teams') end
+        if HasCommandLineArg("/four") then check("four teams of it think side by side", options.RemasterThinkApart, 'teams2') end
         local armies = GetArmiesTable().armiesTable
         LOG("TEST note armies: " .. armies[1].nickname .. " | " .. armies[2].nickname .. " | " .. armies[3].nickname)
         if HasCommandLineArg("/chat") then  -- (only its line in the chat, for a picture)
@@ -167,7 +167,7 @@ ForkThread(function()
     lobby.SetGameOption("CheatsEnabled", "true")  -- (for the units the test makes)
     Take(2, without and 'easy' or 'm28ai')
     Take(3, without and 'easy' or 'm28aie')
-    local four = HasCommandLineArg("/four")  -- (four of it, each for itself: from three teams on they think side by side)
+    local four = HasCommandLineArg("/four")  -- (four of it, each for itself: from two teams on they think side by side)
     Take(4, four and 'm28ai' or 'adaptive')
     if four then Take(5, 'm28ai') end
     check("the places", settings.PlayerOptions[2].AIPersonality .. " " .. settings.PlayerOptions[3].AIPersonality .. " " .. settings.PlayerOptions[4].AIPersonality,
