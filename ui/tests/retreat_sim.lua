@@ -14,4 +14,6 @@ end
 --   RetreatLoad({transport, unit}), RetreatUnload(the same)   the unit hung on the transport, and set down
 function RetreatLoad(a) GetUnitById(a[2]):AttachBoneTo(-2, GetUnitById(a[1]), 0) end
 function RetreatUnload(a) GetUnitById(a[2]):DetachFrom(true) end
+--   RetreatKill({id})
+function RetreatKill(a) GetUnitById(a[1]):Kill() end
 print("RETREAT ready yes")

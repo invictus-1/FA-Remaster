@@ -170,8 +170,7 @@ ForkThread(function()
     LOG("TEST note: the aircraft after " .. waited .. " s, orders " .. Retreat.State.orders)
     check("and forgotten", known(second) .. " " .. known(bomber), "none none")
 
-    -- the key does not turn aircraft away from their platform; one that is stopped on the way is left alone; a full
-    -- platform is passed over for one with room
+    -- the key does not turn aircraft away from their platform; one that is stopped on the way is left alone
     local planes = {}
     for i = 1, 4 do planes[i] = make(army, "uea0103", p[1] + sx * (110 + i * 4), p[3] + sz * 40, "plane" .. i) end
     for i = 1, 4 do health(planes[i], 0.2) end
@@ -194,6 +193,28 @@ ForkThread(function()
     check("one that is stopped: left alone", kind(planes[4]) .. " " .. known(planes[4]), "none left")
     SelectUnits(nil)
     health(planes[4], 1)
+
+    -- a ship with a place for one aircraft, sent off while one flies to it: that one is not forgotten
+    -- (the platform is full, so the fifth and the sixth go to the cruiser / the spot)
+    local full = {}
+    for i = 1, 4 do full[i] = make(army, "uea0103", padx + 3 * i, padz + 30, "full" .. i) end
+    for i = 1, 4 do health(full[i], 0.2) end
+    WaitSeconds(1.5)
+    local fifth = make(army, "uea0103", padx, padz + 40, "fifth")
+    health(fifth, 0.2)
+    WaitSeconds(1.5)
+    check("a fifth aircraft while four are on their way to four places: to the spot", kind(fifth), "Move")
+    local far = make(army, "ueb5202", p[1] + sx * 100, p[3] + sz * 60, "far")
+    local sixth = make(army, "uea0103", padx, padz + 44, "sixth")
+    health(sixth, 0.2)
+    WaitSeconds(1.5)
+    check("a second platform: the sixth goes to that one", kind(sixth) .. " " .. tostring(toward(sixth, p[1] + sx * 100, p[3] + sz * 60, 8)), "Dock true")
+    ExecLuaInSim('RetreatKill', { far:GetEntityId() })
+    WaitSeconds(5)
+    check("its platform destroyed on the way: it goes on to the other or the spot", kind(sixth) ~= "none" or sixth:GetHealth() > sixth:GetMaxHealth() * 0.45, true)
+    waited = 0
+    while fifth:GetHealth() < fifth:GetMaxHealth() * 0.45 and waited < 90 do WaitSeconds(1) waited = waited + 1 end
+    check("the fifth waits at the spot and gets its turn", fifth:GetHealth() >= fifth:GetMaxHealth() * 0.45, true)
 
     -- carried by a transport: what the player told it before still counts after
     local cargo = make(army, "uel0201", p[1] + sx * 95, p[3] + sz * 20, "cargo")

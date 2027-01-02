@@ -2461,7 +2461,7 @@ def pack_args(**kw):
 # The set's titles (pack.json "title", carried into packs.json by publish) and the one label ("label": the installer's
 # word for a pack's kind where "Units" would mislead). Chris's first real install, 2026-12-04: the rows showed the
 # packs' file names.
-SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "maps-setons_new": "New Seton's, 20 and 40 km", "ground-setons_new": "Ground of the New Seton's", "maps-campaign": "Campaign maps, remastered", "maps-game": "Light for the game's own maps", "shared": "Ground and effects", "units-uef": "UEF units",
+SET_TITLES = {"maps-setons_r": "Seton's Clutch, remastered", "maps-setons_r1": "Seton's Clutch, the first version", "maps-setons_new": "New Seton's, 20 and 40 km", "ground-setons_new": "Ground of the New Seton's", "maps-campaign": "Campaign maps, remastered", "maps-game": "Light for the game's own maps", "shared": "Ground and effects", "units-uef": "UEF units",
               "units-cybran": "Cybran units", "units-aeon": "Aeon units", "units-seraphim": "Seraphim units", "units-faf": "FAF's own units",
               "units-other": "Other units", "ground-ultra": "Ultra ground (8k)"}
 SET_LABELS = {"shared": "Shared", "ground-setons_new": "Shared"}
@@ -2795,6 +2795,9 @@ def cmd_packset(a):
     plan = []
     if a.maps:
         plan.append(("maps-setons_r", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only="SETONS_R", requires_pack="shared", **common), None))
+        # (the first SETONS_R, a map of its own beside the new one since 1.3: small, as its ground, rocks and trees are the other pack's)
+        if os.path.isdir(os.path.join(a.maps, "SETONS_R1")):
+            plan.append(("maps-setons_r1", pack_args(kind="maps", **{"from": os.path.abspath(a.maps)}, only="SETONS_R1", requires_pack="shared,maps-setons_r", **common), None))
         # (the looks of the campaign's maps, Chris 12-22: side files for the maps the player has, never a map: select_files)
         campaign = sorted((d for d in os.listdir(a.maps) if re.fullmatch(r"x1ca_\d+", d, re.I) and os.path.isdir(os.path.join(a.maps, d))), key=str.lower)
         if campaign:

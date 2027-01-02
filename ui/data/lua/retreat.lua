@@ -17,7 +17,6 @@ local Bitmap = import('/lua/maui/bitmap.lua').Bitmap
 
 local kAbove = 0.05   -- (so much above the share a unit counts as mended: it may go back once more when it is hit again)
 local kNear = 20      -- (a unit without an order within this of its place is there already)
-local kArrived = 40   -- (a unit whose order is done is there this near its place: many together stand wide)
 local kBefore = 10    -- (so far from a building's middle, on the units' side)
 local kGrace = 30     -- (beats until an order given must show in the unit's queue)
 local kTake = 15      -- (the key this near a spot takes it away)
@@ -82,18 +81,14 @@ function Step()
     for _, row in rows do
         if (commanders or not row.commander) and (engineers or not row.engineer) then
             local unit = State.units[row.id]
-            if unit and unit.dock and unit.what == 'going' and row.lost and not row.busy and not row.away then
-                unit = nil  -- (its platform is gone: told anew)
-            end
             if unit then
                 known[row.id] = unit
-                if row.away then
-                    if unit.dock then unit.docked = true else unit.what = 'left' end  -- (carried, or on an upgrade: the player's doing)
-                elseif unit.what ~= 'left' and not row.ours and tick - unit.at > kGrace then
-                    -- (its order is gone: another stands there, or it was stopped on the way: the player's doing. Else it
-                    -- has arrived, or has been on its platform.)
-                    local came = unit.what == 'there' or unit.docked or unit.x and Apart(row.x, row.z, unit) < kArrived
-                    unit.what = not row.busy and came and 'there' or 'left'
+                if row.taken or row.away and not unit.dock then
+                    unit.what = 'left'  -- (the player's own order; or it is carried, or a commander on an upgrade: his doing too)
+                elseif unit.what ~= 'left' and not row.away and not row.ours and tick - unit.at > kGrace then
+                    -- (its order is gone: another stands there, one of a script's; else it has come as far as it can, or its
+                    -- platform has let it go: that one moves, dives or is no more)
+                    unit.what = row.busy and 'left' or 'there'
                 end
                 if unit.what == 'there' and row.way == 'air' and not row.busy and not row.away then table.insert(planes, row) end
             elseif row.share < share and not row.away then
@@ -114,8 +109,8 @@ function Step()
             if docking[row.unit:GetEntityId()] then
                 Told(row, 'going')
                 State.orders = State.orders + 1
-            elseif not State.units[row.id] then
-                table.insert(groups, row)
+            elseif not State.units[row.id] or State.units[row.id].dock then
+                table.insert(groups, row)  -- (told for the first time, or let go by its platform, and there is none now)
             end
         end
     end

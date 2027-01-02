@@ -188,8 +188,10 @@ struct UnitStore : UserState::Extra {
   };
   std::optional<IdleSteps> idleSteps;
   // The order Retreat to Repair gave a unit last, and the platform when it was a Dock (moho64ui_RetreatTo, RetreatDock).
+  // taken: the player has given the unit an order of his own since (IssueToUnits, which all of his go through).
   struct RetreatOrder {
     uint32_t order = 0, platform = 0xffffffffu;
+    bool taken = false;
   };
   std::map<uint32_t, RetreatOrder> retreatOrders;
   std::vector<UserUnit*> capsOwn;  // (RightClickOrder's list of the selection's own units, kept for its room)
@@ -1696,6 +1698,9 @@ uint32_t NewOrderId(lua_State* L) {
 uint32_t IssueToUnits(lua_State* L, const std::vector<uint32_t>& ids, StreamIssueData d, bool clear) {
   d.id = NewOrderId(L);
   const uint32_t id = Writer(L).IssueCommand(ids, d, clear);
+  if (auto& told = Store(L).retreatOrders; !told.empty())
+    for (uint32_t unit : ids)
+      if (auto it = told.find(unit); it != told.end()) it->second.taken = true;  // (Retreat to Repair's own note it after this)
   NoteIssued(L, ids, d, id, clear, false);
   return id;
 }
@@ -3258,7 +3263,7 @@ std::vector<Platform> FreePlatforms(lua_State* L, int army, float cx, float cz, 
     if (room <= 0) continue;
     *foundFree = true;
     const float dx = u->view.position[0] - cx, dz = u->view.position[2] - cz;
-    platforms.push_back({id, dx * dx + dz * dz, room, storage > 0 ? 0 : u->view.attachedCount});
+    platforms.push_back({id, dx * dx + dz * dz, room, storage > 0 ? 0 : static_cast<int>(u->view.attachedUnits.size())});
   }
   return platforms;
 }
@@ -3410,8 +3415,8 @@ bool RetreatInWater(lua_State* L, float x, float z) {
 }
 // moho64ui_RetreatHurt(share): the player's units whose health is under this share of their whole health and that can go
 // back, each {unit, id (a string), way ("air", "land", "water", "both"), share, x, z, commander, engineer, busy (it has
-// an order), ours (that order is the last one moho64ui_RetreatTo or RetreatDock gave it), lost (that was a Dock, and the
-// platform is gone), away (not now: it is carried or docked, carries others, is unfinished, cannot be selected, takes no
+// an order), ours (that order is the last one moho64ui_RetreatTo or RetreatDock gave it), taken (the player has given it
+// one of his own since then), away (not now: it is carried or docked, carries others, is unfinished, cannot be selected, takes no
 // Move at the moment, or is a commander on an upgrade: no order for it, but what is known of it stays known)}; nil where
 // the player gives no orders (RetreatArmy). Left out: pods and satellites (their base's business) and what blows itself
 // up on the enemy (FAF's category BOMB; the game's own Fire Beetle and Mercy carry no mark of it).
@@ -3448,11 +3453,6 @@ int l_RetreatHurt(lua_State* L) {
                       (v.attachedCount > 0 && InCategory(L, u, "TRANSPORTATION")) ||
                       (commander && busy && state.queue.front().type == static_cast<int>(CommandType::Script));
     const auto given = store.retreatOrders.find(v.id);
-    bool lost = false;
-    if (given != store.retreatOrders.end() && given->second.platform != 0xffffffffu) {
-      const auto pad = store.units.find(given->second.platform);
-      lost = pad == store.units.end() || pad->second->gone || pad->second->view.dead || pad->second->view.army != army;
-    }
     lua_newtable(L);
     PushObject(L, u);
     field("unit");
@@ -3474,8 +3474,8 @@ int l_RetreatHurt(lua_State* L) {
     field("busy");
     lua_pushboolean(L, busy && given != store.retreatOrders.end() && state.queue.front().id == given->second.order);
     field("ours");
-    lua_pushboolean(L, lost);
-    field("lost");
+    lua_pushboolean(L, given != store.retreatOrders.end() && given->second.taken);
+    field("taken");
     lua_pushboolean(L, away);
     field("away");
     lua_rawseti(L, -2, ++n);
